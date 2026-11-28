@@ -179,7 +179,9 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
       rarity: 'uncommon',
       collected: false
     });
-    expect(firePlayerHook(raid, p, p.x + 8, 0, p.z)).toBe(true);
+    const grab = firePlayerHook(raid, p);
+    expect(grab.ok).toBe(true);
+    expect(grab.collected.some((c) => c.itemId === 'copper_coil')).toBe(true);
 
     let extractedEvent = false;
     const steps = Math.ceil((TIME_CONFIG.extractionChannelSec + 1.5) / 0.05);
@@ -212,7 +214,7 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
     expect(comps[0].outcome).toBe('DIED');
   });
 
-  it('allows unbounded sea sailing, parks the boat on dive until returning, and applies magnetic hook assist', () => {
+  it('allows unbounded sea sailing, parks the boat on dive until returning, and grabs loot in a circle', () => {
     const raid = createSeaRaidRuntime({
       raidId: 'unbounded_dive',
       seed: 321,
@@ -245,8 +247,7 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
     );
     expect(nearbyLoot.length).toBeGreaterThan(5);
 
-    // Light aim assist (P1-1): aim slightly off-target (within 10 degrees / 1.5m lateral)
-    // and confirm the hook snaps onto the nearby loot; aiming far away must not.
+    // Circular salvage grab (product-owner revision): instantly grabs nodes inside the circle.
     raid.snapshot.lootNodes.push({
       uid: 'magnet_node',
       itemId: 'scrap_alloy',
@@ -258,9 +259,10 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
       rarity: 'common',
       collected: false
     });
-    expect(firePlayerHook(raid, p, p.x + 12, 0, p.z + 1.5)).toBe(true);
-    expect(p.hook.targetUid).toBe('magnet_node');
-    expect(p.hook.dirZ).toBeGreaterThan(0.1);
+    const grab = firePlayerHook(raid, p);
+    expect(grab.ok).toBe(true);
+    expect(grab.collected.some((c) => c.itemId === 'scrap_alloy')).toBe(true);
+    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'magnet_node')!.collected).toBe(true);
 
     // Dive: boat stays parked at parkedX while diver swims 25m away underwater
     const parkedX = p.boatX!;

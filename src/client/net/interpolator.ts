@@ -133,6 +133,30 @@ export class SnapshotInterpolator {
     };
   }
 
+  /**
+   * Camera-grade self position: interpolates the two latest authoritative snapshots instead
+   * of the local prediction. This removes the 20Hz prediction-vs-server correction jitter
+   * that used to make the camera shake while sailing.
+   */
+  public getInterpolatedSelfPos(nowMs = performance.now()): InterpolatedEntityPos {
+    if (!this.curr) return { x: 0, y: 0, z: 0, facingAngle: 0 };
+    if (!this.prev) {
+      return {
+        x: this.curr.selfPos.x,
+        y: this.curr.selfPos.y,
+        z: this.curr.selfPos.z,
+        facingAngle: this.curr.selfPos.facingAngle
+      };
+    }
+    const a = this.getAlpha(nowMs);
+    return {
+      x: lerp(this.prev.selfPos.x, this.curr.selfPos.x, a),
+      y: lerp(this.prev.selfPos.y, this.curr.selfPos.y, a),
+      z: lerp(this.prev.selfPos.z, this.curr.selfPos.z, a),
+      facingAngle: lerpAngle(this.prev.selfPos.facingAngle, this.curr.selfPos.facingAngle, a)
+    };
+  }
+
   public interpolateShelterMember(m: RoomMemberInfo, alpha: number): InterpolatedEntityPos {
     const old = this.prev?.members.find((o) => o.playerId === m.playerId);
     if (!old) {

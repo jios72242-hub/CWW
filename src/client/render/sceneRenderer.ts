@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
-import { GEAR_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { AuthoritativeWorldSnapshot, BuildingKind } from '../../shared/types.ts';
 import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import {
@@ -48,6 +48,10 @@ export class SceneRenderer {
   private lastSelfSample: { x: number; z: number } | null = null;
   private smoothedSelfSpeed = 0;
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
+  private prevGrabFlash = new Map<string, number>();
+  private cameraFollow = new THREE.Vector3();
+  private cameraLook = new THREE.Vector3();
+  private cameraFollowReady = false;
   private aimReticleMesh: THREE.Mesh;
   private buildingMeshes = new Map<
     string,
@@ -188,10 +192,15 @@ export class SceneRenderer {
     this.zoomFactor = Math.max(0.65, Math.min(1.65, this.zoomFactor + delta));
   }
 
-  public getDiagnostics(): { webglActive: boolean; drawCalls: number } {
+  public getDiagnostics(): {
+    webglActive: boolean;
+    drawCalls: number;
+    camera: { x: number; y: number; z: number };
+  } {
     return {
       webglActive: this.renderer !== null,
-      drawCalls: this.lastDrawCalls
+      drawCalls: this.lastDrawCalls,
+      camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
     };
   }
 
@@ -214,6 +223,7 @@ export class SceneRenderer {
       this.shelterGroup.visible = true;
       this.raidGroup.visible = false;
       this.oceanMat.uniforms.uShowRaftFoam.value = 1;
+      this.cameraFollowReady = false;
       this.camera.position.set(Math.sin(this.animTime * 0.14) * 16, 19, 21);
       this.camera.lookAt(0, 0.5, 0);
       if (this.renderer) {
@@ -303,11 +313,45 @@ export class SceneRenderer {
     const camHeight = baseHeight * this.zoomFactor;
     const camDistZ = baseDistZ * this.zoomFactor;
 
-    this.camera.position.lerp(
-      this.tmpVec.set(selfPos.x, selfPos.y + camHeight, selfPos.z + camDistZ),
-      0.16
+    // Camera stability (product-owner revision): follow the *interpolated* authoritative
+    // self position instead of the local prediction, then low-pass the follow point with a
+    // frame-rate independent filter and a small dead-zone. This removes the 20 Hz
+    // prediction/server correction jitter that made the view shake while sailing.
+    const camPose = interpolator.getInterpolatedSelfPos();
+    const desiredX = camPose.x;
+    const desiredY = camPose.y + camHeight;
+    const desiredZ = camPose.z + camDistZ;
+    const teleportDist = Math.hypot(
+      desiredX - this.cameraFollow.x,
+      desiredY - this.cameraFollow.y,
+      desiredZ - this.cameraFollow.z
     );
-    this.camera.lookAt(selfPos.x, selfPos.y + 0.6, selfPos.z);
+    if (!this.cameraFollowReady || teleportDist > 60) {
+      this.cameraFollow.set(desiredX, desiredY, desiredZ);
+      this.cameraLook.set(camPose.x, camPose.y + 0.6, camPose.z);
+      this.cameraFollowReady = true;
+    } else {
+      const posK = 1 - Math.exp(-dt * 9);
+      const lookK = 1 - Math.exp(-dt * 14);
+      const dx = desiredX - this.cameraFollow.x;
+      const dy = desiredY - this.cameraFollow.y;
+      const dz = desiredZ - this.cameraFollow.z;
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 0.01) {
+        this.cameraFollow.x += dx * posK;
+        this.cameraFollow.y += dy * posK;
+        this.cameraFollow.z += dz * posK;
+      }
+      const lx = camPose.x - this.cameraLook.x;
+      const ly = camPose.y + 0.6 - this.cameraLook.y;
+      const lz = camPose.z - this.cameraLook.z;
+      if (Math.abs(lx) + Math.abs(ly) + Math.abs(lz) > 0.008) {
+        this.cameraLook.x += lx * lookK;
+        this.cameraLook.y += ly * lookK;
+        this.cameraLook.z += lz * lookK;
+      }
+    }
+    this.camera.position.copy(this.cameraFollow);
+    this.camera.lookAt(this.cameraLook.x, this.cameraLook.y, this.cameraLook.z);
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -477,15 +521,17 @@ export class SceneRenderer {
     this.pools.syncLootNodes(raid.lootNodes, this.animTime, latchedUids);
     this.pools.syncProjectiles(raid.projectiles);
 
-    // Highlight nearest hookable loot node within range with pulsing golden target reticle
+    // Highlight the nearest loot node that is inside the circular salvage range.
     const hookSpec = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel];
     let bestReticleNode: { x: number; y: number; z: number } | null = null;
-    let bestReticleDist = hookSpec.range + 2;
+    let bestReticleDist = hookSpec.range + 1;
     for (const n of raid.lootNodes) {
       if (n.collected) continue;
-      const d = Math.hypot(n.x - selfPos.x, n.y - selfPos.y, n.z - selfPos.z);
-      if (d < bestReticleDist) {
-        bestReticleDist = d;
+      const horizontal = Math.hypot(n.x - selfPos.x, n.z - selfPos.z);
+      if (horizontal > hookSpec.range) continue;
+      if (Math.abs(n.y - selfPos.y) > SALVAGE_CONFIG.verticalToleranceMeters) continue;
+      if (horizontal < bestReticleDist) {
+        bestReticleDist = horizontal;
         bestReticleNode = n;
       }
     }
@@ -591,6 +637,15 @@ export class SceneRenderer {
         submerged,
         weaponLevel: pl.gear.weaponLevel
       });
+
+      // Circular salvage grab flash: a soft gold/blue burst on the frame the grab resolves.
+      const flash = pl.grabFlashSec ?? 0;
+      const prevFlash = this.prevGrabFlash.get(pl.playerId) ?? 0;
+      if (flash > 0 && flash > prevFlash) {
+        this.pools.spawnBurst(pos.x, pos.y + 0.6, pos.z, 0xfde047, 14);
+        this.pools.spawnBurst(pos.x, pos.y + 0.4, pos.z, 0x38bdf8, 10);
+      }
+      this.prevGrabFlash.set(pl.playerId, flash);
 
       const prevHook = this.prevHookState.get(pl.playerId) ?? { active: false, latched: false };
       const isLatched = Boolean(pl.hook.active && pl.hook.latchedNodeUid);

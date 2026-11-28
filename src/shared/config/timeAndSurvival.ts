@@ -88,14 +88,15 @@ export const GEAR_CONFIG = {
   } as Record<1 | 2 | 3, { damage: number; range: number; speed: number; cooldownSec: number }>
 } as const;
 
-/** Light aim assist for the salvage hook: only targets near the aim direction are snapped. */
-export const HOOK_ASSIST_CONFIG = {
-  /** Max angle between the aim direction and the target, in degrees. */
-  maxAngleDeg: 10,
-  /** Max lateral (perpendicular) distance from the aim ray, in meters. */
-  maxLateralMeters: 1.5,
-  /** Vertical tolerance kept from the previous implementation. */
-  verticalToleranceMeters: 9.5
+/** Circular salvage grab: the hook level's `range` doubles as the grab circle radius. */
+export const SALVAGE_CONFIG = {
+  /**
+   * Vertical tolerance from the player's current depth. Grab is a horizontal circle (not a
+   * 3D sphere), so deep-sea loot still requires diving close to it.
+   */
+  verticalToleranceMeters: 4.0,
+  /** Visual feedback pulse duration after a successful grab. */
+  flashSec: 0.35
 } as const;
 
 /** First-run / teaching-raid tuning (see the first-run optimization brief). */

@@ -2,7 +2,7 @@ import { BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
-import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { calcStacksValue, calcStacksWeightKg, countItemInStacks } from '../../shared/sim/inventory.ts';
@@ -341,8 +341,8 @@ export class ClientHud {
             <span>开火</span>
           </button>
           <button type="button" id="btn-fire-hook" class="btn btn-primary porthole-btn action-primary">
-            <img src="${HOOK_SLING_ICON_URL}" alt="抛钩" width="32" height="32" draggable="false" class="comic-sprite-icon" />
-            <span>抛钩打捞</span>
+            <img src="${HOOK_SLING_ICON_URL}" alt="范围打捞" width="32" height="32" draggable="false" class="comic-sprite-icon" />
+            <span>范围打捞</span>
           </button>
         </div>
       </div>
@@ -377,7 +377,7 @@ export class ClientHud {
         <div class="help-grid">
           <div><b>WASD / 方向键</b>移动或航行</div>
           <div><b>Shift</b>按住疾跑</div>
-          <div><b>鼠标左键 / 抛钩按钮</b>朝当前瞄准方向抛钩</div>
+          <div><b>鼠标左键 / 范围打捞按钮</b>直接抓取船周围圆形范围内的物资</div>
           <div><b>E</b>拾取附近物资</div>
           <div><b>C</b>按住下潜</div>
           <div><b>Space</b>按住上浮</div>
@@ -1180,8 +1180,15 @@ export class ClientHud {
         const dx = ownBeacon.x - snap.selfPos.x;
         const dz = ownBeacon.z - snap.selfPos.z;
         const dist = Math.round(Math.hypot(dx, dz));
+        const hookRange = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel].range;
+        const salvageableCount = snap.raid.lootNodes.filter(
+          (n) =>
+            !n.collected &&
+            Math.hypot(n.x - snap.selfPos.x, n.z - snap.selfPos.z) <= hookRange &&
+            Math.abs(n.y - snap.selfPos.y) <= SALVAGE_CONFIG.verticalToleranceMeters
+        ).length;
         (this.compassEl.querySelector('#hud-compass-text') as HTMLElement).textContent =
-          `${boatHint}回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt}`;
+          `${boatHint}回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt} · 范围物资 ${salvageableCount}`;
       }
 
       // Active hold-to-return extraction UI (P0-1).

@@ -221,32 +221,60 @@ async function main() {
     assert.equal(s.extraction.progressSec, 0, 'EXT-02: extraction progress must stay 0');
     step('EXT-02 no auto extraction', { progress: s.extraction.progressSec });
 
-    // Sail to the first guaranteed polymer node and hook it.
-    const loot = await page.evaluate(() => window.__GAME__.raid.lootNodes);
-    const starter = loot.find((n) => n.uid.startsWith('tutorial_loot_0_'));
-    assert.ok(starter, 'P1-2: first teaching loot node must exist');
-    assert.equal(starter.itemId, 'polymer_scrap');
-    await sailTo(page, starter.x, starter.z, { tolerance: 20 });
-    // Facing follows the last movement direction; fire and retry a few times if needed.
-    let backpack = [];
-    for (let attempt = 0; attempt < 6; attempt++) {
+    // CAMERA-01: sailing must not shake the view. Sample the camera while moving forward.
+    const cameraSamples = [];
+    await page.keyboard.down('KeyW');
+    for (let i = 0; i < 24; i++) {
+      await sleep(60);
+      cameraSamples.push(await page.evaluate(() => window.__GAME__.diagnostics.camera));
+    }
+    await page.keyboard.up('KeyW');
+    await sleep(300);
+    for (const sample of cameraSamples) assert.ok(sample, 'CAMERA-01: camera diagnostics missing');
+    const cameraSteps = [];
+    for (let i = 1; i < cameraSamples.length; i++) {
+      const a = cameraSamples[i - 1];
+      const b = cameraSamples[i];
+      cameraSteps.push(Math.hypot(b.x - a.x, b.z - a.z));
+    }
+    const secondDiffs = [];
+    for (let i = 1; i < cameraSteps.length - 1; i++) {
+      secondDiffs.push(Math.abs(cameraSteps[i + 1] - cameraSteps[i]));
+    }
+    const verticalJitter = [];
+    for (let i = 1; i < cameraSamples.length; i++) {
+      verticalJitter.push(Math.abs(cameraSamples[i].y - cameraSamples[i - 1].y));
+    }
+    const maxStep = Math.max(...cameraSteps);
+    const maxSecondDiff = Math.max(...secondDiffs);
+    const maxVerticalJitter = Math.max(...verticalJitter);
+    assert.ok(maxStep < 2.5, `CAMERA-01: camera jumped ${maxStep.toFixed(3)}m between samples`);
+    assert.ok(maxSecondDiff < 1.0, `CAMERA-01: camera shake detected (2nd diff ${maxSecondDiff.toFixed(3)}m)`);
+    assert.ok(maxVerticalJitter < 0.15, `CAMERA-01: vertical camera jitter ${maxVerticalJitter.toFixed(3)}m`);
+    step('CAMERA-01 stable camera while sailing', {
+      samples: cameraSamples.length,
+      maxStep: +maxStep.toFixed(3),
+      maxSecondDiff: +maxSecondDiff.toFixed(3),
+      maxVerticalJitter: +maxVerticalJitter.toFixed(3)
+    });
+
+    // Circular salvage grab: click/press once near the guaranteed starter loot.
+    let backpackGrab = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
       await page.click('#btn-fire-hook');
-      for (let i = 0; i < 30; i++) {
-        await sleep(100);
-        s = await snapshot(page);
-        backpack = await page.evaluate(() => window.__GAME__.snapshot.inventory);
-        if (backpack.some((b) => b.itemId === 'polymer_scrap')) break;
-      }
-      if (backpack.some((b) => b.itemId === 'polymer_scrap')) break;
-      await sailTo(page, starter.x, starter.z, { tolerance: 12 });
+      await sleep(700);
+      backpackGrab = await page.evaluate(() => window.__GAME__.snapshot.inventory);
+      if (backpackGrab.reduce((n, s) => n + s.qty, 0) > 0) break;
+      await sleep(400);
     }
     assert.ok(
-      backpack.some((b) => b.itemId === 'polymer_scrap'),
-      `P1-2: expected to hook the guaranteed polymer bundle, backpack=${JSON.stringify(backpack)}`
+      backpackGrab.reduce((n, s) => n + s.qty, 0) > 0,
+      `P1-2: circular grab should collect starter loot, backpack=${JSON.stringify(backpackGrab)}`
     );
     s = await snapshot(page);
     assert.equal(s.tutorial.step, 'AWAIT_RETURN', 'TUT-01: first salvage must advance the tutorial');
-    step('P1-2 first salvage', { backpack, tutorial: s.tutorial.step });
+    step('SALVAGE-01 circular grab', { backpack: backpackGrab, tutorial: s.tutorial.step });
+    await page.screenshot({ path: path.join(SHOTS, '01-first-salvage.png') });
     await page.screenshot({ path: path.join(SHOTS, '01-first-salvage.png') });
 
     // Return and hold R for 5s to extract.

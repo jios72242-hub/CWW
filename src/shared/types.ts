@@ -263,6 +263,8 @@ export interface PlayerSimState {
   gear: PlayerGear;
   inventory: PlayerInventory;
   hook: HookSimState;
+  /** Brief visual pulse after a circular salvage grab (seconds remaining). */
+  grabFlashSec?: number;
   fireCooldownSec: number;
   attackCooldownSec: number;
   extractionProgressSec: number;
@@ -375,5 +377,10 @@ export interface PlaytestSnapshot {
   inventory: ItemStack[];
   storage: ItemStack[];
   buildings: Array<{ uid: string; kind: string; state: string; progressSec: number; readyQty: number }>;
-  diagnostics: { webglActive: boolean; drawCalls: number; lastRenderError: string | null };
+  diagnostics: {
+    webglActive: boolean;
+    drawCalls: number;
+    lastRenderError: string | null;
+    camera?: { x: number; y: number; z: number };
+  };
 }

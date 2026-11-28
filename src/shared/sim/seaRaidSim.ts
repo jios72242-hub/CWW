@@ -8,10 +8,11 @@ import {
   DIVING_CONFIG,
   FIRST_RUN_CONFIG,
   GEAR_CONFIG,
-  HOOK_ASSIST_CONFIG,
+  SALVAGE_CONFIG,
   TIME_CONFIG,
   evaluateDaylight
 } from '../config/timeAndSurvival.ts';
+import { ITEMS } from '../config/items.ts';
 import { SeededRng } from '../rng.ts';
 import type {
   ClientInputState,
@@ -323,80 +324,86 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
     latchedNodeUid: null,
     targetUid: null
   };
+  player.grabFlashSec = 0;
   runtime.snapshot.players.push(player);
 }
 
-export function firePlayerHook(
-  runtime: SeaRaidRuntime,
-  player: PlayerSimState,
-  aimX: number,
-  aimY: number,
-  aimZ: number
-): boolean {
-  if (!player.alive || player.extracted) return false;
-  if (player.hook.active || player.fireCooldownSec > 0) return false;
+export interface SalvageGrabResult {
+  ok: boolean;
+  reason?: string;
+  collected: ItemStack[];
+  notices: RaidNotice[];
+}
 
-  const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
-  let tx = aimX;
-  let ty = aimY;
-  let tz = aimZ;
-
-  // Light aim assist only: snap to a loot node near the aim direction (<=10 degrees,
-  // <=1.5 m lateral, within range). There is deliberately no "nearest node anywhere"
-  // fallback, so the player's aim decides what gets hooked (P1-1 / HOOK-01/02).
-  const rawDx = aimX - player.x;
-  const rawDz = aimZ - player.z;
-  const rayLen = Math.hypot(rawDx, rawDz);
-  let bestScore = Number.POSITIVE_INFINITY;
-  let targetUid: string | null = null;
-  if (rayLen > 1e-3) {
-    const rdx = rawDx / rayLen;
-    const rdz = rawDz / rayLen;
-    const maxAngleCos = Math.cos((HOOK_ASSIST_CONFIG.maxAngleDeg * Math.PI) / 180);
-    for (const node of runtime.snapshot.lootNodes) {
-      if (node.collected) continue;
-      const toNodeX = node.x - player.x;
-      const toNodeZ = node.z - player.z;
-      const dist2d = Math.hypot(toNodeX, toNodeZ);
-      if (dist2d < 1e-3) continue;
-      const nodeDist = Math.hypot(toNodeX, node.y - player.y, toNodeZ);
-      if (nodeDist > spec.range) continue;
-      if (Math.abs(node.y - player.y) > HOOK_ASSIST_CONFIG.verticalToleranceMeters) continue;
-      const cosAng = (toNodeX * rdx + toNodeZ * rdz) / dist2d;
-      if (cosAng < maxAngleCos) continue;
-      const perpDist = Math.abs(toNodeX * rdz - toNodeZ * rdx);
-      if (perpDist > HOOK_ASSIST_CONFIG.maxLateralMeters) continue;
-      const score = perpDist + nodeDist * 0.02;
-      if (score < bestScore) {
-        bestScore = score;
-        tx = node.x;
-        ty = node.y;
-        tz = node.z;
-        targetUid = node.uid;
-      }
-    }
+/**
+ * Circular salvage grab (product-owner revision): instantly collects every uncollected loot
+ * node inside a horizontal circle around the player (radius = current hook-level range) at a
+ * similar depth. There is no thrown projectile or aim anymore; diving close still matters
+ * because the grab is a cylinder, not a 3D sphere.
+ */
+export function firePlayerHook(runtime: SeaRaidRuntime, player: PlayerSimState): SalvageGrabResult {
+  const notices: RaidNotice[] = [];
+  const collected: ItemStack[] = [];
+  if (!player.alive || player.extracted) return { ok: false, collected, notices };
+  if (player.fireCooldownSec > 0) {
+    return { ok: false, collected, notices, reason: '打捞冷却中' };
   }
 
-  const dx = tx - player.x;
-  const dy = ty - player.y;
-  const dz = tz - player.z;
-  const len = Math.hypot(dx, dy, dz) || 1;
-  player.hook = {
-    active: true,
-    returning: false,
-    x: player.x,
-    y: player.y + 0.5,
-    z: player.z,
-    dirX: dx / len,
-    dirY: dy / len,
-    dirZ: dz / len,
-    dist: 0,
-    latchedNodeUid: null,
-    targetUid
-  };
-  player.facingAngle = Math.atan2(dx, dz);
+  const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
+  const radius = spec.range;
   player.fireCooldownSec = spec.cooldownSec;
-  return true;
+
+  const candidates = runtime.snapshot.lootNodes
+    .filter((node) => {
+      if (node.collected) return false;
+      if (Math.hypot(node.x - player.x, node.z - player.z) > radius) return false;
+      return Math.abs(node.y - player.y) <= SALVAGE_CONFIG.verticalToleranceMeters;
+    })
+    .sort(
+      (a, b) =>
+        Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)
+    );
+
+  if (candidates.length === 0) {
+    notices.push({
+      playerId: player.playerId,
+      level: 'info',
+      text: `打捞范围（${Math.round(radius)} 米）内没有可抓取的物资：靠近目标或按住 C 下潜后再试。`
+    });
+    return { ok: true, collected, notices };
+  }
+
+  let capacityHit = false;
+  for (const node of candidates) {
+    const added = addItemToBackpack(player.inventory, node.itemId, node.qty);
+    if (added <= 0) {
+      capacityHit = true;
+      continue;
+    }
+    const existing = collected.find((stack) => stack.itemId === node.itemId);
+    if (existing) existing.qty += added;
+    else collected.push({ itemId: node.itemId, qty: added });
+    node.qty -= added;
+    if (node.qty <= 0) node.collected = true;
+  }
+
+  player.grabFlashSec = SALVAGE_CONFIG.flashSec;
+  if (collected.length > 0) {
+    const summary = collected.map((stack) => `${ITEMS[stack.itemId].name}×${stack.qty}`).join('、');
+    notices.push({
+      playerId: player.playerId,
+      level: 'success',
+      text: `范围打捞成功：${summary}`
+    });
+  }
+  if (capacityHit) {
+    notices.push({
+      playerId: player.playerId,
+      level: 'warn',
+      text: '背包容量或负重已满，部分物资留在海里。'
+    });
+  }
+  return { ok: true, collected, notices, reason: capacityHit ? '背包已满' : undefined };
 }
 
 export function firePlayerWeapon(
@@ -835,82 +842,9 @@ export function stepSeaRaidTick(
       }
     }
 
-    // Step player salvage hook
-    if (player.hook.active) {
-      const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
-      if (!player.hook.returning) {
-        const moveDist = spec.flySpeed * dt;
-        player.hook.x += player.hook.dirX * moveDist;
-        player.hook.y += player.hook.dirY * moveDist;
-        player.hook.z += player.hook.dirZ * moveDist;
-        player.hook.dist += moveDist;
-
-        for (const node of s.lootNodes) {
-          if (node.collected) continue;
-          const d = Math.hypot(node.x - player.hook.x, node.y - player.hook.y, node.z - player.hook.z);
-          if (d <= spec.latchRadius) {
-            const stormSuccessProb =
-              s.weatherPhase === 'STORM_ACTIVE' ? STORM_CONFIG.hookLatchMultiplier : 1;
-            if (runtime.rng.next() <= stormSuccessProb) {
-              player.hook.latchedNodeUid = node.uid;
-              player.hook.returning = true;
-            } else {
-              player.hook.returning = true;
-              if (!player.isBot) {
-                notices.push({
-                  playerId: player.playerId,
-                  level: 'warn',
-                  text: '风浪过大导致钩爪脱钩！'
-                });
-              }
-            }
-            break;
-          }
-        }
-        if (player.hook.dist >= spec.range) {
-          player.hook.returning = true;
-        }
-      } else {
-        const rx = player.x - player.hook.x;
-        const ry = player.y + 0.5 - player.hook.y;
-        const rz = player.z - player.hook.z;
-        const rd = Math.hypot(rx, ry, rz);
-        const reelDist = spec.reelSpeed * dt;
-        if (rd <= reelDist + 1.0) {
-          if (player.hook.latchedNodeUid) {
-            const node = s.lootNodes.find((n) => n.uid === player.hook.latchedNodeUid && !n.collected);
-            if (node) {
-              const added = addItemToBackpack(player.inventory, node.itemId, node.qty);
-              if (added > 0) {
-                node.qty -= added;
-                if (node.qty <= 0) node.collected = true;
-              } else if (!player.isBot) {
-                notices.push({
-                  playerId: player.playerId,
-                  level: 'warn',
-                  text: '背包容量或负重已满，打捞物未能装入！'
-                });
-              }
-            }
-          }
-          player.hook.active = false;
-          player.hook.returning = false;
-          player.hook.latchedNodeUid = null;
-        } else {
-          player.hook.x += (rx / rd) * reelDist;
-          player.hook.y += (ry / rd) * reelDist;
-          player.hook.z += (rz / rd) * reelDist;
-          if (player.hook.latchedNodeUid) {
-            const node = s.lootNodes.find((n) => n.uid === player.hook.latchedNodeUid && !n.collected);
-            if (node) {
-              node.x = player.hook.x;
-              node.y = player.hook.y;
-              node.z = player.hook.z;
-            }
-          }
-        }
-      }
-    }
+    // Salvage is now an instant circular grab (see firePlayerHook); only the short
+    // grab-flash timer and the regular cooldown tick down here.
+    player.grabFlashSec = Math.max(0, (player.grabFlashSec ?? 0) - dt);
 
     // Extraction beacon channeling: the player must actively hold "return" (extractHold).
     // Releasing the key, leaving the ring, diving/leaving the boat or taking damage cancels.

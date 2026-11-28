@@ -18,8 +18,8 @@ export const TUTORIAL_STEP_VIEWS: Record<TutorialStep, TutorialStepView> = {
   },
   AWAIT_FIRST_SALVAGE: {
     title: '② 打捞第一份物资',
-    objective: '朝目标方向点击海面，或按「抛钩」朝船头抛钩；也可以靠近物资按 E 拾取。',
-    hint: '钩爪射程 28 米，方向由你的瞄准决定。'
+    objective: '按「范围打捞」直接抓取船周围圆形范围内的物资（靠近也可按 E 拾取）。',
+    hint: '打捞范围随钩爪等级提升（Lv1 为 28 米圆形范围），深海物资需要按住 C 下潜靠近。'
   },
   AWAIT_RETURN: {
     title: '③ 回回归点撤离',

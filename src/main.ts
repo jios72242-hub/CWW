@@ -179,15 +179,14 @@ const hud = new ClientHud(
     onFireHookAction: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
-      const p = interpolator.getPredictedSelfPos();
-      // The button throws along the current facing; the server only snaps within 10°.
-      const range = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel].range;
+      // Circular salvage grab: the server ignores the aim vector; any click just grabs the
+      // circle of loot around the boat.
       transport.send({
         type: 'FIRE_HOOK',
         protocolVersion: PROTOCOL_VERSION,
-        aimX: p.x + Math.sin(p.facingAngle) * range,
-        aimY: p.y,
-        aimZ: p.z + Math.cos(p.facingAngle) * range
+        aimX: snap.selfPos.x,
+        aimY: snap.selfPos.y,
+        aimZ: snap.selfPos.z
       });
     },
     onFireWeaponAction: () => {
@@ -339,18 +338,15 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!renderer) return;
 
   if (latestSnap.mode === 'SEA_RAID') {
-    const p = interpolator.getPredictedSelfPos();
-    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, p.y);
-    if (hit) {
-      audio.playHookFire();
-      transport.send({
-        type: 'FIRE_HOOK',
-        protocolVersion: PROTOCOL_VERSION,
-        aimX: hit.x,
-        aimY: p.y,
-        aimZ: hit.z
-      });
-    }
+    // Circular salvage grab: a click anywhere just grabs the loot circle around the boat.
+    audio.playHookFire();
+    transport.send({
+      type: 'FIRE_HOOK',
+      protocolVersion: PROTOCOL_VERSION,
+      aimX: latestSnap.selfPos.x,
+      aimY: latestSnap.selfPos.y,
+      aimZ: latestSnap.selfPos.z
+    });
   } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {
     const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
     const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
@@ -558,7 +554,8 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
     diagnostics: {
       webglActive: Boolean(renderer),
       drawCalls: renderer?.getDiagnostics().drawCalls ?? 0,
-      lastRenderError
+      lastRenderError,
+      camera: renderer?.getDiagnostics().camera
     }
   };
 }
