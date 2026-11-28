@@ -125,7 +125,13 @@ export class WebSocketTransport implements GameTransport {
   private ws: WebSocket | null = null;
   private listeners = new Set<ServerMsgListener>();
   private pendingHello: HelloConnectParams | null = null;
+  private currentRoomCode: string | undefined = undefined;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private manuallyClosed = false;
+  private queuedActions: ClientMessage[] = [];
+  private notifiedReconnect = false;
 
   constructor(url: string) {
     this.url = url;
@@ -133,21 +139,44 @@ export class WebSocketTransport implements GameTransport {
 
   public connect(hello: HelloConnectParams): void {
     this.disconnect();
+    this.manuallyClosed = false;
     this.pendingHello = hello;
+    this.currentRoomCode = hello.roomCode;
+    this.reconnectAttempts = 0;
+    this.notifiedReconnect = false;
+    this.openSocket();
+  }
+
+  private openSocket(): void {
+    if (this.manuallyClosed || !this.pendingHello) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+
     const ws = new WebSocket(this.url);
     this.ws = ws;
 
     ws.addEventListener('open', () => {
+      if (ws !== this.ws || this.manuallyClosed) return;
       if (this.pendingHello) {
-        this.send({
-          type: 'HELLO',
-          protocolVersion: PROTOCOL_VERSION,
-          authToken: this.pendingHello.authToken,
-          playerName: this.pendingHello.playerName,
-          avatar: this.pendingHello.avatar,
-          roomCode: this.pendingHello.roomCode,
-          createRoom: this.pendingHello.createRoom
-        });
+        const roomCode = this.currentRoomCode ?? this.pendingHello.roomCode;
+        const createRoom = this.currentRoomCode ? false : this.pendingHello.createRoom;
+        ws.send(
+          JSON.stringify({
+            type: 'HELLO',
+            protocolVersion: PROTOCOL_VERSION,
+            authToken: this.pendingHello.authToken,
+            playerName: this.pendingHello.playerName,
+            avatar: this.pendingHello.avatar,
+            roomCode,
+            createRoom
+          } satisfies ClientMessage)
+        );
       }
       this.pingTimer = setInterval(() => {
         if (this.ws?.readyState === WebSocket.OPEN) {
@@ -161,30 +190,104 @@ export class WebSocketTransport implements GameTransport {
     });
 
     ws.addEventListener('message', (ev) => {
-      if (typeof ev.data !== 'string') return;
+      if (ws !== this.ws || typeof ev.data !== 'string') return;
       try {
         const msg = JSON.parse(ev.data) as ServerMessage;
+        if (msg.type === 'WELCOME') {
+          this.currentRoomCode = msg.roomCode;
+          this.reconnectAttempts = 0;
+          this.notifiedReconnect = false;
+          while (this.queuedActions.length > 0 && this.ws?.readyState === WebSocket.OPEN) {
+            const next = this.queuedActions.shift()!;
+            this.ws.send(JSON.stringify(next));
+          }
+        }
         for (const l of this.listeners) l(msg);
       } catch {
         // Ignore bad frame
       }
     });
 
-    ws.addEventListener('error', () => {
-      for (const l of this.listeners) {
-        l({
-          type: 'ERROR_NOTICE',
-          protocolVersion: PROTOCOL_VERSION,
-          code: 'WS_ERROR',
-          text: `无法连接权威服务器 (${this.url})，请确认已运行 npm run dev:server`
-        });
+    ws.addEventListener('close', () => {
+      if (ws !== this.ws) return;
+      if (this.pingTimer) {
+        clearInterval(this.pingTimer);
+        this.pingTimer = null;
+      }
+      this.ws = null;
+      if (!this.manuallyClosed && this.pendingHello) {
+        this.scheduleReconnect();
       }
     });
+
+    ws.addEventListener('error', () => {
+      if (ws !== this.ws || this.manuallyClosed) return;
+      if (!this.currentRoomCode && this.reconnectAttempts >= 3) {
+        for (const l of this.listeners) {
+          l({
+            type: 'ERROR_NOTICE',
+            protocolVersion: PROTOCOL_VERSION,
+            code: 'WS_ERROR',
+            text: `无法连接权威服务器 (${this.url})，请确认已运行 npm run dev:server`
+          });
+        }
+      } else if (!this.notifiedReconnect) {
+        this.notifiedReconnect = true;
+        for (const l of this.listeners) {
+          l({
+            type: 'EVENT_NOTICE',
+            protocolVersion: PROTOCOL_VERSION,
+            level: 'warn',
+            text: '连接中断，正在自动重连服务器...'
+          });
+        }
+      }
+    });
+  }
+
+  private scheduleReconnect(): void {
+    if (this.manuallyClosed || this.reconnectTimer || !this.pendingHello) return;
+    const delay = Math.min(3500, 600 * Math.pow(1.6, this.reconnectAttempts++));
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.manuallyClosed) {
+        this.openSocket();
+      }
+    }, delay);
   }
 
   public send(msg: ClientMessage): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
+      return;
+    }
+    if (!this.manuallyClosed && this.pendingHello) {
+      if (msg.type !== 'INPUT_FRAME' && msg.type !== 'PING' && msg.type !== 'HELLO') {
+        const serialized = JSON.stringify(msg);
+        const last = this.queuedActions[this.queuedActions.length - 1];
+        if (!last || JSON.stringify(last) !== serialized) {
+          this.queuedActions.push(msg);
+          if (this.queuedActions.length > 8) this.queuedActions.shift();
+        }
+        if (!this.notifiedReconnect) {
+          this.notifiedReconnect = true;
+          for (const l of this.listeners) {
+            l({
+              type: 'EVENT_NOTICE',
+              protocolVersion: PROTOCOL_VERSION,
+              level: 'info',
+              text: '正在重连联机服务器，连上后立即执行...'
+            });
+          }
+        }
+        if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+          if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+          }
+          this.openSocket();
+        }
+      }
     }
   }
 
@@ -194,13 +297,20 @@ export class WebSocketTransport implements GameTransport {
   }
 
   public disconnect(): void {
+    this.manuallyClosed = true;
+    this.queuedActions = [];
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.pingTimer) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
     if (this.ws) {
-      this.ws.close();
+      const old = this.ws;
       this.ws = null;
+      old.close();
     }
   }
 }

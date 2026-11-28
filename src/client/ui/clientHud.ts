@@ -294,7 +294,7 @@ export class ClientHud {
             ${HUD_SVGS.pickup}<span>收取</span>
           </button>
           <button type="button" id="btn-start-raid" class="btn btn-warm porthole-btn action-primary">
-            <img src="${TUB_BOAT_ICON_URL}" alt="出海" width="32" height="32" class="comic-sprite-icon" />
+            <img src="${TUB_BOAT_ICON_URL}" alt="出海" width="32" height="32" draggable="false" class="comic-sprite-icon" />
             <span>出海搜打撤</span>
           </button>
         </div>
@@ -310,11 +310,11 @@ export class ClientHud {
             ${HUD_SVGS.pickup}<span>拾取</span>
           </button>
           <button type="button" id="btn-fire-weapon" class="btn btn-danger porthole-btn">
-            <img id="weapon-btn-img" src="${WEAPON_ICON_URLS[1]}" alt="武器" width="30" height="30" class="comic-sprite-icon" />
+            <img id="weapon-btn-img" src="${WEAPON_ICON_URLS[1]}" alt="武器" width="30" height="30" draggable="false" class="comic-sprite-icon" />
             <span>开火</span>
           </button>
           <button type="button" id="btn-fire-hook" class="btn btn-primary porthole-btn action-primary">
-            <img src="${HOOK_SLING_ICON_URL}" alt="抛钩" width="32" height="32" class="comic-sprite-icon" />
+            <img src="${HOOK_SLING_ICON_URL}" alt="抛钩" width="32" height="32" draggable="false" class="comic-sprite-icon" />
             <span>抛钩打捞</span>
           </button>
         </div>
@@ -514,6 +514,8 @@ export class ClientHud {
     this.controlsEl.querySelector('#btn-start-raid')?.addEventListener('click', () => {
       this.audio.unlock();
       this.audio.playUiClick();
+      this.demolishMode = false;
+      syncDemolishUi();
       this.activeDrawer = 'none';
       this.drawerEl.style.display = 'none';
       this.cb.onSend({

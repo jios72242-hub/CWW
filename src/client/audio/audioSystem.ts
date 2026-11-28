@@ -12,23 +12,27 @@ export class AudioSystem {
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.sfxGain = this.ctx.createGain();
-      this.ambientGain = this.ctx.createGain();
-      this.sfxGain.connect(this.masterGain);
-      this.ambientGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-      this.syncGains();
-      this.startAmbientLoop();
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.sfxGain = this.ctx.createGain();
+        this.ambientGain = this.ctx.createGain();
+        this.sfxGain.connect(this.masterGain);
+        this.ambientGain.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+        this.syncGains();
+        this.startAmbientLoop();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+    } catch {
+      /* ignore audio errors */
     }
   }
 
@@ -124,17 +128,21 @@ export class AudioSystem {
     delay = 0
   ): void {
     if (!this.ctx || !this.sfxGain || this.muted) return;
-    const t0 = this.ctx.currentTime + delay;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(f1, t0);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(25, f2), t0 + dur);
-    g.gain.setValueAtTime(vol, t0);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    osc.connect(g).connect(this.sfxGain);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
+    try {
+      const t0 = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f1, t0);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(25, f2), t0 + dur);
+      g.gain.setValueAtTime(vol, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      osc.connect(g).connect(this.sfxGain);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    } catch {
+      /* ignore audio errors */
+    }
   }
 
   public dispose(): void {

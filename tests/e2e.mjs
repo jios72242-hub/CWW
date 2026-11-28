@@ -234,6 +234,10 @@ async function main() {
     await page1.click('#btn-join-room');
     await page1.waitForFunction(() => window.__GAME__?.shelter?.tiles?.length === 17);
 
+    // Verify multiplayer WebSocket #btn-start-raid enters SEA_RAID cleanly
+    await page1.click('#btn-start-raid');
+    await page1.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID', null, { timeout: 8000 });
+
     assert.deepEqual(failedResponses, [], `HTTP >=400 detected: ${failedResponses.join('; ')}`);
     assert.deepEqual(errors, [], `Browser errors detected: ${errors.join('; ')}`);
     console.log('E2E_ALL_PASSED', { roomCode, canvasCheck, sharedTiles: 17 });
