@@ -9,10 +9,10 @@ import {
   createPirateBoatModel,
   createPlayerRaftActor,
   createReturnBeaconModel,
-  createShelterBuildingModel,
   updatePlayerActorPose,
   type PlayerActorRig
 } from './entityModels.ts';
+import { createShelterBuildingModel } from './buildingModels.ts';
 import { InstancedPools } from './instancedPools.ts';
 import {
   createOceanShaderMaterial,

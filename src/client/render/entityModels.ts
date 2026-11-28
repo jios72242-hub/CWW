@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AvatarStyleId, BuildingKind, PirateTier } from '../../shared/types.ts';
+import type { AvatarStyleId, PirateTier } from '../../shared/types.ts';
 import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 
 export interface PlayerActorRig {
@@ -364,15 +364,6 @@ function buildWeaponMounts(kit: MaterialKit, orangeMat: THREE.Material): {
   return { mounts: [w1, w2, w3], backTanks };
 }
 
-function addPortsStrip(group: THREE.Group, kit: MaterialKit): void {
-  const red = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.14), kit.portRed);
-  red.position.set(-0.42, 0.4, 0.78);
-  const blue = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.14), kit.portBlue);
-  blue.position.set(0, 0.4, 0.78);
-  const yellow = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.14), kit.portYellow);
-  yellow.position.set(0.42, 0.4, 0.78);
-  group.add(red, blue, yellow);
-}
 
 /**
  * Creates the articulated cel-shaded comic player character (matching Artwork 4)
@@ -940,155 +931,5 @@ export function createLootBagModel(kit: MaterialKit): THREE.Group {
   pole.position.y = 0.78;
   g.add(crate, buoy, pole);
   addComicOutline(g, kit.outlineMat, 1.06);
-  return g;
-}
-
-/**
- * Builds 1x1 comic-cel shelter facilities faithfully matching Artworks 2, 5, and 7,
- * complete with named animated sub-parts (`spinner`, `piston`, `pulse`) and colored port plugs.
- */
-export function createShelterBuildingModel(
-  kit: MaterialKit,
-  kind: BuildingKind,
-  level: 1 | 2 | 3
-): THREE.Group {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.24, 1.56), kit.darkSteel);
-  base.position.y = 0.34;
-  g.add(base);
-  addPortsStrip(g, kit);
-
-  if (kind === 'water_purifier') {
-    // Artwork 2 Top-Center: Orange/Blue housing, glowing cyan filter drum, top pipe & red valve
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.82, 0.8), kit.copper);
-    box.position.set(-0.26, 0.86, 0);
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.72, 12), kit.glassCyan);
-    drum.rotation.z = Math.PI / 2;
-    drum.position.set(0.24, 0.96, 0);
-    drum.name = 'spinner';
-    const topPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.95, 8), kit.barrelBlue);
-    topPipe.rotation.z = Math.PI / 2;
-    topPipe.position.set(0, 1.46, 0);
-    const valve = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.04, 6, 10), kit.hullRed);
-    valve.position.set(0.05, 1.62, 0);
-    g.add(box, drum, topPipe, valve);
-  } else if (kind === 'fishing_net') {
-    // Artwork 1 & 5: Wooden posts + teal fishnet + orange buoys + hanging fish
-    for (const sx of [-0.56, 0.56]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.25, 6), kit.woodTrim);
-      post.position.set(sx, 0.95, 0);
-      g.add(post);
-    }
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.22, 6), kit.woodDeck);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 1.52, 0);
-    const net = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.82, 0.1), kit.glassCyan);
-    net.position.set(0, 0.98, 0);
-    const floatBall = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), kit.copper);
-    floatBall.position.set(0, 1.55, 0.12);
-    g.add(bar, net, floatBall);
-  } else if (kind === 'crop_planter') {
-    // Artwork 5 Bottom-Center-Left: Wooden box, soil bed, green sprouts
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.42, 1.42), kit.woodDeck);
-    box.position.y = 0.62;
-    const soil = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.14, 1.22), kit.woodTrim);
-    soil.position.y = 0.82;
-    const sproutMat = new THREE.MeshToonMaterial({ color: 0x22c55e, gradientMap: kit.toonGradient });
-    for (const [sx, sz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
-      const sprout = new THREE.Mesh(new THREE.ConeGeometry(0.14 + level * 0.04, 0.36 + level * 0.12, 6), sproutMat);
-      sprout.position.set(sx, 1.04, sz);
-      g.add(sprout);
-    }
-    g.add(box, soil);
-  } else if (kind === 'salt_rack') {
-    // Artwork 5 Bottom-Center-Right: Shallow rusty tray, white salt crystals, pipes
-    const tray = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.24, 1.44), kit.rustIron);
-    tray.position.y = 0.58;
-    const salt = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), kit.ceramicWhite);
-    salt.scale.set(1.2, 0.45, 1.1);
-    salt.position.y = 0.78;
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.55, 6), kit.steel);
-    pipe.position.set(0.56, 0.88, -0.45);
-    g.add(tray, salt, pipe);
-  } else if (kind === 'storage_chest') {
-    // Artwork 3 Waterproof Hazard Crate
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.86, 1.0), kit.hazard);
-    body.position.y = 0.86;
-    const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 1.06), kit.steel);
-    clasp.position.y = 0.92;
-    g.add(body, clasp);
-  } else if (kind === 'gear_bench') {
-    // Artwork 2 Bottom-Center: Spiked Pufferfish Tank + O2 Cylinder + Gauges
-    const pufferBody = new THREE.Mesh(new THREE.SphereGeometry(0.44, 12, 10), kit.barrelYellow);
-    pufferBody.position.set(-0.18, 1.02, 0);
-    pufferBody.name = 'pulse';
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.88, 10), kit.brassGold);
-    tank.position.set(0.42, 0.96, -0.1);
-    const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10), kit.ceramicWhite);
-    gauge.rotation.x = Math.PI / 2;
-    gauge.position.set(0.42, 1.5, 0.1);
-    g.add(pufferBody, tank, gauge);
-  } else if (kind === 'respawn_beacon') {
-    // Artwork 2 Top-Right: Glass Tank with 3 glowing cyan Eel Power Cells
-    const glassBox = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.92, 0.9), kit.glassCyan);
-    glassBox.position.y = 0.98;
-    for (const cx of [-0.28, 0, 0.28]) {
-      const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.68, 8), kit.glowCyan);
-      cell.position.set(cx, 0.98, 0);
-      cell.name = cx === 0 ? 'pulse' : '';
-      g.add(cell);
-    }
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.55, 8), kit.copper);
-    cap.position.y = 1.65;
-    g.add(glassBox, cap);
-  } else if (kind === 'defense_turret') {
-    // Artwork 7: Evolves visibly per Level! Lv1 Catapult -> Lv2 Rainbow Air-Blast -> Lv3 Eel Tesla Tower
-    if (level === 1) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.6, 1.15), kit.woodDeck);
-      frame.position.y = 0.72;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.18), kit.woodTrim);
-      arm.rotation.x = -0.48;
-      arm.position.set(0, 1.2, 0.1);
-      const spoon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), kit.steel);
-      spoon.position.set(0, 1.65, -0.18);
-      g.add(frame, arm, spoon);
-    } else if (level === 2) {
-      const motorBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.85), kit.rustIron);
-      motorBox.position.y = 0.98;
-      const fanGroup = new THREE.Group();
-      fanGroup.position.set(0, 1.25, 0.52);
-      fanGroup.name = 'spinner';
-      const bladeColors = [0xef4444, 0xfbbf24, 0x22c55e, 0x38bdf8, 0xa855f7, 0xf97316];
-      for (let i = 0; i < 6; i++) {
-        const blade = new THREE.Mesh(
-          new THREE.BoxGeometry(0.18, 0.56, 0.06),
-          new THREE.MeshToonMaterial({ color: bladeColors[i], gradientMap: kit.toonGradient })
-        );
-        blade.rotation.z = (i / 6) * Math.PI * 2;
-        blade.position.set(
-          -Math.sin(blade.rotation.z) * 0.26,
-          Math.cos(blade.rotation.z) * 0.26,
-          0
-        );
-        fanGroup.add(blade);
-      }
-      g.add(motorBox, fanGroup);
-    } else {
-      const glassTank = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.78, 0.95), kit.glassCyan);
-      glassTank.position.y = 0.92;
-      const coil1 = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.07, 6, 14), kit.copper);
-      coil1.rotation.x = Math.PI / 2;
-      coil1.position.y = 1.48;
-      const coil2 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.07, 6, 14), kit.copper);
-      coil2.rotation.x = Math.PI / 2;
-      coil2.position.y = 1.72;
-      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), kit.glowYellow);
-      spark.position.y = 2.08;
-      spark.name = 'pulse';
-      g.add(glassTank, coil1, coil2, spark);
-    }
-  }
-
-  addComicOutline(g, kit.outlineMat, 1.055);
   return g;
 }
