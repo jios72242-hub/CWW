@@ -18,7 +18,8 @@ const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
 const urlParams = new URLSearchParams(window.location.search);
 const initialSlot = urlParams.get('slot') || '1';
-const defaultHost = window.location.hostname || '127.0.0.1';
+const rawHost = window.location.hostname || '127.0.0.1';
+const defaultHost = rawHost.endsWith('.github.io') ? '127.0.0.1' : rawHost;
 const initialWsUrl = urlParams.get('ws') || `ws://${defaultHost}:8787`;
 
 const audio = new AudioSystem();

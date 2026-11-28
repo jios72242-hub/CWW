@@ -1,5 +1,7 @@
 # 海上翻身（Sea Comeback）
 
+> **在线直接游玩（GitHub Pages）**：https://jios72242-hub.github.io/CWW/
+
 原创海上「搜打撤」联机生存建造 3D 网页游戏（竖屏触控优先 · TypeScript + Three.js + 自研 WebSocket 权威联机服务端）。
 
 ## 核心玩法
