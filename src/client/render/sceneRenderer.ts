@@ -245,14 +245,14 @@ export class SceneRenderer {
 
   /** Shows/updates the point-targeted salvage circle (radius in world meters). */
   public setSalvageTarget(
-    target: { x: number; z: number; radius: number; valid: boolean } | null
+    target: { x: number; y?: number; z: number; radius: number; valid: boolean } | null
   ): void {
     if (!target) {
       this.salvageReticle.visible = false;
       return;
     }
     this.salvageReticle.visible = true;
-    this.salvageReticle.position.set(target.x, 0.16, target.z);
+    this.salvageReticle.position.set(target.x, (target.y ?? 0) + 0.16, target.z);
     this.salvageReticle.scale.setScalar(Math.max(0.6, target.radius));
     const color = target.valid ? 0xfde047 : 0xef4444;
     this.salvageRingMat.color.setHex(color);
@@ -477,6 +477,7 @@ export class SceneRenderer {
   ): void {
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
+    this.salvageReticle.visible = false;
     this.pools.syncShelterTiles(snap.shelter.tiles, showBuildHints, snap.shelter.buildings);
 
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
@@ -828,6 +829,7 @@ export class SceneRenderer {
       if (!seenPlayers.has(pid)) {
         actor.root.visible = false;
         actor.boatGroup.visible = false;
+        actor.boatMarkerRing.visible = false;
         actor.hookLine.visible = false;
         actor.clawMesh.visible = false;
       }

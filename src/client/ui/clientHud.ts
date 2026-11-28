@@ -5,7 +5,7 @@ import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
 import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
-import { calcStacksValue, calcStacksWeightKg, countItemInStacks } from '../../shared/sim/inventory.ts';
+import { calcStacksValue, calcStacksWeightKg, countItemInStacks, hasRequiredItems } from '../../shared/sim/inventory.ts';
 import { isAdjacentToRaft, isEdgeWaterTile } from '../../shared/sim/shelterSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -41,6 +41,7 @@ export interface HudCallbacks {
   ) => void;
   onSend: (msg: ClientMessage) => void;
   onToggleHookAction: () => void;
+  onCancelHookAction: () => void;
   onFireWeaponAction: () => void;
   onSelectBuildKind: (kind: BuildingKind | null) => void;
   onDisconnect: () => void;
@@ -82,6 +83,7 @@ export class ClientHud {
   private lowHungerWarnStage = 0;
   private lastExtractProgress = 0;
   private machineHoldTimer: ReturnType<typeof setTimeout> | null = null;
+  private machineHoldCleanup: (() => void) | null = null;
 
   private activeDrawer: DrawerKind = 'none';
   private inLobby = true;
@@ -90,6 +92,8 @@ export class ClientHud {
   private wsUrlDefault = 'ws://127.0.0.1:8787';
   private lastDrawerSig = '';
   private lastResSig = '';
+  private lastPrepSig = '';
+  private lastNoticeSig = '';
   private lastWeaponLv = 0;
   private latestSnap: AuthoritativeWorldSnapshot | null = null;
   private pendingResult: RaidResultSummary | null = null;
@@ -127,6 +131,8 @@ export class ClientHud {
   private statusChipEl!: HTMLElement;
   private timerBadgeEl!: HTMLElement;
   private compassEl!: HTMLElement;
+  private compassTextEl!: HTMLElement;
+  private hookAimBarEl!: HTMLElement;
   private extractWrapEl!: HTMLElement;
   private extractFillEl!: HTMLElement;
   private joyKnob!: HTMLElement;
@@ -294,6 +300,10 @@ export class ClientHud {
     this.controlsEl = document.createElement('div');
     this.controlsEl.className = 'controls-bottom';
     this.controlsEl.innerHTML = `
+      <div id="hook-aim-bar" class="hook-aim-bar interactive" style="display:none">
+        <span>🎯 打捞瞄准中：点击海面投放 / 点「智能打捞」</span>
+        <button type="button" id="btn-cancel-hook" class="btn btn-sm btn-danger">✕ 取消打捞</button>
+      </div>
       <div class="drawer-tabs interactive">
         <button type="button" id="btn-tab-bag" class="btn btn-sm comic-tab">${HUD_SVGS.backpack} 背包/仓库</button>
         <button type="button" id="btn-tab-build" class="btn btn-sm comic-tab">${HUD_SVGS.hammer} 扩建/建造</button>
@@ -402,7 +412,7 @@ export class ClientHud {
         <div class="help-grid">
           <div><b>WASD / 方向键</b>移动或航行</div>
           <div><b>Shift</b>按住疾跑</div>
-          <div><b>打捞钩</b>：点一次选中，再点海面精确投放；点第二次按钮自动瞄准最近物资</div>
+          <div><b>打捞钩</b>：点一次选中，再点海面精确投放；点第二次按钮自动瞄准最近物资；点「取消打捞」/ 右键 / Esc 可取消</div>
           <div><b>E</b>拾取附近物资</div>
           <div><b>C</b>按住下潜</div>
           <div><b>Space</b>按住上浮</div>
@@ -440,6 +450,8 @@ export class ClientHud {
     this.statusChipEl = this.topHudEl.querySelector('#hud-room-chip')!;
     this.timerBadgeEl = this.topHudEl.querySelector('#hud-timer-badge')!;
     this.compassEl = this.topHudEl.querySelector('#compass-panel')!;
+    this.compassTextEl = this.compassEl.querySelector('#hud-compass-text')!;
+    this.hookAimBarEl = this.controlsEl.querySelector('#hook-aim-bar')!;
     this.extractWrapEl = this.topHudEl.querySelector('#extract-wrap')!;
     this.extractFillEl = this.topHudEl.querySelector('#extract-fill')!;
     this.extractHintEl = this.topHudEl.querySelector('#extract-hint')!;
@@ -520,19 +532,12 @@ export class ClientHud {
       this.returnToLobby();
     });
 
-    const syncDemolishUi = () => {
-      const btn = this.controlsEl.querySelector('#btn-demolish-mode');
-      btn?.classList.toggle('btn-warm', this.demolishMode);
-      btn?.classList.toggle('btn-danger', !this.demolishMode);
-      this.demolishBannerEl.style.display =
-        this.demolishMode && this.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
-    };
-
     const toggleDrawer = (d: DrawerKind) => {
       this.audio.unlock();
       this.audio.playUiClick();
+      if (this.hookArmed) this.cb.onCancelHookAction();
       this.demolishMode = false;
-      syncDemolishUi();
+      this.syncDemolishUi();
       this.activeDrawer = this.activeDrawer === d ? 'none' : d;
       this.lastDrawerSig = '';
       if (this.activeDrawer !== 'build') {
@@ -555,38 +560,65 @@ export class ClientHud {
         this.selectedBuildKind = null;
         this.cb.onSelectBuildKind(null);
       }
-      syncDemolishUi();
+      this.syncDemolishUi();
     });
 
     const drinkFirstAvailable = () => {
       const snap = this.latestSnap;
       if (!snap) return;
-      const inStorage = snap.mode === 'SHELTER';
-      const src = inStorage ? snap.shelter.storage : snap.selfInventory.backpack;
-      const item: ItemId = countItemInStacks(src, 'water_pouch') > 0 ? 'water_pouch' : 'sea_greens';
+      const inShelter = snap.mode === 'SHELTER';
+      const order: ItemId[] = ['water_pouch', 'sea_greens'];
+      let picked: { item: ItemId; fromStorage: boolean } | null = null;
+      for (const id of order) {
+        if (inShelter && countItemInStacks(snap.shelter.storage, id) > 0) {
+          picked = { item: id, fromStorage: true };
+          break;
+        }
+        if (countItemInStacks(snap.selfInventory.backpack, id) > 0 || countItemInStacks(snap.selfInventory.securePod, id) > 0) {
+          picked = { item: id, fromStorage: false };
+          break;
+        }
+      }
+      const item = picked?.item ?? 'water_pouch';
+      const fromStorage = picked ? picked.fromStorage : inShelter;
       this.cb.onSend({
         type: 'USE_CONSUMABLE',
         protocolVersion: PROTOCOL_VERSION,
         itemId: item,
-        fromStorage: inStorage && countItemInStacks(snap.selfInventory.backpack, item) === 0
+        fromStorage
       });
-      this.audio.playEatDrink();
+      if (picked && snap.selfVitals.thirst < snap.selfVitals.maxThirst - 0.5) {
+        this.audio.playEatDrink();
+      }
     };
 
     const eatFirstAvailable = () => {
       const snap = this.latestSnap;
       if (!snap) return;
-      const inStorage = snap.mode === 'SHELTER';
-      const src = inStorage ? snap.shelter.storage : snap.selfInventory.backpack;
+      const inShelter = snap.mode === 'SHELTER';
       const order: ItemId[] = ['salted_fish', 'dried_fish', 'sea_greens', 'raw_fish'];
-      const found = order.find((id) => countItemInStacks(src, id) > 0) ?? 'dried_fish';
+      let picked: { item: ItemId; fromStorage: boolean } | null = null;
+      for (const id of order) {
+        if (inShelter && countItemInStacks(snap.shelter.storage, id) > 0) {
+          picked = { item: id, fromStorage: true };
+          break;
+        }
+        if (countItemInStacks(snap.selfInventory.backpack, id) > 0 || countItemInStacks(snap.selfInventory.securePod, id) > 0) {
+          picked = { item: id, fromStorage: false };
+          break;
+        }
+      }
+      const item = picked?.item ?? 'dried_fish';
+      const fromStorage = picked ? picked.fromStorage : inShelter;
       this.cb.onSend({
         type: 'USE_CONSUMABLE',
         protocolVersion: PROTOCOL_VERSION,
-        itemId: found,
-        fromStorage: inStorage && countItemInStacks(snap.selfInventory.backpack, found) === 0
+        itemId: item,
+        fromStorage
       });
-      this.audio.playEatDrink();
+      if (picked && snap.selfVitals.hunger < snap.selfVitals.maxHunger - 0.5) {
+        this.audio.playEatDrink();
+      }
     };
 
     this.controlsEl.querySelector('#btn-quick-drink')?.addEventListener('click', drinkFirstAvailable);
@@ -607,7 +639,7 @@ export class ClientHud {
       this.audio.unlock();
       this.audio.playUiClick();
       this.demolishMode = false;
-      this.demolishBannerEl.style.display = 'none';
+      this.syncDemolishUi();
       this.activeDrawer = 'none';
       this.drawerEl.style.display = 'none';
       // Starting a raid must not remember a selected building kind, otherwise the player
@@ -622,6 +654,13 @@ export class ClientHud {
       });
     });
 
+    this.controlsEl.querySelector('#btn-cancel-hook')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.cb.onCancelHookAction();
+    });
+
     this.controlsEl.querySelector('#btn-fire-hook')?.addEventListener('click', () => {
       this.audio.unlock();
       this.cb.onToggleHookAction();
@@ -629,7 +668,6 @@ export class ClientHud {
 
     this.controlsEl.querySelector('#btn-fire-weapon')?.addEventListener('click', () => {
       this.audio.unlock();
-      this.audio.playHarpoonFire();
       this.cb.onFireWeaponAction();
     });
 
@@ -883,20 +921,26 @@ export class ClientHud {
       e.preventDefault();
       const uid = btn.dataset.uid;
       if (!uid) return;
+      this.machineHoldCleanup?.();
       btn.classList.add('btn-warm');
-      const cancel = () => {
+      const cleanup = () => {
         if (this.machineHoldTimer) {
           clearTimeout(this.machineHoldTimer);
           this.machineHoldTimer = null;
         }
+        window.removeEventListener('pointerup', cleanup);
+        window.removeEventListener('pointercancel', cleanup);
+        btn.removeEventListener('pointerleave', cleanup);
         btn.classList.remove('btn-warm');
+        if (this.machineHoldCleanup === cleanup) this.machineHoldCleanup = null;
       };
-      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
-        btn.addEventListener(ev, cancel, { once: true });
-      }
+      this.machineHoldCleanup = cleanup;
+      window.addEventListener('pointerup', cleanup);
+      window.addEventListener('pointercancel', cleanup);
+      btn.addEventListener('pointerleave', cleanup);
       this.machineHoldTimer = setTimeout(() => {
         this.machineHoldTimer = null;
-        btn.classList.remove('btn-warm');
+        cleanup();
         this.audio.playBuild();
         this.cb.onSend({
           type: 'BUILD_ACTION',
@@ -927,6 +971,16 @@ export class ClientHud {
         // the shelter, and re-sending it used to reset a successful extraction's HP to 80.
       }
     });
+  }
+
+  private syncDemolishUi(): void {
+    const btn = this.controlsEl?.querySelector('#btn-demolish-mode');
+    btn?.classList.toggle('btn-warm', this.demolishMode);
+    btn?.classList.toggle('btn-danger', !this.demolishMode);
+    if (this.demolishBannerEl) {
+      this.demolishBannerEl.style.display =
+        this.demolishMode && this.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
+    }
   }
 
   public isBuildDrawerOpen(): boolean {
@@ -962,7 +1016,7 @@ export class ClientHud {
     this.selectedBuildKind = null;
     this.cb.onSelectBuildKind(null);
     this.demolishMode = false;
-    this.demolishBannerEl.style.display = 'none';
+    this.syncDemolishUi();
     this.closeHelp();
     this.cb.onDisconnect();
     this.lobbyEl.style.display = 'flex';
@@ -1029,11 +1083,16 @@ export class ClientHud {
   public setHookArmed(armed: boolean): void {
     this.hookArmed = armed;
     document.body.classList.toggle('hook-aiming', armed);
+    if (this.hookAimBarEl) {
+      this.hookAimBarEl.style.display = armed ? 'flex' : 'none';
+    }
     const btn = this.controlsEl?.querySelector('#btn-fire-hook') as HTMLButtonElement | null;
     if (btn) {
       btn.classList.toggle('hook-armed', armed);
       btn.setAttribute('aria-pressed', armed ? 'true' : 'false');
-      btn.title = armed ? '点击自动瞄准最近物资；也可以直接点击海面精确投放' : '选择打捞钩';
+      btn.title = armed
+        ? '点击自动瞄准最近物资；也可以直接点击海面精确投放，或点「取消打捞」/ 右键 / Esc 退出'
+        : '选择打捞钩';
     }
     const label = this.controlsEl?.querySelector('#fire-hook-label') as HTMLElement | null;
     if (label) label.textContent = armed ? '智能打捞' : '打捞钩';
@@ -1220,21 +1279,25 @@ export class ClientHud {
         const dz = ownBeacon.z - snap.selfPos.z;
         const dist = Math.round(Math.hypot(dx, dz));
         const hookRange = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel].range;
-        const salvageableCount = snap.raid.lootNodes.filter(
-          (n) =>
-            !n.collected &&
-            Math.hypot(n.x - snap.selfPos.x, n.z - snap.selfPos.z) <= hookRange &&
-            Math.abs(n.y - snap.selfPos.y) <= SALVAGE_CONFIG.verticalToleranceMeters
-        ).length;
-        const nearestLoot = snap.raid.lootNodes
-          .filter((n) => !n.collected && Math.abs(n.y - snap.selfPos.y) <= SALVAGE_CONFIG.verticalToleranceMeters)
-          .sort((a, b) => Math.hypot(a.x - snap.selfPos.x, a.z - snap.selfPos.z) - Math.hypot(b.x - snap.selfPos.x, b.z - snap.selfPos.z))[0];
+        let salvageableCount = 0;
+        let nearestLoot: { x: number; z: number } | null = null;
+        let nearestLootDist = Number.POSITIVE_INFINITY;
+        for (const n of snap.raid.lootNodes) {
+          if (n.collected) continue;
+          if (Math.abs(n.y - snap.selfPos.y) > SALVAGE_CONFIG.verticalToleranceMeters) continue;
+          const nd = Math.hypot(n.x - snap.selfPos.x, n.z - snap.selfPos.z);
+          if (nd <= hookRange) salvageableCount++;
+          if (nd < nearestLootDist) {
+            nearestLootDist = nd;
+            nearestLoot = n;
+          }
+        }
         const lootHint = nearestLoot
-          ? ` · 🎁 ${compassArrow(nearestLoot.x - snap.selfPos.x, nearestLoot.z - snap.selfPos.z)} ${Math.round(Math.hypot(nearestLoot.x - snap.selfPos.x, nearestLoot.z - snap.selfPos.z))}m`
+          ? ` · 🎁 ${compassArrow(nearestLoot.x - snap.selfPos.x, nearestLoot.z - snap.selfPos.z)} ${Math.round(nearestLootDist)}m`
           : '';
-        (this.compassEl.querySelector('#hud-compass-text') as HTMLElement).textContent =
+        this.compassTextEl.textContent =
           `${boatHint}🏠 ${compassArrow(dx, dz)} ${dist}m${lootHint} · ${bandName}/${depthTxt} · 可打捞 ${salvageableCount}${
-            this.hookArmed ? ' · 再点按钮智能打捞' : ''
+            this.hookArmed ? ' · 打捞中(点海面/智能打捞/取消)' : ''
           }`;
       }
 
@@ -1248,6 +1311,10 @@ export class ClientHud {
         distToBeacon <= (ownBeacon?.interactRadius ?? 10) &&
         meSim!.aboardBoat !== false &&
         meSim!.inWater !== true;
+      if (!inExtractRange && this.touchExtract) {
+        this.touchExtract = false;
+        this.returnHoldBtn.classList.remove('btn-warm');
+      }
       const progress = meSim?.extractionProgressSec ?? 0;
       const holding = this.extractHoldInput || this.touchExtract;
       this.returnHoldBtn.style.display = inExtractRange ? 'inline-flex' : 'none';
@@ -1292,20 +1359,24 @@ export class ClientHud {
       if (v.thirst < 40) warnings.push('口渴较低，建议先喝水（下方「喝水」按钮）');
       if (v.hunger < 40) warnings.push('饱食较低，建议先进食（下方「进食」按钮）');
       if (waterCount === 0) warnings.push('仓库没有淡水，出海前建议先收取净水器产出');
+      const prepSig = `${Math.round(v.thirst)}:${Math.round(v.hunger)}:${waterCount}:${fishCount}:${snap.shelter.tutorial?.completed ? 1 : 0}`;
       this.prepEl.style.display = 'block';
-      this.prepEl.innerHTML = `
-        <b>🧭 出航准备</b>
-        <span class="prep-stat">口渴 <b>${Math.round(v.thirst)}</b></span>
-        <span class="prep-stat">饱食 <b>${Math.round(v.hunger)}</b></span>
-        <span class="prep-stat">水袋 <b>${waterCount}</b></span>
-        <span class="prep-stat">鱼干 <b>${fishCount}</b></span>
-        ${warnings.length ? `<div class="dim warn">⚠ ${warnings.join('；')}</div>` : ''}
-        ${
-          snap.shelter.tutorial?.completed
-            ? ''
-            : '<div class="dim">首局教学保护：前 180 秒饥渴消耗 ×0.65，教学出航阵亡不扣装备耐久。</div>'
-        }
-      `;
+      if (prepSig !== this.lastPrepSig) {
+        this.lastPrepSig = prepSig;
+        this.prepEl.innerHTML = `
+          <b>🧭 出航准备</b>
+          <span class="prep-stat">口渴 <b>${Math.round(v.thirst)}</b></span>
+          <span class="prep-stat">饱食 <b>${Math.round(v.hunger)}</b></span>
+          <span class="prep-stat">水袋 <b>${waterCount}</b></span>
+          <span class="prep-stat">鱼干 <b>${fishCount}</b></span>
+          ${warnings.length ? `<div class="dim warn">⚠ ${warnings.join('；')}</div>` : ''}
+          ${
+            snap.shelter.tutorial?.completed
+              ? ''
+              : '<div class="dim">首局教学保护：前 180 秒饥渴消耗 ×0.65，教学出航阵亡不扣装备耐久。</div>'
+          }
+        `;
+      }
     }
 
     const weather = inRaid && snap.raid ? snap.raid.weatherPhase : snap.shelter.weatherPhase;
@@ -1329,7 +1400,7 @@ export class ClientHud {
       this.selectedBuildKind = null;
       this.cb.onSelectBuildKind(null);
       this.demolishMode = false;
-      this.demolishBannerEl.style.display = 'none';
+      this.syncDemolishUi();
       this.shelterControlGroup.style.display = inRaid ? 'none' : 'grid';
       this.raidControlGroup.style.display = inRaid ? 'grid' : 'none';
       const tabBuild = this.controlsEl.querySelector('#btn-tab-build') as HTMLElement | null;
@@ -1375,9 +1446,13 @@ export class ClientHud {
 
     const now = performance.now();
     this.toasts = this.toasts.filter((t) => t.expiresAt > now);
-    this.noticeEl.innerHTML = this.toasts
-      .map((t) => `<div class="toast toast-${t.level}">${t.text}</div>`)
-      .join('');
+    const noticeSig = this.toasts.map((t) => `${t.level}:${t.text}`).join('|');
+    if (noticeSig !== this.lastNoticeSig) {
+      this.lastNoticeSig = noticeSig;
+      this.noticeEl.innerHTML = this.toasts
+        .map((t) => `<div class="toast toast-${t.level}">${t.text}</div>`)
+        .join('');
+    }
 
     if (this.activeDrawer !== 'none') {
       this.renderDrawer(snap);
@@ -1484,7 +1559,16 @@ export class ClientHud {
         }
       }
       const damagedTile = snap.shelter.tiles.find((t) => t.hp < t.maxHp);
-      const upgradeableTile = snap.shelter.tiles.find((t) => t.tier < 3);
+      const canUpgradeLv2 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCost);
+      const canUpgradeLv3 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCostLv3);
+      const upgradeableTile =
+        (canUpgradeLv2 ? snap.shelter.tiles.find((t) => t.tier === 1) : undefined) ??
+        (canUpgradeLv3 ? snap.shelter.tiles.find((t) => t.tier === 2) : undefined) ??
+        snap.shelter.tiles.find((t) => t.tier === 1) ??
+        snap.shelter.tiles.find((t) => t.tier === 2);
+      const tileUpgradeAffordable = Boolean(
+        upgradeableTile && (upgradeableTile.tier === 1 ? canUpgradeLv2 : canUpgradeLv3)
+      );
 
       const buildingCards = BUILDING_ORDER.map((kind) => {
         const def = BUILDINGS[kind];
@@ -1582,7 +1666,7 @@ export class ClientHud {
           }
           ${damagedTile ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-tile" data-gx="${damagedTile.gx}" data-gz="${damagedTile.gz}">修补甲板</button>` : ''}
         </div>
-        ${anyUpgradeAffordable || upgradeableTile ? `<div class="upgrade-banner"><b>升级可用 / STAGE UP!</b><span>材料已就绪：点击下方 ⬆ 升级，设施与平台会切换成下一等级的重装形态</span></div>` : ''}
+        ${anyUpgradeAffordable || tileUpgradeAffordable ? `<div class="upgrade-banner"><b>升级可用 / STAGE UP!</b><span>材料已就绪：点击下方 ⬆ 升级，设施与平台会切换成下一等级的重装形态</span></div>` : ''}
         <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 拆除 100% 返还材料）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
         <div class="drawer-sec"><b>建造新设施</b>${buildingCards}</div>
       `;
@@ -1604,6 +1688,24 @@ export class ClientHud {
           ? renderItemIconHtml('oxygen_canister', 34)
           : renderItemIconHtml('treasure_cask', 34);
       const hookLocked = r.kind === 'hook' && r.targetLevel === 2 && !snap.unlockedHookLv2;
+      const currentLv =
+        r.kind === 'hook'
+          ? g.hookLevel
+          : r.kind === 'oxygen'
+            ? g.oxygenLevel
+            : r.kind === 'weapon'
+              ? g.weaponLevel
+              : Math.max(1, g.securePodSlots);
+      const alreadyOwned = currentLv >= r.targetLevel;
+      const needsPrevTier = r.kind !== 'securePod' && r.targetLevel === 3 && currentLv < 2;
+      const disabled = hookLocked || alreadyOwned || needsPrevTier;
+      const btnText = alreadyOwned
+        ? '✓ 已升级'
+        : hookLocked
+          ? '未解锁'
+          : needsPrevTier
+            ? '需先 Lv2'
+            : '⬆ 升级';
       const gearLevel = r.targetLevel - 1;
       const gearStars = `${'★'.repeat(gearLevel)}${'☆'.repeat(3 - gearLevel)}`;
       return `<div class="drawer-row">
@@ -1612,7 +1714,7 @@ export class ClientHud {
             ? '<div class="dim warn">🔒 需要先让净水器产出并收取一份淡水</div>'
             : ''
         }</div></div>
-        <button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}" ${hookLocked ? 'disabled' : ''}>${hookLocked ? '未解锁' : '⬆ 升级'}</button>
+        <button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}" ${disabled ? 'disabled' : ''}>${btnText}</button>
       </div>`;
     }).join('');
 

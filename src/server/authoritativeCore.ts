@@ -368,6 +368,7 @@ export class AuthoritativeServerCore {
     if (playerId) {
       const old = this.sessionsByPlayerId.get(playerId);
       if (old && old.roomCode !== room.roomCode) {
+        this.abandonRaidOnExit(old, '切换房间退出了海域');
         const oldRoom = this.rooms.get(old.roomCode);
         oldRoom?.memberIds.delete(playerId);
       }
@@ -387,7 +388,9 @@ export class AuthoritativeServerCore {
 
     const prevSession = this.sessionsByPlayerId.get(playerId);
     const activeRaid =
-      prevSession?.activeRaidId && this.raids.has(prevSession.activeRaidId)
+      prevSession?.roomCode === room.roomCode &&
+      prevSession?.activeRaidId &&
+      this.raids.has(prevSession.activeRaidId)
         ? prevSession.activeRaidId
         : null;
 
@@ -528,8 +531,14 @@ export class AuthoritativeServerCore {
       }
       case 'MOVE_ITEM': {
         const cap = calcShelterStorageCapacity(room.save.shelter);
+        const raidPlayer =
+          session.mode === 'SEA_RAID' && session.activeRaidId
+            ? this.raids
+                .get(session.activeRaidId)
+                ?.runtime.snapshot.players.find((x) => x.playerId === session.playerId)
+            : undefined;
         const res = moveItemBetweenContainers({
-          inv: session.profile.inventory,
+          inv: raidPlayer ? raidPlayer.inventory : session.profile.inventory,
           gear: session.profile.gear,
           storage: room.save.shelter.storage,
           maxStorageSlots: cap,
@@ -541,13 +550,9 @@ export class AuthoritativeServerCore {
         });
         if (!res.ok && res.reason) {
           this.sendNotice(session.playerId, 'warn', res.reason);
-        } else if (session.mode === 'SEA_RAID' && session.activeRaidId) {
-          const rp = this.raids
-            .get(session.activeRaidId)
-            ?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
-          if (rp) {
-            rp.inventory = session.profile.inventory;
-          }
+        } else if (raidPlayer) {
+          session.profile.inventory = raidPlayer.inventory;
+          session.lastBackpackQty = raidPlayer.inventory.backpack.reduce((n, st) => n + st.qty, 0);
         }
         this.sendSnapshotToPlayer(session);
         return;
@@ -867,7 +872,7 @@ export class AuthoritativeServerCore {
       lastDeathReason: null
     };
     spawnPlayerInRaid(container.runtime, simPlayer);
-    initiator.lastBackpackQty = 0;
+    initiator.lastBackpackQty = initiator.profile.inventory.backpack.reduce((n, st) => n + st.qty, 0);
 
     for (const text of this.advanceTutorial(room, { type: 'RAID_STARTED' })) {
       this.sendRoomNotice(room, 'info', text);

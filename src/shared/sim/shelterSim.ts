@@ -510,7 +510,7 @@ export function stepShelterTick(shelter: ShelterState, dt: number): void {
         !tileSet.has(tileKey(tile.gx, tile.gz + 1)) ||
         !tileSet.has(tileKey(tile.gx, tile.gz - 1));
       if (!isEdge) continue;
-      const tierMult = tile.tier === 2 ? 0.35 : 1.0;
+      const tierMult = tile.tier >= 3 ? 0.15 : tile.tier === 2 ? 0.35 : 1.0;
       const dmg =
         STORM_CONFIG.shelterOuterTileDamagePerSec * tierMult * (1 - turretMitigation) * dt;
       tile.hp = Math.max(15, tile.hp - dmg);

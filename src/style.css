@@ -1187,6 +1187,7 @@ body.hook-aiming #hud-top .prep-panel {
 }
 body.hook-aiming #hud-top .header-mini-btns,
 body.hook-aiming .drawer-tabs,
+body.hook-aiming .hook-aim-bar,
 body.hook-aiming .controls-bottom .porthole-btn {
   opacity: 1;
 }
@@ -1199,11 +1200,41 @@ body.hook-aiming .hud-top .prep-panel {
 }
 body.hook-aiming .hud-top .header-mini-btns,
 body.hook-aiming .drawer-tabs,
+body.hook-aiming .hook-aim-bar,
 body.hook-aiming .controls-bottom .porthole-btn {
   opacity: 1;
 }
 body.hook-aiming .notice-stack { opacity: 0.3; transition: opacity 0.16s ease; }
 body.hook-aiming .toast { opacity: 0.35; }
+
+.hook-aim-bar {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2px solid #fde047;
+  background: rgba(11, 48, 61, 0.92);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 3px 0 #101b23;
+  max-width: min(94vw, 440px);
+}
+.hook-aim-bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#btn-cancel-hook {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
 /* ---- level evolution badges & hazard UPGRADE buttons (upgrade sheet) ---- */
 .evo-line { display: flex; align-items: center; gap: 6px; margin: 2px 0; }

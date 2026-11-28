@@ -42,16 +42,25 @@ async function waitForHttp(url, timeoutMs = 25000) {
 }
 
 async function launchBrowser() {
+  const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH;
   const channel = process.env.PLAYWRIGHT_CHANNEL || 'msedge';
+  const args = ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'];
   try {
+    if (executablePath) {
+      return await chromium.launch({
+        executablePath,
+        headless: true,
+        args
+      });
+    }
     return await chromium.launch({
       channel,
       headless: true,
-      args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio']
+      args
     });
   } catch (err) {
     throw new Error(
-      `无法启动浏览器 channel=${channel}。请安装 Edge/Chrome，或用 PLAYWRIGHT_CHANNEL=chrome 重试。原始错误: ${err}`
+      `无法启动浏览器 channel=${channel} executablePath=${executablePath || 'auto'}。请安装 Edge/Chrome，或设置 PLAYWRIGHT_CHANNEL / PLAYWRIGHT_EXECUTABLE_PATH 重试。原始错误: ${err}`
     );
   }
 }
@@ -226,11 +235,40 @@ async function main() {
     assert.equal(s.extraction.progressSec, 0, 'EXT-02: extraction progress must stay 0');
     step('EXT-02 no auto extraction', { progress: s.extraction.progressSec });
 
-    // Point-targeted salvage: select the hook, sail next to the starter polymer node, then
-    // left-click a sea point just up-screen from it (the grab circle is centred on the click).
+    // Point-targeted salvage: select the hook, verify all cancel paths (cancel button, Esc, right-click),
+    // then re-select, sail next to the starter polymer node, and left-click to salvage.
     await page.click('#btn-fire-hook');
-    const armed = await page.evaluate(() => window.__GAME__.hookArmed);
+    let armed = await page.evaluate(() => window.__GAME__.hookArmed);
     assert.equal(armed, true, 'SALVAGE-01: clicking the hook button must select the hook tool');
+
+    await page.waitForSelector('#btn-cancel-hook', { state: 'visible', timeout: 5000 });
+    await page.click('#btn-cancel-hook');
+    assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), false, 'SALVAGE-CANCEL-01: cancel button must disarm hook');
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.querySelector('#hook-aim-bar')).display),
+      'none',
+      'SALVAGE-CANCEL-01: aim bar must hide after cancel'
+    );
+
+    await page.click('#btn-fire-hook');
+    assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), false, 'SALVAGE-CANCEL-01: Esc must cancel hook aiming');
+    assert.equal(await page.evaluate(() => window.__GAME__.paused), false, 'SALVAGE-CANCEL-01: Esc canceling hook must not open pause');
+
+    await page.click('#btn-fire-hook');
+    assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), true);
+    await page.evaluate(() => {
+      document.getElementById('game-canvas').dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+      );
+    });
+    assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), false, 'SALVAGE-CANCEL-01: right-click must cancel hook');
+    step('SALVAGE-CANCEL-01 cancel button, Esc, right-click', { cancelledAll: true });
+
+    await page.click('#btn-fire-hook');
+    armed = await page.evaluate(() => window.__GAME__.hookArmed);
+    assert.equal(armed, true, 'SALVAGE-01: re-selecting hook after cancel must arm it');
 
     const polymer = await page.evaluate(() => {
       const g = window.__GAME__;

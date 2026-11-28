@@ -80,7 +80,16 @@ function clearInputs(): void {
   hud.resetInputs();
 }
 
+function disarmHook(notify = false): void {
+  if (!hookArmed) return;
+  hookArmed = false;
+  hud.setHookArmed(false);
+  renderer?.setSalvageTarget(null);
+  if (notify) hud.pushToast('已取消打捞模式', 'info');
+}
+
 function setPaused(next: boolean): void {
+  if (next) disarmHook(false);
   if (next && transport && transport.kind !== 'local') {
     // Multiplayer must never pause the authoritative server: only drop local input.
     clearInputs();
@@ -138,10 +147,8 @@ function connectTransport(
     if (msg.type === 'WORLD_SNAPSHOT') {
       latestSnap = msg.snapshot;
       interpolator.pushSnapshot(msg.snapshot);
-      if (msg.snapshot.mode !== 'SEA_RAID' && hookArmed) {
-        hookArmed = false;
-        hud.setHookArmed(false);
-        renderer?.setSalvageTarget(null);
+      if (msg.snapshot.mode !== 'SEA_RAID') {
+        disarmHook(false);
       }
     } else if (msg.type === 'EVENT_NOTICE') {
       hud.pushToast(msg.text, msg.level);
@@ -193,11 +200,17 @@ const hud = new ClientHud(
       }
       hookArmed = true;
       hud.setHookArmed(true);
-      hud.pushToast('点击海面精确打捞；再点一次「智能打捞」自动瞄准最近物资', 'info');
+      hud.pushToast('点击海面精确打捞，再点一次「智能打捞」自动瞄准；点「取消打捞」/右键/Esc 可取消', 'info');
     },
+    onCancelHookAction: () => disarmHook(true),
     onFireWeaponAction: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
+      disarmHook(false);
+      const me = snap.raid?.players.find((pl) => pl.playerId === snap.youPlayerId);
+      if (!me || (me.alive && !me.extracted && me.attackCooldownSec <= 0)) {
+        audio.playHarpoonFire();
+      }
       const p = interpolator.getPredictedSelfPos();
       let aimX = p.x + Math.sin(p.facingAngle) * 20;
       let aimY = p.y;
@@ -230,9 +243,7 @@ const hud = new ClientHud(
       transport = null;
       latestSnap = null;
       paused = false;
-      hookArmed = false;
-      hud.setHookArmed(false);
-      renderer?.setSalvageTarget(null);
+      disarmHook(false);
       hud.setPaused(false);
     },
     onResumeFromPause: () => setPaused(false),
@@ -294,6 +305,10 @@ window.addEventListener('keydown', (e) => {
     }
     if (hud.isPaused()) {
       setPaused(false);
+      return;
+    }
+    if (hookArmed && latestSnap?.mode === 'SEA_RAID') {
+      disarmHook(true);
       return;
     }
     if (transport && transport.kind !== 'local') {
@@ -359,7 +374,14 @@ function castSmartSalvage(): boolean {
     return false;
   }
   audio.playHookFire();
-  renderer?.setSalvageTarget({ x: target.x, z: target.z, radius: SALVAGE_CONFIG.castRadiusMeters, valid: true });
+  renderer?.setSalvageTarget({
+    x: target.x,
+    y: target.y,
+    z: target.z,
+    radius: SALVAGE_CONFIG.castRadiusMeters,
+    valid: true
+  });
+  renderer?.spawnBurstEffect(target.x, target.y + 0.25, target.z, 0xfde047);
   transport.send({ type: 'FIRE_HOOK', protocolVersion: PROTOCOL_VERSION, aimX: target.x, aimY: target.y, aimZ: target.z });
   hud.pushToast(`已瞄准 ${target.distanceMeters.toFixed(0)}m 外物资${target.clusterCount > 1 ? `，覆盖 ${target.clusterCount} 处` : ''}`, 'success');
   return true;
@@ -376,24 +398,39 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
   ) {
     return false;
   }
-  const hit = renderer.screenToSeaPoint(clientX, clientY, 0);
+  const p = interpolator.getInterpolatedSelfPos();
+  const aimPlaneY = Math.min(0, p.y);
+  const hit = renderer.screenToSeaPoint(clientX, clientY, aimPlaneY);
   if (!hit) return false;
-  audio.playHookFire();
+  const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
+  const valid = Math.hypot(hit.x - p.x, hit.z - p.z) <= range;
+  if (valid) {
+    audio.playHookFire();
+    renderer.spawnBurstEffect(hit.x, aimPlaneY + 0.25, hit.z, 0x38bdf8);
+  }
   renderer.setSalvageTarget({
     x: hit.x,
+    y: aimPlaneY,
     z: hit.z,
     radius: SALVAGE_CONFIG.castRadiusMeters,
-    valid: true
+    valid
   });
   transport?.send({
     type: 'FIRE_HOOK',
     protocolVersion: PROTOCOL_VERSION,
     aimX: hit.x,
-    aimY: 0,
+    aimY: aimPlaneY,
     aimZ: hit.z
   });
   return true;
 }
+
+window.addEventListener('contextmenu', (e) => {
+  if (hookArmed && latestSnap?.mode === 'SEA_RAID') {
+    e.preventDefault();
+    disarmHook(true);
+  }
+});
 
 // While the hook tool is selected, clicking anywhere that is not an actual UI control casts
 // the hook. This matters because loot straight ahead projects under the translucent HUD panels;
@@ -405,7 +442,7 @@ window.addEventListener(
     const target = e.target instanceof Element ? e.target : null;
     if (
       target?.closest(
-        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom'
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-cancel-hook'
       )
     ) {
       return;
@@ -432,19 +469,25 @@ window.addEventListener(
       return;
     }
     const eventTarget = e.target instanceof Element ? e.target : null;
-    if (eventTarget?.closest('button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom')) {
+    if (
+      eventTarget?.closest(
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-cancel-hook'
+      )
+    ) {
       return;
     }
-    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0);
+    const p = interpolator.getInterpolatedSelfPos();
+    const aimPlaneY = Math.min(0, p.y);
+    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, aimPlaneY);
     if (!hit) {
       renderer.setSalvageTarget(null);
       return;
     }
-    const p = interpolator.getInterpolatedSelfPos();
     const dist = Math.hypot(hit.x - p.x, hit.z - p.z);
     const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
     renderer.setSalvageTarget({
       x: hit.x,
+      y: aimPlaneY,
       z: hit.z,
       radius: SALVAGE_CONFIG.castRadiusMeters,
       valid: dist <= range

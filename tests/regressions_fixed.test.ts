@@ -4,6 +4,8 @@ import { SeaWsServer } from '../src/server/wsServer.ts';
 import { GEAR_CONFIG, SURVIVAL_CONFIG } from '../src/shared/config/timeAndSurvival.ts';
 import { ITEMS } from '../src/shared/config/items.ts';
 import { PROTOCOL_VERSION, type ServerMessage } from '../src/shared/protocol/messages.ts';
+import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
+import { stepShelterTick } from '../src/shared/sim/shelterSim.ts';
 import { useConsumableItem } from '../src/shared/sim/survivalSim.ts';
 import type { PlayerVitals } from '../src/shared/types.ts';
 
@@ -264,5 +266,78 @@ describe('Regression fixes: raid exit, vitals sync and connection lifecycle', ()
       a.ws.close();
       await server.stop();
     }
+  });
+
+  it('reduces storm damage on Lv3 reinforced raft tiles more than Lv2 and Lv1', () => {
+    const shelter = createInitialShelterState('STORM3');
+    shelter.weatherPhase = 'STORM_ACTIVE';
+    shelter.weatherTimerSec = 30;
+    shelter.tiles = [
+      { gx: -1, gz: 0, tier: 1, hp: 100, maxHp: 100 },
+      { gx: 0, gz: 0, tier: 2, hp: 100, maxHp: 220 },
+      { gx: 1, gz: 0, tier: 3, hp: 100, maxHp: 380 }
+    ];
+
+    stepShelterTick(shelter, 10);
+
+    const dmgLv1 = 100 - shelter.tiles[0].hp;
+    const dmgLv2 = 100 - shelter.tiles[1].hp;
+    const dmgLv3 = 100 - shelter.tiles[2].hp;
+    expect(dmgLv1).toBeGreaterThan(dmgLv2);
+    expect(dmgLv2).toBeGreaterThan(dmgLv3);
+    expect(dmgLv3 / dmgLv1).toBeCloseTo(0.15, 2);
+  });
+
+  it('does not falsely advance tutorial when pre-packed backpack items enter a teaching raid', () => {
+    const core = new AuthoritativeServerCore();
+    const pid = core.handleRawPacket(null, HELLO('prepack_tut', { createRoom: true }))!;
+    const session = core.getSession(pid)!;
+    const roomCode = session.roomCode;
+
+    session.profile.inventory.backpack.push({ itemId: 'dried_fish', qty: 2 });
+    core.handleRawPacket(pid, RAID('START_RAID', { withBots: false }));
+    core.stepTick(0.05);
+
+    expect(core.getRoomSave(roomCode)?.shelter.tutorial.step).toBe('AWAIT_FIRST_SALVAGE');
+  });
+
+  it('keeps raid and session inventory synced on MOVE_ITEM without triggering SALVAGE_STORED', () => {
+    const core = new AuthoritativeServerCore();
+    const pid = core.handleRawPacket(null, HELLO('move_mid_raid', { createRoom: true }))!;
+    const session = core.getSession(pid)!;
+    const roomCode = session.roomCode;
+
+    session.profile.inventory.securePod.push({ itemId: 'polymer_scrap', qty: 1 });
+    core.handleRawPacket(pid, RAID('START_RAID', { withBots: false }));
+    const raid = core.getActiveRaid(session.activeRaidId!)!;
+    const sim = raid.snapshot.players.find((p) => p.playerId === pid)!;
+
+    // Move item from securePod to backpack mid-raid
+    core.handleRawPacket(pid, MOVE('securePod', 'backpack', 'polymer_scrap', 1));
+    expect(sim.inventory.backpack).toEqual([{ itemId: 'polymer_scrap', qty: 1 }]);
+    expect(sim.inventory.securePod).toEqual([]);
+    expect(session.profile.inventory).toBe(sim.inventory);
+
+    core.stepTick(0.05);
+    expect(core.getRoomSave(roomCode)?.shelter.tutorial.step).toBe('AWAIT_FIRST_SALVAGE');
+  });
+
+  it('abandons old raid cleanly when switching rooms via HELLO', () => {
+    const core = new AuthoritativeServerCore();
+    const pid = core.handleRawPacket(null, HELLO('switch_room_tok', { createRoom: true }))!;
+    const session1 = core.getSession(pid)!;
+    const room1 = session1.roomCode;
+
+    core.handleRawPacket(pid, RAID('START_RAID', { withBots: false }));
+    const oldRaidId = session1.activeRaidId!;
+    expect(session1.mode).toBe('SEA_RAID');
+    expect(core.getActiveRaid(oldRaidId)).not.toBeNull();
+
+    core.handleRawPacket(pid, HELLO('switch_room_tok', { createRoom: true }));
+    const session2 = core.getSession(pid)!;
+    expect(session2.roomCode).not.toBe(room1);
+    expect(session2.mode).toBe('SHELTER');
+    expect(session2.activeRaidId).toBeNull();
+    expect(core.getActiveRaid(oldRaidId)).toBeNull();
   });
 });
