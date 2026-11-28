@@ -53,10 +53,14 @@ export class SceneRenderer {
   private cameraLook = new THREE.Vector3();
   private cameraFollowReady = false;
   private aimReticleMesh: THREE.Mesh;
+  private salvageReticle!: THREE.Group;
+  private salvageRingMat!: THREE.MeshBasicMaterial;
+  private salvageFillMat!: THREE.MeshBasicMaterial;
   private buildingMeshes = new Map<
     string,
     { sig: string; mesh: THREE.Group; demolishRing: THREE.Mesh }
   >();
+  private buildingFxNext = new Map<string, number>();
   private pirateMeshes = new Map<string, THREE.Group>();
   private beaconMeshes = new Map<string, THREE.Group>();
   private bagMeshes = new Map<string, THREE.Group>();
@@ -125,6 +129,7 @@ export class SceneRenderer {
       this.pools.shelterTilesMesh,
       this.pools.shelterRailsMesh,
       this.pools.shelterBarrelsMesh,
+      this.pools.shelterAmbientGroup,
       this.pools.expandHintsMesh
     );
 
@@ -140,15 +145,45 @@ export class SceneRenderer {
     this.aimReticleMesh.rotation.x = -Math.PI / 2;
     this.aimReticleMesh.visible = false;
 
+    // Point-targeted salvage reticle: a small circle drawn on the sea under the cursor.
+    this.salvageRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92
+    });
+    this.salvageFillMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.14
+    });
+    const salvageRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), this.salvageRingMat);
+    salvageRing.rotation.x = -Math.PI / 2;
+    const salvageFill = new THREE.Mesh(new THREE.CircleGeometry(1, 40), this.salvageFillMat);
+    salvageFill.rotation.x = -Math.PI / 2;
+    salvageFill.position.y = -0.01;
+    const salvageDot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.08, 12),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide })
+    );
+    salvageDot.rotation.x = -Math.PI / 2;
+    salvageDot.position.y = 0.01;
+    this.salvageReticle = new THREE.Group();
+    this.salvageReticle.add(salvageRing, salvageFill, salvageDot);
+    this.salvageReticle.visible = false;
+    this.salvageReticle.userData.noOutline = true;
+    this.raidGroup.add(this.salvageReticle);
+
     this.raidGroup.add(
       this.pools.lootNodesMesh,
       this.pools.projectilesMesh,
       this.pools.rainMesh,
-      this.pools.burstMesh,
       this.aimReticleMesh
     );
 
-    this.scene.add(this.shelterGroup, this.raidGroup);
+    // Bursts are used in both modes (salvage splashes at sea, facility drips in the shelter).
+    this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
   }
 
   public resize(): void {
@@ -186,6 +221,31 @@ export class SceneRenderer {
 
   public spawnBurstEffect(x: number, y: number, z: number, colorHex = 0xbae6fd): void {
     this.pools.spawnBurst(x, y, z, colorHex, 8);
+  }
+
+  /** Shows/updates the point-targeted salvage circle (radius in world meters). */
+  public setSalvageTarget(
+    target: { x: number; z: number; radius: number; valid: boolean } | null
+  ): void {
+    if (!target) {
+      this.salvageReticle.visible = false;
+      return;
+    }
+    this.salvageReticle.visible = true;
+    this.salvageReticle.position.set(target.x, 0.16, target.z);
+    this.salvageReticle.scale.setScalar(Math.max(0.6, target.radius));
+    const color = target.valid ? 0xfde047 : 0xef4444;
+    this.salvageRingMat.color.setHex(color);
+    this.salvageFillMat.color.setHex(color);
+  }
+
+  /** Projects a world point to canvas pixel coordinates (used by the aim reticle + E2E). */
+  public worldToScreen(x: number, y: number, z: number): { x: number; y: number } | null {
+    const p = this.tmpVec.set(x, y, z).project(this.camera);
+    if (p.z < -1 || p.z > 1) return null;
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    return { x: (p.x * 0.5 + 0.5) * w, y: (-p.y * 0.5 + 0.5) * h };
   }
 
   public adjustZoom(delta: number): void {
@@ -456,11 +516,50 @@ export class SceneRenderer {
         const sc = 1 + Math.sin(this.animTime * 4.5) * 0.14;
         pulse.scale.setScalar(sc);
       }
+      const jaw = entry.mesh.getObjectByName('jaw');
+      if (jaw) {
+        const base = (jaw.userData.baseRx as number) ?? 0;
+        jaw.rotation.x = base + Math.sin(this.animTime * 2.1) * 0.12;
+      }
+      const sway = entry.mesh.getObjectByName('sway');
+      if (sway) {
+        sway.rotation.z =
+          Math.sin(this.animTime * 1.3 + b.gx * 0.7 + b.gz * 0.6) * 0.03;
+      }
+      const arc = entry.mesh.getObjectByName('arc');
+      if (arc) {
+        arc.rotation.y = this.animTime * 1.8;
+        arc.scale.setScalar(0.85 + Math.abs(Math.sin(this.animTime * 11)) * 0.35);
+      }
+
+      // Facility micro-FX: filter drips, oxygen bubbles, beacon sparks, shredder dust.
+      let fxNext = this.buildingFxNext.get(b.uid) ?? 0;
+      if (this.animTime >= fxNext) {
+        const bx = entry.mesh.position.x;
+        const bz = entry.mesh.position.z;
+        if (b.kind === 'water_purifier') {
+          this.pools.spawnBurst(bx + 0.32, 0.82, bz + 0.36, 0x38bdf8, 3);
+          fxNext = this.animTime + 0.85;
+        } else if (b.kind === 'gear_bench') {
+          this.pools.spawnBurst(bx + 0.42, 1.52, bz - 0.06, 0xbae6fd, 2);
+          fxNext = this.animTime + 1.5;
+        } else if (b.kind === 'respawn_beacon') {
+          this.pools.spawnBurst(bx, 2.12, bz, 0x22d3ee, 2);
+          fxNext = this.animTime + 1.25;
+        } else if (b.kind === 'defense_turret') {
+          this.pools.spawnBurst(bx, 1.36, bz + 0.42, 0xf59e0b, 1);
+          fxNext = this.animTime + 2.1;
+        } else {
+          fxNext = this.animTime + 2.5;
+        }
+        this.buildingFxNext.set(b.uid, fxNext);
+      }
     }
     for (const [uid, entry] of this.buildingMeshes) {
       if (!activeB.has(uid)) {
         this.shelterGroup.remove(entry.mesh);
         this.buildingMeshes.delete(uid);
+        this.buildingFxNext.delete(uid);
       }
     }
 

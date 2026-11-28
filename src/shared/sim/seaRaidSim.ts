@@ -336,12 +336,17 @@ export interface SalvageGrabResult {
 }
 
 /**
- * Circular salvage grab (product-owner revision): instantly collects every uncollected loot
- * node inside a horizontal circle around the player (radius = current hook-level range) at a
- * similar depth. There is no thrown projectile or aim anymore; diving close still matters
- * because the grab is a cylinder, not a 3D sphere.
+ * Point-targeted salvage hook (product-owner revision): the player selects the hook, then
+ * left-clicks a sea point; every loot node inside a small circle centred on that click is
+ * collected. Cast distance is still limited by the hook level's range, and the depth filter
+ * (relative to the player's current depth) keeps deep-sea loot dive-gated.
  */
-export function firePlayerHook(runtime: SeaRaidRuntime, player: PlayerSimState): SalvageGrabResult {
+export function firePlayerHook(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  aimX: number,
+  aimZ: number
+): SalvageGrabResult {
   const notices: RaidNotice[] = [];
   const collected: ItemStack[] = [];
   if (!player.alive || player.extracted) return { ok: false, collected, notices };
@@ -350,25 +355,35 @@ export function firePlayerHook(runtime: SeaRaidRuntime, player: PlayerSimState):
   }
 
   const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
-  const radius = spec.range;
+  const radius = SALVAGE_CONFIG.castRadiusMeters;
+  const cx = Number.isFinite(aimX) ? aimX : player.x;
+  const cz = Number.isFinite(aimZ) ? aimZ : player.z;
+  const castDist = Math.hypot(cx - player.x, cz - player.z);
+  if (castDist > spec.range) {
+    notices.push({
+      playerId: player.playerId,
+      level: 'warn',
+      text: `抛钩距离不足：落点 ${castDist.toFixed(1)}m，超出当前钩爪射程 ${Math.round(spec.range)}m。`
+    });
+    return { ok: false, collected, notices, reason: '超出抛钩距离' };
+  }
   player.fireCooldownSec = spec.cooldownSec;
 
   const candidates = runtime.snapshot.lootNodes
     .filter((node) => {
       if (node.collected) return false;
-      if (Math.hypot(node.x - player.x, node.z - player.z) > radius) return false;
+      if (Math.hypot(node.x - cx, node.z - cz) > radius) return false;
       return Math.abs(node.y - player.y) <= SALVAGE_CONFIG.verticalToleranceMeters;
     })
     .sort(
-      (a, b) =>
-        Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)
+      (a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz)
     );
 
   if (candidates.length === 0) {
     notices.push({
       playerId: player.playerId,
       level: 'info',
-      text: `打捞范围（${Math.round(radius)} 米）内没有可抓取的物资：靠近目标或按住 C 下潜后再试。`
+      text: `落点 ${radius.toFixed(1)}m 圆形范围内没有可抓取的物资：对准漂浮物再抛出，或按住 C 下潜贴近深海物资。`
     });
     return { ok: true, collected, notices };
   }
@@ -393,7 +408,7 @@ export function firePlayerHook(runtime: SeaRaidRuntime, player: PlayerSimState):
     notices.push({
       playerId: player.playerId,
       level: 'success',
-      text: `范围打捞成功：${summary}`
+      text: `打捞成功（落点 ${radius.toFixed(1)}m 范围）：${summary}`
     });
   }
   if (capacityHit) {

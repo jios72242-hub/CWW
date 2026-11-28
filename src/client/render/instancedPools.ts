@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { ITEMS } from '../../shared/config/items.ts';
 import type { PlacedBuilding, ProjectileState, RaftTile, WorldLootNode } from '../../shared/types.ts';
@@ -16,6 +17,39 @@ interface BurstParticle {
   color: number;
 }
 
+interface JunkPiece {
+  mesh: THREE.InstancedMesh;
+  index: number;
+  x: number;
+  z: number;
+  rotY: number;
+  phase: number;
+}
+
+/** Converts a geometry to non-indexed and bakes a flat per-vertex colour (comic palette). */
+function coloredGeo(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  const count = g.getAttribute('position').count;
+  const color = new THREE.Color(hex);
+  const arr = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    arr[i * 3] = color.r;
+    arr[i * 3 + 1] = color.g;
+    arr[i * 3 + 2] = color.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+
+/** Builds a vertex-coloured merged geometry from `[geometry, colour]` pairs. */
+function mergedColored(parts: Array<[THREE.BufferGeometry, number]>): THREE.BufferGeometry | null {
+  const geos = parts.map(([geo, hex]) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    return coloredGeo(g, hex);
+  });
+  return mergeGeometries(geos, false);
+}
+
 /**
  * InstancedMesh batch renderers & object pools in comic cel-shaded style:
  * - Upper wood/rust deck tiles + Wooden perimeter guardrails + Underneath tied plastic barrels
@@ -30,37 +64,105 @@ export class InstancedPools {
   public readonly projectilesMesh: THREE.InstancedMesh;
   public readonly rainMesh: THREE.InstancedMesh;
   public readonly burstMesh: THREE.InstancedMesh;
+  /** Extra scrap/wasteland dressing around the raft (bollards, patches, floating junk). */
+  public readonly shelterAmbientGroup = new THREE.Group();
 
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
   private lastTileTopologyKey = '';
   private particles: BurstParticle[] = [];
   private rainDrops: Array<{ x: number; y: number; z: number; spd: number }> = [];
+  private ambientTime = 0;
+  private barrelBases: Array<{ x: number; z: number; phase: number }> = [];
+  private junkPieces: JunkPiece[] = [];
+  private bollardMesh: THREE.InstancedMesh;
+  private patchMesh: THREE.InstancedMesh;
+  private tireMesh: THREE.InstancedMesh;
+  private buoyMesh: THREE.InstancedMesh;
+  private debrisMesh: THREE.InstancedMesh;
+  private crateMesh: THREE.InstancedMesh;
 
   constructor(kit: MaterialKit) {
     const tileSize = RAFT_GRID_CONFIG.tileSizeMeters - 0.08;
 
-    // 1. Raft deck tiles (wood/rust iron look tinted per tier)
-    const tileGeo = new THREE.BoxGeometry(tileSize, 0.34, tileSize);
+    // 1. Raft deck tiles: weathered planks with dark seams, rope bindings and corner bolts.
+    const plankParts: Array<[THREE.BufferGeometry, number]> = [];
+    const base = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
+    base.translate(0, -0.08, 0);
+    plankParts.push([base, 0x9aa0a6]);
+    const plankCount = 6;
+    for (let i = 0; i < plankCount; i++) {
+      const depth = tileSize / plankCount - 0.028;
+      const plank = new THREE.BoxGeometry(tileSize * 0.995, 0.095, depth);
+      plank.translate(0, 0.125, -tileSize / 2 + (i + 0.5) * (tileSize / plankCount));
+      const tint = i % 3 === 0 ? 0xf2e6d2 : i % 3 === 1 ? 0xe6d6bd : 0xdccdb4;
+      plankParts.push([plank, tint]);
+    }
+    for (const z of [-tileSize * 0.33, tileSize * 0.33]) {
+      const rope = new THREE.CylinderGeometry(0.035, 0.035, tileSize * 0.99, 6);
+      rope.rotateZ(Math.PI / 2);
+      rope.translate(0, 0.19, z);
+      plankParts.push([rope, 0x6b573c]);
+    }
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const bolt = new THREE.CylinderGeometry(0.04, 0.045, 0.035, 6);
+        bolt.translate(sx * (tileSize / 2 - 0.09), 0.185, sz * (tileSize / 2 - 0.09));
+        plankParts.push([bolt, 0x5b6570]);
+      }
+    }
+    const tileGeo = mergedColored(plankParts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
     const tileMat = new THREE.MeshToonMaterial({
       map: kit.woodDeck.map,
+      vertexColors: true,
       gradientMap: kit.toonGradient
     });
     this.shelterTilesMesh = new THREE.InstancedMesh(tileGeo, tileMat, 256);
     this.shelterTilesMesh.count = 0;
     this.shelterTilesMesh.frustumCulled = false;
 
-    // 1b. Perimeter wooden guardrails marking non-crossable raft boundaries
-    const railGeo = new THREE.BoxGeometry(RAFT_GRID_CONFIG.tileSizeMeters * 0.94, 0.36, 0.14);
-    const railMat = new THREE.MeshToonMaterial({ color: 0x9b5a25, gradientMap: kit.toonGradient });
+    // 1b. Perimeter wooden fence: posts + two rails + rope lashings (asset sheet construction).
+    const railLength = RAFT_GRID_CONFIG.tileSizeMeters * 0.94;
+    const railParts: Array<[THREE.BufferGeometry, number]> = [];
+    for (const x of [-railLength / 2 + 0.05, railLength / 2 - 0.05]) {
+      const post = new THREE.BoxGeometry(0.12, 0.62, 0.12);
+      post.translate(x, 0.02, 0);
+      railParts.push([post, 0x8b5a2b]);
+      const wrap = new THREE.TorusGeometry(0.085, 0.024, 5, 10);
+      wrap.rotateX(Math.PI / 2);
+      wrap.translate(x, 0.22, 0);
+      railParts.push([wrap, 0xc9a06a]);
+    }
+    for (const y of [0.05, 0.24]) {
+      const plank = new THREE.BoxGeometry(railLength, 0.11, 0.07);
+      plank.translate(0, y, 0.02);
+      railParts.push([plank, 0xb0763a]);
+    }
+    const railGeo = mergedColored(railParts) ?? new THREE.BoxGeometry(railLength, 0.36, 0.14);
+    const railMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient });
     this.shelterRailsMesh = new THREE.InstancedMesh(railGeo, railMat, 600);
     this.shelterRailsMesh.count = 0;
     this.shelterRailsMesh.frustumCulled = false;
 
-    // 2. Colorful blue/yellow/red plastic float barrels beneath raft tiles (2 per tile, up to 512)
-    const barrelGeo = new THREE.CylinderGeometry(0.36, 0.36, tileSize * 0.88, 10);
-    barrelGeo.rotateZ(Math.PI / 2);
-    const barrelMat = new THREE.MeshToonMaterial({ gradientMap: kit.toonGradient });
+    // 2. Colourful blue/yellow/red plastic float barrels beneath raft tiles (2 per tile).
+    const barrelParts: Array<[THREE.BufferGeometry, number]> = [];
+    const body = new THREE.CylinderGeometry(0.34, 0.34, 0.82, 12);
+    body.rotateZ(Math.PI / 2);
+    barrelParts.push([body, 0xffffff]);
+    for (const x of [-0.22, 0.22]) {
+      const band = new THREE.TorusGeometry(0.345, 0.045, 5, 14);
+      band.rotateY(Math.PI / 2);
+      band.translate(x, 0, 0);
+      barrelParts.push([band, 0x555e66]);
+    }
+    for (const x of [-0.41, 0.41]) {
+      const cap = new THREE.CylinderGeometry(0.33, 0.33, 0.03, 12);
+      cap.rotateZ(Math.PI / 2);
+      cap.translate(x, 0, 0);
+      barrelParts.push([cap, 0xd8dde2]);
+    }
+    const barrelGeo = mergedColored(barrelParts) ?? new THREE.CylinderGeometry(0.36, 0.36, 0.8, 10);
+    const barrelMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient });
     this.shelterBarrelsMesh = new THREE.InstancedMesh(barrelGeo, barrelMat, 512);
     this.shelterBarrelsMesh.count = 0;
     this.shelterBarrelsMesh.frustumCulled = false;
@@ -130,6 +232,68 @@ export class InstancedPools {
         color: 0xbae6fd
       });
     }
+
+    // 8. Wasteland dressing: corner rope bollards, rust patches and floating scrap around the raft.
+    const bollardParts: Array<[THREE.BufferGeometry, number]> = [];
+    const bollardPost = new THREE.CylinderGeometry(0.07, 0.09, 0.52, 7);
+    bollardPost.translate(0, 0.26, 0);
+    bollardParts.push([bollardPost, 0x8b5a2b]);
+    for (const y of [0.16, 0.34]) {
+      const wrap = new THREE.TorusGeometry(0.095, 0.026, 5, 10);
+      wrap.rotateX(Math.PI / 2);
+      wrap.translate(0, y, 0);
+      bollardParts.push([wrap, 0xd0a86a]);
+    }
+    const bollardGeo = mergedColored(bollardParts) ?? bollardPost;
+    this.bollardMesh = new THREE.InstancedMesh(
+      bollardGeo,
+      new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient }),
+      256
+    );
+    this.bollardMesh.count = 0;
+    this.bollardMesh.frustumCulled = false;
+
+    const patchGeo = new THREE.BoxGeometry(0.62, 0.025, 0.42);
+    this.patchMesh = new THREE.InstancedMesh(patchGeo, kit.rustIron, 128);
+    this.patchMesh.count = 0;
+    this.patchMesh.frustumCulled = false;
+
+    const tireGeo = new THREE.TorusGeometry(0.3, 0.12, 8, 16);
+    tireGeo.rotateX(Math.PI / 2);
+    this.tireMesh = new THREE.InstancedMesh(tireGeo, kit.darkSteel, 64);
+    this.tireMesh.count = 0;
+    this.tireMesh.frustumCulled = false;
+
+    const buoyParts: Array<[THREE.BufferGeometry, number]> = [];
+    buoyParts.push([new THREE.SphereGeometry(0.2, 10, 8), 0xffffff]);
+    const buoyPole = new THREE.CylinderGeometry(0.028, 0.028, 0.34, 6);
+    buoyPole.translate(0, 0.24, 0);
+    buoyParts.push([buoyPole, 0x39434d]);
+    const buoyGeo = mergedColored(buoyParts) ?? new THREE.SphereGeometry(0.2, 8, 6);
+    this.buoyMesh = new THREE.InstancedMesh(
+      buoyGeo,
+      new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: kit.toonGradient }),
+      72
+    );
+    this.buoyMesh.count = 0;
+    this.buoyMesh.frustumCulled = false;
+
+    this.debrisMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.72, 0.1, 0.24), kit.woodDeck, 64);
+    this.debrisMesh.count = 0;
+    this.debrisMesh.frustumCulled = false;
+
+    this.crateMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.46, 0.4, 0.46), kit.woodTrim, 40);
+    this.crateMesh.count = 0;
+    this.crateMesh.frustumCulled = false;
+
+    this.shelterAmbientGroup.add(
+      this.bollardMesh,
+      this.patchMesh,
+      this.tireMesh,
+      this.buoyMesh,
+      this.debrisMesh,
+      this.crateMesh
+    );
   }
 
   public syncShelterTiles(
@@ -145,6 +309,8 @@ export class InstancedPools {
     const barrelPalette = [0x2596ff, 0xfbbf24, 0xef4444];
     const occupied = new Set<string>();
     const fishingNets = new Set<string>();
+    this.barrelBases.length = 0;
+    this.junkPieces.length = 0;
     for (const b of buildings) {
       if (b.kind === 'fishing_net') fishingNets.add(`${b.gx},${b.gz}`);
     }
@@ -179,6 +345,11 @@ export class InstancedPools {
         this.shelterBarrelsMesh.setMatrixAt(bi, this.dummy.matrix);
         this.tmpColor.setHex(barrelPalette[Math.abs(t.gx + t.gz + b) % 3]);
         this.shelterBarrelsMesh.setColorAt(bi, this.tmpColor);
+        this.barrelBases.push({
+          x: wx,
+          z: wz + (b === 0 ? -0.58 : 0.58),
+          phase: (i * 2 + b) * 1.7
+        });
       }
     }
 
@@ -201,7 +372,7 @@ export class InstancedPools {
       for (const [dx, dz, rotY] of edgeDirs) {
         if (occupied.has(`${t.gx + dx},${t.gz + dz}`)) continue;
         if (railCount >= 600) break;
-        this.dummy.position.set(t.gx * step + dx * edgeOffset, 0.68, t.gz * step + dz * edgeOffset);
+        this.dummy.position.set(t.gx * step + dx * edgeOffset, 0.52, t.gz * step + dz * edgeOffset);
         this.dummy.rotation.set(0, rotY, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -211,6 +382,101 @@ export class InstancedPools {
     }
     this.shelterRailsMesh.count = railCount;
     this.shelterRailsMesh.instanceMatrix.needsUpdate = true;
+
+    // 3. Wasteland dressing: rope bollards on outer corners, rust patches, floating scrap.
+    const hash = (a: number, b: number, c: number): number => {
+      const v = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    let bollardCount = 0;
+    let patchCount = 0;
+    const junk = {
+      tire: { mesh: this.tireMesh, count: 0, limit: 64 },
+      buoy: { mesh: this.buoyMesh, count: 0, limit: 72 },
+      debris: { mesh: this.debrisMesh, count: 0, limit: 64 },
+      crate: { mesh: this.crateMesh, count: 0, limit: 40 }
+    };
+    const pushJunk = (
+      key: keyof typeof junk,
+      x: number,
+      z: number,
+      rotY: number,
+      phase: number
+    ): void => {
+      const slot = junk[key];
+      if (slot.count >= slot.limit) return;
+      const idx = slot.count++;
+      this.dummy.position.set(x, 0.02, z);
+      this.dummy.rotation.set(0, rotY, 0);
+      this.dummy.scale.setScalar(key === 'crate' ? 1 : key === 'buoy' ? 1.1 : 1);
+      this.dummy.updateMatrix();
+      slot.mesh.setMatrixAt(idx, this.dummy.matrix);
+      if (key === 'buoy') {
+        this.tmpColor.setHex([0xfb923c, 0xfde047, 0x38bdf8][Math.floor(hash(x, z, 5) * 3)]);
+        slot.mesh.setColorAt(idx, this.tmpColor);
+      } else if (key === 'crate') {
+        this.tmpColor.setHex(0xb08a5a);
+        slot.mesh.setColorAt(idx, this.tmpColor);
+      }
+      this.junkPieces.push({ mesh: slot.mesh, index: idx, x, z, rotY, phase });
+    };
+
+    for (const t of tiles) {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          if (
+            !occupied.has(`${t.gx + sx},${t.gz}`) &&
+            !occupied.has(`${t.gx},${t.gz + sz}`) &&
+            !occupied.has(`${t.gx + sx},${t.gz + sz}`) &&
+            bollardCount < 256
+          ) {
+            this.dummy.position.set(
+              t.gx * step + sx * (step / 2 - 0.14),
+              0.5,
+              t.gz * step + sz * (step / 2 - 0.14)
+            );
+            this.dummy.rotation.set(0, sx * sz * 0.4, 0);
+            this.dummy.scale.set(1, 1, 1);
+            this.dummy.updateMatrix();
+            this.bollardMesh.setMatrixAt(bollardCount++, this.dummy.matrix);
+          }
+        }
+      }
+      if (hash(t.gx, t.gz, 3) < 0.24 && patchCount < 128) {
+        const offX = (hash(t.gx, t.gz, 4) - 0.5) * 0.8;
+        const offZ = (hash(t.gx, t.gz, 6) - 0.5) * 0.8;
+        this.dummy.position.set(t.gx * step + offX, 0.525, t.gz * step + offZ);
+        this.dummy.rotation.set(0, hash(t.gx, t.gz, 7) * Math.PI, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.patchMesh.setMatrixAt(patchCount++, this.dummy.matrix);
+      }
+      for (const [dirIndex, [dx, dz]] of [
+        [0, [0, -1]],
+        [1, [0, 1]],
+        [2, [1, 0]],
+        [3, [-1, 0]]
+      ] as Array<[number, [number, number]]>) {
+        if (occupied.has(`${t.gx + dx},${t.gz + dz}`)) continue;
+        if (hash(t.gx, t.gz, dirIndex + 10) > 0.3) continue;
+        const dist = step / 2 + 1.3 + hash(t.gx, t.gz, dirIndex + 20) * 4.2;
+        const lateral = (hash(t.gx, t.gz, dirIndex + 30) - 0.5) * step * 1.1;
+        const wx = t.gx * step + dx * dist - dz * lateral;
+        const wz = t.gz * step + dz * dist + dx * lateral;
+        const pick = hash(t.gx, t.gz, dirIndex + 40);
+        const key: keyof typeof junk = pick < 0.32 ? 'tire' : pick < 0.58 ? 'buoy' : pick < 0.85 ? 'debris' : 'crate';
+        pushJunk(key, wx, wz, hash(t.gx, t.gz, dirIndex + 50) * Math.PI * 2, hash(t.gx, t.gz, dirIndex + 60) * 6.28);
+      }
+    }
+    this.bollardMesh.count = bollardCount;
+    this.bollardMesh.instanceMatrix.needsUpdate = true;
+    this.patchMesh.count = patchCount;
+    this.patchMesh.instanceMatrix.needsUpdate = true;
+    for (const slot of Object.values(junk)) {
+      slot.mesh.count = slot.count;
+      slot.mesh.instanceMatrix.needsUpdate = true;
+      if (slot.mesh.instanceColor) slot.mesh.instanceColor.needsUpdate = true;
+    }
 
     let hintCount = 0;
     if (showExpandHints) {
@@ -334,6 +600,46 @@ export class InstancedPools {
   }
 
   public stepEffects(dt: number, camCenterX: number, camCenterZ: number, stormIntensity: number): void {
+    // Ambient raft animation: buoyancy bobbing for float barrels and the floating scrap ring.
+    this.ambientTime += dt;
+    const at = this.ambientTime;
+    if (this.barrelBases.length > 0 && this.shelterBarrelsMesh.count > 0) {
+      const n = Math.min(this.shelterBarrelsMesh.count, this.barrelBases.length);
+      for (let i = 0; i < n; i++) {
+        const b = this.barrelBases[i];
+        this.dummy.position.set(b.x, -0.02 + Math.sin(at * 1.5 + b.phase) * 0.055, b.z);
+        this.dummy.rotation.set(
+          Math.sin(at * 1.2 + b.phase) * 0.08,
+          0,
+          Math.sin(at * 1.7 + b.phase) * 0.05
+        );
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.shelterBarrelsMesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.shelterBarrelsMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.junkPieces.length > 0) {
+      const dirty = new Set<THREE.InstancedMesh>();
+      for (const j of this.junkPieces) {
+        this.dummy.position.set(
+          j.x,
+          0.03 + Math.sin(at * 1.35 + j.phase) * 0.075,
+          j.z
+        );
+        this.dummy.rotation.set(
+          Math.sin(at * 1.1 + j.phase) * 0.09,
+          j.rotY + Math.sin(at * 0.55 + j.phase) * 0.22,
+          Math.sin(at * 1.6 + j.phase) * 0.11
+        );
+        this.dummy.scale.setScalar(j.mesh === this.crateMesh ? 1 : 1);
+        this.dummy.updateMatrix();
+        j.mesh.setMatrixAt(j.index, this.dummy.matrix);
+        dirty.add(j.mesh);
+      }
+      for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
+    }
+
     if (stormIntensity <= 0.05) {
       this.rainMesh.count = 0;
     } else {

@@ -11,7 +11,7 @@ import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
-import { GEAR_CONFIG } from './shared/config/timeAndSurvival.ts';
+import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { isAdjacentToRaft } from './shared/sim/shelterSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -58,6 +58,8 @@ let latestSnap: AuthoritativeWorldSnapshot | null = null;
 let lastResult: RaidResultSummary | null = null;
 let inputSeq = 1;
 let paused = false;
+/** True while the salvage hook tool is selected: the next left-click on the sea casts it. */
+let hookArmed = false;
 let lastBuiltInput: ClientInputState = {
   seq: 0,
   moveX: 0,
@@ -135,6 +137,11 @@ function connectTransport(
     if (msg.type === 'WORLD_SNAPSHOT') {
       latestSnap = msg.snapshot;
       interpolator.pushSnapshot(msg.snapshot);
+      if (msg.snapshot.mode !== 'SEA_RAID' && hookArmed) {
+        hookArmed = false;
+        hud.setHookArmed(false);
+        renderer?.setSalvageTarget(null);
+      }
     } else if (msg.type === 'EVENT_NOTICE') {
       hud.pushToast(msg.text, msg.level);
       if (msg.level === 'danger') audio.playAlert();
@@ -176,18 +183,19 @@ const hud = new ClientHud(
       });
     },
     onSend: (msg) => transport?.send(msg),
-    onFireHookAction: () => {
+    onToggleHookAction: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
-      // Circular salvage grab: the server ignores the aim vector; any click just grabs the
-      // circle of loot around the boat.
-      transport.send({
-        type: 'FIRE_HOOK',
-        protocolVersion: PROTOCOL_VERSION,
-        aimX: snap.selfPos.x,
-        aimY: snap.selfPos.y,
-        aimZ: snap.selfPos.z
-      });
+      hookArmed = !hookArmed;
+      hud.setHookArmed(hookArmed);
+      if (!hookArmed) {
+        renderer?.setSalvageTarget(null);
+      } else {
+        hud.pushToast(
+          `已选打捞钩：左键点击海面投放，落点半径约 ${SALVAGE_CONFIG.castRadiusMeters.toFixed(1)} 米`,
+          'info'
+        );
+      }
     },
     onFireWeaponAction: () => {
       const snap = latestSnap;
@@ -224,6 +232,9 @@ const hud = new ClientHud(
       transport = null;
       latestSnap = null;
       paused = false;
+      hookArmed = false;
+      hud.setHookArmed(false);
+      renderer?.setSalvageTarget(null);
       hud.setPaused(false);
     },
     onResumeFromPause: () => setPaused(false),
@@ -331,6 +342,90 @@ window.addEventListener('keyup', (e) => {
   if (e.key) keysDown.delete(e.key.toLowerCase());
 });
 
+function castSalvageAt(clientX: number, clientY: number): boolean {
+  if (
+    !renderer ||
+    !latestSnap ||
+    latestSnap.mode !== 'SEA_RAID' ||
+    !hookArmed ||
+    paused ||
+    hud.isOverlayOpen()
+  ) {
+    return false;
+  }
+  const hit = renderer.screenToSeaPoint(clientX, clientY, 0);
+  if (!hit) return false;
+  audio.playHookFire();
+  renderer.setSalvageTarget({
+    x: hit.x,
+    z: hit.z,
+    radius: SALVAGE_CONFIG.castRadiusMeters,
+    valid: true
+  });
+  transport?.send({
+    type: 'FIRE_HOOK',
+    protocolVersion: PROTOCOL_VERSION,
+    aimX: hit.x,
+    aimY: 0,
+    aimZ: hit.z
+  });
+  return true;
+}
+
+// While the hook tool is selected, clicking anywhere that is not an actual UI control casts
+// the hook. This matters because loot straight ahead projects under the translucent HUD panels;
+// requiring a click through them would make the mechanic unusable on a phone.
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!hookArmed || !latestSnap || latestSnap.mode !== 'SEA_RAID' || e.button !== 0) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (
+      target?.closest(
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom'
+      )
+    ) {
+      return;
+    }
+    if (castSalvageAt(e.clientX, e.clientY)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  true
+);
+
+window.addEventListener(
+  'pointermove',
+  (e) => {
+    if (
+      !renderer ||
+      !latestSnap ||
+      latestSnap.mode !== 'SEA_RAID' ||
+      !hookArmed ||
+      paused ||
+      hud.isOverlayOpen()
+    ) {
+      return;
+    }
+    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0);
+    if (!hit) {
+      renderer.setSalvageTarget(null);
+      return;
+    }
+    const p = interpolator.getInterpolatedSelfPos();
+    const dist = Math.hypot(hit.x - p.x, hit.z - p.z);
+    const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
+    renderer.setSalvageTarget({
+      x: hit.x,
+      z: hit.z,
+      radius: SALVAGE_CONFIG.castRadiusMeters,
+      valid: dist <= range
+    });
+  },
+  true
+);
+
 canvas.addEventListener('pointerdown', (e) => {
   audio.unlock();
   focusCanvas();
@@ -338,15 +433,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!renderer) return;
 
   if (latestSnap.mode === 'SEA_RAID') {
-    // Circular salvage grab: a click anywhere just grabs the loot circle around the boat.
-    audio.playHookFire();
-    transport.send({
-      type: 'FIRE_HOOK',
-      protocolVersion: PROTOCOL_VERSION,
-      aimX: latestSnap.selfPos.x,
-      aimY: latestSnap.selfPos.y,
-      aimZ: latestSnap.selfPos.z
-    });
+    // Handled by the capture-phase listener above when the hook is armed.
+    return;
   } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {
     const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
     const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
@@ -597,6 +685,12 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
   },
   get paused() {
     return paused;
+  },
+  get hookArmed() {
+    return hookArmed;
+  },
+  project(x: number, y: number, z: number) {
+    return renderer?.worldToScreen(x, y, z) ?? null;
   },
   get snapshot() {
     return buildPlaytestSnapshot();

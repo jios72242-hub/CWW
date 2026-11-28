@@ -123,6 +123,28 @@ export function createMaterialKit(): MaterialKit {
       wCtx.fill();
     }
   }
+  // Wasteland weathering: rust bleed, salt streaks and hairline cracks over the planks.
+  wCtx.fillStyle = 'rgba(92, 48, 18, 0.16)';
+  for (let i = 0; i < 12; i++) {
+    wCtx.beginPath();
+    wCtx.ellipse((i * 67 + 13) % 256, (i * 43 + 7) % 256, 12 + (i % 3) * 7, 4 + (i % 4) * 2, 0.5, 0, Math.PI * 2);
+    wCtx.fill();
+  }
+  wCtx.fillStyle = 'rgba(210, 226, 232, 0.10)';
+  for (let i = 0; i < 7; i++) {
+    wCtx.fillRect((i * 53 + 19) % 256, (i * 37) % 256, 3, 22 + (i % 4) * 10);
+  }
+  wCtx.strokeStyle = 'rgba(34, 22, 12, 0.28)';
+  wCtx.lineWidth = 1.6;
+  for (let i = 0; i < 6; i++) {
+    const cx = (i * 71 + 31) % 240;
+    const cy = (i * 47 + 11) % 240;
+    wCtx.beginPath();
+    wCtx.moveTo(cx, cy);
+    wCtx.lineTo(cx + 14 + (i % 4) * 6, cy + 6);
+    wCtx.lineTo(cx + 26 + (i % 3) * 5, cy + 2);
+    wCtx.stroke();
+  }
   const woodTex = finalizeTexture(woodCanvas, 1, 1);
 
   // 2. Patchwork rusted scrap iron plate texture
@@ -143,6 +165,21 @@ export function createMaterialKit(): MaterialKit {
   rCtx.strokeRect(129, 3, 124, 124);
   rCtx.strokeRect(3, 129, 124, 124);
   rCtx.strokeRect(129, 129, 124, 124);
+  // Rust blooms, weld scratches and chipped paint for the dieselpunk scrap look.
+  for (let i = 0; i < 14; i++) {
+    rCtx.fillStyle = i % 2 === 0 ? 'rgba(150, 70, 26, 0.35)' : 'rgba(60, 44, 36, 0.28)';
+    rCtx.beginPath();
+    rCtx.ellipse((i * 47 + 9) % 256, (i * 71 + 5) % 256, 8 + (i % 4) * 5, 3 + (i % 3) * 3, 0.4, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+  rCtx.strokeStyle = 'rgba(232, 238, 244, 0.28)';
+  rCtx.lineWidth = 1.4;
+  for (let i = 0; i < 8; i++) {
+    rCtx.beginPath();
+    rCtx.moveTo((i * 59 + 7) % 250, (i * 83 + 3) % 250);
+    rCtx.lineTo((i * 59 + 47) % 250, (i * 83 + 17) % 250);
+    rCtx.stroke();
+  }
   const rustTex = finalizeTexture(rustCanvas, 1, 1);
 
   // 3. Bold yellow/black hazard stripe texture
@@ -158,6 +195,19 @@ export function createMaterialKit(): MaterialKit {
     hCtx.lineTo(i + 128, 128);
     hCtx.closePath();
     hCtx.fill();
+  }
+  // Chipped paint and scuffed edges so the hazard plating reads as salvaged scrap.
+  hCtx.fillStyle = 'rgba(120, 118, 108, 0.28)';
+  for (let i = 0; i < 18; i++) {
+    hCtx.fillRect((i * 29 + 7) % 120, (i * 41 + 11) % 120, 3 + (i % 4) * 3, 2 + (i % 3) * 3);
+  }
+  hCtx.strokeStyle = 'rgba(28, 26, 22, 0.42)';
+  hCtx.lineWidth = 1.5;
+  for (let i = 0; i < 7; i++) {
+    hCtx.beginPath();
+    hCtx.moveTo((i * 37 + 9) % 122, (i * 53 + 5) % 122);
+    hCtx.lineTo((i * 37 + 31) % 122, (i * 53 + 19) % 122);
+    hCtx.stroke();
   }
   const hazTex = finalizeTexture(hazCanvas, 2, 1);
 

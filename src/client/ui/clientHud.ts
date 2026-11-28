@@ -40,7 +40,7 @@ export interface HudCallbacks {
     roomCode?: string
   ) => void;
   onSend: (msg: ClientMessage) => void;
-  onFireHookAction: () => void;
+  onToggleHookAction: () => void;
   onFireWeaponAction: () => void;
   onSelectBuildKind: (kind: BuildingKind | null) => void;
   onDisconnect: () => void;
@@ -70,6 +70,8 @@ export class ClientHud {
   public extractHoldInput = false;
   public selectedBuildKind: BuildingKind | null = null;
   public demolishMode = false;
+  /** True while the point-targeted salvage hook is selected. */
+  public hookArmed = false;
   public selectedRaftCoord: { gx: number; gz: number } | null = null;
 
   private paused = false;
@@ -304,7 +306,7 @@ export class ClientHud {
             <div class="joy-tension-arc"></div>
             <div id="touch-joy-knob" class="joy-knob"></div>
           </div>
-          <button type="button" id="btn-sprint" class="btn btn-sm rope-pill">疾跑</button>
+          <button type="button" id="btn-sprint" class="btn btn-sm porthole-btn art-btn art-accel">疾跑</button>
         </div>
 
         <div id="shelter-actions" class="action-cluster interactive">
@@ -314,42 +316,65 @@ export class ClientHud {
           <button type="button" id="btn-quick-eat" class="btn porthole-btn">
             ${HUD_SVGS.hunger}<span>进食</span>
           </button>
-          <button type="button" id="btn-collect-all" class="btn btn-ok porthole-btn">
+          <button type="button" id="btn-collect-all" class="btn btn-ok porthole-btn art-btn art-interact2">
             ${HUD_SVGS.pickup}<span>收取</span>
           </button>
           <button type="button" id="btn-start-raid" class="btn btn-warm porthole-btn action-primary">
             <img src="${TUB_BOAT_ICON_URL}" alt="出海" width="32" height="32" draggable="false" class="comic-sprite-icon" />
-            <span>出海搜打撤</span>
+            <span>出海</span>
           </button>
         </div>
 
         <div id="raid-actions" class="action-cluster interactive" style="display:none">
-          <button type="button" id="btn-return-hold" class="btn btn-ok porthole-btn" style="display:none">
+          <button type="button" id="btn-return-hold" class="btn btn-ok porthole-btn art-emergency" style="display:none">
             ${HUD_SVGS.pickup}<span>按住返航</span>
           </button>
-          <button type="button" id="btn-dive-down" class="btn porthole-btn">
+          <button type="button" id="btn-dive-down" class="btn porthole-btn art-btn art-dive">
             ${HUD_SVGS.dive}<span>下潜</span>
           </button>
-          <button type="button" id="btn-dive-up" class="btn porthole-btn">
+          <button type="button" id="btn-dive-up" class="btn porthole-btn art-btn art-surface">
             ${HUD_SVGS.surface}<span>上浮</span>
           </button>
-          <button type="button" id="btn-pickup" class="btn btn-ok porthole-btn">
+          <button type="button" id="btn-pickup" class="btn btn-ok porthole-btn art-btn art-interact">
             ${HUD_SVGS.pickup}<span>拾取</span>
           </button>
           <button type="button" id="btn-fire-weapon" class="btn btn-danger porthole-btn">
             <img id="weapon-btn-img" src="${WEAPON_ICON_URLS[1]}" alt="武器" width="30" height="30" draggable="false" class="comic-sprite-icon" />
             <span>开火</span>
           </button>
-          <button type="button" id="btn-fire-hook" class="btn btn-primary porthole-btn action-primary">
-            <img src="${HOOK_SLING_ICON_URL}" alt="范围打捞" width="32" height="32" draggable="false" class="comic-sprite-icon" />
-            <span>范围打捞</span>
+          <button type="button" id="btn-fire-hook" class="btn btn-primary porthole-btn action-primary art-btn art-hook">
+            <img src="${HOOK_SLING_ICON_URL}" alt="打捞钩" width="32" height="32" draggable="false" class="comic-sprite-icon" />
+            <span id="fire-hook-label">打捞钩</span>
           </button>
         </div>
       </div>
     `;
 
-    this.resultModalEl = document.createElement('div');
-    this.resultModalEl.className = 'modal-backdrop';
+    // HUD action-button art from the shared reference sheet. Set with `important` so the
+    // ID-specific fallback gradients cannot override the bitmap skins.
+    const artBase = import.meta.env.BASE_URL || './';
+    const ART_BUTTONS: Array<[string, string]> = [
+      ['#btn-dive-down', 'btn-dive.png'],
+      ['#btn-dive-up', 'btn-surface.png'],
+      ['#btn-pickup', 'btn-interact-green.png'],
+      ['#btn-collect-all', 'btn-interact-blue.png'],
+      ['#btn-fire-hook', 'btn-blueout.png'],
+      ['#btn-sprint', 'btn-accel.png'],
+      ['#btn-return-hold', 'btn-emergency.png']
+    ];
+    for (const [selector, file] of ART_BUTTONS) {
+      const el = this.controlsEl.querySelector(selector) as HTMLElement | null;
+      if (!el) continue;
+      el.style.setProperty('background-image', `url("${artBase}art/ui/${file}")`, 'important');
+      el.style.setProperty('background-size', '100% 100%', 'important');
+      el.style.setProperty('background-position', 'center', 'important');
+      el.style.setProperty('background-repeat', 'no-repeat', 'important');
+      el.style.setProperty('background-color', 'transparent', 'important');
+      el.style.setProperty('border', '0', 'important');
+      el.style.setProperty('box-shadow', 'none', 'important');
+    }
+
+    this.resultModalEl = document.createElement('div');    this.resultModalEl.className = 'modal-backdrop';
     this.resultModalEl.style.display = 'none';
 
     this.pauseMenuEl = document.createElement('div');
@@ -377,7 +402,7 @@ export class ClientHud {
         <div class="help-grid">
           <div><b>WASD / 方向键</b>移动或航行</div>
           <div><b>Shift</b>按住疾跑</div>
-          <div><b>鼠标左键 / 范围打捞按钮</b>直接抓取船周围圆形范围内的物资</div>
+          <div><b>打捞钩</b>：先点右下「打捞钩」选中，再左键点击海面，钩取落点周围约 4.2 米圆形范围内的物资</div>
           <div><b>E</b>拾取附近物资</div>
           <div><b>C</b>按住下潜</div>
           <div><b>Space</b>按住上浮</div>
@@ -599,8 +624,7 @@ export class ClientHud {
 
     this.controlsEl.querySelector('#btn-fire-hook')?.addEventListener('click', () => {
       this.audio.unlock();
-      this.audio.playHookFire();
-      this.cb.onFireHookAction();
+      this.cb.onToggleHookAction();
     });
 
     this.controlsEl.querySelector('#btn-fire-weapon')?.addEventListener('click', () => {
@@ -1001,6 +1025,20 @@ export class ClientHud {
       .forEach((el) => el.classList.remove('btn-warm'));
   }
 
+  /** Highlights the salvage-hook button while the point-targeting tool is selected. */
+  public setHookArmed(armed: boolean): void {
+    this.hookArmed = armed;
+    document.body.classList.toggle('hook-aiming', armed);
+    const btn = this.controlsEl?.querySelector('#btn-fire-hook') as HTMLButtonElement | null;
+    if (btn) {
+      btn.classList.toggle('hook-armed', armed);
+      btn.setAttribute('aria-pressed', armed ? 'true' : 'false');
+      btn.title = armed ? '打捞钩已选：左键点击海面投放' : '选择打捞钩（左键点击海面投放）';
+    }
+    const label = this.controlsEl?.querySelector('#fire-hook-label') as HTMLElement | null;
+    if (label) label.textContent = armed ? '点海面投放' : '打捞钩';
+  }
+
   public pushToast(text: string, level = 'info'): void {
     this.toasts.push({ text, level, expiresAt: performance.now() + 3400 });
     if (this.toasts.length > 3) this.toasts.shift();
@@ -1061,6 +1099,7 @@ export class ClientHud {
 
   public update(snap: AuthoritativeWorldSnapshot | null): void {
     this.latestSnap = snap;
+    if (snap && snap.mode !== 'SEA_RAID' && this.hookArmed) this.setHookArmed(false);
     if (this.inLobby || !snap) {
       this.lobbyEl.style.display = 'flex';
       this.hudWrap.style.display = 'none';
@@ -1188,7 +1227,9 @@ export class ClientHud {
             Math.abs(n.y - snap.selfPos.y) <= SALVAGE_CONFIG.verticalToleranceMeters
         ).length;
         (this.compassEl.querySelector('#hud-compass-text') as HTMLElement).textContent =
-          `${boatHint}回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt} · 范围物资 ${salvageableCount}`;
+          `${boatHint}回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt} · 射程内物资 ${salvageableCount}${
+            this.hookArmed ? ' · 打捞钩已选：点击海面投放' : ''
+          }`;
       }
 
       // Active hold-to-return extraction UI (P0-1).

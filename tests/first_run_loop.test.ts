@@ -247,7 +247,7 @@ describe('P0-1 · Active extraction (EXT)', () => {
   });
 });
 
-describe('P1-1 (revised) · Circular salvage grab (SALVAGE)', () => {
+describe('P1-1 (revised) · Point-targeted salvage hook (SALVAGE)', () => {
   const makeRaid = (teaching = false) => {
     const raid = createSeaRaidRuntime({
       raidId: 'salvage_raid',
@@ -258,91 +258,100 @@ describe('P1-1 (revised) · Circular salvage grab (SALVAGE)', () => {
     });
     const p = makeSimPlayer('salvage_p1', 'T1');
     spawnPlayerInRaid(raid, p);
-    // Isolate the circular-grab assertions from the procedural loot sea.
+    // Isolate the point-targeted grab assertions from the procedural loot sea.
     raid.snapshot.lootNodes.length = 0;
     return { raid, p };
   };
 
-  it('SALVAGE-01 grabs every node inside the circle, regardless of facing/behind', () => {
+  const tickRaid = (raid: ReturnType<typeof makeRaid>['raid'], count = 20) => {
+    for (let i = 0; i < count; i++) {
+      stepSeaRaidTick(raid, TICK, () => ({
+        seq: i,
+        moveX: 0,
+        moveZ: 0,
+        diveDelta: 0,
+        sprint: false,
+        extractHold: false
+      }));
+    }
+  };
+
+  it('SALVAGE-01 grabs every node inside the circle centred on the clicked point', () => {
     const { raid, p } = makeRaid();
     raid.snapshot.lootNodes.push(
-      { uid: 'front', itemId: 'scrap_alloy', qty: 1, x: p.x + 10, y: 0, z: p.z, band: 1, rarity: 'common', collected: false },
-      { uid: 'behind', itemId: 'driftwood', qty: 2, x: p.x - 12, y: 0, z: p.z, band: 1, rarity: 'common', collected: false },
-      { uid: 'side', itemId: 'polymer_scrap', qty: 2, x: p.x, y: 0, z: p.z + 8, band: 1, rarity: 'common', collected: false }
+      { uid: 'centre', itemId: 'scrap_alloy', qty: 1, x: p.x + 10, y: 0, z: p.z, band: 1, rarity: 'common', collected: false },
+      { uid: 'edge', itemId: 'driftwood', qty: 2, x: p.x + 13, y: 0, z: p.z + 1, band: 1, rarity: 'common', collected: false },
+      { uid: 'outside', itemId: 'polymer_scrap', qty: 2, x: p.x + 2, y: 0, z: p.z, band: 1, rarity: 'common', collected: false }
     );
-    const res = firePlayerHook(raid, p);
+    const res = firePlayerHook(raid, p, p.x + 10, p.z);
     expect(res.ok).toBe(true);
-    expect(res.collected.map((c) => c.itemId).sort()).toEqual(['driftwood', 'polymer_scrap', 'scrap_alloy']);
-    expect(raid.snapshot.lootNodes.filter((n) => ['front', 'behind', 'side'].includes(n.uid)).every((n) => n.collected)).toBe(true);
-    expect(p.grabFlashSec).toBeGreaterThan(0);
-    expect(res.notices.some((n) => n.text.includes('范围打捞成功'))).toBe(true);
+    expect(res.collected.map((c) => c.itemId).sort()).toEqual(['driftwood', 'scrap_alloy']);
+    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'outside')!.collected).toBe(false);
+    expect(res.notices.some((n) => n.text.includes('打捞成功'))).toBe(true);
   });
 
-  it('SALVAGE-02 ignores nodes outside the radius or outside the depth tolerance', () => {
+  it('SALVAGE-02 refuses a cast beyond the hook range without consuming loot or cooldown', () => {
     const { raid, p } = makeRaid();
     const range = GEAR_CONFIG.hookByLevel[p.gear.hookLevel].range;
-    raid.snapshot.lootNodes.push(
-      { uid: 'inside', itemId: 'scrap_alloy', qty: 1, x: p.x + range - 2, y: 0, z: p.z, band: 1, rarity: 'common', collected: false },
-      { uid: 'outside', itemId: 'copper_coil', qty: 2, x: p.x + range + 6, y: 0, z: p.z, band: 1, rarity: 'common', collected: false },
-      { uid: 'deep', itemId: 'titanium_frame', qty: 1, x: p.x + 5, y: -25, z: p.z, band: 3, rarity: 'rare', collected: false }
-    );
-    const res = firePlayerHook(raid, p);
-    expect(res.collected).toEqual([{ itemId: 'scrap_alloy', qty: 1 }]);
-    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'outside')!.collected).toBe(false);
-    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'deep')!.collected).toBe(false);
+    raid.snapshot.lootNodes.push({
+      uid: 'far_node', itemId: 'copper_coil', qty: 2, x: p.x + range + 10, y: 0, z: p.z, band: 2, rarity: 'common', collected: false
+    });
+    const far = firePlayerHook(raid, p, p.x + range + 10, p.z);
+    expect(far.ok).toBe(false);
+    expect(far.reason).toBe('超出抛钩距离');
+    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'far_node')!.collected).toBe(false);
+    // The rejected cast must not start the cooldown: a valid cast immediately afterwards works.
+    const inside = firePlayerHook(raid, p, p.x + range, p.z);
+    expect(inside.ok).toBe(true);
+    expect(inside.collected).toEqual([]); // nothing at the far edge
+    expect(p.fireCooldownSec).toBeGreaterThan(0);
   });
 
-  it('SALVAGE-03 an empty circle still resolves with a hint and grants nothing', () => {
+  it('SALVAGE-03 an empty circle resolves with a hint and grants nothing', () => {
     const { raid, p } = makeRaid();
     const before = JSON.stringify(p.inventory.backpack);
-    const res = firePlayerHook(raid, p);
+    const res = firePlayerHook(raid, p, p.x + 8, p.z + 8);
     expect(res.ok).toBe(true);
     expect(res.collected).toEqual([]);
     expect(JSON.stringify(p.inventory.backpack)).toBe(before);
-    expect(res.notices.some((n) => n.text.includes('没有可抓取的物资'))).toBe(true);
+    expect(res.notices.some((n) => n.text.includes('圆形范围'))).toBe(true);
   });
 
-  it('SALVAGE-04 cooldown blocks a second grab and each node only pays out once', () => {
+  it('SALVAGE-04 cooldown blocks the next cast and nodes pay out once', () => {
     const { raid, p } = makeRaid();
-    raid.snapshot.lootNodes.push({ uid: 'once', itemId: 'driftwood', qty: 2, x: p.x + 6, y: 0, z: p.z, band: 1, rarity: 'common', collected: false });
-    const first = firePlayerHook(raid, p);
+    raid.snapshot.lootNodes.push({ uid: 'once', itemId: 'driftwood', qty: 2, x: p.x + 8, y: 0, z: p.z, band: 1, rarity: 'common', collected: false });
+    const first = firePlayerHook(raid, p, p.x + 8, p.z);
     expect(first.collected).toEqual([{ itemId: 'driftwood', qty: 2 }]);
-    const second = firePlayerHook(raid, p);
+    const second = firePlayerHook(raid, p, p.x + 8, p.z);
     expect(second.ok).toBe(false);
     expect(second.reason).toBe('打捞冷却中');
-    // Wait out the cooldown and grab again: the node is already collected.
-    for (let i = 0; i < 20; i++) {
-      stepSeaRaidTick(raid, TICK, () => ({ seq: i, moveX: 0, moveZ: 0, diveDelta: 0, sprint: false, extractHold: false }));
-    }
-    const third = firePlayerHook(raid, p);
+    tickRaid(raid, 20);
+    const third = firePlayerHook(raid, p, p.x + 8, p.z);
     expect(third.collected).toEqual([]);
     expect(p.inventory.backpack.find((s) => s.itemId === 'driftwood')?.qty ?? 0).toBe(2);
   });
 
-  it('SALVAGE-05 a full backpack keeps unlooted nodes in the sea and warns', () => {
+  it('SALVAGE-05 a full backpack keeps loot in the sea and warns', () => {
     const { raid, p } = makeRaid();
     for (let i = 0; i < 20; i++) {
       if (addItemToBackpack(p.inventory, 'treasure_cask', 1) === 0) break;
     }
-    raid.snapshot.lootNodes.push({ uid: 'kept', itemId: 'abyssal_core', qty: 1, x: p.x + 8, y: 0, z: p.z, band: 3, rarity: 'epic', collected: false });
-    const res = firePlayerHook(raid, p);
+    raid.snapshot.lootNodes.push({ uid: 'kept', itemId: 'abyssal_core', qty: 1, x: p.x + 7, y: 0, z: p.z + 2, band: 3, rarity: 'epic', collected: false });
+    const res = firePlayerHook(raid, p, p.x + 7, p.z + 2);
     expect(res.collected).toEqual([]);
     expect(raid.snapshot.lootNodes.find((n) => n.uid === 'kept')!.collected).toBe(false);
     expect(res.notices.some((n) => n.text.includes('背包容量或负重已满'))).toBe(true);
   });
 
-  it('SALVAGE-06 diving close is required for deep nodes', () => {
+  it('SALVAGE-06 deep nodes still require diving below the clicked point', () => {
     const { raid, p } = makeRaid();
-    raid.snapshot.lootNodes.push({ uid: 'deep2', itemId: 'abyssal_core', qty: 1, x: p.x + 4, y: -12, z: p.z, band: 3, rarity: 'epic', collected: false });
-    expect(firePlayerHook(raid, p).collected).toEqual([]);
-    // Wait out cooldown, dive next to the node, grab again.
-    for (let i = 0; i < 20; i++) {
-      stepSeaRaidTick(raid, TICK, () => ({ seq: i, moveX: 0, moveZ: 0, diveDelta: 0, sprint: false, extractHold: false }));
-    }
+    raid.snapshot.lootNodes.push({ uid: 'deep', itemId: 'abyssal_core', qty: 1, x: p.x + 6, y: -12, z: p.z, band: 3, rarity: 'epic', collected: false });
+    expect(firePlayerHook(raid, p, p.x + 6, p.z).collected).toEqual([]);
+    tickRaid(raid, 20);
     p.aboardBoat = false;
     p.inWater = true;
     p.y = -11;
-    const res = firePlayerHook(raid, p);
+    const res = firePlayerHook(raid, p, p.x + 6, p.z);
     expect(res.collected).toEqual([{ itemId: 'abyssal_core', qty: 1 }]);
   });
 });

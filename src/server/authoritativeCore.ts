@@ -464,8 +464,8 @@ export class AuthoritativeServerCore {
         const container = this.raids.get(session.activeRaidId);
         const p = container?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
         if (container && p) {
-          // Circular salvage grab: aim fields remain in the protocol but are ignored.
-          const res = firePlayerHook(container.runtime, p);
+          // Point-targeted salvage: the clicked sea point becomes the centre of a small circle.
+          const res = firePlayerHook(container.runtime, p, msg.aimX, msg.aimZ);
           for (const n of res.notices) {
             this.sendNotice(n.playerId ?? session.playerId, n.level, n.text);
           }
@@ -876,8 +876,8 @@ export class AuthoritativeServerCore {
       initiator.playerId,
       'info',
       container.runtime.snapshot.teaching
-        ? '教学出海：船头前方有保底物资（聚酯瓶捆 14m、浮木板 22m、锈蚀合金 30m），前 90 秒不会遭遇海盗。按「范围打捞」直接抓取船周围圆形范围内的物资；按住 C 离船下潜，Space 上浮，回到回归点后按住 R 5 秒返航。'
-        : '已出航进入公共海域！按「范围打捞」直接抓取船周围圆形范围内的物资，远离回归点物资越丰富。按住 C 下潜、Space 上浮、R 返航。'
+        ? '教学出海：船头前方有保底物资（聚酯瓶捆 14m、浮木板 22m、锈蚀合金 30m），前 90 秒不会遭遇海盗。点右下「打捞钩」选中后，左键点击海面漂浮物附近投放（落点半径约 4.2 米）；按住 C 离船下潜，Space 上浮，回到回归点后按住 R 5 秒返航。'
+        : '已出航进入公共海域！点「打捞钩」选中后左键点击海面投放，钩取落点周围小范围物资；远离回归点物资越丰富。按住 C 下潜、Space 上浮、R 返航。'
     );
     this.sendSnapshotToPlayer(initiator);
   }

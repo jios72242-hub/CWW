@@ -88,11 +88,13 @@ export const GEAR_CONFIG = {
   } as Record<1 | 2 | 3, { damage: number; range: number; speed: number; cooldownSec: number }>
 } as const;
 
-/** Circular salvage grab: the hook level's `range` doubles as the grab circle radius. */
+/** Point-targeted salvage hook: select the hook, then left-click the sea to cast. */
 export const SALVAGE_CONFIG = {
+  /** Radius of the grab circle centered on the clicked sea point (small and precise). */
+  castRadiusMeters: 4.2,
   /**
-   * Vertical tolerance from the player's current depth. Grab is a horizontal circle (not a
-   * 3D sphere), so deep-sea loot still requires diving close to it.
+   * Vertical tolerance from the player's current depth. The grab is a vertical cylinder under
+   * the clicked point, so deep-sea loot still requires diving close to it.
    */
   verticalToleranceMeters: 4.0,
   /** Visual feedback pulse duration after a successful grab. */

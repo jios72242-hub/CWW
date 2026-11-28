@@ -18,8 +18,8 @@ export const TUTORIAL_STEP_VIEWS: Record<TutorialStep, TutorialStepView> = {
   },
   AWAIT_FIRST_SALVAGE: {
     title: '② 打捞第一份物资',
-    objective: '按「范围打捞」直接抓取船周围圆形范围内的物资（靠近也可按 E 拾取）。',
-    hint: '打捞范围随钩爪等级提升（Lv1 为 28 米圆形范围），深海物资需要按住 C 下潜靠近。'
+    objective: '点右下「打捞钩」选中，再左键点击海面漂浮物附近，钩取落点周围的小圆形范围。',
+    hint: '落点圆形半径约 4.2 米；钩爪射程 Lv1 28 米，深海物资需要按住 C 下潜贴近。'
   },
   AWAIT_RETURN: {
     title: '③ 回回归点撤离',

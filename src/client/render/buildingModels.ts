@@ -344,18 +344,27 @@ function buildCropPlanter(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3)
   }
   add(root, box(1.14, 0.16, 1.14), soil, 0, 0.66, 0);
   const vegScale = 1 + (level - 1) * 0.32;
+  const sway = new THREE.Group();
+  sway.name = 'sway';
+  root.add(sway);
+  const addSway = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    sway.add(mesh);
+    return mesh;
+  };
   for (let ix = 0; ix < 3; ix++) {
     for (let iz = 0; iz < 3; iz++) {
       const x = -0.32 + ix * 0.32;
       const z = -0.32 + iz * 0.32;
-      add(root, cyl(0.016, 0.02, 0.16 * vegScale, 4), leaf, x, 0.82, z);
-      add(root, sphere(0.07 * vegScale, 6, 5), leafHi, x, 0.9 + 0.05 * vegScale, z).scale.set(
+      addSway(cyl(0.016, 0.02, 0.16 * vegScale, 4), leaf, x, 0.82, z);
+      addSway(sphere(0.07 * vegScale, 6, 5), leafHi, x, 0.9 + 0.05 * vegScale, z).scale.set(
         1,
         0.72,
         1
       );
       if (level >= 3) {
-        add(root, sphere(0.035, 6, 5), kit.hullRed, x + 0.03, 0.93 + 0.05 * vegScale, z);
+        addSway(sphere(0.035, 6, 5), kit.hullRed, x + 0.03, 0.93 + 0.05 * vegScale, z);
       }
     }
   }
@@ -572,14 +581,20 @@ function buildRespawnBeacon(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
   add(root, cyl(0.03, 0.03, 0.46, 6), kit.steel, 0, 2.1, 0);
   add(root, sphere(0.11, 8, 6), kit.glowYellow, 0, 2.38, 0, 0, 0, 0, { noOutline: true });
   add(root, torus(0.15, 0.025, 5, 12), kit.brassGold, 0, 2.38, 0, Math.PI / 2);
-  // cartoon electric arcs
+  // cartoon electric arcs (flicker together)
+  const arc = new THREE.Group();
+  arc.name = 'arc';
   for (const [ax, ay, az, ar] of [
     [-0.3, 1.5, 0.24, 0.09],
     [0.28, 1.36, 0.26, 0.08],
     [0.04, 1.62, -0.3, 0.07]
   ] as const) {
-    add(root, octa(ar, 0), kit.glowCyan, ax, ay, az, 0, 0, 0, { noOutline: true });
+    const arcMesh = new THREE.Mesh(octa(ar, 0), kit.glowCyan);
+    arcMesh.position.set(ax, ay, az);
+    arcMesh.userData.noOutline = true;
+    arc.add(arcMesh);
   }
+  root.add(arc);
   if (level >= 2) {
     add(root, torus(0.34, 0.03, 5, 16), kit.copper, 0, 0.92, 0, Math.PI / 2);
     add(root, box(0.3, 0.2, 0.3), kit.brassGold, -0.56, 0.72, 0.42);
@@ -609,18 +624,29 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
   }
   // open shark jaws: upper jaw tilted up, lower jaw tilted down, teeth protrude past the lips
   add(root, box(0.94, 0.34, 0.72), kit.rustIron, 0, 1.32, 0.3, -0.22, 0, 0);
-  add(root, box(0.86, 0.26, 0.7), kit.darkSteel, 0, 0.96, 0.32, 0.3, 0, 0);
   add(root, box(0.72, 0.36, 0.52), gum, 0, 1.14, 0.36, 0.02, 0, 0);
   add(root, box(0.9, 0.08, 0.2), kit.steel, 0, 1.47, 0.58, -0.22, 0, 0);
-  add(root, box(0.82, 0.07, 0.18), kit.darkSteel, 0, 0.86, 0.58, 0.3, 0, 0);
   for (let i = 0; i < 6; i++) {
     const x = -0.33 + i * 0.132;
     add(root, cone(0.08, 0.24, 5), kit.ceramicWhite, x, 1.2, 0.66, Math.PI, 0, 0);
   }
+  // animated lower jaw (chomps while the shredder runs)
+  const jaw = new THREE.Group();
+  jaw.name = 'jaw';
+  jaw.position.set(0, 0.96, 0.32);
+  jaw.rotation.x = 0.3;
+  jaw.userData.baseRx = 0.3;
+  const jawBody = new THREE.Mesh(box(0.86, 0.26, 0.7), kit.darkSteel);
+  const jawLip = new THREE.Mesh(box(0.82, 0.07, 0.18), kit.darkSteel);
+  jawLip.position.set(0, -0.1, 0.26);
+  jaw.add(jawBody, jawLip);
   for (let i = 0; i < 5; i++) {
     const x = -0.27 + i * 0.135;
-    add(root, cone(0.075, 0.22, 5), kit.ceramicWhite, x, 1.06, 0.64);
+    const tooth = new THREE.Mesh(cone(0.075, 0.22, 5), kit.ceramicWhite);
+    tooth.position.set(x, 0.1, 0.32);
+    jaw.add(tooth);
   }
+  root.add(jaw);
   // side armor + spinning gear
   for (const x of [-0.49, 0.49]) {
     add(root, box(0.05, 0.52, 0.66), kit.steel, x, 1.14, -0.1);

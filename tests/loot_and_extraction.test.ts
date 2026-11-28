@@ -179,7 +179,7 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
       rarity: 'uncommon',
       collected: false
     });
-    const grab = firePlayerHook(raid, p);
+    const grab = firePlayerHook(raid, p, p.x + 8, p.z);
     expect(grab.ok).toBe(true);
     expect(grab.collected.some((c) => c.itemId === 'copper_coil')).toBe(true);
 
@@ -259,7 +259,7 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
       rarity: 'common',
       collected: false
     });
-    const grab = firePlayerHook(raid, p);
+    const grab = firePlayerHook(raid, p, p.x + 12, p.z + 2.8);
     expect(grab.ok).toBe(true);
     expect(grab.collected.some((c) => c.itemId === 'scrap_alloy')).toBe(true);
     expect(raid.snapshot.lootNodes.find((n) => n.uid === 'magnet_node')!.collected).toBe(true);
