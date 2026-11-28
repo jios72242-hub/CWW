@@ -133,6 +133,30 @@ async function main() {
     assert.equal(polymer0, 2, `LOOP-01: new save must have 2 polymer bundles, got ${polymer0}`);
     step('LOOP-01 new save', { polymer0 });
 
+    // P0-5: Esc pauses the local authoritative simulation; Esc again resumes it.
+    const tickBeforePause = (await snapshot(page)).tick;
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.pause-backdrop', { state: 'visible', timeout: 5000 });
+    await sleep(2000);
+    const pausedSnap = await snapshot(page);
+    assert.equal(pausedSnap.paused, true, 'PAUSE-01: snapshot.paused must be true');
+    assert.equal(pausedSnap.tick, tickBeforePause, 'PAUSE-01: tick must not advance while paused');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.__GAME__.paused === false, null, { timeout: 5000 });
+    await sleep(600);
+    assert.ok((await snapshot(page)).tick > tickBeforePause, 'PAUSE-01: simulation must resume');
+    step('PAUSE-01 pause/resume', { tickBeforePause });
+
+    // INPUT-03: losing window focus clears held movement (no sticky keys).
+    await page.keyboard.down('KeyD');
+    await sleep(350);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await sleep(350);
+    const afterBlur = await snapshot(page);
+    await page.keyboard.up('KeyD');
+    assert.equal(afterBlur.input.moveX, 0, 'INPUT-03: blur must clear held movement');
+    step('INPUT-03 blur clears input', { moveX: afterBlur.input.moveX });
+
     // Start the first (teaching) raid.
     await page.click('#btn-start-raid');
     await page.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID', null, { timeout: 20000 });

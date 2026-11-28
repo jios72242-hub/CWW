@@ -507,7 +507,7 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
   );
   return {
     mode: w?.mode ?? 'LOBBY',
-    tick: w?.raid?.tick ?? 0,
+    tick: w?.raid?.tick ?? w?.tick ?? 0,
     seed: w?.raid?.seed ?? null,
     paused,
     player: w
