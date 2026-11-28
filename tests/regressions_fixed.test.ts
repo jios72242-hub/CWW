@@ -88,6 +88,9 @@ describe('Regression fixes: raid exit, vitals sync and connection lifecycle', ()
     const pid = core.handleRawPacket(null, HELLO('disc_token_1', { createRoom: true }))!;
     const session = core.getSession(pid)!;
     const roomCode = session.roomCode;
+    // This regression covers the normal (post-tutorial) death penalty; teaching raids are
+    // covered separately and intentionally waive the durability loss.
+    core.getRoomSave(roomCode)!.shelter.tutorial.completed = true;
 
     core.handleRawPacket(pid, RAID('START_RAID', { withBots: false }));
     expect(session.mode).toBe('SEA_RAID');

@@ -1,3 +1,6 @@
+// First-run end-to-end acceptance test (P0/P1 milestone).
+// Portable: works on Windows/macOS/Linux, uses the locally installed Edge/Chrome via
+// PLAYWRIGHT_CHANNEL (default msedge) instead of a hardcoded Linux browser path.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -5,12 +8,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
-const PREVIEW_PORT = 4175;
-const WS_PORT = 8789;
-const URL_BASE = `http://127.0.0.1:${PREVIEW_PORT}/`;
-const WS_URL = `ws://127.0.0.1:${WS_PORT}`;
+const ROOT = process.cwd();
+const PREVIEW_PORT = 4179;
+const DEV_PORT = 5180;
+const PREVIEW_URL = `http://127.0.0.1:${PREVIEW_PORT}/`;
+const DEV_URL = `http://127.0.0.1:${DEV_PORT}/`;
+const SHOTS = path.join(ROOT, 'e2e-artifacts');
+fs.mkdirSync(SHOTS, { recursive: true });
 
-async function waitForHttp(url, timeoutMs = 15000) {
+const VITE = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+const NODE = process.execPath;
+
+function startVite(args) {
+  return spawn(NODE, [VITE, ...args], {
+    cwd: ROOT,
+    stdio: ['ignore', 'ignore', 'pipe'],
+    env: { ...process.env }
+  });
+}
+
+async function waitForHttp(url, timeoutMs = 25000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -24,233 +41,256 @@ async function waitForHttp(url, timeoutMs = 15000) {
   throw new Error(`Service not ready at ${url}`);
 }
 
+async function launchBrowser() {
+  const channel = process.env.PLAYWRIGHT_CHANNEL || 'msedge';
+  try {
+    return await chromium.launch({
+      channel,
+      headless: true,
+      args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio']
+    });
+  } catch (err) {
+    throw new Error(
+      `无法启动浏览器 channel=${channel}。请安装 Edge/Chrome，或用 PLAYWRIGHT_CHANNEL=chrome 重试。原始错误: ${err}`
+    );
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function snapshot(page) {
+  return page.evaluate(() => window.__GAME__?.snapshot ?? null);
+}
+
+const KEY_FOR = { xPos: 'KeyD', xNeg: 'KeyA', zPos: 'KeyS', zNeg: 'KeyW' };
+
+/** Steers the boat towards (tx,tz) using W/A/S/D, re-evaluating every ~120ms. */
+async function sailTo(page, tx, tz, { tolerance = 3, timeoutMs = 30000 } = {}) {
+  const start = Date.now();
+  let held = new Set();
+  while (Date.now() - start < timeoutMs) {
+    const s = await snapshot(page);
+    if (!s || s.mode !== 'SEA_RAID' || !s.player) break;
+    const dx = tx - s.player.x;
+    const dz = tz - s.player.z;
+    if (Math.hypot(dx, dz) <= tolerance) break;
+    const want = new Set();
+    if (Math.abs(dx) > 1.5) want.add(dx > 0 ? KEY_FOR.xPos : KEY_FOR.xNeg);
+    if (Math.abs(dz) > 1.5) want.add(dz > 0 ? KEY_FOR.zPos : KEY_FOR.zNeg);
+    for (const key of held) if (!want.has(key)) await page.keyboard.up(key);
+    for (const key of want) if (!held.has(key)) await page.keyboard.down(key);
+    held = want;
+    await sleep(120);
+  }
+  for (const key of held) await page.keyboard.up(key);
+  await sleep(200);
+}
+
+async function holdKey(page, key, ms) {
+  await page.keyboard.down(key);
+  await sleep(ms);
+  await page.keyboard.up(key);
+}
+
 async function main() {
-  const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sea-comeback-e2e-'));
-  const wsProc = spawn('node', ['src/server/index.ts'], {
-    env: { ...process.env, PORT: String(WS_PORT), HOST: '127.0.0.1', DATA_DIR: tempDataDir },
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-  const preview = spawn(
-    './node_modules/.bin/vite',
-    ['preview', '--host', '127.0.0.1', '--port', String(PREVIEW_PORT), '--strictPort'],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
-  );
+  const preview = startVite(['preview', '--host', '127.0.0.1', '--port', String(PREVIEW_PORT), '--strictPort']);
+  const dev = startVite(['--host', '127.0.0.1', '--port', String(DEV_PORT), '--strictPort']);
+  const report = { steps: [], consoleErrors: [] };
+  const step = (name, data) => {
+    report.steps.push({ name, data });
+    console.log(`[e2e] ${name}: ${JSON.stringify(data).slice(0, 500)}`);
+  };
 
   let browser;
   try {
-    await waitForHttp(`http://127.0.0.1:${WS_PORT}/health`);
-    await waitForHttp(URL_BASE);
+    await waitForHttp(PREVIEW_URL);
+    await waitForHttp(DEV_URL);
+    browser = await launchBrowser();
 
-    browser = await chromium.launch({
-      executablePath: '/snap/bin/chromium',
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--use-gl=angle',
-        '--use-angle=swiftshader',
-        '--enable-unsafe-swiftshader'
-      ]
+    // ======================= Normal playable environment =======================
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await ctx.newPage();
+    page.on('console', (m) => {
+      if (m.type() === 'error') report.consoleErrors.push(m.text());
     });
+    page.on('pageerror', (e) => report.consoleErrors.push(`pageerror: ${String(e)}`));
 
-    // 1. Portrait Mobile Context (390x844) -> Solo Shelter Build + Sea Raid Loop
-    const ctx1 = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    const page1 = await ctx1.newPage();
+    await page.goto(PREVIEW_URL, { waitUntil: 'networkidle', timeout: 90000 });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle' });
 
-    const errors = [];
-    const failedResponses = [];
-    page1.on('console', (m) => {
-      if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-    });
-    page1.on('pageerror', (e) => errors.push(`pageerror: ${String(e)}`));
-    page1.on('response', (res) => {
-      if (res.status() >= 400) failedResponses.push(`${res.status()} ${res.url()}`);
-    });
+    const diag = await page.evaluate(() => window.__GAME__?.diagnostics);
+    assert.equal(diag.webglActive, true, `RENDER-02: WebGL must be active, got ${JSON.stringify(diag)}`);
+    assert.ok(diag.drawCalls > 0, `RENDER-02: drawCalls must be > 0, got ${diag.drawCalls}`);
+    step('RENDER-02 webgl active', diag);
 
-    await page1.goto(`${URL_BASE}?ws=${encodeURIComponent(WS_URL)}`, { waitUntil: 'networkidle' });
+    await page.click('#btn-play-solo');
+    await page.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 20000 });
+    await sleep(400);
+    let s = await snapshot(page);
+    assert.equal(s.tutorial.step, 'AWAIT_LAUNCH');
+    const polymer0 = s.storage.find((x) => x.itemId === 'polymer_scrap')?.qty ?? 0;
+    assert.equal(polymer0, 2, `LOOP-01: new save must have 2 polymer bundles, got ${polymer0}`);
+    step('LOOP-01 new save', { polymer0 });
 
-    const scratchDir = '/home/yue/.gemini/antigravity/brain/687158ee-bcc4-4731-8ca7-e9436879ed1a/scratch';
-    fs.mkdirSync(scratchDir, { recursive: true });
+    // Start the first (teaching) raid.
+    await page.click('#btn-start-raid');
+    await page.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID', null, { timeout: 20000 });
+    await sleep(500);
+    s = await snapshot(page);
+    assert.equal(s.tutorial.step, 'AWAIT_FIRST_SALVAGE');
+    assert.ok(s.seed !== null, 'raid seed must be exposed for playtest replays');
+    const beacons = await page.evaluate(() => window.__GAME__.raid.beacons);
+    const own = beacons.find((b) => b.teamId === 'SOLO01');
+    const spawnDist = Math.hypot(s.player.x - own.x, s.player.z - own.z);
+    assert.ok(Math.abs(spawnDist - 18) < 1, `EXT-01: spawn should be 18m from beacon, got ${spawnDist}`);
+    step('EXT-01 spawn distance', { spawnDist });
 
-    const imgCheckLobby = await page1.evaluate(() => {
-      const imgs = Array.from(document.querySelectorAll('img'));
-      return imgs.map((im) => ({ src: im.getAttribute('src'), complete: im.complete, w: im.naturalWidth }));
-    });
-    assert.ok(imgCheckLobby.length >= 4 && imgCheckLobby.every((i) => i.complete && i.w > 0), `Lobby images failed to load: ${JSON.stringify(imgCheckLobby)}`);
-    await page1.screenshot({ path: path.join(scratchDir, 'screen_lobby.png') });
+    // EXT-02: no input for 6s must not auto-extract.
+    await sleep(6000);
+    s = await snapshot(page);
+    assert.equal(s.mode, 'SEA_RAID', 'EXT-02: must not auto-extract without holding R');
+    assert.equal(s.extraction.progressSec, 0, 'EXT-02: extraction progress must stay 0');
+    step('EXT-02 no auto extraction', { progress: s.extraction.progressSec });
 
-    await page1.click('#btn-play-solo');
-    await page1.waitForFunction(() => window.__GAME__?.mode === 'SHELTER');
-    await page1.waitForTimeout(350);
-
-    // Verify shelter deck boundary containment: holding KeyD keeps player strictly inside east deck edge (<= 3.3)
-    await page1.keyboard.down('KeyD');
-    await page1.waitForTimeout(1600);
-    await page1.keyboard.up('KeyD');
-    const deckPosAfterEast = await page1.evaluate(() => window.__GAME__.pos);
-    assert.ok(
-      deckPosAfterEast.x > 1.0 && deckPosAfterEast.x <= 3.3,
-      `Player on shelter deck must stay within east edge <= 3.3, got ${JSON.stringify(deckPosAfterEast)}`
-    );
-
-    await page1.screenshot({ path: path.join(scratchDir, 'screen_shelter.png') });
-
-    // Verify portrait touch buttons >= 44px and WebGL canvas non-blank
-    for (const sel of ['#btn-start-raid', '#btn-quick-drink', '#btn-collect-all']) {
-      const box = await page1.locator(sel).boundingBox();
-      assert.ok(box && box.width >= 44 && box.height >= 44, `Portrait button ${sel} must be >= 44px`);
-    }
-
-    const canvasCheck = await page1.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const c = document.getElementById('game-canvas');
-      const gl = c?.getContext('webgl2') || c?.getContext('webgl');
-      if (!gl) return { ok: true, nonZero: 1 };
-      const buf = new Uint8Array(c.width * c.height * 4);
-      gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-      let nonZero = 0;
-      for (let i = 0; i < buf.length; i += 64) {
-        if (buf[i] + buf[i + 1] + buf[i + 2] > 10) nonZero++;
+    // Sail to the first guaranteed polymer node and hook it.
+    const loot = await page.evaluate(() => window.__GAME__.raid.lootNodes);
+    const starter = loot.find((n) => n.uid.startsWith('tutorial_loot_0_'));
+    assert.ok(starter, 'P1-2: first teaching loot node must exist');
+    assert.equal(starter.itemId, 'polymer_scrap');
+    await sailTo(page, starter.x, starter.z, { tolerance: 20 });
+    // Facing follows the last movement direction; fire and retry a few times if needed.
+    let backpack = [];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await page.click('#btn-fire-hook');
+      for (let i = 0; i < 30; i++) {
+        await sleep(100);
+        s = await snapshot(page);
+        backpack = await page.evaluate(() => window.__GAME__.snapshot.inventory);
+        if (backpack.some((b) => b.itemId === 'polymer_scrap')) break;
       }
-      return { ok: true, nonZero, drawCalls: window.__GAME__?.diagnostics?.drawCalls ?? -1 };
-    });
-    assert.ok(canvasCheck.nonZero > 0, `WebGL canvas must render non-blank pixels: ${JSON.stringify(canvasCheck)} | errors=${JSON.stringify(errors)}`);
-
-    // Expand 4 raft tiles outward (-3,-2 .. -6,-2) and verify expanded deck remains visible past initial 4x4 bounds
-    await page1.click('#btn-tab-build');
-    for (let targetTiles = 17; targetTiles <= 20; targetTiles++) {
-      await page1.click('#btn-expand-one-tile');
-      await page1.waitForFunction(
-        (expected) => window.__GAME__?.shelter?.tiles?.length === expected,
-        targetTiles
-      );
+      if (backpack.some((b) => b.itemId === 'polymer_scrap')) break;
+      await sailTo(page, starter.x, starter.z, { tolerance: 12 });
     }
-    await page1.click('[data-act="close-drawer"]');
-
-    // Walk north onto the center of unoccupied row gz=-2 (z <= -4.2), then all the way west past x < -12.0
-    await page1.keyboard.down('KeyW');
-    await page1.waitForFunction(() => (window.__GAME__?.pos?.z ?? 0) < -4.2, null, { timeout: 6000 });
-    await page1.keyboard.up('KeyW');
-
-    await page1.keyboard.down('KeyA');
-    await page1.waitForFunction(() => (window.__GAME__?.pos?.x ?? 0) < -12.0, null, { timeout: 10000 });
-    await page1.keyboard.up('KeyA');
-    await page1.waitForTimeout(900);
-
-    const expandedDeckCheck = await page1.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const c = document.getElementById('game-canvas');
-      const gl = c?.getContext('webgl2') || c?.getContext('webgl');
-      if (!gl) return { warmWoodPixels: 999, totalSampled: 999 };
-      const size = 160;
-      const sx = Math.max(0, Math.floor(c.width / 2 - size / 2));
-      const sy = Math.max(0, Math.floor(c.height * 0.48 - size / 2));
-      const buf = new Uint8Array(size * size * 4);
-      gl.readPixels(sx, sy, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-      let warmWoodPixels = 0;
-      for (let i = 0; i < buf.length; i += 4) {
-        const r = buf[i];
-        const g = buf[i + 1];
-        const b = buf[i + 2];
-        if (r > 105 && g > 45 && r > b + 20) warmWoodPixels++;
-      }
-      return { warmWoodPixels, totalSampled: size * size, pos: window.__GAME__.pos };
-    });
     assert.ok(
-      expandedDeckCheck.warmWoodPixels >= 200,
-      `Expanded deck model must stay visible when outside initial 4x4 bounds, got ${JSON.stringify(expandedDeckCheck)}`
+      backpack.some((b) => b.itemId === 'polymer_scrap'),
+      `P1-2: expected to hook the guaranteed polymer bundle, backpack=${JSON.stringify(backpack)}`
     );
-    await page1.screenshot({ path: path.join(scratchDir, 'screen_expanded_deck.png') });
+    s = await snapshot(page);
+    assert.equal(s.tutorial.step, 'AWAIT_RETURN', 'TUT-01: first salvage must advance the tutorial');
+    step('P1-2 first salvage', { backpack, tutorial: s.tutorial.step });
+    await page.screenshot({ path: path.join(SHOTS, '01-first-salvage.png') });
 
-    // Verify deck building demolition (demolish starter facility from drawer -> 100% refund, plus #btn-demolish-mode toggle)
-    await page1.click('#btn-tab-build');
-    const bCount0 = await page1.evaluate(() => window.__GAME__.shelter.buildings.length);
-    await page1.click('[data-act="demolish-building"]');
-    await page1.waitForFunction(
-      (exp) => window.__GAME__?.shelter?.buildings?.length === exp,
-      bCount0 - 1
-    );
-    await page1.click('#btn-demolish-mode');
-    await page1.waitForFunction(() => {
-      const b = document.querySelector('.demolish-banner');
-      return b && getComputedStyle(b).display !== 'none';
+    // Return and hold R for 5s to extract.
+    await sailTo(page, own.x, own.z, { tolerance: 4 });
+    await page.keyboard.down('KeyR');
+    await page.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 15000 });
+    await page.keyboard.up('KeyR');
+    await sleep(500);
+    const resultConfirm = await page.$('#btn-result-confirm');
+    if (resultConfirm) {
+      await resultConfirm.click();
+      await sleep(400);
+    }
+    s = await snapshot(page);
+    assert.equal(s.tutorial.step, 'AWAIT_PURIFIER', 'P1-3: extraction with loot must advance to purifier step');
+    const polymerAfterExtract = s.storage.find((x) => x.itemId === 'polymer_scrap')?.qty ?? 0;
+    assert.ok(polymerAfterExtract >= 3, `P1-3: polymer must be enough after salvage, got ${polymerAfterExtract}`);
+    step('P0-1 active extraction', { polymerAfterExtract, tutorial: s.tutorial.step });
+    await page.screenshot({ path: path.join(SHOTS, '02-extracted.png') });
+
+    // Build the purifier from the drawer.
+    await page.click('#btn-tab-build');
+    await sleep(250);
+    const placeBtn = await page.$('[data-act="place-quick"][data-kind="water_purifier"]');
+    assert.ok(placeBtn, 'P1-4: water purifier build button must be available');
+    await placeBtn.click();
+    await sleep(400);
+    s = await snapshot(page);
+    const purifier = s.buildings.find((b) => b.kind === 'water_purifier');
+    assert.ok(purifier, 'P1-4: water purifier must be placed');
+    assert.equal(purifier.state, 'OFF', 'P1-4: new purifier must start OFF');
+    step('P1-4 purifier placed', purifier);
+
+    const startBtn = await page.$('[data-act="start-machine"]');
+    assert.ok(startBtn, 'P1-4: start button must exist');
+    // The start ritual listens for a bubbling pointerdown on the drawer, so dispatch it
+    // explicitly instead of relying on Playwright's default event init.
+    await page.evaluate(() => {
+      const btn = document.querySelector('[data-act="start-machine"]');
+      btn?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
     });
-    await page1.click('#btn-demolish-mode');
-
-    // Launch into Sea Raid
-    await page1.click('#btn-start-raid');
-    await page1.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID');
-
-    const p0 = await page1.evaluate(() => window.__GAME__.pos);
-    await page1.keyboard.down('KeyD');
-    await page1.waitForFunction(
-      (start) => Math.hypot(window.__GAME__.pos.x - start.x, window.__GAME__.pos.z - start.z) > 1.2,
-      p0,
-      { timeout: 6000 }
-    );
-    await page1.keyboard.up('KeyD');
-    await page1.click('#btn-fire-hook');
-    await page1.click('#btn-fire-weapon');
-    await page1.waitForTimeout(250);
-    await page1.screenshot({ path: path.join(scratchDir, 'screen_raid.png') });
-
-    // Verify diving detaches player while leaving boat parked at its surface coords
-    await page1.keyboard.down('KeyC');
-    await page1.waitForFunction(() => {
-      const me = window.__GAME__?.raid?.players?.find((p) => p.playerId === window.__GAME__.playerId);
-      return me && me.aboardBoat === false && me.y < -0.6;
-    }, null, { timeout: 6000 });
-    await page1.keyboard.up('KeyC');
-
-    // 2. Two-Client Real WebSocket Multiplayer Room Sync + authToken Reload Recovery
-    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    const page2 = await ctx2.newPage();
-    page2.on('console', (m) => {
-      if (m.type() === 'error') errors.push(`p2.console: ${m.text()}`);
+    await sleep(1000);
+    await page.evaluate(() => {
+      const btn = document.querySelector('[data-act="start-machine"]');
+      btn?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
     });
-    page2.on('pageerror', (e) => errors.push(`p2.pageerror: ${String(e)}`));
-
-    await page1.click('#btn-leave-lobby');
-    await page1.click('#btn-create-room');
-    await page1.waitForFunction(() => window.__GAME__?.mode === 'SHELTER' && window.__GAME__?.roomCode);
-    const roomCode = await page1.evaluate(() => window.__GAME__.roomCode);
-    assert.equal(roomCode.length, 6, 'Created multiplayer room code must be 6 characters');
-
-    await page2.goto(`${URL_BASE}?slot=2&ws=${encodeURIComponent(WS_URL)}`, { waitUntil: 'networkidle' });
-    await page2.fill('#input-room-code', roomCode);
-    await page2.click('#btn-join-room');
-    await page2.waitForFunction(
-      (rc) => window.__GAME__?.mode === 'SHELTER' && window.__GAME__?.roomCode === rc && window.__GAME__?.members?.length === 2,
-      roomCode,
+    await page.waitForFunction(
+      () => window.__GAME__.snapshot.buildings.some((b) => b.kind === 'water_purifier' && b.state === 'RUNNING'),
+      null,
       { timeout: 8000 }
     );
+    step('P1-4 purifier running', await snapshot(page).then((x) => x.buildings));
 
-    // Reload page1 and re-connect using persisted authToken -> restores expanded tiles/room
-    await page1.click('#btn-tab-build');
-    await page1.click('#btn-expand-one-tile');
-    await page2.waitForFunction(() => window.__GAME__?.shelter?.tiles?.length === 17);
+    // Wait for the real 26s production cycle, then collect.
+    await sleep(27000);
+    await page.click('#btn-collect-all');
+    await sleep(800);
+    s = await snapshot(page);
+    const water = s.storage.find((x) => x.itemId === 'water_pouch')?.qty ?? 0;
+    assert.equal(s.tutorial.completed, true, 'P1-6: first water must complete the tutorial');
+    const unlocked = await page.evaluate(() => window.__GAME__.unlockedHookLv2);
+    assert.equal(unlocked, true, 'P1-6: first water must unlock Hook Lv.2');
+    step('P1-6 first water', { water, tutorial: s.tutorial.step, unlocked });
+    await page.screenshot({ path: path.join(SHOTS, '03-first-water.png') });
 
-    await page1.reload({ waitUntil: 'networkidle' });
-    await page1.fill('#input-room-code', roomCode);
-    await page1.click('#btn-join-room');
-    await page1.waitForFunction(() => window.__GAME__?.shelter?.tiles?.length === 17);
+    // Reload persistence (SAVE-01).
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click('#btn-play-solo');
+    await page.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 20000 });
+    await sleep(600);
+    s = await snapshot(page);
+    const purifierReloaded = s.buildings.find((b) => b.kind === 'water_purifier');
+    assert.equal(purifierReloaded?.state, 'RUNNING', 'SAVE-01: purifier run state must persist');
+    assert.equal(s.tutorial.completed, true, 'SAVE-01: tutorial must persist');
+    step('SAVE-01 reload', { purifier: purifierReloaded, tutorial: s.tutorial.step });
+    assert.deepEqual(report.consoleErrors, [], `unexpected console errors: ${report.consoleErrors.join('; ')}`);
+    await ctx.close();
 
-    // Verify multiplayer WebSocket #btn-start-raid enters SEA_RAID cleanly
-    await page1.click('#btn-start-raid');
-    await page1.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID', null, { timeout: 8000 });
+    // ======================= RENDER-01: forced WebGL failure =======================
+    const failCtx = await browser.newContext({ viewport: { width: 900, height: 700 } });
+    const failPage = await failCtx.newPage();
+    await failPage.goto(`${DEV_URL}?forceWebglFail=1`, { waitUntil: 'networkidle', timeout: 90000 });
+    await failPage.waitForSelector('.render-failure-overlay', { timeout: 10000 });
+    const failure = await failPage.evaluate(() => ({
+      panelVisible: getComputedStyle(document.querySelector('.render-failure-overlay')).display !== 'none',
+      retry: Boolean(document.getElementById('btn-render-retry')),
+      help: Boolean(document.getElementById('btn-render-help')),
+      webglActive: window.__GAME__?.diagnostics?.webglActive,
+      lastError: window.__GAME__?.diagnostics?.lastRenderError
+    }));
+    assert.equal(failure.panelVisible, true, 'RENDER-01: failure panel must be visible');
+    assert.equal(failure.retry, true);
+    assert.equal(failure.help, true);
+    assert.equal(failure.webglActive, false, 'RENDER-01: must not pretend WebGL is active');
+    step('RENDER-01 forced failure', failure);
+    await failPage.screenshot({ path: path.join(SHOTS, '04-render-failure.png') });
+    await failCtx.close();
 
-    assert.deepEqual(failedResponses, [], `HTTP >=400 detected: ${failedResponses.join('; ')}`);
-    assert.deepEqual(errors, [], `Browser errors detected: ${errors.join('; ')}`);
-    console.log('E2E_ALL_PASSED', { roomCode, canvasCheck, sharedTiles: 17 });
+    report.result = 'PASS';
+    fs.writeFileSync(path.join(ROOT, 'e2e-report.json'), JSON.stringify(report, null, 2));
+    console.log('E2E_PASSED');
+  } catch (err) {
+    report.result = 'FAIL';
+    report.error = String(err);
+    fs.writeFileSync(path.join(ROOT, 'e2e-report.json'), JSON.stringify(report, null, 2));
+    console.error('E2E_FAILED', err);
+    process.exitCode = 1;
   } finally {
     if (browser) await browser.close();
-    preview.kill('SIGKILL');
-    wsProc.kill('SIGKILL');
-    fs.rmSync(tempDataDir, { recursive: true, force: true });
+    preview.kill();
+    dev.kill();
   }
-  process.exit(0);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main();

@@ -10,10 +10,12 @@ import type {
   PlayerInventory,
   PlayerVitals,
   RaftTile,
-  ShelterState
+  ShelterState,
+  TutorialState,
+  TutorialStep
 } from '../types.ts';
 
-export const CURRENT_SAVE_VERSION = 2;
+export const CURRENT_SAVE_VERSION = 3;
 
 export interface PlayerProfileSave {
   playerId: string;
@@ -23,6 +25,8 @@ export interface PlayerProfileSave {
   gear: PlayerGear;
   vitals: PlayerVitals;
   inventory: PlayerInventory;
+  /** Hook Lv.2 upgrade entry unlocks after the first purifier water is collected (P1-6). */
+  unlockedHookLv2?: boolean;
 }
 
 export interface RoomSaveDataV2 {
@@ -98,10 +102,19 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     buildings: starterBuildings,
     storage: INITIAL_SHELTER_STORAGE.map((s) => ({ ...s })),
     nextUid: 4,
-    tutorialStep: 0,
-    tutorialDone: false,
+    tutorial: createFreshTutorialState(),
     totalRaidsCompleted: 0,
     totalExtractedValue: 0
+  };
+}
+
+export function createFreshTutorialState(): TutorialState {
+  return {
+    step: 'AWAIT_LAUNCH',
+    firstSalvageUid: null,
+    completed: false,
+    hidden: false,
+    seenRadio: false
   };
 }
 
@@ -141,7 +154,8 @@ export function createDefaultPlayerProfile(
       maxWeightKg: GEAR_CONFIG.backpackMaxWeightKg,
       backpack: [],
       securePod: []
-    }
+    },
+    unlockedHookLv2: false
   };
 }
 
@@ -165,29 +179,196 @@ function addToStorage(storage: ItemStack[], itemId: ItemId, qty: number): void {
   }
 }
 
+const VALID_TUTORIAL_STEPS: TutorialStep[] = [
+  'AWAIT_LAUNCH',
+  'AWAIT_FIRST_SALVAGE',
+  'AWAIT_RETURN',
+  'AWAIT_PURIFIER',
+  'AWAIT_FIRST_WATER',
+  'COMPLETE'
+];
+
+function normalizeTutorial(raw: unknown): TutorialState {
+  const t = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<TutorialState>;
+  const step: TutorialStep =
+    typeof t.step === 'string' && (VALID_TUTORIAL_STEPS as string[]).includes(t.step)
+      ? (t.step as TutorialStep)
+      : 'AWAIT_LAUNCH';
+  return {
+    step,
+    firstSalvageUid: typeof t.firstSalvageUid === 'string' ? t.firstSalvageUid : null,
+    completed: Boolean(t.completed) || step === 'COMPLETE',
+    hidden: Boolean(t.hidden),
+    seenRadio: Boolean(t.seenRadio)
+  };
+}
+
+/** Rebuilds the explicit tutorial machine for saves that still used numeric tutorialStep. */
+function deriveTutorialFromLegacy(shelter: Record<string, unknown>): TutorialState {
+  const buildings = normalizeBuildings(shelter.buildings);
+  const hasPurifier = buildings.some((b) => b.kind === 'water_purifier');
+  const done = Boolean(shelter.tutorialDone);
+  const legacyStep = typeof shelter.tutorialStep === 'number' ? shelter.tutorialStep : 0;
+  const raids =
+    typeof shelter.totalRaidsCompleted === 'number' ? shelter.totalRaidsCompleted : 0;
+  let step: TutorialStep = 'AWAIT_LAUNCH';
+  if (done) step = 'COMPLETE';
+  else if (hasPurifier) step = 'AWAIT_FIRST_WATER';
+  else if (legacyStep >= 3 || raids > 0) step = 'AWAIT_PURIFIER';
+  else if (legacyStep >= 2) step = 'AWAIT_RETURN';
+  else if (legacyStep >= 1) step = 'AWAIT_FIRST_SALVAGE';
+  return {
+    step,
+    firstSalvageUid: null,
+    completed: step === 'COMPLETE',
+    hidden: done,
+    seenRadio: false
+  };
+}
+
+function normalizeBuildings(raw: unknown): PlacedBuilding[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PlacedBuilding[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const b = item as Partial<PlacedBuilding>;
+    if (
+      typeof b.uid !== 'string' ||
+      typeof b.kind !== 'string' ||
+      typeof b.gx !== 'number' ||
+      typeof b.gz !== 'number'
+    ) {
+      continue;
+    }
+    const kind = b.kind as PlacedBuilding['kind'];
+    const runState =
+      kind === 'water_purifier'
+        ? b.runState === 'OFF' || b.runState === 'STARTING' || b.runState === 'OUTPUT_FULL'
+          ? b.runState
+          : 'RUNNING'
+        : b.runState;
+    out.push({
+      uid: b.uid,
+      kind,
+      gx: Math.round(b.gx),
+      gz: Math.round(b.gz),
+      level: b.level === 2 || b.level === 3 ? b.level : 1,
+      rotation: b.rotation === 90 || b.rotation === 180 || b.rotation === 270 ? b.rotation : 0,
+      progressSec: typeof b.progressSec === 'number' && Number.isFinite(b.progressSec) ? b.progressSec : 0,
+      readyQty: typeof b.readyQty === 'number' && Number.isFinite(b.readyQty) ? b.readyQty : 0,
+      hp: typeof b.hp === 'number' ? b.hp : 1,
+      maxHp: typeof b.maxHp === 'number' ? b.maxHp : 1,
+      runState
+    });
+  }
+  return out;
+}
+
+function normalizeProfile(raw: unknown): PlayerProfileSave | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const p = raw as Partial<PlayerProfileSave>;
+  if (typeof p.playerId !== 'string' || typeof p.authToken !== 'string') return null;
+  const base = createDefaultPlayerProfile(
+    p.playerId,
+    p.authToken,
+    typeof p.name === 'string' ? p.name : '海员',
+    p.avatar === 'cyan_ranger' || p.avatar === 'lime_tinker' ? p.avatar : 'orange_diver'
+  );
+  const gear = { ...base.gear, ...(p.gear ?? {}) };
+  const vitals = { ...base.vitals, ...(p.vitals ?? {}) };
+  const inventory = {
+    ...base.inventory,
+    ...(p.inventory ?? {}),
+    backpack: Array.isArray(p.inventory?.backpack) ? p.inventory!.backpack : [],
+    securePod: Array.isArray(p.inventory?.securePod) ? p.inventory!.securePod : []
+  };
+  return {
+    ...base,
+    playerId: p.playerId,
+    authToken: p.authToken,
+    name: typeof p.name === 'string' ? p.name : base.name,
+    avatar: p.avatar === 'cyan_ranger' || p.avatar === 'lime_tinker' ? p.avatar : 'orange_diver',
+    gear,
+    vitals,
+    inventory,
+    unlockedHookLv2: Boolean(p.unlockedHookLv2) || gear.hookLevel >= 2
+  };
+}
+
+function normalizeProfiles(raw: unknown): Record<string, PlayerProfileSave> {
+  const profiles: Record<string, PlayerProfileSave> = {};
+  if (typeof raw !== 'object' || raw === null) return profiles;
+  for (const [token, prof] of Object.entries(raw as Record<string, unknown>)) {
+    const normalized = normalizeProfile(prof);
+    if (normalized) profiles[token] = normalized;
+  }
+  return profiles;
+}
+
+function normalizeShelter(
+  roomCode: string,
+  raw: Record<string, unknown>,
+  tutorial: TutorialState
+): ShelterState {
+  const base = createInitialShelterState(roomCode);
+  const merged = {
+    ...base,
+    ...(raw as unknown as ShelterState),
+    roomCode: typeof raw.roomCode === 'string' ? raw.roomCode : roomCode,
+    tutorial,
+    buildings: normalizeBuildings(raw.buildings),
+    storage: Array.isArray(raw.storage) ? (raw.storage as ItemStack[]) : [],
+    tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles()
+  } as ShelterState & Record<string, unknown>;
+  // Drop the legacy numeric tutorial fields so saves only carry the explicit machine.
+  delete merged.tutorialStep;
+  delete merged.tutorialDone;
+  return merged;
+}
+
 /**
- * Migrates legacy v1 save data (from initial prototype) or validates v2 saves.
+ * Migrates legacy v1/v2 save data into the current v3 room save, or validates a current save.
+ * Old resources, buildings and gear upgrades are never deducted or reset.
  */
 export function migrateSaveData(raw: unknown, fallbackRoomCode = 'SOLO01'): RoomSaveDataV2 | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const obj = raw as Record<string, unknown>;
+  const roomCode =
+    typeof obj.roomCode === 'string' && obj.roomCode.length > 0 ? obj.roomCode : fallbackRoomCode;
+  const savedAtMs = typeof obj.savedAtMs === 'number' ? obj.savedAtMs : Date.now();
 
-  if (obj.version === CURRENT_SAVE_VERSION && typeof obj.shelter === 'object' && obj.shelter !== null) {
-    const data = obj as unknown as RoomSaveDataV2;
+  // Current version: validate and fill defaults so future fields never crash older saves.
+  if (Number(obj.version) === CURRENT_SAVE_VERSION && typeof obj.shelter === 'object' && obj.shelter !== null) {
+    const shelterRaw = obj.shelter as Record<string, unknown>;
     return {
-      ...data,
       version: CURRENT_SAVE_VERSION,
-      roomCode: data.roomCode || fallbackRoomCode
+      savedAtMs,
+      roomCode,
+      shelter: normalizeShelter(roomCode, shelterRaw, normalizeTutorial(shelterRaw.tutorial)),
+      profiles: normalizeProfiles(obj.profiles)
+    };
+  }
+
+  // v2 -> v3: derive the explicit tutorial machine, keep every resource and building.
+  if (Number(obj.version) === 2 && typeof obj.shelter === 'object' && obj.shelter !== null) {
+    const shelterRaw = obj.shelter as Record<string, unknown>;
+    return {
+      version: CURRENT_SAVE_VERSION,
+      savedAtMs,
+      roomCode,
+      shelter: normalizeShelter(roomCode, shelterRaw, deriveTutorialFromLegacy(shelterRaw)),
+      profiles: normalizeProfiles(obj.profiles)
     };
   }
 
   // Migrate legacy v1 solo save shape (`resources`, `upgrades`, etc.)
-  if (obj.version === 1 && typeof obj.resources === 'object' && obj.resources !== null) {
+  if (Number(obj.version) === 1 && typeof obj.resources === 'object' && obj.resources !== null) {
     const res = obj.resources as Record<string, unknown>;
     const upgrades = (typeof obj.upgrades === 'object' && obj.upgrades !== null
       ? obj.upgrades
       : {}) as Record<string, unknown>;
-    const room = createNewRoomSaveV2(fallbackRoomCode);
+    const room = createNewRoomSaveV2(roomCode);
+    room.savedAtMs = savedAtMs;
     const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
 
     addToStorage(room.shelter.storage, 'scrap_alloy', num(res.scrap));
@@ -203,6 +384,7 @@ export function migrateSaveData(raw: unknown, fallbackRoomCode = 'SOLO01'): Room
       migratedProfile.vitals.maxOxygen = DIVING_CONFIG.oxygenMaxByLevel[2];
       migratedProfile.vitals.oxygen = DIVING_CONFIG.oxygenMaxByLevel[2];
     }
+    migratedProfile.unlockedHookLv2 = migratedProfile.gear.hookLevel >= 2;
     room.profiles[migratedProfile.authToken] = migratedProfile;
     return room;
   }

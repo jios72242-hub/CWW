@@ -365,7 +365,9 @@ export const GEAR_REPAIR_COST: ItemStack[] = [
 
 export const INITIAL_SHELTER_STORAGE: ItemStack[] = [
   { itemId: 'driftwood', qty: 8 },
-  { itemId: 'polymer_scrap', qty: 6 },
+  // Intentionally short of the 3 needed for the first water purifier, so the first
+  // teaching voyage must supply at least one polymer bundle (P1-3).
+  { itemId: 'polymer_scrap', qty: 2 },
   { itemId: 'scrap_alloy', qty: 3 },
   { itemId: 'water_pouch', qty: 3 },
   { itemId: 'dried_fish', qty: 3 },

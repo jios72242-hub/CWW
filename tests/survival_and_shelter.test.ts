@@ -8,6 +8,7 @@ import {
   isWalkableOnShelterDeck,
   placeBuilding,
   resolveShelterDeckMove,
+  startBuilding,
   stepShelterTick,
   upgradeBuilding
 } from '../src/shared/sim/shelterSim.ts';
@@ -100,12 +101,24 @@ describe('M2 Survival & Diving + M3 Shelter Grid Expansion & Production', () => 
     const sr = placeBuilding(shelter, 'salt_rack', -1, 1);
     expect(wp.ok && cp.ok && sr.ok).toBe(true);
 
+    // P1-4: a freshly placed water purifier is OFF and must be started manually.
+    expect(wp.building!.runState).toBe('OFF');
+
     // Upgrade water_purifier to Lv2
     const up = upgradeBuilding(shelter, wp.building!.uid);
     expect(up.ok).toBe(true);
     expect(wp.building!.level).toBe(2);
 
     // Step shelter 40 seconds -> all 4 facilities produce outputs -> collect into storage
+    for (let i = 0; i < 800; i++) {
+      stepShelterTick(shelter, 0.05);
+    }
+    // The purifier was never started, so it must not have produced anything.
+    const collectedBeforeStart = collectAllShelterProduction(shelter);
+    expect(collectedBeforeStart.some((s) => s.itemId === 'water_pouch')).toBe(false);
+
+    // Start the purifier and step again -> it produces within its upgrade interval.
+    expect(startBuilding(shelter, wp.building!.uid).ok).toBe(true);
     for (let i = 0; i < 800; i++) {
       stepShelterTick(shelter, 0.05);
     }

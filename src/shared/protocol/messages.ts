@@ -61,7 +61,16 @@ export type ClientMessage =
   | {
       type: 'BUILD_ACTION';
       protocolVersion: number;
-      action: 'EXPAND_TILE' | 'REINFORCE_TILE' | 'REPAIR_TILE' | 'PLACE' | 'UPGRADE' | 'DEMOLISH' | 'COLLECT_ALL';
+      action:
+        | 'EXPAND_TILE'
+        | 'REINFORCE_TILE'
+        | 'REPAIR_TILE'
+        | 'PLACE'
+        | 'UPGRADE'
+        | 'DEMOLISH'
+        | 'COLLECT_ALL'
+        | 'START_MACHINE'
+        | 'STOP_MACHINE';
       gx: number;
       gz: number;
       kind?: BuildingKind;
@@ -283,7 +292,9 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'PLACE',
         'UPGRADE',
         'DEMOLISH',
-        'COLLECT_ALL'
+        'COLLECT_ALL',
+        'START_MACHINE',
+        'STOP_MACHINE'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };

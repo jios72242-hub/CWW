@@ -214,7 +214,8 @@ export function moveItemBetweenContainers(params: {
  */
 export function resolveDeathDrop(
   inv: PlayerInventory,
-  gear: PlayerGear
+  gear: PlayerGear,
+  durabilityLoss: number = GEAR_CONFIG.deathDurabilityLoss
 ): {
   dropped: ItemStack[];
   secured: ItemStack[];
@@ -224,7 +225,7 @@ export function resolveDeathDrop(
   const secured = inv.securePod.map((s) => ({ ...s }));
   inv.backpack = [];
   const beforeDur = gear.durability;
-  gear.durability = Math.max(0, gear.durability - GEAR_CONFIG.deathDurabilityLoss);
+  gear.durability = Math.max(0, gear.durability - Math.max(0, durabilityLoss));
   return {
     dropped,
     secured,

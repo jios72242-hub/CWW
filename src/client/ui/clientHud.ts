@@ -1,8 +1,8 @@
 import { BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
-import { TUTORIAL_STEPS } from '../../shared/config/tutorial.ts';
-import { TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
+import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { calcStacksValue, calcStacksWeightKg, countItemInStacks } from '../../shared/sim/inventory.ts';
@@ -44,6 +44,8 @@ export interface HudCallbacks {
   onFireWeaponAction: () => void;
   onSelectBuildKind: (kind: BuildingKind | null) => void;
   onDisconnect: () => void;
+  onResumeFromPause: () => void;
+  onExitToLobby: () => void;
 }
 
 function compassArrow(dx: number, dz: number): string {
@@ -62,9 +64,22 @@ export class ClientHud {
   public touchMoveZ = 0;
   public touchDive = 0;
   public touchSprint = false;
+  /** Touch-only "hold to return" state; the keyboard equivalent is R. */
+  public touchExtract = false;
+  /** Set every frame by the input layer so the HUD knows whether R/touch is held. */
+  public extractHoldInput = false;
   public selectedBuildKind: BuildingKind | null = null;
   public demolishMode = false;
   public selectedRaftCoord: { gx: number; gz: number } | null = null;
+
+  private paused = false;
+  private pauseVisible = false;
+  private helpVisible = false;
+  private lowO2WarnStage = 0;
+  private lowThirstWarnStage = 0;
+  private lowHungerWarnStage = 0;
+  private lastExtractProgress = 0;
+  private machineHoldTimer: ReturnType<typeof setTimeout> | null = null;
 
   private activeDrawer: DrawerKind = 'none';
   private inLobby = true;
@@ -89,6 +104,12 @@ export class ClientHud {
   private drawerEl!: HTMLElement;
   private controlsEl!: HTMLElement;
   private resultModalEl!: HTMLElement;
+  private prepEl!: HTMLElement;
+  private extractHintEl!: HTMLElement;
+  private returnHoldBtn!: HTMLButtonElement;
+  private pauseMenuEl!: HTMLElement;
+  private helpEl!: HTMLElement;
+  private extractLblEl!: HTMLElement;
 
   private hpFill!: HTMLElement;
   private hpText!: HTMLElement;
@@ -100,6 +121,7 @@ export class ClientHud {
   private o2Row!: HTMLElement;
   private o2Fill!: HTMLElement;
   private o2Text!: HTMLElement;
+  private o2EtaEl!: HTMLElement;
   private statusChipEl!: HTMLElement;
   private timerBadgeEl!: HTMLElement;
   private compassEl!: HTMLElement;
@@ -231,15 +253,17 @@ export class ClientHud {
             <div class="bar-track"><div id="stamina-fill" class="bar-fill bar-stamina"></div></div>
           </div>
           <div class="vbar o2-row" id="o2-row" style="display:none">
-            <span class="vbar-lbl">${HUD_SVGS.o2} <span>氧气 <b id="o2-text">100</b></span></span>
+            <span class="vbar-lbl">${HUD_SVGS.o2} <span>氧气 <b id="o2-text">100</b> <i id="o2-eta" class="dim"></i></span></span>
             <div class="bar-track"><div id="o2-fill" class="bar-fill bar-o2"></div></div>
           </div>
         </div>
       </div>
+      <div class="panel comic-panel prep-panel interactive" id="prep-panel" style="display:none"></div>
       <div class="panel comic-panel compass-panel interactive" id="compass-panel" style="display:none">
         <div id="hud-compass-text" class="compass-line">回归点 ↑北 0m</div>
+        <div id="extract-hint" class="extract-hint"></div>
         <div class="extract-wrap" id="extract-wrap" style="display:none">
-          <div class="extract-lbl">正在安全撤离...</div>
+          <div class="extract-lbl" id="extract-lbl">正在返航… 按住 R</div>
           <div class="bar-track"><div id="extract-fill" class="bar-fill bar-ok"></div></div>
         </div>
       </div>
@@ -300,6 +324,9 @@ export class ClientHud {
         </div>
 
         <div id="raid-actions" class="action-cluster interactive" style="display:none">
+          <button type="button" id="btn-return-hold" class="btn btn-ok porthole-btn" style="display:none">
+            ${HUD_SVGS.pickup}<span>按住返航</span>
+          </button>
           <button type="button" id="btn-dive-down" class="btn porthole-btn">
             ${HUD_SVGS.dive}<span>下潜</span>
           </button>
@@ -325,11 +352,50 @@ export class ClientHud {
     this.resultModalEl.className = 'modal-backdrop';
     this.resultModalEl.style.display = 'none';
 
+    this.pauseMenuEl = document.createElement('div');
+    this.pauseMenuEl.className = 'modal-backdrop pause-backdrop';
+    this.pauseMenuEl.style.display = 'none';
+    this.pauseMenuEl.innerHTML = `
+      <div class="panel comic-panel modal-card interactive">
+        <h2 style="margin:0 0 6px">⏸ 已暂停</h2>
+        <p class="subtitle">单人模式已暂停权威模拟：出航、饥渴、氧气、生产与天气都不会前进。</p>
+        <div class="pause-actions">
+          <button type="button" id="btn-resume" class="btn btn-warm btn-lg">继续游戏</button>
+          <button type="button" id="btn-help" class="btn">操作说明</button>
+          <button type="button" id="btn-pause-mute" class="btn">声音开关</button>
+          <button type="button" id="btn-exit-lobby" class="btn btn-danger">返回标题（自动保存）</button>
+        </div>
+      </div>
+    `;
+
+    this.helpEl = document.createElement('div');
+    this.helpEl.className = 'modal-backdrop';
+    this.helpEl.style.display = 'none';
+    this.helpEl.innerHTML = `
+      <div class="panel comic-panel modal-card interactive help-card">
+        <h2 style="margin:0 0 6px">🎮 操作说明</h2>
+        <div class="help-grid">
+          <div><b>WASD / 方向键</b>移动或航行</div>
+          <div><b>Shift</b>按住疾跑</div>
+          <div><b>鼠标左键 / 抛钩按钮</b>朝当前瞄准方向抛钩</div>
+          <div><b>E</b>拾取附近物资</div>
+          <div><b>C</b>按住下潜</div>
+          <div><b>Space</b>按住上浮</div>
+          <div><b>R</b>在回归点按住返航（5 秒）</div>
+          <div><b>Esc</b>暂停与操作说明</div>
+        </div>
+        <p class="subtitle">提示：撤离读条在松开 R、离开回归点、下潜或受击时会立即取消。</p>
+        <button type="button" id="btn-help-close" class="btn btn-warm btn-lg" style="width:100%">知道了</button>
+      </div>
+    `;
+
     this.hudWrap.append(
       this.topHudEl,
       this.drawerEl,
       this.controlsEl,
-      this.resultModalEl
+      this.resultModalEl,
+      this.pauseMenuEl,
+      this.helpEl
     );
     this.topHudEl.append(this.stormBannerEl, this.demolishBannerEl, this.tutorialEl, this.noticeEl);
     this.root.appendChild(this.hudWrap);
@@ -345,14 +411,19 @@ export class ClientHud {
     this.o2Row = this.topHudEl.querySelector('#o2-row')!;
     this.o2Fill = this.topHudEl.querySelector('#o2-fill')!;
     this.o2Text = this.topHudEl.querySelector('#o2-text')!;
+    this.o2EtaEl = this.topHudEl.querySelector('#o2-eta')!;
     this.statusChipEl = this.topHudEl.querySelector('#hud-room-chip')!;
     this.timerBadgeEl = this.topHudEl.querySelector('#hud-timer-badge')!;
     this.compassEl = this.topHudEl.querySelector('#compass-panel')!;
     this.extractWrapEl = this.topHudEl.querySelector('#extract-wrap')!;
     this.extractFillEl = this.topHudEl.querySelector('#extract-fill')!;
+    this.extractHintEl = this.topHudEl.querySelector('#extract-hint')!;
+    this.extractLblEl = this.topHudEl.querySelector('#extract-lbl')!;
+    this.prepEl = this.topHudEl.querySelector('#prep-panel')!;
     this.joyKnob = this.controlsEl.querySelector('#touch-joy-knob')!;
     this.shelterControlGroup = this.controlsEl.querySelector('#shelter-actions')!;
     this.raidControlGroup = this.controlsEl.querySelector('#raid-actions')!;
+    this.returnHoldBtn = this.controlsEl.querySelector('#btn-return-hold')!;
     this.weaponBtnImg = this.controlsEl.querySelector('#weapon-btn-img')!;
 
     this.bindStaticEvents();
@@ -421,17 +492,7 @@ export class ClientHud {
     });
 
     this.topHudEl.querySelector('#btn-leave-lobby')?.addEventListener('click', () => {
-      this.inLobby = true;
-      this.activeDrawer = 'none';
-      // Never keep a build/demolish selection alive across a world transition: it used to
-      // survive into the next session and turn plain deck taps into accidental builds.
-      this.selectedBuildKind = null;
-      this.cb.onSelectBuildKind(null);
-      this.demolishMode = false;
-      this.demolishBannerEl.style.display = 'none';
-      this.cb.onDisconnect();
-      this.lobbyEl.style.display = 'flex';
-      this.hudWrap.style.display = 'none';
+      this.returnToLobby();
     });
 
     const syncDemolishUi = () => {
@@ -555,14 +616,16 @@ export class ClientHud {
     });
 
     const bindHoldDive = (selector: string, val: number) => {
-      const btn = this.controlsEl.querySelector(selector);
+      const btn = this.controlsEl.querySelector(selector) as HTMLElement | null;
       if (!btn) return;
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.touchDive = val;
+        btn.classList.add('btn-warm');
       });
       const stop = () => {
         if (this.touchDive === val) this.touchDive = 0;
+        btn.classList.remove('btn-warm');
       };
       btn.addEventListener('pointerup', stop);
       btn.addEventListener('pointercancel', stop);
@@ -570,6 +633,41 @@ export class ClientHud {
     };
     bindHoldDive('#btn-dive-down', -1);
     bindHoldDive('#btn-dive-up', 1);
+
+    // Touch-only hold-to-return button (the keyboard equivalent is R).
+    if (this.returnHoldBtn) {
+      const setHold = (held: boolean) => {
+        this.touchExtract = held;
+        this.returnHoldBtn.classList.toggle('btn-warm', held);
+      };
+      this.returnHoldBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.audio.unlock();
+        setHold(true);
+      });
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
+        this.returnHoldBtn.addEventListener(ev, () => setHold(false));
+      }
+    }
+
+    // Pause menu / help overlay buttons.
+    this.pauseMenuEl.querySelector('#btn-resume')?.addEventListener('click', () => {
+      this.audio.playUiClick();
+      this.cb.onResumeFromPause();
+    });
+    this.pauseMenuEl.querySelector('#btn-help')?.addEventListener('click', () => {
+      this.audio.playUiClick();
+      this.openHelp();
+    });
+    this.pauseMenuEl.querySelector('#btn-pause-mute')?.addEventListener('click', () => {
+      const muted = this.audio.toggleMute();
+      const el = this.pauseMenuEl.querySelector('#btn-pause-mute');
+      if (el) el.textContent = muted ? '🔇 已静音' : '🔊 声音开关';
+    });
+    this.pauseMenuEl.querySelector('#btn-exit-lobby')?.addEventListener('click', () => {
+      this.cb.onExitToLobby();
+    });
+    this.helpEl.querySelector('#btn-help-close')?.addEventListener('click', () => this.closeHelp());
 
     this.controlsEl.querySelector('#btn-sprint')?.addEventListener('click', () => {
       this.touchSprint = !this.touchSprint;
@@ -677,6 +775,15 @@ export class ClientHud {
           gz,
           kind
         });
+      } else if (act === 'stop-machine') {
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'STOP_MACHINE',
+          gx: 0,
+          gz: 0,
+          uid: btn.dataset.uid
+        });
       } else if (act === 'upgrade-building') {
         this.audio.playBuild();
         this.cb.onSend({
@@ -740,6 +847,40 @@ export class ClientHud {
       }
     });
 
+    // Water purifier "hold 0.8s to start" ritual (P1-4): pointer down starts a short hold,
+    // moving/releasing before the hold completes cancels without sending anything.
+    this.drawerEl.addEventListener('pointerdown', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act="start-machine"]');
+      if (!btn) return;
+      e.preventDefault();
+      const uid = btn.dataset.uid;
+      if (!uid) return;
+      btn.classList.add('btn-warm');
+      const cancel = () => {
+        if (this.machineHoldTimer) {
+          clearTimeout(this.machineHoldTimer);
+          this.machineHoldTimer = null;
+        }
+        btn.classList.remove('btn-warm');
+      };
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
+        btn.addEventListener(ev, cancel, { once: true });
+      }
+      this.machineHoldTimer = setTimeout(() => {
+        this.machineHoldTimer = null;
+        btn.classList.remove('btn-warm');
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'START_MACHINE',
+          gx: 0,
+          gz: 0,
+          uid
+        });
+      }, FIRST_RUN_CONFIG.purifierStartHoldSec * 1000);
+    });
+
     this.tutorialEl.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('#btn-skip-tutorial')) {
         this.cb.onSend({
@@ -764,6 +905,98 @@ export class ClientHud {
     return this.activeDrawer === 'build';
   }
 
+  /** Pauses only the local single-player simulation (multiplayer servers keep running). */
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.pauseVisible = paused;
+    this.pauseMenuEl.style.display = paused ? 'flex' : 'none';
+    if (paused) {
+      this.resetInputs();
+      this.closeHelp();
+    }
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
+  public isHelpOpen(): boolean {
+    return this.helpVisible;
+  }
+
+  /** Returns to the title/lobby screen while keeping the local save (used by pause menu). */
+  public returnToLobby(): void {
+    this.setPaused(false);
+    this.inLobby = true;
+    this.activeDrawer = 'none';
+    // Never keep a build/demolish selection alive across a world transition: it used to
+    // survive into the next session and turn plain deck taps into accidental builds.
+    this.selectedBuildKind = null;
+    this.cb.onSelectBuildKind(null);
+    this.demolishMode = false;
+    this.demolishBannerEl.style.display = 'none';
+    this.closeHelp();
+    this.cb.onDisconnect();
+    this.lobbyEl.style.display = 'flex';
+    this.hudWrap.style.display = 'none';
+  }
+
+  /** Disables every canvas-dependent action when WebGL failed to initialise (P0-4). */
+  public setRenderFailureMode(failed: boolean): void {
+    for (const sel of [
+      '#btn-tab-build',
+      '#btn-demolish-mode',
+      '#btn-fire-hook',
+      '#btn-fire-weapon',
+      '#btn-pickup'
+    ]) {
+      const el = this.root.querySelector<HTMLButtonElement>(sel);
+      if (el) {
+        el.disabled = failed;
+        el.classList.toggle('btn-render-disabled', failed);
+      }
+    }
+  }
+
+  public isOverlayOpen(): boolean {
+    return (
+      this.paused ||
+      this.pauseVisible ||
+      this.helpVisible ||
+      this.resultModalEl.style.display !== 'none'
+    );
+  }
+
+  public openHelp(): void {
+    this.helpVisible = true;
+    this.helpEl.style.display = 'flex';
+  }
+
+  public closeHelp(): void {
+    this.helpVisible = false;
+    this.helpEl.style.display = 'none';
+  }
+
+  public toggleHelp(): void {
+    if (this.helpVisible) this.closeHelp();
+    else this.openHelp();
+  }
+
+  /** Clears every persistent input so focus loss / pause can never leave a sticky key. */
+  public resetInputs(): void {
+    this.touchMoveX = 0;
+    this.touchMoveZ = 0;
+    this.touchDive = 0;
+    this.touchSprint = false;
+    this.touchExtract = false;
+    this.extractHoldInput = false;
+    if (this.joyKnob) this.joyKnob.style.transform = 'translate(0px, 0px)';
+    this.returnHoldBtn?.classList.remove('btn-warm');
+    this.controlsEl
+      ?.querySelectorAll('#btn-dive-down.btn-warm, #btn-dive-up.btn-warm, #btn-sprint.btn-warm')
+      .forEach((el) => el.classList.remove('btn-warm'));
+  }
+
   public pushToast(text: string, level = 'info'): void {
     this.toasts.push({ text, level, expiresAt: performance.now() + 3400 });
     if (this.toasts.length > 3) this.toasts.shift();
@@ -775,6 +1008,8 @@ export class ClientHud {
     if (isOk) this.audio.playExtractSuccess();
     else this.audio.playAlert();
 
+    const bankedQty = summary.extractedItems.reduce((n, s) => n + s.qty, 0) +
+      summary.securedItems.reduce((n, s) => n + s.qty, 0);
     const fmtStacks = (list: typeof summary.extractedItems) =>
       list.length === 0
         ? '<span class="dim">无</span>'
@@ -785,17 +1020,32 @@ export class ClientHud {
             )
             .join(' ');
 
+    const suggestion = (() => {
+      const r = summary.reason;
+      if (r.includes('脱水') || r.includes('口渴')) return '下次出航前先在庇护所喝水，口渴低于 30 时及时补水。';
+      if (r.includes('饥饿')) return '出航前吃一份风干鱼，饱食低于 30 时及时进食。';
+      if (r.includes('氧气') || r.includes('溺水')) return '下潜时留意氧气剩余秒数，低于 30% 就按住 Space 上浮。';
+      if (r.includes('海盗')) return '海盗攻击距离约 19 米，保持距离或先升级武器再接近。';
+      if (r.includes('暴风雨')) return '留意顶部暴风雨预警，提前沿罗盘返回回归点撤离。';
+      return '下次出航前检查饥渴、氧气与背包空间。';
+    })();
+
     this.resultModalEl.innerHTML = `
       <div class="panel comic-panel modal-card interactive">
         <h2 style="margin:0 0 6px;color:${isOk ? '#4ade80' : '#f87171'}">
-          ${isOk ? '⚓ 成功撤离回归！' : '💀 海上失事撤回'}
+          ${isOk ? (bankedQty > 0 ? '⚓ 成功撤离回归！' : '⚓ 安全返航（未带回物资）') : '💀 海上失事撤回'}
         </h2>
         <p class="subtitle">${summary.reason} · 历时 ${Math.round(summary.durationSec)}s</p>
         <div class="summary-block">
-          <div><b>带回入库物资（估值 ${summary.totalValue}）：</b>${fmtStacks(summary.extractedItems)}</div>
+          ${
+            isOk && bankedQty === 0
+              ? '<div><b>本次未带回物资</b>：空包返航也可以安全结束，但不会推进打捞教程。</div>'
+              : `<div><b>带回入库物资（估值 ${summary.totalValue}）：</b>${fmtStacks(summary.extractedItems)}</div>`
+          }
           <div><b>安全箱保底物资：</b>${fmtStacks(summary.securedItems)}</div>
           <div><b>海面遗落物资：</b>${fmtStacks(summary.lostItems)}</div>
           <div><b>装备耐久损耗：</b>-${summary.durabilityLost}</div>
+          ${isOk ? '' : `<div class="result-tip"><b>建议：</b>${suggestion}</div>`}
         </div>
         <button type="button" id="btn-result-confirm" class="btn btn-warm btn-lg" style="width:100%;margin-top:12px">
           返回庇护所整备
@@ -850,6 +1100,26 @@ export class ClientHud {
     this.thirstText.textContent = `${Math.round(v.thirst)}`;
     this.staminaFill.style.width = `${Math.round((v.stamina / Math.max(1, v.maxStamina)) * 100)}%`;
 
+    // One-shot low-thirst / low-hunger warnings pointing at the real buttons (P1-5).
+    if (v.thirst > 50) this.lowThirstWarnStage = 0;
+    if (v.thirst < 30 && v.thirst >= 10 && this.lowThirstWarnStage < 1) {
+      this.lowThirstWarnStage = 1;
+      this.pushToast('口渴低于 30：点「喝水」或出航前先补水', 'warn');
+    }
+    if (v.thirst < 10 && this.lowThirstWarnStage < 2) {
+      this.lowThirstWarnStage = 2;
+      this.pushToast('严重口渴！立即喝水，否则会持续掉血', 'danger');
+    }
+    if (v.hunger > 50) this.lowHungerWarnStage = 0;
+    if (v.hunger < 30 && v.hunger >= 10 && this.lowHungerWarnStage < 1) {
+      this.lowHungerWarnStage = 1;
+      this.pushToast('饱食低于 30：点「进食」或出航前先吃鱼', 'warn');
+    }
+    if (v.hunger < 10 && this.lowHungerWarnStage < 2) {
+      this.lowHungerWarnStage = 2;
+      this.pushToast('严重饥饿！立即进食，否则会持续掉血', 'danger');
+    }
+
     if (this.lastWeaponLv !== snap.selfGear.weaponLevel) {
       this.lastWeaponLv = snap.selfGear.weaponLevel;
       this.weaponBtnImg.src = WEAPON_ICON_URLS[snap.selfGear.weaponLevel];
@@ -861,10 +1131,29 @@ export class ClientHud {
     if (inRaid && snap.raid) {
       this.timerBadgeEl.style.display = 'inline-flex';
       this.timerBadgeEl.textContent = `${Math.ceil(snap.raid.timeRemainingSec)}s`;
+      this.prepEl.style.display = 'none';
 
       this.o2Row.style.display = '';
       this.o2Fill.style.width = `${Math.round((v.oxygen / Math.max(1, v.maxOxygen)) * 100)}%`;
       this.o2Text.textContent = `${Math.round(v.oxygen)}`;
+      const depthM = Math.max(0, -snap.selfPos.y);
+      const gearFactor = DIVING_CONFIG.oxygenDrainReductionByLevel[snap.selfGear.oxygenLevel];
+      const o2Drain = Math.max(
+        0.05,
+        (DIVING_CONFIG.baseOxygenDrainPerSec + depthM * DIVING_CONFIG.depthDrainPerMeterPerSec) * gearFactor
+      );
+      const etaSec = Math.ceil(v.oxygen / o2Drain);
+      const o2Pct = (v.oxygen / Math.max(1, v.maxOxygen)) * 100;
+      this.o2EtaEl.textContent = `· 约 ${etaSec}s`;
+      if (o2Pct > 50) this.lowO2WarnStage = 0;
+      if (o2Pct < 30 && o2Pct >= 10 && this.lowO2WarnStage < 1) {
+        this.lowO2WarnStage = 1;
+        this.pushToast(`氧气低于 30%（约 ${etaSec}s）：按住 Space 上浮`, 'warn');
+      }
+      if (o2Pct < 10 && this.lowO2WarnStage < 2) {
+        this.lowO2WarnStage = 2;
+        this.pushToast('氧气告急！立即上浮回到小船', 'danger');
+      }
 
       this.compassEl.style.display = '';
       const ownBeacon = snap.raid.beacons.find((b) => b.teamId === snap.youTeamId);
@@ -890,19 +1179,75 @@ export class ClientHud {
         (this.compassEl.querySelector('#hud-compass-text') as HTMLElement).textContent =
           `${boatHint}回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt}`;
       }
-      if (meSim && meSim.extractionProgressSec > 0.05) {
+
+      // Active hold-to-return extraction UI (P0-1).
+      const distToBeacon = ownBeacon
+        ? Math.hypot(snap.selfPos.x - ownBeacon.x, snap.selfPos.z - ownBeacon.z)
+        : Number.POSITIVE_INFINITY;
+      const inExtractRange =
+        Boolean(ownBeacon) &&
+        Boolean(meSim) &&
+        distToBeacon <= (ownBeacon?.interactRadius ?? 10) &&
+        meSim!.aboardBoat !== false &&
+        meSim!.inWater !== true;
+      const progress = meSim?.extractionProgressSec ?? 0;
+      const holding = this.extractHoldInput || this.touchExtract;
+      this.returnHoldBtn.style.display = inExtractRange ? 'inline-flex' : 'none';
+      if (inExtractRange) {
+        this.extractHintEl.style.display = 'block';
+        this.extractHintEl.textContent = holding
+          ? '正在返航… 保持按住，松开或离开圈内会取消'
+          : '已回到回归点：按住 R（或按住「返航」按钮）5 秒返航';
+      } else {
+        this.extractHintEl.style.display = 'none';
+      }
+      if (progress > 0.02) {
         this.extractWrapEl.style.display = '';
         this.extractFillEl.style.width = `${Math.min(
           100,
-          Math.round((meSim.extractionProgressSec / TIME_CONFIG.extractionChannelSec) * 100)
+          Math.round((progress / TIME_CONFIG.extractionChannelSec) * 100)
         )}%`;
+        this.extractLblEl.textContent = `正在返航… 剩余 ${(TIME_CONFIG.extractionChannelSec - progress).toFixed(1)}s（松开取消）`;
       } else {
         this.extractWrapEl.style.display = 'none';
+        if (this.lastExtractProgress > 0.3 && !holding) this.pushToast('已取消返航', 'info');
       }
+      this.lastExtractProgress = progress;
     } else {
       this.timerBadgeEl.style.display = 'none';
       this.o2Row.style.display = 'none';
       this.compassEl.style.display = 'none';
+      this.extractWrapEl.style.display = 'none';
+      this.extractHintEl.style.display = 'none';
+      this.returnHoldBtn.style.display = 'none';
+      this.lastExtractProgress = 0;
+      this.lowO2WarnStage = 0;
+
+      // Shelter: lightweight expedition preparation panel (P1-5).
+      const waterCount = countItemInStacks(snap.shelter.storage, 'water_pouch');
+      const fishCount =
+        countItemInStacks(snap.shelter.storage, 'salted_fish') +
+        countItemInStacks(snap.shelter.storage, 'dried_fish') +
+        countItemInStacks(snap.shelter.storage, 'raw_fish') +
+        countItemInStacks(snap.shelter.storage, 'sea_greens');
+      const warnings: string[] = [];
+      if (v.thirst < 40) warnings.push('口渴较低，建议先喝水（下方「喝水」按钮）');
+      if (v.hunger < 40) warnings.push('饱食较低，建议先进食（下方「进食」按钮）');
+      if (waterCount === 0) warnings.push('仓库没有淡水，出海前建议先收取净水器产出');
+      this.prepEl.style.display = 'block';
+      this.prepEl.innerHTML = `
+        <b>🧭 出航准备</b>
+        <span class="prep-stat">口渴 <b>${Math.round(v.thirst)}</b></span>
+        <span class="prep-stat">饱食 <b>${Math.round(v.hunger)}</b></span>
+        <span class="prep-stat">水袋 <b>${waterCount}</b></span>
+        <span class="prep-stat">鱼干 <b>${fishCount}</b></span>
+        ${warnings.length ? `<div class="dim warn">⚠ ${warnings.join('；')}</div>` : ''}
+        ${
+          snap.shelter.tutorial?.completed
+            ? ''
+            : '<div class="dim">首局教学保护：前 180 秒饥渴消耗 ×0.65，教学出航阵亡不扣装备耐久。</div>'
+        }
+      `;
     }
 
     const weather = inRaid && snap.raid ? snap.raid.weatherPhase : snap.shelter.weatherPhase;
@@ -945,12 +1290,25 @@ export class ClientHud {
       }
     }
 
-    if (!snap.shelter.tutorialDone && snap.shelter.tutorialStep < TUTORIAL_STEPS.length) {
-      const st = TUTORIAL_STEPS[snap.shelter.tutorialStep];
-      const nextText = `${st.title}：${st.hint}`;
-      if (this.tutorialEl.dataset.step !== String(st.step)) {
-        this.tutorialEl.dataset.step = String(st.step);
-        this.tutorialEl.innerHTML = `<span>${nextText}</span><button type="button" id="btn-skip-tutorial" class="btn btn-sm">跳过</button>`;
+    const tut = snap.shelter.tutorial ?? {
+      step: 'AWAIT_LAUNCH',
+      firstSalvageUid: null,
+      completed: false,
+      hidden: true,
+      seenRadio: false
+    };
+    if (tut && !tut.completed && !tut.hidden && tut.step !== 'COMPLETE') {
+      const view = TUTORIAL_STEP_VIEWS[tut.step] ?? TUTORIAL_STEP_VIEWS.AWAIT_LAUNCH;
+      if (this.tutorialEl.dataset.step !== tut.step) {
+        this.tutorialEl.dataset.step = tut.step;
+        this.tutorialEl.innerHTML = `
+          <div class="tut-copy">
+            <b>${view.title}</b>
+            <div class="tut-objective">${view.objective}</div>
+            <div class="dim">${view.hint}</div>
+          </div>
+          <button type="button" id="btn-skip-tutorial" class="btn btn-sm">跳过</button>
+        `;
       }
       this.tutorialEl.style.display = 'flex';
     } else {
@@ -981,8 +1339,11 @@ export class ClientHud {
       p: snap.selfInventory.securePod,
       st: snap.shelter.storage,
       tiles: snap.shelter.tiles.length,
-      bld: snap.shelter.buildings.map((x) => `${x.uid}:${x.level}:${x.readyQty}`),
+      bld: snap.shelter.buildings.map(
+        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${Math.floor(x.progressSec)}`
+      ),
       gear: snap.selfGear,
+      unlock: snap.unlockedHookLv2,
       sel: this.selectedBuildKind
     });
     if (sig === this.lastDrawerSig) return;
@@ -1070,13 +1431,23 @@ export class ClientHud {
       const buildingCards = BUILDING_ORDER.map((kind) => {
         const def = BUILDINGS[kind];
         const slot = def.requiresEdgeWater ? firstEdgeFree : firstFreeBuild;
-        const costTxt = def.buildCosts.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
+        const costTxt = def.buildCosts
+          .map((c) => {
+            const owned = countItemInStacks(snap.shelter.storage, c.itemId);
+            return `${ITEMS[c.itemId].name} ${owned}/${c.qty}`;
+          })
+          .join(' ');
+        const missing = def.buildCosts
+          .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
+          .filter((entry) => entry.owned < entry.c.qty)
+          .map((entry) => `${ITEMS[entry.c.itemId].name}还差 ${entry.c.qty - entry.owned}`);
         return `<div class="drawer-row">
           <div class="row-item-title">
             ${renderBuildingIconHtml(kind, 1, 40)}
             <div>
               <b>${def.name}</b> ${def.requiresEdgeWater ? '<span class="chip">需临海</span>' : ''}
               <div class="dim">${costTxt}</div>
+              ${missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
             </div>
           </div>
           <div class="row-btns">
@@ -1093,15 +1464,33 @@ export class ClientHud {
           const upCost = nextLv
             ? def.levels[nextLv].upgradeCosts.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ')
             : '已满级';
+          const isPurifier = b.kind === 'water_purifier';
+          const runState = b.runState ?? (isPurifier ? 'OFF' : 'RUNNING');
+          const stateLabel = !isPurifier
+            ? ''
+            : runState === 'OFF'
+              ? '<span class="chip">未启动</span>'
+              : runState === 'OUTPUT_FULL'
+                ? '<span class="chip chip-gold">已满待取</span>'
+                : runState === 'STARTING'
+                  ? '<span class="chip">启动中</span>'
+                  : '<span class="chip chip-ok">运行中</span>';
+          const interval = def.levels[b.level].productionIntervalSec;
+          const prodTxt =
+            isPurifier && interval
+              ? ` · ${Math.min(interval, Math.floor(b.progressSec))}/${interval}秒`
+              : '';
           return `<div class="drawer-row">
             <div class="row-item-title">
               ${renderBuildingIconHtml(b.kind, b.level, 38)}
               <div>
-                <b>${def.name} Lv.${b.level}</b> ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
-                <div class="dim">升级: ${upCost}</div>
+                <b>${def.name} Lv.${b.level}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
+                <div class="dim">升级: ${upCost}${prodTxt}</div>
               </div>
             </div>
             <div class="row-btns">
+              ${isPurifier && runState === 'OFF' ? `<button type="button" class="btn btn-sm btn-ok" data-act="start-machine" data-uid="${b.uid}">按住启动</button>` : ''}
+              ${isPurifier && (runState === 'RUNNING' || runState === 'OUTPUT_FULL') ? `<button type="button" class="btn btn-sm" data-act="stop-machine" data-uid="${b.uid}">停止</button>` : ''}
               ${nextLv ? `<button type="button" class="btn btn-sm btn-warm" data-act="upgrade-building" data-uid="${b.uid}">升级</button>` : ''}
               <button type="button" class="btn btn-sm btn-danger" data-act="demolish-building" data-uid="${b.uid}">拆除</button>
             </div>
@@ -1139,9 +1528,14 @@ export class ClientHud {
         : r.kind === 'oxygen'
           ? renderItemIconHtml('oxygen_canister', 34)
           : renderItemIconHtml('treasure_cask', 34);
+      const hookLocked = r.kind === 'hook' && r.targetLevel === 2 && !snap.unlockedHookLv2;
       return `<div class="drawer-row">
-        <div class="row-item-title">${iconHtml}<div><b>${r.title}</b><div class="dim">${costTxt}</div></div></div>
-        <button type="button" class="btn btn-sm btn-warm" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}">升级</button>
+        <div class="row-item-title">${iconHtml}<div><b>${r.title}</b><div class="dim">${costTxt}</div>${
+          hookLocked
+            ? '<div class="dim warn">🔒 需要先让净水器产出并收取一份淡水</div>'
+            : ''
+        }</div></div>
+        <button type="button" class="btn btn-sm btn-warm" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}" ${hookLocked ? 'disabled' : ''}>${hookLocked ? '未解锁' : '升级'}</button>
       </div>`;
     }).join('');
 

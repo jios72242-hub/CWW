@@ -29,7 +29,7 @@ import {
   calcShelterRespawnBonus,
   calcShelterStorageCapacity,
   clampToNearestShelterDeckPos,
-  collectAllShelterProduction,
+  collectShelterProductionDetailed,
   craftAtBench,
   demolishBuilding,
   expandRaftTile,
@@ -38,7 +38,9 @@ import {
   repairGearAtBench,
   repairRaftTile,
   resolveShelterDeckMove,
+  startBuilding,
   stepShelterTick,
+  stopBuilding,
   upgradeBuilding,
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
@@ -51,7 +53,8 @@ import type {
   PlayerSimState,
   ProjectileState,
   RoomMemberInfo,
-  SeaRaidSnapshot
+  SeaRaidSnapshot,
+  TutorialEvent
 } from '../shared/types.ts';
 import { LagCompensationHistory } from './lagCompensation.ts';
 import { MemorySaveStore, type SaveStore } from '../shared/save/saveStore.ts';
@@ -70,6 +73,8 @@ interface ConnectedPlayerSession {
   lastInput: ClientInputState;
   lastAckSeq: number;
   lastActionMs: number;
+  /** Backpack quantity on the previous tick, used to emit authoritative SALVAGE_STORED events. */
+  lastBackpackQty: number;
   profile: PlayerProfileSave;
 }
 
@@ -240,6 +245,86 @@ export class AuthoritativeServerCore {
     v.oxygen = v.maxOxygen;
   }
 
+  /**
+   * Explicit first-run tutorial state machine. Only authoritative game events may advance it;
+   * steps are never assigned ad-hoc from other modules, and late/duplicate events are ignored.
+   */
+  private advanceTutorial(room: RoomRuntime, event: TutorialEvent): string[] {
+    const t = room.save.shelter.tutorial;
+    const notices: string[] = [];
+    if (!t || t.completed || t.hidden) return notices;
+    switch (event.type) {
+      case 'RAID_STARTED':
+        if (t.step === 'AWAIT_LAUNCH') t.step = 'AWAIT_FIRST_SALVAGE';
+        break;
+      case 'SALVAGE_STORED':
+        if (t.step === 'AWAIT_FIRST_SALVAGE' && event.qty > 0) {
+          t.step = 'AWAIT_RETURN';
+          notices.push('第一份物资已收进背包：回到绿色回归点，在船上按住 R 5 秒撤离。');
+        }
+        break;
+      case 'EXTRACTION_COMPLETED':
+        if (t.step === 'AWAIT_RETURN' && event.extractedQty > 0) {
+          t.step = 'AWAIT_PURIFIER';
+          notices.push('材料已真实入库：打开「扩建/建造」，用 浮木板×2 + 聚酯瓶捆×3 建造集露净水器。');
+        }
+        break;
+      case 'BUILDING_PLACED':
+        if (t.step === 'AWAIT_PURIFIER' && event.kind === 'water_purifier') {
+          t.step = 'AWAIT_FIRST_WATER';
+          notices.push('集露净水器已就位：按住「启动」0.8 秒让它开始运行。');
+        }
+        break;
+      case 'ITEM_COLLECTED_FROM_BUILDING':
+        if (
+          t.step === 'AWAIT_FIRST_WATER' &&
+          event.buildingKind === 'water_purifier' &&
+          event.itemId === 'water_pouch' &&
+          event.qty > 0
+        ) {
+          t.step = 'COMPLETE';
+          t.completed = true;
+          notices.push('净水器已开始改变庇护所：淡水 +1');
+        }
+        break;
+      default:
+        break;
+    }
+    return notices;
+  }
+
+  private sendRoomNotice(
+    room: RoomRuntime,
+    level: 'info' | 'warn' | 'danger' | 'success',
+    text: string
+  ): void {
+    for (const pid of room.memberIds) {
+      const s = this.sessionsByPlayerId.get(pid);
+      if (s?.online) this.sendNotice(pid, level, text);
+    }
+  }
+
+  /** First purifier water collected: unlock the real Hook Lv.2 service (once per room). */
+  private unlockFirstWaterMilestone(room: RoomRuntime, qty: number): void {
+    for (const pid of room.memberIds) {
+      const s = this.sessionsByPlayerId.get(pid);
+      if (s) s.profile.unlockedHookLv2 = true;
+    }
+    this.sendRoomNotice(
+      room,
+      'success',
+      `净水器已产出并收取 ${qty} 份淡水：整备工坊的「钩爪 Lv.2」入口已真实解锁。`
+    );
+    if (!room.save.shelter.tutorial.seenRadio) {
+      room.save.shelter.tutorial.seenRadio = true;
+      this.sendRoomNotice(
+        room,
+        'info',
+        '机修岑姐：「淡水稳定供上了？那我把钩爪 Lv.2 的整备台权限给你打开——别把绳子拉断。」'
+      );
+    }
+  }
+
   private handleHello(
     msg: Extract<ClientMessage, { type: 'HELLO' }>,
     onBindPlayer?: (playerId: string) => void
@@ -332,6 +417,7 @@ export class AuthoritativeServerCore {
       lastInput: { seq: 0, moveX: 0, moveZ: 0, diveDelta: 0, sprint: false, extractHold: false },
       lastAckSeq: 0,
       lastActionMs: this.nowMsFn(),
+      lastBackpackQty: profile.inventory.backpack.reduce((n, st) => n + st.qty, 0),
       profile
     };
 
@@ -404,8 +490,6 @@ export class AuthoritativeServerCore {
           const res = pickupNearbyInRaid(container.runtime, p, msg.targetUid);
           if (!res.ok && res.reason) {
             this.sendNotice(session.playerId, 'warn', res.reason);
-          } else if (res.ok && room.save.shelter.tutorialStep === 1) {
-            room.save.shelter.tutorialStep = 2;
           }
         }
         return;
@@ -497,8 +581,21 @@ export class AuthoritativeServerCore {
                 ms.shelterPos.z = clamped.z;
               }
             }
-            if (sh.tutorialStep <= 3) sh.tutorialStep = 4;
+            for (const text of this.advanceTutorial(room, {
+              type: 'BUILDING_PLACED',
+              kind: msg.kind
+            })) {
+              this.sendRoomNotice(room, 'success', text);
+            }
           }
+        } else if (msg.action === 'START_MACHINE' && msg.uid) {
+          const r = startBuilding(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok ? '设施已启动' : (r.reason ?? '启动失败');
+        } else if (msg.action === 'STOP_MACHINE' && msg.uid) {
+          const r = stopBuilding(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok ? '设施已停止' : (r.reason ?? '停止失败');
         } else if (msg.action === 'UPGRADE' && msg.uid) {
           const r = upgradeBuilding(sh, msg.uid);
           ok = r.ok;
@@ -508,9 +605,24 @@ export class AuthoritativeServerCore {
           ok = r.ok;
           resultMsg = r.ok ? '已拆除并返还部分材料' : (r.reason ?? '拆除失败');
         } else if (msg.action === 'COLLECT_ALL') {
-          const got = collectAllShelterProduction(sh);
-          ok = got.length > 0;
+          const picks = collectShelterProductionDetailed(sh);
+          ok = picks.length > 0;
           resultMsg = ok ? '已将所有设施产出收入仓库' : '暂无可收取的产出';
+          if (ok) {
+            for (const pick of picks) {
+              for (const text of this.advanceTutorial(room, {
+                type: 'ITEM_COLLECTED_FROM_BUILDING',
+                buildingKind: pick.buildingKind,
+                itemId: pick.itemId,
+                qty: pick.qty
+              })) {
+                this.sendRoomNotice(room, 'success', text);
+              }
+              if (pick.buildingKind === 'water_purifier' && pick.itemId === 'water_pouch') {
+                this.unlockFirstWaterMilestone(room, pick.qty);
+              }
+            }
+          }
         }
         this.sendNotice(session.playerId, ok ? 'success' : 'warn', resultMsg);
         this.persistRoom(room);
@@ -527,7 +639,9 @@ export class AuthoritativeServerCore {
           const r = craftAtBench(sh, msg.recipeId);
           this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '合成成功并存入仓库' : (r.reason ?? '合成失败'));
         } else if (msg.action === 'UPGRADE_GEAR' && msg.recipeId) {
-          const r = upgradeGearAtBench(sh, session.profile.gear, session.profile.vitals, msg.recipeId);
+          const r = upgradeGearAtBench(sh, session.profile.gear, session.profile.vitals, msg.recipeId, {
+            hookLv2Unlocked: Boolean(session.profile.unlockedHookLv2)
+          });
           this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '装备升级成功！' : (r.reason ?? '升级失败'));
         } else if (msg.action === 'REPAIR_GEAR') {
           const r = repairGearAtBench(sh, session.profile.gear);
@@ -539,8 +653,8 @@ export class AuthoritativeServerCore {
       }
       case 'RAID_ACTION': {
         if (msg.action === 'SKIP_TUTORIAL') {
-          room.save.shelter.tutorialDone = true;
-          room.save.shelter.tutorialStep = 5;
+          // Skipping only hides the first-run hints; it never grants items or unlocks.
+          room.save.shelter.tutorial.hidden = true;
           this.broadcastRoomSnapshot(room);
           return;
         }
@@ -620,9 +734,11 @@ export class AuthoritativeServerCore {
     if (!container) {
       const raidId = `raid_${this.raidSeq++}`;
       const bonus = calcShelterRespawnBonus(room.save.shelter);
+      const teaching = !room.save.shelter.tutorial.completed;
+      const useBots = withBots && !teaching;
       const teamIds = [room.roomCode];
       const teamNames: Record<string, string> = { [room.roomCode]: room.roomCode };
-      if (withBots) {
+      if (useBots) {
         teamIds.push('BOT_TEAM_A');
         teamIds.push('BOT_TEAM_B');
         teamNames['BOT_TEAM_A'] = '黑礁拾荒队';
@@ -633,10 +749,11 @@ export class AuthoritativeServerCore {
         seed: this.nowMsFn() + this.raidSeq * 997,
         teamIds,
         teamNames,
-        teamExtractionSpeedMult: { [room.roomCode]: bonus.extractionSpeedMult }
+        teamExtractionSpeedMult: { [room.roomCode]: bonus.extractionSpeedMult },
+        teaching
       });
 
-      if (withBots) {
+      if (useBots) {
         for (const [bIdx, bTeam] of ['BOT_TEAM_A', 'BOT_TEAM_B'].entries()) {
           const botProfile = createDefaultPlayerProfile(
             `bot_${raidId}_${bIdx}`,
@@ -746,12 +863,18 @@ export class AuthoritativeServerCore {
       lastDeathReason: null
     };
     spawnPlayerInRaid(container.runtime, simPlayer);
+    initiator.lastBackpackQty = 0;
 
-    if (room.save.shelter.tutorialStep === 0) {
-      room.save.shelter.tutorialStep = 1;
+    for (const text of this.advanceTutorial(room, { type: 'RAID_STARTED' })) {
+      this.sendRoomNotice(room, 'info', text);
     }
-
-    this.sendNotice(initiator.playerId, 'info', '已出航进入公共海域！远离回归点物资越丰富');
+    this.sendNotice(
+      initiator.playerId,
+      'info',
+      container.runtime.snapshot.teaching
+        ? '教学出海：船头正前方有保底物资（聚酯瓶捆 14m、浮木板 22m、锈蚀合金 30m），前 90 秒不会遭遇海盗。按住 C 离船下潜，Space 上浮，回到回归点后按住 R 5 秒返航。'
+        : '已出航进入公共海域！远离回归点物资越丰富。按住 C 离船下潜，Space 上浮，R 返航。'
+    );
     this.sendSnapshotToPlayer(initiator);
   }
 
@@ -836,11 +959,29 @@ export class AuthoritativeServerCore {
 
       // Keep every online session pointing at its authoritative raid avatar, so the HUD
       // (snapshot.selfVitals) always reflects real damage/drowning and consumables never
-      // resurrect a stale vitals snapshot.
+      // resurrect a stale vitals snapshot. Backpack growth is also the single authoritative
+      // source of the SALVAGE_STORED tutorial event (hook, E pickup and auto-scoop alike).
       for (const p of rt.snapshot.players) {
         if (p.isBot) continue;
         const sess = this.sessionsByPlayerId.get(p.playerId);
-        if (sess) sess.profile.vitals = p.vitals;
+        if (!sess) continue;
+        sess.profile.vitals = p.vitals;
+        const backpackQty = p.inventory.backpack.reduce((n, st) => n + st.qty, 0);
+        if (backpackQty > sess.lastBackpackQty + 0.5) {
+          const room = this.rooms.get(sess.roomCode);
+          if (room) {
+            for (const text of this.advanceTutorial(room, {
+              type: 'SALVAGE_STORED',
+              itemId: '*',
+              qty: backpackQty - sess.lastBackpackQty,
+              source: 'HOOK'
+            })) {
+              this.sendRoomNotice(room, 'success', text);
+            }
+            this.persistRoom(room);
+          }
+        }
+        sess.lastBackpackQty = backpackQty;
       }
 
       for (const n of res.notices) {
@@ -866,24 +1007,55 @@ export class AuthoritativeServerCore {
         const room = this.rooms.get(s.roomCode);
         if (room) {
           if (comp.outcome === 'EXTRACTED') {
-            for (const item of [...comp.extractedItems, ...comp.securedItems]) {
+            const banked = [...comp.extractedItems, ...comp.securedItems];
+            for (const item of banked) {
               addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
             }
             room.save.shelter.totalRaidsCompleted += 1;
             room.save.shelter.totalExtractedValue += comp.totalValue;
-            if (room.save.shelter.tutorialStep === 2) {
-              room.save.shelter.tutorialStep = 3;
+            const extractedQty = banked.reduce((n, it) => n + it.qty, 0);
+            for (const text of this.advanceTutorial(room, {
+              type: 'EXTRACTION_COMPLETED',
+              extractedQty
+            })) {
+              this.sendRoomNotice(room, 'success', text);
+            }
+            if (extractedQty > 0) {
+              this.sendNotice(
+                s.playerId,
+                'success',
+                `撤离成功，已真实入库 ${extractedQty} 份物资。`
+              );
+              const hasPolymer = banked.some((it) => it.itemId === 'polymer_scrap');
+              if (hasPolymer && !room.save.shelter.tutorial.completed) {
+                this.sendNotice(
+                  s.playerId,
+                  'info',
+                  '聚酯瓶捆已入库：打开「扩建/建造」，净水器只差最后一份关键材料！'
+                );
+              }
+            } else if (!room.save.shelter.tutorial.completed) {
+              this.sendNotice(s.playerId, 'warn', '本次未带回物资：还差一份打捞物。');
             }
             s.mode = 'SHELTER';
             s.activeRaidId = null;
+            s.lastBackpackQty = 0;
           } else {
             // Return secured items to storage or keep in securePod on respawn
             s.mode = 'SHELTER';
             s.activeRaidId = null;
+            s.lastBackpackQty = 0;
             s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
             s.profile.vitals.hunger = Math.max(SURVIVAL_CONFIG.respawnHunger, s.profile.vitals.hunger);
             s.profile.vitals.thirst = Math.max(SURVIVAL_CONFIG.respawnThirst, s.profile.vitals.thirst);
             s.profile.vitals.oxygen = s.profile.vitals.maxOxygen;
+            if (!room.save.shelter.tutorial.completed) {
+              this.sendNotice(
+                s.playerId,
+                'info',
+                '教学保护：下次教学出航仍会重新生成保底物资（浮木板 / 聚酯瓶捆 / 锈蚀合金）。'
+              );
+            }
           }
           this.persistRoom(room);
         }
@@ -1055,6 +1227,7 @@ export class AuthoritativeServerCore {
       members,
       shelter: room.save.shelter,
       selfGear: session.profile.gear,
+      unlockedHookLv2: Boolean(session.profile.unlockedHookLv2),
       selfVitals: session.profile.vitals,
       selfInventory: session.profile.inventory,
       selfPos,

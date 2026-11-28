@@ -92,6 +92,9 @@ export interface RaftTile {
   maxHp: number;
 }
 
+/** Machine running state used by the first-run water purifier loop. */
+export type MachineRunState = 'OFF' | 'STARTING' | 'RUNNING' | 'OUTPUT_FULL';
+
 export interface PlacedBuilding {
   uid: string;
   kind: BuildingKind;
@@ -103,6 +106,34 @@ export interface PlacedBuilding {
   readyQty: number;
   hp: number;
   maxHp: number;
+  /** Water purifier only: OFF -> STARTING -> RUNNING -> OUTPUT_FULL loop. */
+  runState?: MachineRunState;
+}
+
+/** Explicit first-run tutorial state machine (authoritative, persisted per room). */
+export type TutorialStep =
+  | 'AWAIT_LAUNCH'
+  | 'AWAIT_FIRST_SALVAGE'
+  | 'AWAIT_RETURN'
+  | 'AWAIT_PURIFIER'
+  | 'AWAIT_FIRST_WATER'
+  | 'COMPLETE';
+
+export type TutorialEvent =
+  | { type: 'RAID_STARTED' }
+  | { type: 'SALVAGE_STORED'; itemId: string; qty: number; source: 'HOOK' | 'PICKUP' | 'AUTO' }
+  | { type: 'EXTRACTION_COMPLETED'; extractedQty: number }
+  | { type: 'BUILDING_PLACED'; kind: string }
+  | { type: 'ITEM_COLLECTED_FROM_BUILDING'; buildingKind: string; itemId: string; qty: number };
+
+export interface TutorialState {
+  step: TutorialStep;
+  firstSalvageUid: string | null;
+  completed: boolean;
+  /** "Skip" only hides hints; it never grants items or unlocks. */
+  hidden: boolean;
+  /** First-water radio message is played once per room. */
+  seenRadio: boolean;
 }
 
 export interface ShelterState {
@@ -114,8 +145,7 @@ export interface ShelterState {
   buildings: PlacedBuilding[];
   storage: ItemStack[];
   nextUid: number;
-  tutorialStep: number;
-  tutorialDone: boolean;
+  tutorial: TutorialState;
   totalRaidsCompleted: number;
   totalExtractedValue: number;
 }
@@ -169,6 +199,8 @@ export interface HookSimState {
   dirZ: number;
   dist: number;
   latchedNodeUid: string | null;
+  /** Debug/snapshot helper for the playtest inspector. */
+  targetUid?: string | null;
 }
 
 export interface ProjectileState {
@@ -234,6 +266,8 @@ export interface PlayerSimState {
   fireCooldownSec: number;
   attackCooldownSec: number;
   extractionProgressSec: number;
+  /** Set once when the extraction channel resolves, so it can only settle once. */
+  extractionResolved?: boolean;
   spawnProtectionSec: number;
   lastDamagerId: string | null;
   lastDeathReason: string | null;
@@ -269,6 +303,9 @@ export interface RaidResultSummary {
 
 export interface SeaRaidSnapshot {
   raidId: string;
+  seed: number;
+  /** First-run teaching raid: fixed starter loot + first-90s pirate protection. */
+  teaching: boolean;
   tick: number;
   timeRemainingSec: number;
   worldTimeSec: number;
@@ -297,6 +334,8 @@ export interface AuthoritativeWorldSnapshot {
   members: RoomMemberInfo[];
   shelter: ShelterState;
   selfGear: PlayerGear;
+  /** Hook Lv.2 upgrade entry unlocked after the first purifier water is collected (P1-6). */
+  unlockedHookLv2: boolean;
   selfVitals: PlayerVitals;
   selfInventory: PlayerInventory;
   selfPos: { x: number; y: number; z: number; vx: number; vz: number; facingAngle: number };
@@ -310,4 +349,31 @@ export interface ClientInputState {
   diveDelta: number;
   sprint: boolean;
   extractHold: boolean;
+}
+
+/** Read-only diagnostic snapshot exposed on the browser global __GAME__ for playtest automation. */
+export interface PlaytestSnapshot {
+  mode: string;
+  tick: number;
+  seed: number | null;
+  paused: boolean;
+  player: {
+    x: number;
+    y: number;
+    z: number;
+    aboardBoat: boolean;
+    inWater: boolean;
+    hp: number;
+    thirst: number;
+    hunger: number;
+    oxygen: number;
+  } | null;
+  input: { moveX: number; moveZ: number; diveDelta: number; extractHold: boolean };
+  extraction: { inRange: boolean; progressSec: number; resolved: boolean };
+  tutorial: { step: string; firstSalvageUid: string | null; completed: boolean; hidden: boolean };
+  hook: { active: boolean; returning: boolean; targetUid: string | null; latchedNodeUid: string | null };
+  inventory: ItemStack[];
+  storage: ItemStack[];
+  buildings: Array<{ uid: string; kind: string; state: string; progressSec: number; readyQty: number }>;
+  diagnostics: { webglActive: boolean; drawCalls: number; lastRenderError: string | null };
 }

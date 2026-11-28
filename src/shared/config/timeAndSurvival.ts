@@ -74,9 +74,9 @@ export const GEAR_CONFIG = {
   deathDurabilityLoss: 25,
   maxDurability: 100,
   hookByLevel: {
-    1: { range: 28, flySpeed: 38, reelSpeed: 26, cooldownSec: 0.35, latchRadius: 3.8 },
-    2: { range: 36, flySpeed: 45, reelSpeed: 32, cooldownSec: 0.28, latchRadius: 4.4 },
-    3: { range: 45, flySpeed: 52, reelSpeed: 38, cooldownSec: 0.22, latchRadius: 5.2 }
+    1: { range: 28, flySpeed: 38, reelSpeed: 26, cooldownSec: 0.45, latchRadius: 2.2 },
+    2: { range: 36, flySpeed: 45, reelSpeed: 32, cooldownSec: 0.38, latchRadius: 2.4 },
+    3: { range: 45, flySpeed: 52, reelSpeed: 38, cooldownSec: 0.32, latchRadius: 2.6 }
   } as Record<
     1 | 2 | 3,
     { range: number; flySpeed: number; reelSpeed: number; cooldownSec: number; latchRadius: number }
@@ -86,6 +86,40 @@ export const GEAR_CONFIG = {
     2: { damage: 30, range: 38, speed: 40, cooldownSec: 0.55 },
     3: { damage: 40, range: 44, speed: 45, cooldownSec: 0.45 }
   } as Record<1 | 2 | 3, { damage: number; range: number; speed: number; cooldownSec: number }>
+} as const;
+
+/** Light aim assist for the salvage hook: only targets near the aim direction are snapped. */
+export const HOOK_ASSIST_CONFIG = {
+  /** Max angle between the aim direction and the target, in degrees. */
+  maxAngleDeg: 10,
+  /** Max lateral (perpendicular) distance from the aim ray, in meters. */
+  maxLateralMeters: 1.5,
+  /** Vertical tolerance kept from the previous implementation. */
+  verticalToleranceMeters: 9.5
+} as const;
+
+/** First-run / teaching-raid tuning (see the first-run optimization brief). */
+export const FIRST_RUN_CONFIG = {
+  /** Every raid spawn is this far from the team beacon (outside the 10m interaction radius). */
+  spawnDistanceMeters: 18,
+  /** First teaching raid: hunger/thirst drain multiplier for the first N real seconds. */
+  teachingDrainMult: 0.65,
+  teachingDrainDurationSec: 180,
+  /** First teaching raid: pirates will not aggro within this radius for this long. */
+  teachingPirateSafeSec: 90,
+  teachingPirateSafeRadiusMeters: 100,
+  /** Teaching death grants no gear durability loss; backpack loss still applies. */
+  teachingDeathDurabilityLoss: 0,
+  /** Guaranteed starter loot for the first teaching raids (placed along the spawn heading). */
+  starterLoot: [
+    { itemId: 'polymer_scrap' as const, qty: 2, distanceMeters: 32, depthMeters: 0 },
+    { itemId: 'driftwood' as const, qty: 2, distanceMeters: 40, depthMeters: 0 },
+    { itemId: 'scrap_alloy' as const, qty: 2, distanceMeters: 48, depthMeters: 0 }
+  ],
+  /** Water purifier must be held for this long to start (client-side hold, server validates state). */
+  purifierStartHoldSec: 0.8,
+  /** Water purifier stores at most this many output units before OUTPUT_FULL. */
+  purifierMaxStored: 10
 } as const;
 
 /** Computes normalized daylight 0..1 where 0.5 is peak noon and 0/1 is midnight. */

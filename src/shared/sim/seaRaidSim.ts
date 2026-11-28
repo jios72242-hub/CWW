@@ -6,7 +6,9 @@ import {
 } from '../config/threatsAndWeather.ts';
 import {
   DIVING_CONFIG,
+  FIRST_RUN_CONFIG,
   GEAR_CONFIG,
+  HOOK_ASSIST_CONFIG,
   TIME_CONFIG,
   evaluateDaylight
 } from '../config/timeAndSurvival.ts';
@@ -61,6 +63,15 @@ export interface SeaRaidRuntime {
   teamExtractionSpeedMult: Map<string, number>;
   stormWarned: boolean;
   stormStarted: boolean;
+  /** Remaining first-run pirate protection (seconds); 0 for normal raids. */
+  teachingProtectSec: number;
+}
+
+/** Unit vector pointing from the map center towards a beacon (i.e. away from the beacon). */
+export function outwardDirectionFromBeacon(beacon: { x: number; z: number }): { x: number; z: number } {
+  const len = Math.hypot(beacon.x, beacon.z);
+  if (len < 1e-6) return { x: 0, z: -1 };
+  return { x: beacon.x / len, z: beacon.z / len };
 }
 
 const TEAM_COLORS = ['#22c55e', '#38bdf8', '#f59e0b', '#a855f7', '#fb7185', '#facc15'];
@@ -172,14 +183,44 @@ export function spawnLootNodesForSea(
   }
 }
 
+/** First-run teaching raids get three fixed, retryable starter nodes (P1-2). */
+export function spawnTeachingStarterLoot(runtime: SeaRaidRuntime): void {
+  if (!runtime.snapshot.teaching) return;
+  const beacon = runtime.snapshot.beacons[0];
+  if (!beacon) return;
+  const dir = outwardDirectionFromBeacon(beacon);
+  for (const [idx, entry] of FIRST_RUN_CONFIG.starterLoot.entries()) {
+    const x = Math.round((beacon.x + dir.x * entry.distanceMeters) * 10) / 10;
+    const z = Math.round((beacon.z + dir.z * entry.distanceMeters) * 10) / 10;
+    const alreadyThere = runtime.snapshot.lootNodes.some(
+      (n) => !n.collected && n.itemId === entry.itemId && Math.hypot(n.x - x, n.z - z) < 4
+    );
+    if (alreadyThere) continue;
+    runtime.snapshot.lootNodes.push({
+      uid: `tutorial_loot_${idx}_${runtime.uidCounter++}`,
+      itemId: entry.itemId,
+      qty: entry.qty,
+      x,
+      y: -entry.depthMeters,
+      z,
+      band: 1,
+      rarity: 'uncommon',
+      collected: false
+    });
+  }
+}
+
 export function createSeaRaidRuntime(params: {
   raidId: string;
   seed: number;
   teamIds: string[];
   teamNames: Record<string, string>;
   teamExtractionSpeedMult?: Record<string, number>;
+  /** First-run teaching raid: fixed starter loot and early pirate protection. */
+  teaching?: boolean;
 }): SeaRaidRuntime {
   const rng = new SeededRng(params.seed);
+  const teaching = Boolean(params.teaching);
   const beacons: ReturnBeaconState[] = params.teamIds.map((teamId, idx) => {
     const angle = (idx / Math.max(1, params.teamIds.length)) * Math.PI * 2 + 0.35;
     const r = SEA_MAP_CONFIG.beaconRingRadius;
@@ -196,6 +237,8 @@ export function createSeaRaidRuntime(params: {
 
   const snapshot: SeaRaidSnapshot = {
     raidId: params.raidId,
+    seed: params.seed,
+    teaching,
     tick: 0,
     timeRemainingSec: TIME_CONFIG.raidDurationSec,
     worldTimeSec: 420,
@@ -222,13 +265,19 @@ export function createSeaRaidRuntime(params: {
     botTargetNodes: new Map(),
     teamExtractionSpeedMult: new Map(Object.entries(params.teamExtractionSpeedMult ?? {})),
     stormWarned: false,
-    stormStarted: false
+    stormStarted: false,
+    teachingProtectSec: teaching ? FIRST_RUN_CONFIG.teachingPirateSafeSec : 0
   };
 
   spawnLootNodesForSea(runtime, SEA_MAP_CONFIG.maxWorldLootNodes);
-  for (let i = 0; i < PIRATE_SPAWN_CONFIG.targetMaxPirates; i++) {
-    const pirate = spawnPirateInSea(rng, allocUid(runtime, 'pirate'), beacons);
-    if (pirate) snapshot.pirates.push(pirate);
+  spawnTeachingStarterLoot(runtime);
+  // Teaching raids start with an empty sea: pirates only start showing up after the
+  // protection window so the first salvage is not interrupted.
+  if (!teaching) {
+    for (let i = 0; i < PIRATE_SPAWN_CONFIG.targetMaxPirates; i++) {
+      const pirate = spawnPirateInSea(rng, allocUid(runtime, 'pirate'), beacons);
+      if (pirate) snapshot.pirates.push(pirate);
+    }
   }
   return runtime;
 }
@@ -237,9 +286,12 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
   const beacon =
     runtime.snapshot.beacons.find((b) => b.teamId === player.teamId) ??
     runtime.snapshot.beacons[0];
-  const jitterAng = runtime.rng.range(0, Math.PI * 2);
-  player.x = (beacon ? beacon.x : 0) + Math.cos(jitterAng) * 4;
-  player.z = (beacon ? beacon.z : 0) + Math.sin(jitterAng) * 4;
+  const bx = beacon ? beacon.x : 0;
+  const bz = beacon ? beacon.z : 0;
+  const dir = outwardDirectionFromBeacon({ x: bx, z: bz });
+  const dist = FIRST_RUN_CONFIG.spawnDistanceMeters;
+  player.x = bx + dir.x * dist;
+  player.z = bz + dir.z * dist;
   player.y = 0;
   player.vx = 0;
   player.vy = 0;
@@ -248,10 +300,13 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
   player.aboardBoat = true;
   player.boatX = player.x;
   player.boatZ = player.z;
+  // Boat faces away from the beacon so the first salvage is straight ahead.
+  player.facingAngle = Math.atan2(dir.x, dir.z);
   player.boatFacing = player.facingAngle;
   player.alive = true;
   player.extracted = false;
   player.extractionProgressSec = 0;
+  player.extractionResolved = false;
   player.spawnProtectionSec = TIME_CONFIG.spawnProtectionSec;
   player.lastDamagerId = null;
   player.lastDeathReason = null;
@@ -265,7 +320,8 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
     dirY: 0,
     dirZ: -1,
     dist: 0,
-    latchedNodeUid: null
+    latchedNodeUid: null,
+    targetUid: null
   };
   runtime.snapshot.players.push(player);
 }
@@ -285,35 +341,38 @@ export function firePlayerHook(
   let ty = aimY;
   let tz = aimZ;
 
-  // 3D magnetic aim-assist: snap onto closest uncollected loot node near the aim ray or endpoint
+  // Light aim assist only: snap to a loot node near the aim direction (<=10 degrees,
+  // <=1.5 m lateral, within range). There is deliberately no "nearest node anywhere"
+  // fallback, so the player's aim decides what gets hooked (P1-1 / HOOK-01/02).
   const rawDx = aimX - player.x;
   const rawDz = aimZ - player.z;
-  const rayLen2D = Math.hypot(rawDx, rawDz) || 1;
-  const rdx = rawDx / rayLen2D;
-  const rdz = rawDz / rayLen2D;
-
+  const rayLen = Math.hypot(rawDx, rawDz);
   let bestScore = Number.POSITIVE_INFINITY;
-  for (const node of runtime.snapshot.lootNodes) {
-    if (node.collected) continue;
-    const distFromPlayer = Math.hypot(node.x - player.x, node.y - player.y, node.z - player.z);
-    if (distFromPlayer > spec.range + 3.5) continue;
-    if (Math.abs(node.y - player.y) > 9.5) continue;
-
-    const toNodeX = node.x - player.x;
-    const toNodeZ = node.z - player.z;
-    const proj = Math.max(0, Math.min(spec.range, toNodeX * rdx + toNodeZ * rdz));
-    const closestX = player.x + rdx * proj;
-    const closestZ = player.z + rdz * proj;
-    const perpDist = Math.hypot(node.x - closestX, node.z - closestZ);
-    const endDist = Math.hypot(node.x - aimX, node.z - aimZ);
-    const snapErr = Math.min(perpDist, endDist);
-    if (snapErr <= 5.5) {
-      const score = snapErr * 2 + distFromPlayer * 0.15;
+  let targetUid: string | null = null;
+  if (rayLen > 1e-3) {
+    const rdx = rawDx / rayLen;
+    const rdz = rawDz / rayLen;
+    const maxAngleCos = Math.cos((HOOK_ASSIST_CONFIG.maxAngleDeg * Math.PI) / 180);
+    for (const node of runtime.snapshot.lootNodes) {
+      if (node.collected) continue;
+      const toNodeX = node.x - player.x;
+      const toNodeZ = node.z - player.z;
+      const dist2d = Math.hypot(toNodeX, toNodeZ);
+      if (dist2d < 1e-3) continue;
+      const nodeDist = Math.hypot(toNodeX, node.y - player.y, toNodeZ);
+      if (nodeDist > spec.range) continue;
+      if (Math.abs(node.y - player.y) > HOOK_ASSIST_CONFIG.verticalToleranceMeters) continue;
+      const cosAng = (toNodeX * rdx + toNodeZ * rdz) / dist2d;
+      if (cosAng < maxAngleCos) continue;
+      const perpDist = Math.abs(toNodeX * rdz - toNodeZ * rdx);
+      if (perpDist > HOOK_ASSIST_CONFIG.maxLateralMeters) continue;
+      const score = perpDist + nodeDist * 0.02;
       if (score < bestScore) {
         bestScore = score;
         tx = node.x;
         ty = node.y;
         tz = node.z;
+        targetUid = node.uid;
       }
     }
   }
@@ -332,7 +391,8 @@ export function firePlayerHook(
     dirY: dy / len,
     dirZ: dz / len,
     dist: 0,
-    latchedNodeUid: null
+    latchedNodeUid: null,
+    targetUid
   };
   player.facingAngle = Math.atan2(dx, dz);
   player.fireCooldownSec = spec.cooldownSec;
@@ -477,7 +537,13 @@ export function killPlayerInRaid(
   player.lastDeathReason = reason;
   player.hook.active = false;
 
-  const dropRes = resolveDeathDrop(player.inventory, player.gear);
+  const dropRes = resolveDeathDrop(
+    player.inventory,
+    player.gear,
+    runtime.snapshot.teaching
+      ? FIRST_RUN_CONFIG.teachingDeathDurabilityLoss
+      : GEAR_CONFIG.deathDurabilityLoss
+  );
   if (dropRes.dropped.length > 0) {
     runtime.snapshot.lootBags.push({
       uid: allocUid(runtime, 'bag'),
@@ -569,6 +635,7 @@ export function stepSeaRaidTick(
 
   s.tick += 1;
   runtime.elapsedSec += dt;
+  runtime.teachingProtectSec = Math.max(0, runtime.teachingProtectSec - dt);
   s.timeRemainingSec = Math.max(0, s.timeRemainingSec - dt);
   s.worldTimeSec += dt * TIME_CONFIG.gameSecondsPerRealSecond;
   s.daylight = evaluateDaylight(s.worldTimeSec);
@@ -610,11 +677,11 @@ export function stepSeaRaidTick(
     spawnLootNodesForSea(runtime, SEA_MAP_CONFIG.maxWorldLootNodes);
   }
 
-  // Periodic pirate replenishment
+  // Periodic pirate replenishment (suppressed during the first-run protection window)
   runtime.pirateRespawnTimerSec -= dt;
   if (runtime.pirateRespawnTimerSec <= 0) {
     runtime.pirateRespawnTimerSec = PIRATE_SPAWN_CONFIG.respawnIntervalSec;
-    if (s.pirates.length < PIRATE_SPAWN_CONFIG.targetMaxPirates) {
+    if (runtime.teachingProtectSec <= 0 && s.pirates.length < PIRATE_SPAWN_CONFIG.targetMaxPirates) {
       const p = spawnPirateInSea(runtime.rng, allocUid(runtime, 'pirate'), s.beacons);
       if (p) s.pirates.push(p);
     }
@@ -700,7 +767,11 @@ export function stepSeaRaidTick(
       inRaid: true,
       submergedDepthMeters: Math.max(0, -player.y),
       wantsSprint: input.sprint,
-      isMoving: moveMag > 0.05 || Math.abs(input.diveDelta) > 0.05
+      isMoving: moveMag > 0.05 || Math.abs(input.diveDelta) > 0.05,
+      drainMult:
+        runtime.snapshot.teaching && runtime.elapsedSec <= FIRST_RUN_CONFIG.teachingDrainDurationSec
+          ? FIRST_RUN_CONFIG.teachingDrainMult
+          : 1
     });
 
     if (vitalsRes.diedFromSurvival) {
@@ -841,12 +912,20 @@ export function stepSeaRaidTick(
       }
     }
 
-    // Extraction beacon channeling (must return aboard the boat)
-    if (teamBeacon && distToOwnBeacon <= teamBeacon.interactRadius && player.aboardBoat !== false && !player.inWater) {
+    // Extraction beacon channeling: the player must actively hold "return" (extractHold).
+    // Releasing the key, leaving the ring, diving/leaving the boat or taking damage cancels.
+    const inExtractRange =
+      Boolean(teamBeacon) &&
+      distToOwnBeacon <= (teamBeacon?.interactRadius ?? 10) &&
+      player.aboardBoat !== false &&
+      !player.inWater;
+    if (inExtractRange && input.extractHold && !player.extractionResolved) {
       const speedMult = runtime.teamExtractionSpeedMult.get(player.teamId) ?? 1;
       player.extractionProgressSec += dt * speedMult;
       if (player.extractionProgressSec >= TIME_CONFIG.extractionChannelSec) {
         player.extracted = true;
+        player.extractionResolved = true;
+        player.extractionProgressSec = TIME_CONFIG.extractionChannelSec;
         const extracted = player.inventory.backpack.map((sItem) => ({ ...sItem }));
         const secured = player.inventory.securePod.map((sItem) => ({ ...sItem }));
         const combined: ItemStack[] = [];
@@ -876,14 +955,15 @@ export function stepSeaRaidTick(
         });
       }
     } else {
-      player.extractionProgressSec = Math.max(0, player.extractionProgressSec - dt * 1.5);
+      // No hold / out of range / diving: cancel immediately rather than decaying slowly.
+      player.extractionProgressSec = 0;
     }
   }
 
-  // Step pirate AI
+  // Step pirate AI (first-run teaching raids keep pirates from aggroing during protection)
   stepPiratesAi({
     pirates: s.pirates,
-    players: s.players,
+    players: runtime.teachingProtectSec > 0 ? [] : s.players,
     beacons: s.beacons,
     projectiles: s.projectiles,
     dt,
@@ -960,7 +1040,13 @@ export function stepSeaRaidTick(
     for (const pl of s.players) {
       if (pl.alive && !pl.extracted) {
         pl.alive = false;
-        const dropRes = resolveDeathDrop(pl.inventory, pl.gear);
+        const dropRes = resolveDeathDrop(
+          pl.inventory,
+          pl.gear,
+          runtime.snapshot.teaching
+            ? FIRST_RUN_CONFIG.teachingDeathDurabilityLoss
+            : GEAR_CONFIG.deathDurabilityLoss
+        );
         completions.push({
           playerId: pl.playerId,
           outcome: 'TIMEOUT',

@@ -20,6 +20,8 @@ export interface GameTransport {
   send(msg: ClientMessage): void;
   onMessage(listener: ServerMsgListener): () => void;
   stepLocal?(dt: number): void;
+  /** Local single-player only: freezes the authoritative simulation while paused. */
+  setPaused?(paused: boolean): void;
   disconnect(): void;
 }
 
@@ -70,6 +72,7 @@ export class LocalLoopbackTransport implements GameTransport {
   private listeners = new Set<ServerMsgListener>();
   private boundPlayerId: string | null = null;
   private accumSec = 0;
+  private paused = false;
 
   constructor() {
     this.core = new AuthoritativeServerCore({
@@ -78,6 +81,11 @@ export class LocalLoopbackTransport implements GameTransport {
         for (const l of this.listeners) l(msg);
       }
     });
+  }
+
+  /** Freezes the local authoritative simulation (single-player pause, P0-5). */
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
   }
 
   public connect(hello: HelloConnectParams): void {
@@ -93,10 +101,12 @@ export class LocalLoopbackTransport implements GameTransport {
   }
 
   public send(msg: ClientMessage): void {
+    if (this.paused && msg.type !== 'HELLO') return;
     this.boundPlayerId = this.core.handleRawPacket(this.boundPlayerId, msg);
   }
 
   public stepLocal(dt: number): void {
+    if (this.paused) return;
     this.accumSec = Math.min(0.25, this.accumSec + dt);
     while (this.accumSec >= 0.05) {
       this.core.stepTick(0.05);

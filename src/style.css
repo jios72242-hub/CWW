@@ -715,3 +715,33 @@ body {
     bottom: 185px;
   }
 }
+/* ==== First-run optimization additions (P0/P1 milestone) ==== */
+.render-failure-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 20, 32, 0.82);
+  padding: 18px;
+}
+.render-failure-card { max-width: 520px; }
+.render-failure-details { margin-top: 12px; font-size: 12px; opacity: 0.85; }
+.render-failure-details pre { white-space: pre-wrap; word-break: break-word; }
+.pause-actions { display: grid; gap: 10px; margin-top: 14px; }
+.help-card { max-width: 560px; }
+.help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 12px 0; font-size: 13px; }
+.help-grid b { display: inline-block; min-width: 104px; color: #fde68a; }
+.tut-copy { display: grid; gap: 2px; }
+.tut-objective { font-weight: 600; }
+.prep-panel { display: none; margin-top: 6px; font-size: 12px; }
+.prep-panel .prep-stat { margin-left: 10px; }
+.prep-panel .prep-stat b { color: #fde68a; }
+.panel.prep-panel { padding: 8px 12px; }
+.extract-hint { font-size: 12px; color: #fde68a; margin: 2px 0 4px; }
+.result-tip { margin-top: 8px; color: #fca5a5; }
+.dim.warn, .warn { color: #fca5a5; }
+.chip-ok { background: #14532d; color: #86efac; }
+.btn-render-disabled { opacity: 0.4; pointer-events: none; }
+.drawer-row .btn:disabled { opacity: 0.45; }

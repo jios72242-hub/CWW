@@ -13,7 +13,12 @@ import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
 import { GEAR_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { isAdjacentToRaft } from './shared/sim/shelterSim.ts';
-import type { AuthoritativeWorldSnapshot, ClientInputState, RaidResultSummary } from './shared/types.ts';
+import type {
+  AuthoritativeWorldSnapshot,
+  ClientInputState,
+  PlaytestSnapshot,
+  RaidResultSummary
+} from './shared/types.ts';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -33,24 +38,81 @@ const initialWsUrl =
   urlParams.get('ws') || (isLocalNetwork ? `ws://${rawHost}:8787` : PRODUCTION_WS_URL);
 
 const audio = new AudioSystem();
-const renderer = new SceneRenderer(canvas);
 const interpolator = new SnapshotInterpolator();
+
+// ---- WebGL bootstrap: a failure must be visible instead of a fake playable UI (P0-4) ----
+let renderer: SceneRenderer | null = null;
+let lastRenderError: string | null = null;
+try {
+  const forcedFailure = import.meta.env.DEV && urlParams.get('forceWebglFail') === '1';
+  if (forcedFailure) throw new Error('Injected WebGL failure (dev-only test hook)');
+  renderer = new SceneRenderer(canvas);
+} catch (err) {
+  lastRenderError = err instanceof Error ? err.message : String(err);
+  renderer = null;
+}
 
 let transport: GameTransport | null = null;
 let unsubscribeMsg: (() => void) | null = null;
 let latestSnap: AuthoritativeWorldSnapshot | null = null;
 let lastResult: RaidResultSummary | null = null;
 let inputSeq = 1;
-let lastPingSentAt = 0;
+let paused = false;
+let lastBuiltInput: ClientInputState = {
+  seq: 0,
+  moveX: 0,
+  moveZ: 0,
+  diveDelta: 0,
+  sprint: false,
+  extractHold: false
+};
 
-function focusCanvas(): void {
-  if (
-    document.activeElement instanceof HTMLInputElement ||
-    document.activeElement instanceof HTMLTextAreaElement
-  ) {
+function isLocalMode(): boolean {
+  return transport?.kind === 'local';
+}
+
+function clearInputs(): void {
+  codesDown.clear();
+  keysDown.clear();
+  hud.resetInputs();
+}
+
+function setPaused(next: boolean): void {
+  if (next && transport && transport.kind !== 'local') {
+    // Multiplayer must never pause the authoritative server: only drop local input.
+    clearInputs();
+    hud.pushToast('联机海域不会暂停：已清空本地输入', 'warn');
     return;
   }
-  canvas.focus({ preventScroll: true });
+  paused = next;
+  transport?.setPaused?.(next);
+  hud.setPaused(next);
+  if (next) clearInputs();
+}
+
+function showRenderFailurePanel(message: string): void {
+  const panel = document.createElement('div');
+  panel.className = 'render-failure-overlay';
+  panel.innerHTML = `
+    <div class="panel comic-panel modal-card render-failure-card">
+      <h2 style="margin:0 0 8px;color:#f87171">⚠ 无法初始化 3D 画面</h2>
+      <p>当前浏览器未能初始化 3D 画面（WebGL）。请启用硬件加速、更新浏览器，或尝试最新版 Chrome / Edge。</p>
+      <p class="dim">本阶段不会提供第二套 2D 渲染器；依赖点击画面的建造与瞄准操作已禁用。</p>
+      <div class="pause-actions">
+        <button type="button" id="btn-render-retry" class="btn btn-warm btn-lg">重新加载</button>
+        <button type="button" id="btn-render-help" class="btn">查看操作说明</button>
+      </div>
+      <details class="render-failure-details">
+        <summary>错误详情</summary>
+        <pre>webglActive: false
+${message.replace(/</g, '&lt;')}</pre>
+      </details>
+    </div>
+  `;
+  document.body.appendChild(panel);
+  panel.querySelector('#btn-render-retry')?.addEventListener('click', () => window.location.reload());
+  panel.querySelector('#btn-render-help')?.addEventListener('click', () => hud.openHelp());
+  hud.setRenderFailureMode(true);
 }
 
 function connectTransport(
@@ -66,6 +128,8 @@ function connectTransport(
   unsubscribeMsg?.();
   transport?.disconnect();
   transport = nextTransport;
+  paused = false;
+  hud.setPaused(false);
 
   unsubscribeMsg = nextTransport.onMessage((msg) => {
     if (msg.type === 'WORLD_SNAPSHOT') {
@@ -114,37 +178,21 @@ const hud = new ClientHud(
     onSend: (msg) => transport?.send(msg),
     onFireHookAction: () => {
       const snap = latestSnap;
-      if (!snap || snap.mode !== 'SEA_RAID' || !transport) return;
+      if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
       const p = interpolator.getPredictedSelfPos();
-      const hookSpec = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel];
-      // Aim toward nearest uncollected loot node within hook range, else ahead
-      let aimX = p.x + Math.sin(p.facingAngle) * Math.min(18, hookSpec.range * 0.7);
-      let aimY = p.y;
-      let aimZ = p.z + Math.cos(p.facingAngle) * Math.min(18, hookSpec.range * 0.7);
-      if (snap.raid) {
-        let bestD = hookSpec.range + 3;
-        for (const n of snap.raid.lootNodes) {
-          if (n.collected) continue;
-          const d = Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z);
-          if (d < bestD) {
-            bestD = d;
-            aimX = n.x;
-            aimY = n.y;
-            aimZ = n.z;
-          }
-        }
-      }
+      // The button throws along the current facing; the server only snaps within 10°.
+      const range = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel].range;
       transport.send({
         type: 'FIRE_HOOK',
         protocolVersion: PROTOCOL_VERSION,
-        aimX,
-        aimY,
-        aimZ
+        aimX: p.x + Math.sin(p.facingAngle) * range,
+        aimY: p.y,
+        aimZ: p.z + Math.cos(p.facingAngle) * range
       });
     },
     onFireWeaponAction: () => {
       const snap = latestSnap;
-      if (!snap || snap.mode !== 'SEA_RAID' || !transport) return;
+      if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
       const p = interpolator.getPredictedSelfPos();
       let aimX = p.x + Math.sin(p.facingAngle) * 20;
       let aimY = p.y;
@@ -176,11 +224,21 @@ const hud = new ClientHud(
       transport?.disconnect();
       transport = null;
       latestSnap = null;
+      paused = false;
+      hud.setPaused(false);
+    },
+    onResumeFromPause: () => setPaused(false),
+    onExitToLobby: () => {
+      hud.returnToLobby();
     }
   },
   initialSlot,
   initialWsUrl
 );
+
+if (!renderer) {
+  showRenderFailurePanel(lastRenderError ?? 'unknown WebGL error');
+}
 
 const codesDown = new Set<string>();
 const keysDown = new Set<string>();
@@ -189,10 +247,29 @@ function isPressed(code: string, key: string): boolean {
   return codesDown.has(code) || keysDown.has(key);
 }
 
-window.addEventListener('resize', () => renderer.resize());
+function focusCanvas(): void {
+  if (
+    document.activeElement instanceof HTMLInputElement ||
+    document.activeElement instanceof HTMLTextAreaElement
+  ) {
+    return;
+  }
+  canvas.focus({ preventScroll: true });
+}
+
+window.addEventListener('resize', () => renderer?.resize());
 window.addEventListener('blur', () => {
-  codesDown.clear();
-  keysDown.clear();
+  clearInputs();
+  // First-run safety: losing the window must never leave a sticky input behind.
+  if (paused === false && isLocalMode() && latestSnap?.mode === 'SEA_RAID') {
+    // Keep playing; only the inputs are cleared. Hidden-tab pausing is handled below.
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    clearInputs();
+    if (isLocalMode() && !paused) setPaused(true);
+  }
 });
 window.addEventListener('compositionend', () => keysDown.clear());
 
@@ -200,6 +277,28 @@ window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   const code = e.code || '';
   const k = (e.key || '').toLowerCase();
+
+  if (code === 'Escape' || k === 'escape') {
+    e.preventDefault();
+    if (hud.isHelpOpen()) {
+      hud.closeHelp();
+      return;
+    }
+    if (hud.isPaused()) {
+      setPaused(false);
+      return;
+    }
+    if (transport && transport.kind !== 'local') {
+      clearInputs();
+      hud.pushToast('联机海域不会暂停：已清空本地输入', 'warn');
+      hud.openHelp();
+      return;
+    }
+    setPaused(true);
+    return;
+  }
+  if (hud.isOverlayOpen()) return;
+
   if (
     code === 'KeyW' ||
     code === 'KeyA' ||
@@ -218,9 +317,11 @@ window.addEventListener('keydown', (e) => {
 
   if (latestSnap?.mode === 'SEA_RAID') {
     if (code === 'KeyE' || k === 'e') {
+      if (e.repeat) return;
       transport?.send({ type: 'PICKUP_NEARBY', protocolVersion: PROTOCOL_VERSION });
       audio.playCollect();
     } else if (code === 'KeyF' || k === 'f') {
+      if (e.repeat) return;
       (document.getElementById('btn-fire-weapon') as HTMLButtonElement | null)?.click();
     }
   }
@@ -234,7 +335,8 @@ window.addEventListener('keyup', (e) => {
 canvas.addEventListener('pointerdown', (e) => {
   audio.unlock();
   focusCanvas();
-  if (!latestSnap || !transport || e.button !== 0) return;
+  if (!latestSnap || !transport || e.button !== 0 || paused || hud.isOverlayOpen()) return;
+  if (!renderer) return;
 
   if (latestSnap.mode === 'SEA_RAID') {
     const p = interpolator.getPredictedSelfPos();
@@ -307,6 +409,7 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener(
   'wheel',
   (e) => {
+    if (!renderer) return;
     e.preventDefault();
     renderer.adjustZoom(e.deltaY * 0.0008);
   },
@@ -317,6 +420,17 @@ let prevFrameMs = performance.now();
 let netSendAccum = 0;
 
 function buildCurrentInput(): ClientInputState {
+  if (paused) {
+    hud.extractHoldInput = false;
+    return {
+      seq: inputSeq,
+      moveX: 0,
+      moveZ: 0,
+      diveDelta: 0,
+      sprint: false,
+      extractHold: false
+    };
+  }
   let mx = hud.touchMoveX;
   let mz = hud.touchMoveZ;
   if (isPressed('KeyW', 'w') || isPressed('ArrowUp', 'arrowup')) mz -= 1;
@@ -331,13 +445,16 @@ function buildCurrentInput(): ClientInputState {
   const sprint =
     hud.touchSprint || isPressed('ShiftLeft', 'shift') || isPressed('ShiftRight', 'shift');
 
+  const extractHold = hud.touchExtract || isPressed('KeyR', 'r');
+  hud.extractHoldInput = extractHold;
+
   return {
     seq: inputSeq,
     moveX: Math.max(-1, Math.min(1, mx)),
     moveZ: Math.max(-1, Math.min(1, mz)),
     diveDelta: Math.max(-1, Math.min(1, diveDelta)),
     sprint,
-    extractHold: false
+    extractHold
   };
 }
 
@@ -346,13 +463,15 @@ function frame(nowMs: number): void {
   prevFrameMs = nowMs;
 
   const inp = buildCurrentInput();
-  interpolator.stepLocalPrediction(inp, realDt);
+  lastBuiltInput = inp;
+  if (!paused) interpolator.stepLocalPrediction(inp, realDt);
 
   netSendAccum += realDt;
-  if (transport && netSendAccum >= 0.05) {
+  if (!paused && transport && netSendAccum >= 0.05) {
     netSendAccum = 0;
     inputSeq += 1;
     inp.seq = inputSeq;
+    lastBuiltInput = inp;
     transport.send({
       type: 'INPUT_FRAME',
       protocolVersion: PROTOCOL_VERSION,
@@ -362,7 +481,7 @@ function frame(nowMs: number): void {
 
   transport?.stepLocal?.(realDt);
 
-  renderer.render(
+  renderer?.render(
     latestSnap,
     interpolator,
     realDt,
@@ -370,12 +489,81 @@ function frame(nowMs: number): void {
     hud.demolishMode
   );
   hud.update(latestSnap);
-  void lastPingSentAt;
 
   requestAnimationFrame(frame);
 }
 
-// Diagnostic hook for Playwright E2E and live inspection
+function buildPlaytestSnapshot(): PlaytestSnapshot {
+  const w = latestSnap;
+  const me = w?.raid?.players.find((p) => p.playerId === w.youPlayerId);
+  const ownBeacon = w?.raid?.beacons.find((b) => b.teamId === w.youTeamId);
+  const inRange = Boolean(
+    w &&
+      ownBeacon &&
+      me &&
+      me.aboardBoat !== false &&
+      me.inWater !== true &&
+      Math.hypot(w.selfPos.x - ownBeacon.x, w.selfPos.z - ownBeacon.z) <= ownBeacon.interactRadius
+  );
+  return {
+    mode: w?.mode ?? 'LOBBY',
+    tick: w?.raid?.tick ?? 0,
+    seed: w?.raid?.seed ?? null,
+    paused,
+    player: w
+      ? {
+          x: me?.x ?? w.selfPos.x,
+          y: me?.y ?? w.selfPos.y,
+          z: me?.z ?? w.selfPos.z,
+          aboardBoat: me?.aboardBoat !== false,
+          inWater: Boolean(me?.inWater),
+          hp: w.selfVitals.hp,
+          thirst: w.selfVitals.thirst,
+          hunger: w.selfVitals.hunger,
+          oxygen: w.selfVitals.oxygen
+        }
+      : null,
+    input: {
+      moveX: lastBuiltInput.moveX,
+      moveZ: lastBuiltInput.moveZ,
+      diveDelta: lastBuiltInput.diveDelta,
+      extractHold: lastBuiltInput.extractHold
+    },
+    extraction: {
+      inRange,
+      progressSec: me?.extractionProgressSec ?? 0,
+      resolved: Boolean(me?.extractionResolved)
+    },
+    tutorial: {
+      step: w?.shelter.tutorial?.step ?? 'AWAIT_LAUNCH',
+      firstSalvageUid: w?.shelter.tutorial?.firstSalvageUid ?? null,
+      completed: Boolean(w?.shelter.tutorial?.completed),
+      hidden: Boolean(w?.shelter.tutorial?.hidden)
+    },
+    hook: {
+      active: Boolean(me?.hook.active),
+      returning: Boolean(me?.hook.returning),
+      targetUid: me?.hook.targetUid ?? null,
+      latchedNodeUid: me?.hook.latchedNodeUid ?? null
+    },
+    inventory: w?.selfInventory.backpack ?? [],
+    storage: w?.shelter.storage ?? [],
+    buildings: (w?.shelter.buildings ?? []).map((b) => ({
+      uid: b.uid,
+      kind: b.kind,
+      state: b.runState ?? (b.kind === 'water_purifier' ? 'OFF' : 'RUNNING'),
+      progressSec: b.progressSec,
+      readyQty: b.readyQty
+    })),
+    diagnostics: {
+      webglActive: Boolean(renderer),
+      drawCalls: renderer?.getDiagnostics().drawCalls ?? 0,
+      lastRenderError
+    }
+  };
+}
+
+// Diagnostic hook for Playwright E2E and live inspection (read-only projections only).
 (window as unknown as Record<string, unknown>).__GAME__ = {
   get connected() {
     return latestSnap !== null;
@@ -407,8 +595,20 @@ function frame(nowMs: number): void {
   get lastResult() {
     return lastResult;
   },
+  get unlockedHookLv2() {
+    return latestSnap?.unlockedHookLv2 ?? false;
+  },
+  get paused() {
+    return paused;
+  },
+  get snapshot() {
+    return buildPlaytestSnapshot();
+  },
   get diagnostics() {
-    return renderer.getDiagnostics();
+    return {
+      ...(renderer?.getDiagnostics() ?? { webglActive: false, drawCalls: 0 }),
+      lastRenderError
+    };
   }
 };
 

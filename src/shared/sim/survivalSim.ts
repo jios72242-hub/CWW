@@ -31,10 +31,12 @@ export function stepPlayerVitals(
     submergedDepthMeters: number;
     wantsSprint: boolean;
     isMoving: boolean;
+    /** Multiplier applied to hunger/thirst decay (first-run teaching raids use 0.65). */
+    drainMult?: number;
   }
 ): VitalsStepResult {
   const gameMinutes = (dt * TIME_CONFIG.gameSecondsPerRealSecond) / 60;
-  const activityMult = opts.inRaid ? SURVIVAL_CONFIG.seaActivityDrainMult : 0.7;
+  const activityMult = (opts.inRaid ? SURVIVAL_CONFIG.seaActivityDrainMult : 0.7) * (opts.drainMult ?? 1);
 
   vitals.hunger = Math.max(
     0,

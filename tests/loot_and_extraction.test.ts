@@ -159,6 +159,14 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
     const p = makeSimPlayer('p1', 'TEAM1');
     spawnPlayerInRaid(raid, p);
 
+    // P0-1: spawn is 18m away from the beacon (outside the interaction radius), so return
+    // to the beacon before testing the extraction channel.
+    const homeBeacon = raid.snapshot.beacons.find((b) => b.teamId === 'TEAM1')!;
+    p.x = homeBeacon.x;
+    p.z = homeBeacon.z;
+    p.boatX = p.x;
+    p.boatZ = p.z;
+
     // Place a surface node nearby and fire hook
     raid.snapshot.lootNodes.push({
       uid: 'target_node',
@@ -176,13 +184,14 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
     let extractedEvent = false;
     const steps = Math.ceil((TIME_CONFIG.extractionChannelSec + 1.5) / 0.05);
     for (let i = 0; i < steps; i++) {
+      // P0-1: extraction requires actively holding the return input (R / touch hold).
       const res = stepSeaRaidTick(raid, 0.05, () => ({
         seq: i,
         moveX: 0,
         moveZ: 0,
         diveDelta: 0,
         sprint: false,
-        extractHold: false
+        extractHold: true
       }));
       if (res.completions.some((c) => c.playerId === 'p1' && c.outcome === 'EXTRACTED')) {
         extractedEvent = true;
@@ -236,7 +245,8 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
     );
     expect(nearbyLoot.length).toBeGreaterThan(5);
 
-    // Magnetic hook assist: aim slightly off-target and confirm hook snaps onto nearby loot
+    // Light aim assist (P1-1): aim slightly off-target (within 10 degrees / 1.5m lateral)
+    // and confirm the hook snaps onto the nearby loot; aiming far away must not.
     raid.snapshot.lootNodes.push({
       uid: 'magnet_node',
       itemId: 'scrap_alloy',
@@ -248,7 +258,8 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
       rarity: 'common',
       collected: false
     });
-    expect(firePlayerHook(raid, p, p.x + 14, 0, p.z)).toBe(true);
+    expect(firePlayerHook(raid, p, p.x + 12, 0, p.z + 1.5)).toBe(true);
+    expect(p.hook.targetUid).toBe('magnet_node');
     expect(p.hook.dirZ).toBeGreaterThan(0.1);
 
     // Dive: boat stays parked at parkedX while diver swims 25m away underwater

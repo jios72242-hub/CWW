@@ -3,6 +3,7 @@ import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES } from '../config
 import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
 import {
   DIVING_CONFIG,
+  FIRST_RUN_CONFIG,
   GEAR_CONFIG,
   TIME_CONFIG,
   evaluateDaylight
@@ -355,7 +356,9 @@ export function placeBuilding(
     progressSec: 0,
     readyQty: 0,
     hp: maxHp,
-    maxHp
+    maxHp,
+    // The first water purifier must be explicitly started by the player (P1-4).
+    runState: kind === 'water_purifier' ? 'OFF' : undefined
   };
   shelter.buildings.push(created);
   return { ok: true, building: created };
@@ -401,17 +404,71 @@ export function demolishBuilding(
   return { ok: true };
 }
 
-export function collectAllShelterProduction(shelter: ShelterState): ItemStack[] {
-  const collected: ItemStack[] = [];
+export interface ShelterProductionPickup {
+  buildingUid: string;
+  buildingKind: BuildingKind;
+  itemId: ItemStack['itemId'];
+  qty: number;
+}
+
+/** Starts a machine (only the water purifier has a manual start state in this milestone). */
+export function startBuilding(
+  shelter: ShelterState,
+  uid: string
+): { ok: boolean; reason?: string } {
+  const b = shelter.buildings.find((it) => it.uid === uid);
+  if (!b) return { ok: false, reason: '未找到指定设施' };
+  if (b.kind !== 'water_purifier') return { ok: false, reason: '该设施无需启动' };
+  if (b.runState === 'RUNNING' || b.runState === 'OUTPUT_FULL') {
+    return { ok: false, reason: '净水器已经在运行中' };
+  }
+  b.runState = 'RUNNING';
+  return { ok: true };
+}
+
+/** Stops a machine without destroying it (progress is kept, can be restarted). */
+export function stopBuilding(
+  shelter: ShelterState,
+  uid: string
+): { ok: boolean; reason?: string } {
+  const b = shelter.buildings.find((it) => it.uid === uid);
+  if (!b) return { ok: false, reason: '未找到指定设施' };
+  if (b.kind !== 'water_purifier') return { ok: false, reason: '该设施无需停止' };
+  if (b.runState === 'OFF') return { ok: false, reason: '净水器已经停止' };
+  b.runState = 'OFF';
+  return { ok: true };
+}
+
+/** Harvests every building with stored output, reporting which building produced what. */
+export function collectShelterProductionDetailed(shelter: ShelterState): ShelterProductionPickup[] {
+  const collected: ShelterProductionPickup[] = [];
   for (const b of shelter.buildings) {
     if (b.readyQty <= 0) continue;
     const def = BUILDINGS[b.kind];
     if (!def.producesItemId) continue;
     addItemToUnlimitedStacks(shelter.storage, def.producesItemId, b.readyQty);
-    addItemToUnlimitedStacks(collected, def.producesItemId, b.readyQty);
+    collected.push({
+      buildingUid: b.uid,
+      buildingKind: b.kind,
+      itemId: def.producesItemId,
+      qty: b.readyQty
+    });
     b.readyQty = 0;
+    if (b.kind === 'water_purifier' && b.runState === 'OUTPUT_FULL') {
+      b.runState = 'RUNNING';
+    }
   }
   return collected;
+}
+
+export function collectAllShelterProduction(shelter: ShelterState): ItemStack[] {
+  const merged: ItemStack[] = [];
+  for (const pick of collectShelterProductionDetailed(shelter)) {
+    const existing = merged.find((s) => s.itemId === pick.itemId);
+    if (existing) existing.qty += pick.qty;
+    else merged.push({ itemId: pick.itemId, qty: pick.qty });
+  }
+  return merged;
 }
 
 /** Steps shelter daylight cycle, storm warnings/wear on outer raft tiles, and facility production. */
@@ -452,11 +509,17 @@ export function stepShelterTick(shelter: ShelterState, dt: number): void {
     }
   }
 
-  // Automatic production across water_purifier, fishing_net, crop_planter, salt_rack
+  // Automatic production across water_purifier, fishing_net, crop_planter, salt_rack.
+  // The water purifier only produces while it is RUNNING (first-run machine ritual, P1-4).
   for (const b of shelter.buildings) {
     const def = BUILDINGS[b.kind];
     const spec = def.levels[b.level];
     if (!def.producesItemId || !spec.productionIntervalSec || !spec.outputQty) continue;
+
+    if (b.kind === 'water_purifier') {
+      if (b.runState === 'OUTPUT_FULL') continue;
+      if (b.runState !== 'RUNNING') continue;
+    }
 
     const rateMult = def.daylightBoost ? 0.6 + daylight * 0.85 : 1.0;
     const stormWaterBoost =
@@ -466,6 +529,9 @@ export function stepShelterTick(shelter: ShelterState, dt: number): void {
     if (b.progressSec >= spec.productionIntervalSec) {
       b.progressSec -= spec.productionIntervalSec;
       b.readyQty = Math.min(10, b.readyQty + spec.outputQty);
+      if (b.kind === 'water_purifier' && b.readyQty >= FIRST_RUN_CONFIG.purifierMaxStored) {
+        b.runState = 'OUTPUT_FULL';
+      }
     }
   }
 }
@@ -488,7 +554,8 @@ export function upgradeGearAtBench(
   shelter: ShelterState,
   gear: PlayerGear,
   vitals: PlayerVitals,
-  recipeKey: string
+  recipeKey: string,
+  opts?: { hookLv2Unlocked?: boolean }
 ): { ok: boolean; reason?: string } {
   const [kind, lvStr] = recipeKey.split(':');
   const targetLv = Number(lvStr);
@@ -496,6 +563,11 @@ export function upgradeGearAtBench(
     (r) => r.kind === kind && r.targetLevel === targetLv
   );
   if (!recipe) return { ok: false, reason: '未知装备升级项' };
+
+  // First-water milestone unlocks the Hook Lv.2 upgrade entry (P1-6).
+  if (recipe.kind === 'hook' && recipe.targetLevel === 2 && !opts?.hookLv2Unlocked) {
+    return { ok: false, reason: '需要先让净水器产出并收取一份淡水，才能解锁钩爪 Lv.2 整备' };
+  }
 
   const currentLv =
     recipe.kind === 'hook'
