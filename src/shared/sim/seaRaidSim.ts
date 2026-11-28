@@ -1,0 +1,853 @@
+import { evaluateDistanceLootBand, SEA_MAP_CONFIG } from '../config/lootTables.ts';
+import {
+  MULTIPLAYER_CONFIG,
+  PIRATE_SPAWN_CONFIG,
+  STORM_CONFIG
+} from '../config/threatsAndWeather.ts';
+import {
+  DIVING_CONFIG,
+  GEAR_CONFIG,
+  TIME_CONFIG,
+  evaluateDaylight
+} from '../config/timeAndSurvival.ts';
+import { SeededRng } from '../rng.ts';
+import type {
+  ClientInputState,
+  ItemStack,
+  PirateState,
+  PlayerSimState,
+  ProjectileState,
+  ReturnBeaconState,
+  SeaRaidSnapshot,
+  WorldLootBag,
+  WorldLootNode
+} from '../types.ts';
+import {
+  addItemToBackpack,
+  calcOverloadSpeedMultiplier,
+  calcStacksValue,
+  resolveDeathDrop
+} from './inventory.ts';
+import { createPirateLootBag, spawnPirateInSea, stepPiratesAi } from './pirateAi.ts';
+import { stepPlayerVitals } from './survivalSim.ts';
+
+export interface RaidNotice {
+  teamId?: string;
+  playerId?: string;
+  level: 'info' | 'warn' | 'danger' | 'success';
+  text: string;
+}
+
+export interface RaidCompletionEvent {
+  playerId: string;
+  outcome: 'EXTRACTED' | 'DIED' | 'TIMEOUT';
+  reason: string;
+  extractedItems: ItemStack[];
+  securedItems: ItemStack[];
+  lostItems: ItemStack[];
+  totalValue: number;
+  durabilityLost: number;
+  durationSec: number;
+}
+
+export interface SeaRaidRuntime {
+  snapshot: SeaRaidSnapshot;
+  rng: SeededRng;
+  uidCounter: number;
+  lootRespawnTimerSec: number;
+  pirateRespawnTimerSec: number;
+  elapsedSec: number;
+  botTargetNodes: Map<string, string>;
+  teamExtractionSpeedMult: Map<string, number>;
+  stormWarned: boolean;
+  stormStarted: boolean;
+}
+
+const TEAM_COLORS = ['#22c55e', '#38bdf8', '#f59e0b', '#a855f7', '#fb7185', '#facc15'];
+
+function allocUid(runtime: SeaRaidRuntime, prefix: string): string {
+  return `${prefix}_${runtime.uidCounter++}`;
+}
+
+export function spawnLootNodesForSea(
+  runtime: SeaRaidRuntime,
+  desiredMaxNodes: number
+): void {
+  const { lootNodes, beacons } = runtime.snapshot;
+  const liveNodes = lootNodes.filter((n) => !n.collected);
+  const step = SEA_MAP_CONFIG.lootSampleStepMeters;
+  const limit = SEA_MAP_CONFIG.halfSize - 18;
+
+  if (liveNodes.length >= desiredMaxNodes) return;
+
+  // Grid-stratified candidate points with deterministic random jitter
+  const candidates: Array<{ x: number; z: number }> = [];
+  for (let gx = -limit; gx <= limit; gx += step) {
+    for (let gz = -limit; gz <= limit; gz += step) {
+      candidates.push({
+        x: gx + runtime.rng.range(-step * 0.35, step * 0.35),
+        z: gz + runtime.rng.range(-step * 0.35, step * 0.35)
+      });
+    }
+  }
+
+  // Shuffle deterministically
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = runtime.rng.int(0, i);
+    const tmp = candidates[i];
+    candidates[i] = candidates[j];
+    candidates[j] = tmp;
+  }
+
+  let count = liveNodes.length;
+  for (const c of candidates) {
+    if (count >= desiredMaxNodes) break;
+    const bandEval = evaluateDistanceLootBand(c.x, c.z, beacons);
+    if (runtime.rng.next() > bandEval.config.densityProb) continue;
+
+    // Avoid piling directly on existing live node
+    const tooClose = liveNodes.some((n) => Math.hypot(n.x - c.x, n.z - c.z) < 8);
+    if (tooClose) continue;
+
+    const entry = runtime.rng.pickWeighted(bandEval.config.entries);
+    const depth = -runtime.rng.range(entry.minDepth, entry.maxDepth);
+    const qty = runtime.rng.int(entry.minQty, entry.maxQty);
+    const node: WorldLootNode = {
+      uid: allocUid(runtime, 'loot'),
+      itemId: entry.itemId,
+      qty,
+      x: Math.round(c.x * 10) / 10,
+      y: Math.round(depth * 10) / 10,
+      z: Math.round(c.z * 10) / 10,
+      band: bandEval.band,
+      rarity:
+        entry.itemId === 'abyssal_core'
+          ? 'epic'
+          : entry.itemId === 'titanium_frame' ||
+              entry.itemId === 'blueprint_chip' ||
+              entry.itemId === 'treasure_cask'
+            ? 'rare'
+            : entry.itemId === 'copper_coil' ||
+                entry.itemId === 'seed_pack' ||
+                entry.itemId === 'salted_fish' ||
+                entry.itemId === 'med_gel' ||
+                entry.itemId === 'oxygen_canister'
+              ? 'uncommon'
+              : 'common',
+      collected: false
+    };
+    lootNodes.push(node);
+    liveNodes.push(node);
+    count++;
+  }
+}
+
+export function createSeaRaidRuntime(params: {
+  raidId: string;
+  seed: number;
+  teamIds: string[];
+  teamNames: Record<string, string>;
+  teamExtractionSpeedMult?: Record<string, number>;
+}): SeaRaidRuntime {
+  const rng = new SeededRng(params.seed);
+  const beacons: ReturnBeaconState[] = params.teamIds.map((teamId, idx) => {
+    const angle = (idx / Math.max(1, params.teamIds.length)) * Math.PI * 2 + 0.35;
+    const r = SEA_MAP_CONFIG.beaconRingRadius;
+    return {
+      teamId,
+      name: params.teamNames[teamId] ? `${params.teamNames[teamId]}回归点` : `回归信标 #${idx + 1}`,
+      x: Math.round(Math.cos(angle) * r),
+      z: Math.round(Math.sin(angle) * r),
+      safeRadius: SEA_MAP_CONFIG.beaconSafeNoLootRadius,
+      interactRadius: SEA_MAP_CONFIG.beaconInteractRadius,
+      color: TEAM_COLORS[idx % TEAM_COLORS.length]
+    };
+  });
+
+  const snapshot: SeaRaidSnapshot = {
+    raidId: params.raidId,
+    tick: 0,
+    timeRemainingSec: TIME_CONFIG.raidDurationSec,
+    worldTimeSec: 420,
+    daylight: evaluateDaylight(420),
+    weatherPhase: 'CLEAR',
+    weatherTimerSec: TIME_CONFIG.raidDurationSec - STORM_CONFIG.raidWarningTriggerRemainingSec,
+    stormIntensity: 0,
+    mapHalfSize: SEA_MAP_CONFIG.halfSize,
+    beacons,
+    players: [],
+    lootNodes: [],
+    lootBags: [],
+    pirates: [],
+    projectiles: []
+  };
+
+  const runtime: SeaRaidRuntime = {
+    snapshot,
+    rng,
+    uidCounter: 1,
+    lootRespawnTimerSec: SEA_MAP_CONFIG.lootRespawnIntervalSec,
+    pirateRespawnTimerSec: PIRATE_SPAWN_CONFIG.respawnIntervalSec,
+    elapsedSec: 0,
+    botTargetNodes: new Map(),
+    teamExtractionSpeedMult: new Map(Object.entries(params.teamExtractionSpeedMult ?? {})),
+    stormWarned: false,
+    stormStarted: false
+  };
+
+  spawnLootNodesForSea(runtime, SEA_MAP_CONFIG.maxWorldLootNodes);
+  for (let i = 0; i < PIRATE_SPAWN_CONFIG.targetMaxPirates; i++) {
+    const pirate = spawnPirateInSea(rng, allocUid(runtime, 'pirate'), beacons);
+    if (pirate) snapshot.pirates.push(pirate);
+  }
+  return runtime;
+}
+
+export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimState): void {
+  const beacon =
+    runtime.snapshot.beacons.find((b) => b.teamId === player.teamId) ??
+    runtime.snapshot.beacons[0];
+  const jitterAng = runtime.rng.range(0, Math.PI * 2);
+  player.x = (beacon ? beacon.x : 0) + Math.cos(jitterAng) * 4;
+  player.z = (beacon ? beacon.z : 0) + Math.sin(jitterAng) * 4;
+  player.y = 0;
+  player.vx = 0;
+  player.vy = 0;
+  player.vz = 0;
+  player.inWater = false;
+  player.alive = true;
+  player.extracted = false;
+  player.extractionProgressSec = 0;
+  player.spawnProtectionSec = TIME_CONFIG.spawnProtectionSec;
+  player.lastDamagerId = null;
+  player.lastDeathReason = null;
+  player.hook = {
+    active: false,
+    returning: false,
+    x: player.x,
+    y: 0,
+    z: player.z,
+    dirX: 0,
+    dirY: 0,
+    dirZ: -1,
+    dist: 0,
+    latchedNodeUid: null
+  };
+  runtime.snapshot.players.push(player);
+}
+
+export function firePlayerHook(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  aimX: number,
+  aimY: number,
+  aimZ: number
+): boolean {
+  if (!player.alive || player.extracted) return false;
+  if (player.hook.active || player.fireCooldownSec > 0) return false;
+
+  const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
+  const dx = aimX - player.x;
+  const dy = aimY - player.y;
+  const dz = aimZ - player.z;
+  const len = Math.hypot(dx, dy, dz) || 1;
+  player.hook = {
+    active: true,
+    returning: false,
+    x: player.x,
+    y: player.y + 0.5,
+    z: player.z,
+    dirX: dx / len,
+    dirY: dy / len,
+    dirZ: dz / len,
+    dist: 0,
+    latchedNodeUid: null
+  };
+  player.facingAngle = Math.atan2(dx, dz);
+  player.fireCooldownSec = spec.cooldownSec;
+  return true;
+}
+
+export function firePlayerWeapon(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  aimX: number,
+  aimY: number,
+  aimZ: number
+): boolean {
+  if (!player.alive || player.extracted) return false;
+  if (player.attackCooldownSec > 0) return false;
+
+  const spec = GEAR_CONFIG.weaponByLevel[player.gear.weaponLevel];
+  const durabilityFactor = player.gear.durability <= 0 ? 0.7 : 1;
+  const dx = aimX - player.x;
+  const dy = aimY - (player.y + 0.6);
+  const dz = aimZ - player.z;
+  const len = Math.hypot(dx, dy, dz) || 1;
+
+  runtime.snapshot.projectiles.push({
+    uid: allocUid(runtime, 'proj'),
+    ownerId: player.playerId,
+    teamId: player.teamId,
+    isPirate: false,
+    x: player.x,
+    y: player.y + 0.6,
+    z: player.z,
+    vx: (dx / len) * spec.speed,
+    vy: (dy / len) * spec.speed,
+    vz: (dz / len) * spec.speed,
+    damage: Math.round(spec.damage * durabilityFactor),
+    ttlSec: spec.range / spec.speed
+  });
+  player.facingAngle = Math.atan2(dx, dz);
+  player.attackCooldownSec = spec.cooldownSec;
+  return true;
+}
+
+export function pickupNearbyInRaid(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  targetUid?: string
+): { ok: boolean; reason?: string; itemsAdded: number } {
+  if (!player.alive || player.extracted) {
+    return { ok: false, reason: '当前状态无法拾取', itemsAdded: 0 };
+  }
+  const maxR = MULTIPLAYER_CONFIG.pickupMaxDistanceMeters;
+
+  // Priority 1: WorldLootBag (player death / pirate wreckage)
+  const sortedBags = [...runtime.snapshot.lootBags].sort(
+    (a, b) => Math.hypot(a.x - player.x, a.y - player.y, a.z - player.z) - Math.hypot(b.x - player.x, b.y - player.y, b.z - player.z)
+  );
+  for (const bag of sortedBags) {
+    if (targetUid && bag.uid !== targetUid) continue;
+    const d = Math.hypot(bag.x - player.x, bag.y - player.y, bag.z - player.z);
+    if (d > maxR) continue;
+    let totalAdded = 0;
+    for (let i = bag.items.length - 1; i >= 0; i--) {
+      const st = bag.items[i];
+      const added = addItemToBackpack(player.inventory, st.itemId, st.qty);
+      if (added > 0) {
+        st.qty -= added;
+        totalAdded += added;
+        if (st.qty <= 0) bag.items.splice(i, 1);
+      }
+    }
+    if (bag.items.length === 0) {
+      const idx = runtime.snapshot.lootBags.findIndex((b) => b.uid === bag.uid);
+      if (idx >= 0) runtime.snapshot.lootBags.splice(idx, 1);
+    }
+    return totalAdded > 0
+      ? { ok: true, itemsAdded: totalAdded }
+      : { ok: false, reason: '背包容量或负重已满', itemsAdded: 0 };
+  }
+
+  // Priority 2: Direct salvage node close by
+  const sortedNodes = [...runtime.snapshot.lootNodes]
+    .filter((n) => !n.collected)
+    .sort(
+      (a, b) =>
+        Math.hypot(a.x - player.x, a.y - player.y, a.z - player.z) -
+        Math.hypot(b.x - player.x, b.y - player.y, b.z - player.z)
+    );
+  for (const node of sortedNodes) {
+    if (targetUid && node.uid !== targetUid) continue;
+    const d = Math.hypot(node.x - player.x, node.y - player.y, node.z - player.z);
+    if (d > maxR) continue;
+    const added = addItemToBackpack(player.inventory, node.itemId, node.qty);
+    if (added <= 0) {
+      return { ok: false, reason: '背包容量或负重已满', itemsAdded: 0 };
+    }
+    node.qty -= added;
+    if (node.qty <= 0) node.collected = true;
+    return { ok: true, itemsAdded: added };
+  }
+
+  return { ok: false, reason: '附近没有可拾取的物资', itemsAdded: 0 };
+}
+
+export function applyDamageToPlayer(
+  runtime: SeaRaidRuntime,
+  target: PlayerSimState,
+  amount: number,
+  attackerId: string,
+  reason: string,
+  notices: RaidNotice[],
+  completions: RaidCompletionEvent[]
+): void {
+  if (!target.alive || target.extracted || target.spawnProtectionSec > 0) return;
+  target.vitals.hp = Math.max(0, target.vitals.hp - amount);
+  target.lastDamagerId = attackerId;
+
+  // Taking damage immediately interrupts extraction channel (M6 rule)
+  if (target.extractionProgressSec > 0) {
+    target.extractionProgressSec = 0;
+    notices.push({
+      playerId: target.playerId,
+      level: 'danger',
+      text: '受到攻击，撤离读条被打断！'
+    });
+  }
+
+  if (target.vitals.hp <= 0) {
+    killPlayerInRaid(runtime, target, reason, notices, completions);
+  }
+}
+
+export function killPlayerInRaid(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  reason: string,
+  notices: RaidNotice[],
+  completions: RaidCompletionEvent[]
+): void {
+  if (!player.alive || player.extracted) return;
+  player.alive = false;
+  player.extractionProgressSec = 0;
+  player.lastDeathReason = reason;
+  player.hook.active = false;
+
+  const dropRes = resolveDeathDrop(player.inventory, player.gear);
+  if (dropRes.dropped.length > 0) {
+    runtime.snapshot.lootBags.push({
+      uid: allocUid(runtime, 'bag'),
+      ownerName: `${player.name}的遗落物资`,
+      x: player.x,
+      y: player.y,
+      z: player.z,
+      items: dropRes.dropped.map((d) => ({ ...d })),
+      ttlSec: SEA_MAP_CONFIG.lootBagTtlSec
+    });
+  }
+
+  notices.push({
+    teamId: player.teamId,
+    level: 'danger',
+    text: `${player.name} 在海上阵亡（${reason}），背包物资已原地掉落`
+  });
+
+  completions.push({
+    playerId: player.playerId,
+    outcome: 'DIED',
+    reason,
+    extractedItems: [],
+    securedItems: dropRes.secured,
+    lostItems: dropRes.dropped,
+    totalValue: calcStacksValue(dropRes.secured),
+    durabilityLost: dropRes.durabilityLost,
+    durationSec: runtime.elapsedSec
+  });
+}
+
+function generateBotInput(runtime: SeaRaidRuntime, bot: PlayerSimState): ClientInputState {
+  const half = runtime.snapshot.mapHalfSize - 25;
+  let targetNode = runtime.snapshot.lootNodes.find(
+    (n) => !n.collected && n.uid === runtime.botTargetNodes.get(bot.playerId)
+  );
+  if (!targetNode) {
+    const candidates = runtime.snapshot.lootNodes.filter((n) => !n.collected && n.y >= -10);
+    if (candidates.length > 0) {
+      targetNode = candidates[runtime.rng.int(0, candidates.length - 1)];
+      runtime.botTargetNodes.set(bot.playerId, targetNode.uid);
+    }
+  }
+
+  const beacon = runtime.snapshot.beacons.find((b) => b.teamId === bot.teamId);
+  const goExtract =
+    (runtime.snapshot.weatherPhase === 'STORM_ACTIVE' || bot.inventory.backpack.length >= 4) &&
+    beacon;
+
+  const tx = goExtract ? beacon.x : targetNode ? targetNode.x : 0;
+  const tz = goExtract ? beacon.z : targetNode ? targetNode.z : 0;
+  const dx = tx - bot.x;
+  const dz = tz - bot.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const insideBeacon = goExtract && d <= (beacon?.interactRadius ?? 10) * 0.7;
+
+  if (!goExtract && targetNode && d < 6) {
+    pickupNearbyInRaid(runtime, bot, targetNode.uid);
+  }
+  if (Math.abs(bot.x) > half || Math.abs(bot.z) > half) {
+    return { seq: 0, moveX: -Math.sign(bot.x), moveZ: -Math.sign(bot.z), diveDelta: 0, sprint: false, extractHold: false };
+  }
+  return {
+    seq: 0,
+    moveX: insideBeacon ? 0 : dx / d,
+    moveZ: insideBeacon ? 0 : dz / d,
+    diveDelta: 0,
+    sprint: false,
+    extractHold: Boolean(insideBeacon)
+  };
+}
+
+/**
+ * Advances the entire sea raid simulation by fixed dt (typically 0.05s / 20Hz).
+ */
+export function stepSeaRaidTick(
+  runtime: SeaRaidRuntime,
+  dt: number,
+  getInput: (playerId: string) => ClientInputState | undefined,
+  options?: {
+    /** Optional projectile hit tester for lag-compensated PvP shots */
+    hitTestPlayerAt?: (proj: ProjectileState, player: PlayerSimState) => boolean;
+  }
+): {
+  notices: RaidNotice[];
+  completions: RaidCompletionEvent[];
+  finished: boolean;
+} {
+  const notices: RaidNotice[] = [];
+  const completions: RaidCompletionEvent[] = [];
+  const s = runtime.snapshot;
+
+  s.tick += 1;
+  runtime.elapsedSec += dt;
+  s.timeRemainingSec = Math.max(0, s.timeRemainingSec - dt);
+  s.worldTimeSec += dt * TIME_CONFIG.gameSecondsPerRealSecond;
+  s.daylight = evaluateDaylight(s.worldTimeSec);
+
+  // Weather progression: CLEAR -> STORM_WARNING -> STORM_ACTIVE
+  if (s.timeRemainingSec <= STORM_CONFIG.raidWarningTriggerRemainingSec - STORM_CONFIG.warningDurationSec) {
+    s.weatherPhase = 'STORM_ACTIVE';
+    s.stormIntensity = Math.min(1, s.stormIntensity + dt * 0.25);
+    s.weatherTimerSec = s.timeRemainingSec;
+    if (!runtime.stormStarted) {
+      runtime.stormStarted = true;
+      notices.push({
+        level: 'danger',
+        text: '黑潮暴风雨全面来袭！航速与打捞率下降，请立即前往回归点撤离！'
+      });
+    }
+  } else if (s.timeRemainingSec <= STORM_CONFIG.raidWarningTriggerRemainingSec) {
+    s.weatherPhase = 'STORM_WARNING';
+    s.stormIntensity = Math.max(0.2, Math.min(0.45, s.stormIntensity + dt * 0.1));
+    s.weatherTimerSec =
+      s.timeRemainingSec - (STORM_CONFIG.raidWarningTriggerRemainingSec - STORM_CONFIG.warningDurationSec);
+    if (!runtime.stormWarned) {
+      runtime.stormWarned = true;
+      notices.push({
+        level: 'warn',
+        text: '暴风雨预警：45 秒后巨浪将冲击海域，请规划返航路线！'
+      });
+    }
+  } else {
+    s.weatherPhase = 'CLEAR';
+    s.weatherTimerSec = s.timeRemainingSec - STORM_CONFIG.raidWarningTriggerRemainingSec;
+    s.stormIntensity = Math.max(0, s.stormIntensity - dt * 0.2);
+  }
+
+  // Periodic loot replenishment
+  runtime.lootRespawnTimerSec -= dt;
+  if (runtime.lootRespawnTimerSec <= 0) {
+    runtime.lootRespawnTimerSec = SEA_MAP_CONFIG.lootRespawnIntervalSec;
+    spawnLootNodesForSea(runtime, SEA_MAP_CONFIG.maxWorldLootNodes);
+  }
+
+  // Periodic pirate replenishment
+  runtime.pirateRespawnTimerSec -= dt;
+  if (runtime.pirateRespawnTimerSec <= 0) {
+    runtime.pirateRespawnTimerSec = PIRATE_SPAWN_CONFIG.respawnIntervalSec;
+    if (s.pirates.length < PIRATE_SPAWN_CONFIG.targetMaxPirates) {
+      const p = spawnPirateInSea(runtime.rng, allocUid(runtime, 'pirate'), s.beacons);
+      if (p) s.pirates.push(p);
+    }
+  }
+
+  // Step players (movement, diving, survival, hooks, storm damage, extraction)
+  for (const player of s.players) {
+    if (!player.alive || player.extracted) continue;
+
+    player.spawnProtectionSec = Math.max(0, player.spawnProtectionSec - dt);
+    player.fireCooldownSec = Math.max(0, player.fireCooldownSec - dt);
+    player.attackCooldownSec = Math.max(0, player.attackCooldownSec - dt);
+
+    const input = player.isBot
+      ? generateBotInput(runtime, player)
+      : (getInput(player.playerId) ?? {
+          seq: 0,
+          moveX: 0,
+          moveZ: 0,
+          diveDelta: 0,
+          sprint: false,
+          extractHold: false
+        });
+
+    const moveMag = Math.hypot(input.moveX, input.moveZ);
+    const nx = moveMag > 1 ? input.moveX / moveMag : input.moveX;
+    const nz = moveMag > 1 ? input.moveZ / moveMag : input.moveZ;
+
+    // Update depth Y before survival oxygen step
+    if (input.diveDelta !== 0) {
+      player.y = Math.max(
+        -DIVING_CONFIG.maxDepthMeters,
+        Math.min(0, player.y + input.diveDelta * 6.5 * dt)
+      );
+    } else if (player.y > -0.35 && player.y < 0) {
+      player.y = Math.min(0, player.y + 3 * dt);
+    }
+    player.inWater = player.y <= DIVING_CONFIG.submergedThresholdY;
+
+    const vitalsRes = stepPlayerVitals(player.vitals, player.gear, dt, {
+      inRaid: true,
+      submergedDepthMeters: Math.max(0, -player.y),
+      wantsSprint: input.sprint,
+      isMoving: moveMag > 0.05 || Math.abs(input.diveDelta) > 0.05
+    });
+
+    if (vitalsRes.diedFromSurvival) {
+      killPlayerInRaid(
+        runtime,
+        player,
+        vitalsRes.deathCause ?? '生存消耗衰竭',
+        notices,
+        completions
+      );
+      continue;
+    }
+
+    const overloadMult = calcOverloadSpeedMultiplier(player.inventory);
+    const stormMoveMult = s.weatherPhase === 'STORM_ACTIVE' ? STORM_CONFIG.moveSpeedMultiplier : 1;
+    const baseSpeed = player.inWater ? GEAR_CONFIG.baseSwimSpeed : GEAR_CONFIG.baseBoatSpeed;
+    const effSpeed = baseSpeed * vitalsRes.speedMultiplier * overloadMult * stormMoveMult;
+
+    player.vx = nx * effSpeed;
+    player.vz = nz * effSpeed;
+    player.x = Math.max(-s.mapHalfSize + 4, Math.min(s.mapHalfSize - 4, player.x + player.vx * dt));
+    player.z = Math.max(-s.mapHalfSize + 4, Math.min(s.mapHalfSize - 4, player.z + player.vz * dt));
+    if (moveMag > 0.05) {
+      player.facingAngle = Math.atan2(nx, nz);
+    }
+
+    // Active storm slowly wears hulls near surface unless inside safe beacon circle
+    const teamBeacon = s.beacons.find((b) => b.teamId === player.teamId);
+    const distToOwnBeacon = teamBeacon
+      ? Math.hypot(player.x - teamBeacon.x, player.z - teamBeacon.z)
+      : Number.POSITIVE_INFINITY;
+
+    if (
+      s.weatherPhase === 'STORM_ACTIVE' &&
+      !player.inWater &&
+      distToOwnBeacon > (teamBeacon?.interactRadius ?? 10)
+    ) {
+      player.vitals.hp = Math.max(0, player.vitals.hp - STORM_CONFIG.seaHullDamagePerSec * dt);
+      if (player.vitals.hp <= 0) {
+        killPlayerInRaid(runtime, player, '暴风雨巨浪倾覆', notices, completions);
+        continue;
+      }
+    }
+
+    // Step player salvage hook
+    if (player.hook.active) {
+      const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
+      if (!player.hook.returning) {
+        const moveDist = spec.flySpeed * dt;
+        player.hook.x += player.hook.dirX * moveDist;
+        player.hook.y += player.hook.dirY * moveDist;
+        player.hook.z += player.hook.dirZ * moveDist;
+        player.hook.dist += moveDist;
+
+        for (const node of s.lootNodes) {
+          if (node.collected) continue;
+          const d = Math.hypot(node.x - player.hook.x, node.y - player.hook.y, node.z - player.hook.z);
+          if (d <= spec.latchRadius) {
+            const stormSuccessProb =
+              s.weatherPhase === 'STORM_ACTIVE' ? STORM_CONFIG.hookLatchMultiplier : 1;
+            if (runtime.rng.next() <= stormSuccessProb) {
+              player.hook.latchedNodeUid = node.uid;
+              player.hook.returning = true;
+            } else {
+              player.hook.returning = true;
+              if (!player.isBot) {
+                notices.push({
+                  playerId: player.playerId,
+                  level: 'warn',
+                  text: '风浪过大导致钩爪脱钩！'
+                });
+              }
+            }
+            break;
+          }
+        }
+        if (player.hook.dist >= spec.range) {
+          player.hook.returning = true;
+        }
+      } else {
+        const rx = player.x - player.hook.x;
+        const ry = player.y + 0.5 - player.hook.y;
+        const rz = player.z - player.hook.z;
+        const rd = Math.hypot(rx, ry, rz);
+        const reelDist = spec.reelSpeed * dt;
+        if (rd <= reelDist + 1.0) {
+          if (player.hook.latchedNodeUid) {
+            const node = s.lootNodes.find((n) => n.uid === player.hook.latchedNodeUid && !n.collected);
+            if (node) {
+              const added = addItemToBackpack(player.inventory, node.itemId, node.qty);
+              if (added > 0) {
+                node.qty -= added;
+                if (node.qty <= 0) node.collected = true;
+              } else if (!player.isBot) {
+                notices.push({
+                  playerId: player.playerId,
+                  level: 'warn',
+                  text: '背包容量或负重已满，打捞物未能装入！'
+                });
+              }
+            }
+          }
+          player.hook.active = false;
+          player.hook.returning = false;
+          player.hook.latchedNodeUid = null;
+        } else {
+          player.hook.x += (rx / rd) * reelDist;
+          player.hook.y += (ry / rd) * reelDist;
+          player.hook.z += (rz / rd) * reelDist;
+          if (player.hook.latchedNodeUid) {
+            const node = s.lootNodes.find((n) => n.uid === player.hook.latchedNodeUid && !n.collected);
+            if (node) {
+              node.x = player.hook.x;
+              node.y = player.hook.y;
+              node.z = player.hook.z;
+            }
+          }
+        }
+      }
+    }
+
+    // Extraction beacon channeling
+    if (teamBeacon && distToOwnBeacon <= teamBeacon.interactRadius && !player.inWater) {
+      const speedMult = runtime.teamExtractionSpeedMult.get(player.teamId) ?? 1;
+      player.extractionProgressSec += dt * speedMult;
+      if (player.extractionProgressSec >= TIME_CONFIG.extractionChannelSec) {
+        player.extracted = true;
+        const extracted = player.inventory.backpack.map((sItem) => ({ ...sItem }));
+        const secured = player.inventory.securePod.map((sItem) => ({ ...sItem }));
+        const combined: ItemStack[] = [];
+        for (const st of [...extracted, ...secured]) {
+          const ex = combined.find((c) => c.itemId === st.itemId);
+          if (ex) ex.qty += st.qty;
+          else combined.push({ ...st });
+        }
+        player.inventory.backpack = [];
+        player.inventory.securePod = [];
+
+        notices.push({
+          teamId: player.teamId,
+          level: 'success',
+          text: `${player.name} 成功携带物资撤离回庇护所！`
+        });
+        completions.push({
+          playerId: player.playerId,
+          outcome: 'EXTRACTED',
+          reason: '已从回归点安全撤离',
+          extractedItems: extracted,
+          securedItems: secured,
+          lostItems: [],
+          totalValue: calcStacksValue(combined),
+          durabilityLost: 0,
+          durationSec: runtime.elapsedSec
+        });
+      }
+    } else {
+      player.extractionProgressSec = Math.max(0, player.extractionProgressSec - dt * 1.5);
+    }
+  }
+
+  // Step pirate AI
+  stepPiratesAi({
+    pirates: s.pirates,
+    players: s.players,
+    beacons: s.beacons,
+    projectiles: s.projectiles,
+    dt,
+    rng: runtime.rng,
+    allocUid: (prefix) => allocUid(runtime, prefix)
+  });
+
+  // Step projectiles (pirates vs players & PvP across distinct teams)
+  for (let i = s.projectiles.length - 1; i >= 0; i--) {
+    const proj = s.projectiles[i];
+    proj.ttlSec -= dt;
+    proj.x += proj.vx * dt;
+    proj.y += proj.vy * dt;
+    proj.z += proj.vz * dt;
+    if (proj.ttlSec <= 0) {
+      s.projectiles.splice(i, 1);
+      continue;
+    }
+
+    let consumed = false;
+    if (!proj.isPirate) {
+      // Check pirate hits
+      for (let pi = s.pirates.length - 1; pi >= 0; pi--) {
+        const pir = s.pirates[pi];
+        if (Math.hypot(pir.x - proj.x, 0.5 - proj.y, pir.z - proj.z) <= 2.3) {
+          pir.hp -= proj.damage;
+          consumed = true;
+          if (pir.hp <= 0) {
+            const bag = createPirateLootBag(runtime.rng, allocUid(runtime, 'pbag'), pir);
+            s.lootBags.push(bag);
+            s.pirates.splice(pi, 1);
+            notices.push({
+              playerId: proj.ownerId,
+              level: 'success',
+              text: `击沉 ${pir.name}！残骸物资已漂浮在海面`
+            });
+          }
+          break;
+        }
+      }
+    }
+
+    if (!consumed) {
+      for (const pl of s.players) {
+        if (!pl.alive || pl.extracted) continue;
+        if (pl.playerId === proj.ownerId) continue;
+        // No friendly fire among teammates
+        if (pl.teamId === proj.teamId) continue;
+        const hit = options?.hitTestPlayerAt
+          ? options.hitTestPlayerAt(proj, pl)
+          : Math.hypot(pl.x - proj.x, pl.y + 0.5 - proj.y, pl.z - proj.z) <= 1.9;
+        if (hit) {
+          consumed = true;
+          const cause = proj.isPirate ? '海盗火力击沉' : '遭敌对海员击倒抢夺';
+          applyDamageToPlayer(runtime, pl, proj.damage, proj.ownerId, cause, notices, completions);
+          break;
+        }
+      }
+    }
+
+    if (consumed) {
+      s.projectiles.splice(i, 1);
+    }
+  }
+
+  // Age out abandoned loot bags
+  for (let i = s.lootBags.length - 1; i >= 0; i--) {
+    s.lootBags[i].ttlSec -= dt;
+    if (s.lootBags[i].ttlSec <= 0) s.lootBags.splice(i, 1);
+  }
+
+  // Timeout check: remaining living unextracted players perish in the mega-storm
+  if (s.timeRemainingSec <= 0) {
+    for (const pl of s.players) {
+      if (pl.alive && !pl.extracted) {
+        pl.alive = false;
+        const dropRes = resolveDeathDrop(pl.inventory, pl.gear);
+        completions.push({
+          playerId: pl.playerId,
+          outcome: 'TIMEOUT',
+          reason: '海潮封锁超时未能赶回回归点，主背包遗失在深海',
+          extractedItems: [],
+          securedItems: dropRes.secured,
+          lostItems: dropRes.dropped,
+          totalValue: calcStacksValue(dropRes.secured),
+          durabilityLost: dropRes.durabilityLost,
+          durationSec: runtime.elapsedSec
+        });
+      }
+    }
+    return { notices, completions, finished: true };
+  }
+
+  const anyHumanActive = s.players.some((p) => !p.isBot && p.alive && !p.extracted);
+  return { notices, completions, finished: !anyHumanActive };
+}

@@ -1,0 +1,523 @@
+import * as THREE from 'three';
+import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import type { AuthoritativeWorldSnapshot, BuildingKind } from '../../shared/types.ts';
+import type { SnapshotInterpolator } from '../net/interpolator.ts';
+import {
+  createLootBagModel,
+  createPirateBoatModel,
+  createPlayerRaftActor,
+  createReturnBeaconModel,
+  createShelterBuildingModel,
+  updatePlayerActorPose,
+  type PlayerActorRig
+} from './entityModels.ts';
+import { InstancedPools } from './instancedPools.ts';
+import {
+  createOceanShaderMaterial,
+  createSkyBackdrop,
+  createSunkenCityScenery
+} from './oceanShader.ts';
+import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
+
+export class SceneRenderer {
+  private canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private sunLight: THREE.DirectionalLight;
+  private hemiLight: THREE.HemisphereLight;
+  private fog: THREE.FogExp2;
+  private kit: MaterialKit;
+  private pools: InstancedPools;
+
+  private oceanMat: THREE.ShaderMaterial;
+  private oceanMesh: THREE.Mesh;
+  private seabedMesh: THREE.Mesh;
+  private skyGroup: THREE.Group;
+  private clouds: THREE.Group[] = [];
+
+  private shelterGroup = new THREE.Group();
+  private raidGroup = new THREE.Group();
+
+  private playerActors = new Map<string, PlayerActorRig & { hookLine: THREE.Line }>();
+  private lastSelfSample: { x: number; z: number } | null = null;
+  private smoothedSelfSpeed = 0;
+  private buildingMeshes = new Map<string, { sig: string; mesh: THREE.Group }>();
+  private pirateMeshes = new Map<string, THREE.Group>();
+  private beaconMeshes = new Map<string, THREE.Group>();
+  private bagMeshes = new Map<string, THREE.Group>();
+
+  private raycaster = new THREE.Raycaster();
+  private ndc = new THREE.Vector2();
+  private tmpVec = new THREE.Vector3();
+  private tmpColor = new THREE.Color();
+
+  private animTime = 0;
+  private lastDrawCalls = 0;
+  private zoomFactor = 1.0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x9ce3ff);
+    this.fog = new THREE.FogExp2(0xc7f0ff, 0.0032);
+    this.scene.fog = this.fog;
+
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(w < h ? 56 : 46, w / h, 0.5, 950);
+
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance'
+      });
+      this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      this.renderer.setSize(w, h, false);
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.NoToneMapping;
+    } catch {
+      this.renderer = null;
+    }
+
+    this.kit = createMaterialKit();
+    this.pools = new InstancedPools(this.kit);
+
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x0e7490, 1.05);
+    this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
+    this.sunLight.position.set(28, 48, 22);
+    this.scene.add(this.hemiLight, this.sunLight);
+
+    const sky = createSkyBackdrop();
+    this.skyGroup = sky.group;
+    this.clouds = sky.clouds;
+    this.scene.add(this.skyGroup);
+
+    this.oceanMat = createOceanShaderMaterial();
+    this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 112, 112), this.oceanMat);
+    this.oceanMesh.rotation.x = -Math.PI / 2;
+    this.scene.add(this.oceanMesh);
+
+    this.seabedMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), this.kit.seabed);
+    this.seabedMesh.rotation.x = -Math.PI / 2;
+    this.seabedMesh.position.y = -40;
+    this.scene.add(this.seabedMesh);
+
+    const sunkenCity = createSunkenCityScenery(this.kit);
+    this.shelterGroup.add(
+      sunkenCity,
+      this.pools.shelterTilesMesh,
+      this.pools.shelterRailsMesh,
+      this.pools.shelterBarrelsMesh,
+      this.pools.expandHintsMesh
+    );
+
+    this.raidGroup.add(
+      this.pools.lootNodesMesh,
+      this.pools.projectilesMesh,
+      this.pools.rainMesh,
+      this.pools.burstMesh
+    );
+
+    this.scene.add(this.shelterGroup, this.raidGroup);
+  }
+
+  public resize(): void {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.fov = w < h ? 56 : 46;
+    this.camera.updateProjectionMatrix();
+    if (this.renderer) {
+      this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      this.renderer.setSize(w, h, false);
+    }
+  }
+
+  public screenToSeaPoint(clientX: number, clientY: number, planeY: number): THREE.Vector3 | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
+    const out = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(plane, out) ? out : null;
+  }
+
+  public worldToRaftGrid(wx: number, wz: number): { gx: number; gz: number } {
+    const s = RAFT_GRID_CONFIG.tileSizeMeters;
+    return {
+      gx: Math.round(wx / s),
+      gz: Math.round(wz / s)
+    };
+  }
+
+  public spawnBurstEffect(x: number, y: number, z: number, colorHex = 0xbae6fd): void {
+    this.pools.spawnBurst(x, y, z, colorHex, 8);
+  }
+
+  public adjustZoom(delta: number): void {
+    this.zoomFactor = Math.max(0.65, Math.min(1.65, this.zoomFactor + delta));
+  }
+
+  public getDiagnostics(): { webglActive: boolean; drawCalls: number } {
+    return {
+      webglActive: this.renderer !== null,
+      drawCalls: this.lastDrawCalls
+    };
+  }
+
+  public render(
+    snap: AuthoritativeWorldSnapshot | null,
+    interpolator: SnapshotInterpolator,
+    dt: number,
+    showBuildHints: boolean
+  ): void {
+    this.animTime += dt;
+    this.oceanMat.uniforms.uTime.value = this.animTime;
+
+    for (const c of this.clouds) {
+      c.position.x += dt * 0.55;
+      if (c.position.x > 220) c.position.x = -220;
+    }
+
+    if (!snap) {
+      this.shelterGroup.visible = true;
+      this.raidGroup.visible = false;
+      this.oceanMat.uniforms.uShowRaftFoam.value = 1;
+      this.camera.position.set(Math.sin(this.animTime * 0.14) * 16, 19, 21);
+      this.camera.lookAt(0, 0.5, 0);
+      if (this.renderer) {
+        this.renderer.render(this.scene, this.camera);
+        this.lastDrawCalls = this.renderer.info.render.calls;
+      }
+      return;
+    }
+
+    const inRaid = snap.mode === 'SEA_RAID' && snap.raid !== null;
+    this.shelterGroup.visible = !inRaid;
+    this.raidGroup.visible = inRaid;
+    this.oceanMat.uniforms.uShowRaftFoam.value = inRaid ? 0 : 1;
+
+    const daylight = snap.raid ? snap.raid.daylight : 0.9;
+    const storm = snap.raid ? snap.raid.stormIntensity : snap.shelter.weatherPhase === 'STORM_ACTIVE' ? 0.85 : 0;
+
+    this.oceanMat.uniforms.uDaylight.value = daylight;
+    this.oceanMat.uniforms.uStormFactor.value = storm;
+
+    this.tmpColor.setRGB(
+      0.16 + 0.45 * daylight * (1 - storm * 0.45),
+      0.34 + 0.52 * daylight * (1 - storm * 0.4),
+      0.48 + 0.5 * daylight * (1 - storm * 0.35)
+    );
+    (this.scene.background as THREE.Color).copy(this.tmpColor);
+    this.fog.color.copy(this.tmpColor);
+
+    const selfPos = interpolator.getPredictedSelfPos();
+    this.skyGroup.position.set(selfPos.x, 0, selfPos.z);
+    if (this.lastSelfSample && dt > 0.0005) {
+      const instSpeed = Math.hypot(selfPos.x - this.lastSelfSample.x, selfPos.z - this.lastSelfSample.z) / dt;
+      const netSpeed = Math.hypot(snap.selfPos.vx, snap.selfPos.vz);
+      this.smoothedSelfSpeed = this.smoothedSelfSpeed * 0.6 + Math.max(instSpeed, netSpeed) * 0.4;
+    }
+    this.lastSelfSample = { x: selfPos.x, z: selfPos.z };
+    const submerged = inRaid && selfPos.y < -0.6;
+    if (submerged) {
+      this.fog.density = 0.017;
+      this.tmpColor.setHex(0x0c7490);
+      (this.scene.background as THREE.Color).copy(this.tmpColor);
+      this.fog.color.copy(this.tmpColor);
+    } else {
+      this.fog.density = 0.002 + storm * 0.0055;
+    }
+
+    this.sunLight.intensity = 0.72 + daylight * 0.9 * (1 - storm * 0.42);
+    this.hemiLight.intensity = 0.65 + daylight * 0.45;
+
+    const alpha = interpolator.getAlpha();
+
+    if (inRaid && snap.raid) {
+      this.syncRaidScene(snap, interpolator, alpha, selfPos);
+    } else {
+      this.syncShelterScene(snap, interpolator, alpha, selfPos, showBuildHints);
+    }
+
+    this.pools.stepEffects(dt, selfPos.x, selfPos.z, storm);
+
+    const isPortrait = this.camera.aspect < 0.95;
+    const baseHeight = inRaid
+      ? submerged
+        ? isPortrait
+          ? 15.0
+          : 12.5
+        : isPortrait
+          ? 28.5
+          : 22.5
+      : isPortrait
+        ? 23.5
+        : 18.5;
+    const baseDistZ = inRaid
+      ? submerged
+        ? isPortrait
+          ? 12.5
+          : 10.5
+        : isPortrait
+          ? 19.5
+          : 16.0
+      : isPortrait
+        ? 15.5
+        : 13.0;
+    const camHeight = baseHeight * this.zoomFactor;
+    const camDistZ = baseDistZ * this.zoomFactor;
+
+    this.camera.position.lerp(
+      this.tmpVec.set(selfPos.x, selfPos.y + camHeight, selfPos.z + camDistZ),
+      0.16
+    );
+    this.camera.lookAt(selfPos.x, selfPos.y + 0.6, selfPos.z);
+
+    if (this.renderer) {
+      this.renderer.render(this.scene, this.camera);
+      this.lastDrawCalls = this.renderer.info.render.calls;
+    }
+  }
+
+  private ensurePlayerActor(
+    playerId: string,
+    avatar: 'orange_diver' | 'cyan_ranger' | 'lime_tinker',
+    isTeammate: boolean,
+    parent: THREE.Group
+  ) {
+    let actor = this.playerActors.get(playerId);
+    if (!actor) {
+      const built = createPlayerRaftActor(this.kit, avatar, isTeammate);
+      const hookGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(),
+        new THREE.Vector3()
+      ]);
+      const hookLine = new THREE.Line(hookGeo, new THREE.LineBasicMaterial({ color: 0xfde047 }));
+      hookLine.visible = false;
+      this.raidGroup.add(hookLine);
+      actor = { ...built, hookLine };
+      this.playerActors.set(playerId, actor);
+    }
+    if (actor.root.parent !== parent) {
+      parent.add(actor.root);
+    }
+    return actor;
+  }
+
+  private syncShelterScene(
+    snap: AuthoritativeWorldSnapshot,
+    interpolator: SnapshotInterpolator,
+    alpha: number,
+    selfPos: { x: number; y: number; z: number; facingAngle: number },
+    showBuildHints: boolean
+  ): void {
+    this.pools.syncShelterTiles(snap.shelter.tiles, showBuildHints, snap.shelter.buildings);
+
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    if (snap.shelter.tiles.length > 0) {
+      let minGx = Number.POSITIVE_INFINITY;
+      let maxGx = Number.NEGATIVE_INFINITY;
+      let minGz = Number.POSITIVE_INFINITY;
+      let maxGz = Number.NEGATIVE_INFINITY;
+      for (const t of snap.shelter.tiles) {
+        if (t.gx < minGx) minGx = t.gx;
+        if (t.gx > maxGx) maxGx = t.gx;
+        if (t.gz < minGz) minGz = t.gz;
+        if (t.gz > maxGz) maxGz = t.gz;
+      }
+      this.oceanMat.uniforms.uRaftBounds.value.set(
+        (minGx - 0.5) * step,
+        (minGz - 0.5) * step,
+        (maxGx + 0.5) * step,
+        (maxGz + 0.5) * step
+      );
+    }
+
+    const activeB = new Set<string>();
+    for (const b of snap.shelter.buildings) {
+      activeB.add(b.uid);
+      const sig = `${b.kind}:${b.level}`;
+      const existing = this.buildingMeshes.get(b.uid);
+      if (!existing || existing.sig !== sig) {
+        if (existing) this.shelterGroup.remove(existing.mesh);
+        const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, b.level);
+        this.shelterGroup.add(mesh);
+        this.buildingMeshes.set(b.uid, { sig, mesh });
+      }
+      const entry = this.buildingMeshes.get(b.uid)!;
+      entry.mesh.position.set(b.gx * step, 0.29, b.gz * step);
+
+      const spin = entry.mesh.getObjectByName('spinner');
+      if (spin) spin.rotation.z = this.animTime * 4.5;
+      const pulse = entry.mesh.getObjectByName('pulse');
+      if (pulse) {
+        const sc = 1 + Math.sin(this.animTime * 4.5) * 0.14;
+        pulse.scale.setScalar(sc);
+      }
+    }
+    for (const [uid, entry] of this.buildingMeshes) {
+      if (!activeB.has(uid)) {
+        this.shelterGroup.remove(entry.mesh);
+        this.buildingMeshes.delete(uid);
+      }
+    }
+
+    const seenPlayers = new Set<string>();
+    for (const m of snap.members) {
+      if (!m.online || m.mode !== 'SHELTER') continue;
+      seenPlayers.add(m.playerId);
+      const actor = this.ensurePlayerActor(m.playerId, m.avatar, true, this.shelterGroup);
+      actor.boatGroup.visible = false;
+      actor.diverGroup.visible = true;
+      actor.teamRing.visible = false;
+      actor.hookLine.visible = false;
+      if (m.playerId === snap.youPlayerId) {
+        actor.root.position.set(selfPos.x, 0.51, selfPos.z);
+        actor.root.rotation.y = selfPos.facingAngle;
+        updatePlayerActorPose(actor, {
+          animTime: this.animTime,
+          speed: this.smoothedSelfSpeed,
+          inRaid: false,
+          inBoat: false,
+          submerged: false,
+          weaponLevel: snap.selfGear.weaponLevel
+        });
+      } else {
+        const matePos = interpolator.interpolateShelterMember(m, alpha);
+        actor.root.position.set(matePos.x, 0.51, matePos.z);
+        actor.root.rotation.y = matePos.facingAngle;
+        updatePlayerActorPose(actor, {
+          animTime: this.animTime,
+          speed: 0,
+          inRaid: false,
+          inBoat: false,
+          submerged: false,
+          weaponLevel: m.weaponLevel
+        });
+      }
+    }
+    for (const [pid, actor] of this.playerActors) {
+      actor.root.visible = seenPlayers.has(pid);
+    }
+  }
+
+  private syncRaidScene(
+    snap: AuthoritativeWorldSnapshot,
+    interpolator: SnapshotInterpolator,
+    alpha: number,
+    selfPos: { x: number; y: number; z: number; facingAngle: number }
+  ): void {
+    const raid = snap.raid!;
+    this.pools.syncLootNodes(raid.lootNodes, this.animTime);
+    this.pools.syncProjectiles(raid.projectiles);
+
+    const activeBeacons = new Set<string>();
+    for (const b of raid.beacons) {
+      activeBeacons.add(b.teamId);
+      let bm = this.beaconMeshes.get(b.teamId);
+      if (!bm) {
+        bm = createReturnBeaconModel(b.color, this.kit);
+        this.raidGroup.add(bm);
+        this.beaconMeshes.set(b.teamId, bm);
+      }
+      bm.position.set(b.x, 0, b.z);
+    }
+    for (const [tid, bm] of this.beaconMeshes) {
+      if (!activeBeacons.has(tid)) {
+        this.raidGroup.remove(bm);
+        this.beaconMeshes.delete(tid);
+      }
+    }
+
+    const activeBags = new Set<string>();
+    for (const bag of raid.lootBags) {
+      activeBags.add(bag.uid);
+      let bm = this.bagMeshes.get(bag.uid);
+      if (!bm) {
+        bm = createLootBagModel(this.kit);
+        this.raidGroup.add(bm);
+        this.bagMeshes.set(bag.uid, bm);
+      }
+      bm.position.set(bag.x, bag.y + Math.sin(this.animTime * 2.5) * 0.14, bag.z);
+    }
+    for (const [uid, bm] of this.bagMeshes) {
+      if (!activeBags.has(uid)) {
+        this.raidGroup.remove(bm);
+        this.bagMeshes.delete(uid);
+      }
+    }
+
+    const activePirates = new Set<string>();
+    for (const pir of raid.pirates) {
+      activePirates.add(pir.uid);
+      let pm = this.pirateMeshes.get(pir.uid);
+      if (!pm) {
+        pm = createPirateBoatModel(this.kit, pir.tier);
+        this.raidGroup.add(pm);
+        this.pirateMeshes.set(pir.uid, pm);
+      }
+      const pos = interpolator.interpolatePirate(pir, alpha);
+      pm.position.set(pos.x, Math.sin(this.animTime * 3 + pir.x) * 0.12, pos.z);
+      pm.rotation.y = pos.facingAngle;
+    }
+    for (const [uid, pm] of this.pirateMeshes) {
+      if (!activePirates.has(uid)) {
+        this.raidGroup.remove(pm);
+        this.pirateMeshes.delete(uid);
+      }
+    }
+
+    const seenPlayers = new Set<string>();
+    for (const pl of raid.players) {
+      if (!pl.alive || pl.extracted) continue;
+      seenPlayers.add(pl.playerId);
+      const isTeammate = pl.teamId === snap.youTeamId;
+      const actor = this.ensurePlayerActor(pl.playerId, pl.avatar, isTeammate, this.raidGroup);
+      actor.root.visible = true;
+      actor.teamRing.visible = true;
+
+      const pos =
+        pl.playerId === snap.youPlayerId ? selfPos : interpolator.interpolateRemotePlayer(pl, alpha);
+      const inBoat = pos.y > -0.6;
+      const moveSpd =
+        pl.playerId === snap.youPlayerId ? this.smoothedSelfSpeed : Math.hypot(pl.vx, pl.vz);
+
+      actor.root.position.set(pos.x, pos.y, pos.z);
+      actor.root.rotation.y = pos.facingAngle;
+      actor.boatGroup.visible = inBoat;
+      actor.propeller.rotation.z = this.animTime * 16;
+      updatePlayerActorPose(actor, {
+        animTime: this.animTime,
+        speed: moveSpd,
+        inRaid: true,
+        inBoat,
+        submerged: !inBoat,
+        weaponLevel: pl.gear.weaponLevel
+      });
+
+      if (pl.hook.active) {
+        actor.hookLine.visible = true;
+        const posAttr = actor.hookLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+        posAttr.setXYZ(0, pos.x, pos.y + 0.65, pos.z);
+        posAttr.setXYZ(1, pl.hook.x, pl.hook.y, pl.hook.z);
+        posAttr.needsUpdate = true;
+      } else {
+        actor.hookLine.visible = false;
+      }
+    }
+    for (const [pid, actor] of this.playerActors) {
+      if (!seenPlayers.has(pid)) {
+        actor.root.visible = false;
+        actor.hookLine.visible = false;
+      }
+    }
+  }
+}

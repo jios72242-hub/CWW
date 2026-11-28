@@ -1,0 +1,1001 @@
+import { SEA_MAP_CONFIG } from '../shared/config/lootTables.ts';
+import { MULTIPLAYER_CONFIG } from '../shared/config/threatsAndWeather.ts';
+import {
+  GEAR_CONFIG,
+  SURVIVAL_CONFIG,
+  TICK_DT
+} from '../shared/config/timeAndSurvival.ts';
+import { parseClientMessage, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../shared/protocol/messages.ts';
+import { generateRoomCode } from '../shared/rng.ts';
+import {
+  createDefaultPlayerProfile,
+  createNewRoomSaveV2,
+  CURRENT_SAVE_VERSION,
+  type PlayerProfileSave,
+  type RoomSaveDataV2
+} from '../shared/save/saveMigration.ts';
+import { addItemToUnlimitedStacks, calcStacksValue, moveItemBetweenContainers } from '../shared/sim/inventory.ts';
+import {
+  createSeaRaidRuntime,
+  firePlayerHook,
+  firePlayerWeapon,
+  pickupNearbyInRaid,
+  spawnPlayerInRaid,
+  stepSeaRaidTick,
+  type SeaRaidRuntime
+} from '../shared/sim/seaRaidSim.ts';
+import {
+  calcShelterRespawnBonus,
+  calcShelterStorageCapacity,
+  clampToNearestShelterDeckPos,
+  collectAllShelterProduction,
+  craftAtBench,
+  demolishBuilding,
+  expandRaftTile,
+  placeBuilding,
+  reinforceRaftTile,
+  repairGearAtBench,
+  repairRaftTile,
+  resolveShelterDeckMove,
+  stepShelterTick,
+  upgradeBuilding,
+  upgradeGearAtBench
+} from '../shared/sim/shelterSim.ts';
+import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
+import type {
+  AuthoritativeWorldSnapshot,
+  AvatarStyleId,
+  ClientInputState,
+  GameMode,
+  PlayerSimState,
+  ProjectileState,
+  RoomMemberInfo,
+  SeaRaidSnapshot
+} from '../shared/types.ts';
+import { LagCompensationHistory } from './lagCompensation.ts';
+import { MemorySaveStore, type SaveStore } from '../shared/save/saveStore.ts';
+
+interface ConnectedPlayerSession {
+  playerId: string;
+  authToken: string;
+  name: string;
+  avatar: AvatarStyleId;
+  roomCode: string;
+  teamId: string;
+  online: boolean;
+  mode: GameMode;
+  activeRaidId: string | null;
+  shelterPos: { x: number; z: number; vx: number; vz: number; facingAngle: number };
+  lastInput: ClientInputState;
+  lastAckSeq: number;
+  lastActionMs: number;
+  profile: PlayerProfileSave;
+}
+
+interface RoomRuntime {
+  roomCode: string;
+  save: RoomSaveDataV2;
+  memberIds: Set<string>;
+}
+
+interface RaidContainer {
+  runtime: SeaRaidRuntime;
+  lagComp: LagCompensationHistory;
+  recentShotTimes: Map<string, number>;
+}
+
+export type OutboundSender = (playerId: string, msg: ServerMessage) => void;
+
+/**
+ * Pure TypeScript Authoritative Game Server Core.
+ * Drives both single-player local simulation and multi-client Node WebSocket multiplayer.
+ */
+export class AuthoritativeServerCore {
+  private store: SaveStore;
+  private send: OutboundSender;
+  private rooms = new Map<string, RoomRuntime>();
+  private sessionsByPlayerId = new Map<string, ConnectedPlayerSession>();
+  private tokenToPlayerId = new Map<string, string>();
+  private raids = new Map<string, RaidContainer>();
+  private globalTick = 0;
+  private roomSeq = 1;
+  private raidSeq = 1;
+  private autosaveAccumSec = 0;
+  private nowMsFn: () => number;
+
+  constructor(options?: {
+    store?: SaveStore;
+    sender?: OutboundSender;
+    nowMsFn?: () => number;
+  }) {
+    this.store = options?.store ?? new MemorySaveStore();
+    this.send = options?.sender ?? (() => undefined);
+    this.nowMsFn = options?.nowMsFn ?? (() => Date.now());
+  }
+
+  public setSender(sender: OutboundSender): void {
+    this.send = sender;
+  }
+
+  public getRoomSave(roomCode: string): RoomSaveDataV2 | null {
+    return this.rooms.get(roomCode.toUpperCase())?.save ?? null;
+  }
+
+  public getActiveRaid(raidId: string): SeaRaidRuntime | null {
+    return this.raids.get(raidId)?.runtime ?? null;
+  }
+
+  public getSession(playerId: string): ConnectedPlayerSession | undefined {
+    return this.sessionsByPlayerId.get(playerId);
+  }
+
+  private getOrLoadRoom(roomCode: string): RoomRuntime | null {
+    const code = roomCode.toUpperCase();
+    const existing = this.rooms.get(code);
+    if (existing) return existing;
+    const loaded = this.store.loadRoom(code);
+    if (!loaded) return null;
+    const rt: RoomRuntime = { roomCode: code, save: loaded, memberIds: new Set() };
+    this.rooms.set(code, rt);
+    return rt;
+  }
+
+  private createUniqueRoom(preferredCode?: string): RoomRuntime {
+    let code = preferredCode?.toUpperCase() || '';
+    while (!code || this.rooms.has(code) || this.store.loadRoom(code)) {
+      code = generateRoomCode(this.nowMsFn() + this.roomSeq++ * 7919);
+    }
+    const save = createNewRoomSaveV2(code);
+    this.store.saveRoom(save);
+    const rt: RoomRuntime = { roomCode: code, save, memberIds: new Set() };
+    this.rooms.set(code, rt);
+    return rt;
+  }
+
+  /** Handles raw untrusted JSON packet from a client transport. */
+  public handleRawPacket(
+    connectionPlayerId: string | null,
+    raw: unknown,
+    onBindPlayer?: (playerId: string) => void
+  ): string | null {
+    const parsed = parseClientMessage(raw);
+    if (!parsed.ok) {
+      if (connectionPlayerId) {
+        this.send(connectionPlayerId, {
+          type: 'ERROR_NOTICE',
+          protocolVersion: PROTOCOL_VERSION,
+          code: 'BAD_PACKET',
+          text: `非法协议包: ${parsed.reason}`
+        });
+      }
+      return connectionPlayerId;
+    }
+
+    const msg = parsed.msg;
+    if (msg.type === 'HELLO') {
+      return this.handleHello(msg, onBindPlayer);
+    }
+
+    if (!connectionPlayerId) return null;
+    const session = this.sessionsByPlayerId.get(connectionPlayerId);
+    if (!session) return null;
+
+    this.handleAuthorizedMessage(session, msg);
+    return connectionPlayerId;
+  }
+
+  public handleDisconnect(playerId: string): void {
+    const s = this.sessionsByPlayerId.get(playerId);
+    if (!s) return;
+    s.online = false;
+    const room = this.rooms.get(s.roomCode);
+    if (room) {
+      this.persistRoom(room);
+    }
+  }
+
+  private handleHello(
+    msg: Extract<ClientMessage, { type: 'HELLO' }>,
+    onBindPlayer?: (playerId: string) => void
+  ): string {
+    const token = msg.authToken;
+    let playerId = this.tokenToPlayerId.get(token);
+
+    let room: RoomRuntime | null = null;
+    if (msg.createRoom || !msg.roomCode) {
+      // If reconnecting with existing token and no explicit roomCode requested, restore previous room unless createRoom is forced
+      const prevSession = playerId ? this.sessionsByPlayerId.get(playerId) : undefined;
+      if (!msg.createRoom && prevSession) {
+        room = this.getOrLoadRoom(prevSession.roomCode);
+      }
+      if (!room) {
+        room = this.createUniqueRoom(msg.createRoom ? undefined : msg.roomCode);
+      }
+    } else {
+      room = this.getOrLoadRoom(msg.roomCode);
+      if (!room) {
+        room = this.createUniqueRoom(msg.roomCode);
+      }
+    }
+
+    // Enforce co-op limit (max 4 players per shelter)
+    const isAlreadyInRoom =
+      Boolean(room.save.profiles[token]) ||
+      (playerId ? room.memberIds.has(playerId) : false);
+    if (!isAlreadyInRoom && Object.keys(room.save.profiles).length >= MULTIPLAYER_CONFIG.maxPlayersPerShelter) {
+      const tempId = playerId ?? `rejected_${this.roomSeq++}`;
+      this.send(tempId, {
+        type: 'ERROR_NOTICE',
+        protocolVersion: PROTOCOL_VERSION,
+        code: 'ROOM_FULL',
+        text: `房间 ${room.roomCode} 已满（最多 ${MULTIPLAYER_CONFIG.maxPlayersPerShelter} 人共建庇护所）`
+      });
+      return tempId;
+    }
+
+    // Move out of previous room if joining a new room code
+    if (playerId) {
+      const old = this.sessionsByPlayerId.get(playerId);
+      if (old && old.roomCode !== room.roomCode) {
+        const oldRoom = this.rooms.get(old.roomCode);
+        oldRoom?.memberIds.delete(playerId);
+      }
+    }
+
+    let profile = room.save.profiles[token];
+    if (!profile) {
+      playerId = playerId ?? `p_${Object.keys(room.save.profiles).length + 1}_${room.roomCode}`;
+      profile = createDefaultPlayerProfile(playerId, token, msg.playerName, msg.avatar);
+      room.save.profiles[token] = profile;
+    } else {
+      playerId = profile.playerId;
+      profile.name = msg.playerName || profile.name;
+      profile.avatar = msg.avatar;
+    }
+    this.tokenToPlayerId.set(token, playerId);
+
+    const prevSession = this.sessionsByPlayerId.get(playerId);
+    const activeRaid =
+      prevSession?.activeRaidId && this.raids.has(prevSession.activeRaidId)
+        ? prevSession.activeRaidId
+        : null;
+
+    const initShelterPos = clampToNearestShelterDeckPos(
+      room.save.shelter,
+      prevSession?.shelterPos?.x ?? 0,
+      prevSession?.shelterPos?.z ?? 2.0
+    );
+
+    const session: ConnectedPlayerSession = {
+      playerId,
+      authToken: token,
+      name: profile.name,
+      avatar: profile.avatar,
+      roomCode: room.roomCode,
+      teamId: room.roomCode,
+      online: true,
+      mode: activeRaid ? 'SEA_RAID' : 'SHELTER',
+      activeRaidId: activeRaid,
+      shelterPos: {
+        x: initShelterPos.x,
+        z: initShelterPos.z,
+        vx: 0,
+        vz: 0,
+        facingAngle: prevSession?.shelterPos?.facingAngle ?? 0
+      },
+      lastInput: { seq: 0, moveX: 0, moveZ: 0, diveDelta: 0, sprint: false, extractHold: false },
+      lastAckSeq: 0,
+      lastActionMs: this.nowMsFn(),
+      profile
+    };
+
+    this.sessionsByPlayerId.set(playerId, session);
+    room.memberIds.add(playerId);
+    this.persistRoom(room);
+    onBindPlayer?.(playerId);
+
+    this.send(playerId, {
+      type: 'WELCOME',
+      protocolVersion: PROTOCOL_VERSION,
+      playerId,
+      teamId: session.teamId,
+      roomCode: room.roomCode,
+      authToken: token
+    });
+    this.sendSnapshotToPlayer(session);
+    return playerId;
+  }
+
+  private handleAuthorizedMessage(session: ConnectedPlayerSession, msg: ClientMessage): void {
+    const room = this.rooms.get(session.roomCode);
+    if (!room) return;
+
+    switch (msg.type) {
+      case 'PING': {
+        this.send(session.playerId, {
+          type: 'PONG',
+          protocolVersion: PROTOCOL_VERSION,
+          clientTimeMs: msg.clientTimeMs,
+          serverTimeMs: this.nowMsFn()
+        });
+        return;
+      }
+      case 'INPUT_FRAME': {
+        if (msg.input.seq >= session.lastAckSeq) {
+          session.lastInput = msg.input;
+          session.lastAckSeq = msg.input.seq;
+        }
+        return;
+      }
+      case 'FIRE_HOOK': {
+        if (session.mode !== 'SEA_RAID' || !session.activeRaidId) return;
+        const container = this.raids.get(session.activeRaidId);
+        const p = container?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
+        if (container && p) {
+          firePlayerHook(container.runtime, p, msg.aimX, msg.aimY, msg.aimZ);
+        }
+        return;
+      }
+      case 'FIRE_WEAPON': {
+        if (session.mode !== 'SEA_RAID' || !session.activeRaidId) return;
+        const container = this.raids.get(session.activeRaidId);
+        const p = container?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
+        if (container && p) {
+          if (firePlayerWeapon(container.runtime, p, msg.aimX, msg.aimY, msg.aimZ)) {
+            container.recentShotTimes.set(
+              container.runtime.snapshot.projectiles[container.runtime.snapshot.projectiles.length - 1].uid,
+              msg.clientShotTimeMs
+            );
+          }
+        }
+        return;
+      }
+      case 'PICKUP_NEARBY': {
+        if (session.mode !== 'SEA_RAID' || !session.activeRaidId) return;
+        const container = this.raids.get(session.activeRaidId);
+        const p = container?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
+        if (container && p) {
+          const res = pickupNearbyInRaid(container.runtime, p, msg.targetUid);
+          if (!res.ok && res.reason) {
+            this.sendNotice(session.playerId, 'warn', res.reason);
+          } else if (res.ok && room.save.shelter.tutorialStep === 1) {
+            room.save.shelter.tutorialStep = 2;
+          }
+        }
+        return;
+      }
+      case 'USE_CONSUMABLE': {
+        const res = useConsumableItem({
+          inv: session.profile.inventory,
+          storage: room.save.shelter.storage,
+          vitals: session.profile.vitals,
+          itemId: msg.itemId,
+          fromStorage: Boolean(msg.fromStorage),
+          inRaid: session.mode === 'SEA_RAID'
+        });
+        // Sync raid player copy if currently in raid
+        if (res.ok && session.mode === 'SEA_RAID' && session.activeRaidId) {
+          const rp = this.raids
+            .get(session.activeRaidId)
+            ?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
+          if (rp) {
+            rp.vitals = { ...session.profile.vitals };
+          }
+        }
+        if (!res.ok && res.reason) {
+          this.sendNotice(session.playerId, 'warn', res.reason);
+        }
+        this.sendSnapshotToPlayer(session);
+        return;
+      }
+      case 'MOVE_ITEM': {
+        const cap = calcShelterStorageCapacity(room.save.shelter);
+        const res = moveItemBetweenContainers({
+          inv: session.profile.inventory,
+          gear: session.profile.gear,
+          storage: room.save.shelter.storage,
+          maxStorageSlots: cap,
+          inRaid: session.mode === 'SEA_RAID',
+          from: msg.from,
+          to: msg.to,
+          itemId: msg.itemId,
+          qty: msg.qty
+        });
+        if (!res.ok && res.reason) {
+          this.sendNotice(session.playerId, 'warn', res.reason);
+        } else if (session.mode === 'SEA_RAID' && session.activeRaidId) {
+          const rp = this.raids
+            .get(session.activeRaidId)
+            ?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
+          if (rp) {
+            rp.inventory = session.profile.inventory;
+          }
+        }
+        this.sendSnapshotToPlayer(session);
+        return;
+      }
+      case 'BUILD_ACTION': {
+        if (session.mode !== 'SHELTER') {
+          this.sendNotice(session.playerId, 'warn', '必须在庇护所中才能建造或收取');
+          return;
+        }
+        const sh = room.save.shelter;
+        let resultMsg = '';
+        let ok = true;
+        if (msg.action === 'EXPAND_TILE') {
+          const r = expandRaftTile(sh, msg.gx, msg.gz);
+          ok = r.ok;
+          resultMsg = r.ok ? '扩建木筏甲板成功' : (r.reason ?? '扩建失败');
+        } else if (msg.action === 'REINFORCE_TILE') {
+          const r = reinforceRaftTile(sh, msg.gx, msg.gz);
+          ok = r.ok;
+          resultMsg = r.ok ? '加固甲板成功' : (r.reason ?? '加固失败');
+        } else if (msg.action === 'REPAIR_TILE') {
+          const r = repairRaftTile(sh, msg.gx, msg.gz);
+          ok = r.ok;
+          resultMsg = r.ok ? '修补木筏成功' : (r.reason ?? '修补失败');
+        } else if (msg.action === 'PLACE' && msg.kind) {
+          const r = placeBuilding(sh, msg.kind, msg.gx, msg.gz);
+          ok = r.ok;
+          resultMsg = r.ok ? '设施建造完成' : (r.reason ?? '建造失败');
+          if (r.ok) {
+            for (const pid of room.memberIds) {
+              const ms = this.sessionsByPlayerId.get(pid);
+              if (ms && ms.mode === 'SHELTER') {
+                const clamped = clampToNearestShelterDeckPos(sh, ms.shelterPos.x, ms.shelterPos.z);
+                ms.shelterPos.x = clamped.x;
+                ms.shelterPos.z = clamped.z;
+              }
+            }
+            if (sh.tutorialStep <= 3) sh.tutorialStep = 4;
+          }
+        } else if (msg.action === 'UPGRADE' && msg.uid) {
+          const r = upgradeBuilding(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok ? '设施升级成功' : (r.reason ?? '升级失败');
+        } else if (msg.action === 'DEMOLISH' && msg.uid) {
+          const r = demolishBuilding(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok ? '已拆除并返还部分材料' : (r.reason ?? '拆除失败');
+        } else if (msg.action === 'COLLECT_ALL') {
+          const got = collectAllShelterProduction(sh);
+          ok = got.length > 0;
+          resultMsg = ok ? '已将所有设施产出收入仓库' : '暂无可收取的产出';
+        }
+        this.sendNotice(session.playerId, ok ? 'success' : 'warn', resultMsg);
+        this.persistRoom(room);
+        this.broadcastRoomSnapshot(room);
+        return;
+      }
+      case 'CRAFT_ACTION': {
+        if (session.mode !== 'SHELTER') {
+          this.sendNotice(session.playerId, 'warn', '请先回到庇护所整备台');
+          return;
+        }
+        const sh = room.save.shelter;
+        if (msg.action === 'CRAFT' && msg.recipeId) {
+          const r = craftAtBench(sh, msg.recipeId);
+          this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '合成成功并存入仓库' : (r.reason ?? '合成失败'));
+        } else if (msg.action === 'UPGRADE_GEAR' && msg.recipeId) {
+          const r = upgradeGearAtBench(sh, session.profile.gear, session.profile.vitals, msg.recipeId);
+          this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '装备升级成功！' : (r.reason ?? '升级失败'));
+        } else if (msg.action === 'REPAIR_GEAR') {
+          const r = repairGearAtBench(sh, session.profile.gear);
+          this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '装备耐久已修复' : (r.reason ?? '修理失败'));
+        }
+        this.persistRoom(room);
+        this.sendSnapshotToPlayer(session);
+        return;
+      }
+      case 'RAID_ACTION': {
+        if (msg.action === 'SKIP_TUTORIAL') {
+          room.save.shelter.tutorialDone = true;
+          room.save.shelter.tutorialStep = 5;
+          this.broadcastRoomSnapshot(room);
+          return;
+        }
+        if (msg.action === 'RESPAWN_SHELTER') {
+          session.mode = 'SHELTER';
+          session.activeRaidId = null;
+          session.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
+          session.profile.vitals.hunger = Math.max(SURVIVAL_CONFIG.respawnHunger, session.profile.vitals.hunger);
+          session.profile.vitals.thirst = Math.max(SURVIVAL_CONFIG.respawnThirst, session.profile.vitals.thirst);
+          session.profile.vitals.oxygen = session.profile.vitals.maxOxygen;
+          this.sendSnapshotToPlayer(session);
+          return;
+        }
+        if (msg.action === 'START_RAID') {
+          this.startOrJoinRaidForTeam(room, session, msg.withBots !== false);
+          return;
+        }
+      }
+    }
+  }
+
+  /** Launches or joins a shared multi-team sea raid instance for the player (and optionally teammates). */
+  private startOrJoinRaidForTeam(
+    room: RoomRuntime,
+    initiator: ConnectedPlayerSession,
+    withBots: boolean
+  ): void {
+    if (initiator.mode === 'SEA_RAID' && initiator.activeRaidId && this.raids.has(initiator.activeRaidId)) {
+      return;
+    }
+
+    // Check if team already has an active raid running
+    let container: RaidContainer | undefined;
+    for (const pid of room.memberIds) {
+      const m = this.sessionsByPlayerId.get(pid);
+      if (m?.activeRaidId && this.raids.has(m.activeRaidId)) {
+        container = this.raids.get(m.activeRaidId);
+        break;
+      }
+    }
+
+    // Otherwise check open multi-team raid with < 4 teams and < 12 players and elapsed < 120s
+    if (!container) {
+      for (const c of this.raids.values()) {
+        const s = c.runtime.snapshot;
+        if (
+          c.runtime.elapsedSec < 120 &&
+          s.beacons.length < 4 &&
+          s.players.length < MULTIPLAYER_CONFIG.maxPlayersPerRaid &&
+          !s.beacons.some((b) => b.teamId === room.roomCode)
+        ) {
+          // Only matchmake human rooms into existing human-only or compatible raids
+          const idx = s.beacons.length;
+          const angle = (idx / 4) * Math.PI * 2 + 0.35;
+          const colors = ['#22c55e', '#38bdf8', '#f59e0b', '#a855f7'];
+          s.beacons.push({
+            teamId: room.roomCode,
+            name: `${room.roomCode}小队回归点`,
+            x: Math.round(Math.cos(angle) * SEA_MAP_CONFIG.beaconRingRadius),
+            z: Math.round(Math.sin(angle) * SEA_MAP_CONFIG.beaconRingRadius),
+            safeRadius: SEA_MAP_CONFIG.beaconSafeNoLootRadius,
+            interactRadius: SEA_MAP_CONFIG.beaconInteractRadius,
+            color: colors[idx % colors.length]
+          });
+          container = c;
+          break;
+        }
+      }
+    }
+
+    if (!container) {
+      const raidId = `raid_${this.raidSeq++}`;
+      const bonus = calcShelterRespawnBonus(room.save.shelter);
+      const teamIds = [room.roomCode];
+      const teamNames: Record<string, string> = { [room.roomCode]: room.roomCode };
+      if (withBots) {
+        teamIds.push('BOT_TEAM_A');
+        teamIds.push('BOT_TEAM_B');
+        teamNames['BOT_TEAM_A'] = '黑礁拾荒队';
+        teamNames['BOT_TEAM_B'] = '银鸥漂流队';
+      }
+      const runtime = createSeaRaidRuntime({
+        raidId,
+        seed: this.nowMsFn() + this.raidSeq * 997,
+        teamIds,
+        teamNames,
+        teamExtractionSpeedMult: { [room.roomCode]: bonus.extractionSpeedMult }
+      });
+
+      if (withBots) {
+        for (const [bIdx, bTeam] of ['BOT_TEAM_A', 'BOT_TEAM_B'].entries()) {
+          const botProfile = createDefaultPlayerProfile(
+            `bot_${raidId}_${bIdx}`,
+            `bot_${bIdx}`,
+            bIdx === 0 ? '竞争海员·阿铁' : '竞争海员·海鸥',
+            bIdx === 0 ? 'cyan_ranger' : 'lime_tinker'
+          );
+          const botSim: PlayerSimState = {
+            playerId: botProfile.playerId,
+            teamId: bTeam,
+            name: botProfile.name,
+            avatar: botProfile.avatar,
+            isBot: true,
+            alive: true,
+            extracted: false,
+            inWater: false,
+            x: 0,
+            y: 0,
+            z: 0,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            facingAngle: 0,
+            vitals: botProfile.vitals,
+            gear: botProfile.gear,
+            inventory: botProfile.inventory,
+            hook: {
+              active: false,
+              returning: false,
+              x: 0,
+              y: 0,
+              z: 0,
+              dirX: 0,
+              dirY: 0,
+              dirZ: -1,
+              dist: 0,
+              latchedNodeUid: null
+            },
+            fireCooldownSec: 0,
+            attackCooldownSec: 0,
+            extractionProgressSec: 0,
+            spawnProtectionSec: 3,
+            lastDamagerId: null,
+            lastDeathReason: null
+          };
+          spawnPlayerInRaid(runtime, botSim);
+        }
+      }
+
+      container = {
+        runtime,
+        lagComp: new LagCompensationHistory(),
+        recentShotTimes: new Map()
+      };
+      this.raids.set(raidId, container);
+    }
+
+    // Spawn player into the raid
+    initiator.mode = 'SEA_RAID';
+    initiator.activeRaidId = container.runtime.snapshot.raidId;
+    initiator.profile.vitals.hp = Math.max(40, initiator.profile.vitals.hp);
+    initiator.profile.vitals.oxygen = initiator.profile.vitals.maxOxygen;
+
+    const simPlayer: PlayerSimState = {
+      playerId: initiator.playerId,
+      teamId: room.roomCode,
+      name: initiator.name,
+      avatar: initiator.avatar,
+      alive: true,
+      extracted: false,
+      inWater: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      facingAngle: 0,
+      vitals: initiator.profile.vitals,
+      gear: initiator.profile.gear,
+      inventory: initiator.profile.inventory,
+      hook: {
+        active: false,
+        returning: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        dirX: 0,
+        dirY: 0,
+        dirZ: -1,
+        dist: 0,
+        latchedNodeUid: null
+      },
+      fireCooldownSec: 0,
+      attackCooldownSec: 0,
+      extractionProgressSec: 0,
+      spawnProtectionSec: 3,
+      lastDamagerId: null,
+      lastDeathReason: null
+    };
+    spawnPlayerInRaid(container.runtime, simPlayer);
+
+    if (room.save.shelter.tutorialStep === 0) {
+      room.save.shelter.tutorialStep = 1;
+    }
+
+    this.sendNotice(initiator.playerId, 'info', '已出航进入公共海域！远离回归点物资越丰富');
+    this.sendSnapshotToPlayer(initiator);
+  }
+
+  /**
+   * Advances authoritative server simulation by one fixed step (default TICK_DT = 0.05s).
+   */
+  public stepTick(dt = TICK_DT): void {
+    this.globalTick += 1;
+    const nowMs = this.nowMsFn();
+
+    // 1. Step all rooms (shelter survival + shelter production + shelter walk movement)
+    for (const room of this.rooms.values()) {
+      stepShelterTick(room.save.shelter, dt);
+
+      for (const pid of room.memberIds) {
+        const s = this.sessionsByPlayerId.get(pid);
+        if (!s || !s.online || s.mode !== 'SHELTER') continue;
+
+        const inp = s.lastInput;
+        const mag = Math.hypot(inp.moveX, inp.moveZ);
+        const nx = mag > 1 ? inp.moveX / mag : inp.moveX;
+        const nz = mag > 1 ? inp.moveZ / mag : inp.moveZ;
+
+        const vRes = stepPlayerVitals(s.profile.vitals, s.profile.gear, dt, {
+          inRaid: false,
+          submergedDepthMeters: 0,
+          wantsSprint: inp.sprint,
+          isMoving: mag > 0.05
+        });
+        // In shelter, prevent accidental death at 10 HP unless ignored? Plan says survival needs take effect in shelter too: if hp hits 0, revive gently at beacon!
+        if (vRes.diedFromSurvival) {
+          s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
+          s.profile.vitals.hunger = SURVIVAL_CONFIG.respawnHunger;
+          s.profile.vitals.thirst = SURVIVAL_CONFIG.respawnThirst;
+          this.sendNotice(s.playerId, 'warn', '你在庇护所因饥渴昏迷，已在复活信标旁醒来！');
+        }
+
+        const spd = 7.5 * vRes.speedMultiplier;
+        const desiredX = s.shelterPos.x + nx * spd * dt;
+        const desiredZ = s.shelterPos.z + nz * spd * dt;
+        const moved = resolveShelterDeckMove(
+          room.save.shelter,
+          s.shelterPos.x,
+          s.shelterPos.z,
+          desiredX,
+          desiredZ
+        );
+        s.shelterPos.vx = (moved.x - s.shelterPos.x) / Math.max(1e-4, dt);
+        s.shelterPos.vz = (moved.z - s.shelterPos.z) / Math.max(1e-4, dt);
+        s.shelterPos.x = moved.x;
+        s.shelterPos.z = moved.z;
+        if (mag > 0.05) {
+          s.shelterPos.facingAngle = Math.atan2(nx, nz);
+        }
+      }
+    }
+
+    // 2. Step all active sea raids
+    for (const [raidId, container] of this.raids.entries()) {
+      const rt = container.runtime;
+      container.lagComp.recordSnapshot(nowMs, rt.snapshot.players);
+
+      const res = stepSeaRaidTick(
+        rt,
+        dt,
+        (pid) => this.sessionsByPlayerId.get(pid)?.lastInput,
+        {
+          hitTestPlayerAt: (proj: ProjectileState, target: PlayerSimState): boolean => {
+            if (!proj.isPirate) {
+              const shotTime = container.recentShotTimes.get(proj.uid);
+              if (shotTime !== undefined) {
+                const lagPos = container.lagComp.getInterpolatedPos(target.playerId, shotTime, nowMs);
+                if (lagPos && Math.hypot(lagPos.x - proj.x, lagPos.y + 0.5 - proj.y, lagPos.z - proj.z) <= 2.1) {
+                  return true;
+                }
+              }
+            }
+            return Math.hypot(target.x - proj.x, target.y + 0.5 - proj.y, target.z - proj.z) <= 1.9;
+          }
+        }
+      );
+
+      for (const n of res.notices) {
+        if (n.playerId) {
+          this.sendNotice(n.playerId, n.level, n.text);
+        } else if (n.teamId) {
+          const room = this.rooms.get(n.teamId);
+          if (room) {
+            for (const pid of room.memberIds) {
+              this.sendNotice(pid, n.level, n.text);
+            }
+          }
+        } else {
+          for (const p of rt.snapshot.players) {
+            if (!p.isBot) this.sendNotice(p.playerId, n.level, n.text);
+          }
+        }
+      }
+
+      for (const comp of res.completions) {
+        const s = this.sessionsByPlayerId.get(comp.playerId);
+        if (!s) continue;
+        const room = this.rooms.get(s.roomCode);
+        if (room) {
+          if (comp.outcome === 'EXTRACTED') {
+            for (const item of [...comp.extractedItems, ...comp.securedItems]) {
+              addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
+            }
+            room.save.shelter.totalRaidsCompleted += 1;
+            room.save.shelter.totalExtractedValue += comp.totalValue;
+            if (room.save.shelter.tutorialStep === 2) {
+              room.save.shelter.tutorialStep = 3;
+            }
+            s.mode = 'SHELTER';
+            s.activeRaidId = null;
+          } else {
+            // Return secured items to storage or keep in securePod on respawn
+            s.mode = 'SHELTER';
+            s.activeRaidId = null;
+            s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
+            s.profile.vitals.hunger = Math.max(SURVIVAL_CONFIG.respawnHunger, s.profile.vitals.hunger);
+            s.profile.vitals.thirst = Math.max(SURVIVAL_CONFIG.respawnThirst, s.profile.vitals.thirst);
+            s.profile.vitals.oxygen = s.profile.vitals.maxOxygen;
+          }
+          this.persistRoom(room);
+        }
+
+        this.send(s.playerId, {
+          type: 'RAID_RESULT',
+          protocolVersion: PROTOCOL_VERSION,
+          summary: {
+            raidId,
+            outcome: comp.outcome,
+            reason: comp.reason,
+            extractedItems: comp.extractedItems,
+            securedItems: comp.securedItems,
+            lostItems: comp.lostItems,
+            totalValue: comp.totalValue,
+            durabilityLost: comp.durabilityLost,
+            durationSec: comp.durationSec
+          }
+        });
+      }
+
+      if (res.finished) {
+        this.raids.delete(raidId);
+      }
+    }
+
+    // 3. Broadcast authoritative snapshots to online players (AOI culled)
+    for (const s of this.sessionsByPlayerId.values()) {
+      if (s.online) {
+        this.sendSnapshotToPlayer(s);
+      }
+    }
+
+    // 4. Periodic persistence every 5 seconds
+    this.autosaveAccumSec += dt;
+    if (this.autosaveAccumSec >= 5) {
+      this.autosaveAccumSec = 0;
+      for (const room of this.rooms.values()) {
+        this.persistRoom(room);
+      }
+    }
+  }
+
+  private persistRoom(room: RoomRuntime): void {
+    room.save.version = CURRENT_SAVE_VERSION;
+    room.save.savedAtMs = this.nowMsFn();
+    this.store.saveRoom(room.save);
+  }
+
+  private sendNotice(
+    playerId: string,
+    level: 'info' | 'warn' | 'danger' | 'success',
+    text: string
+  ): void {
+    this.send(playerId, {
+      type: 'EVENT_NOTICE',
+      protocolVersion: PROTOCOL_VERSION,
+      level,
+      text
+    });
+  }
+
+  private broadcastRoomSnapshot(room: RoomRuntime): void {
+    for (const pid of room.memberIds) {
+      const s = this.sessionsByPlayerId.get(pid);
+      if (s?.online) this.sendSnapshotToPlayer(s);
+    }
+  }
+
+  public buildSnapshotForPlayer(session: ConnectedPlayerSession): AuthoritativeWorldSnapshot | null {
+    const room = this.rooms.get(session.roomCode);
+    if (!room) return null;
+
+    const members: RoomMemberInfo[] = [];
+    for (const pid of room.memberIds) {
+      const m = this.sessionsByPlayerId.get(pid);
+      if (m) {
+        members.push({
+          playerId: m.playerId,
+          name: m.name,
+          teamId: m.teamId,
+          avatar: m.avatar,
+          online: m.online,
+          mode: m.mode,
+          readyForRaid: true,
+          shelterX: m.shelterPos.x,
+          shelterZ: m.shelterPos.z,
+          facingAngle: m.shelterPos.facingAngle,
+          weaponLevel: m.profile.gear.weaponLevel
+        });
+      }
+    }
+
+    let selfPos = {
+      x: session.shelterPos.x,
+      y: 0,
+      z: session.shelterPos.z,
+      vx: session.shelterPos.vx,
+      vz: session.shelterPos.vz,
+      facingAngle: session.shelterPos.facingAngle
+    };
+
+    let filteredRaid: SeaRaidSnapshot | null = null;
+    if (session.mode === 'SEA_RAID' && session.activeRaidId) {
+      const c = this.raids.get(session.activeRaidId);
+      if (c) {
+        const rs = c.runtime.snapshot;
+        const me = rs.players.find((p) => p.playerId === session.playerId);
+        if (me) {
+          selfPos = {
+            x: me.x,
+            y: me.y,
+            z: me.z,
+            vx: me.vx,
+            vz: me.vz,
+            facingAngle: me.facingAngle
+          };
+        }
+        const aoiR = MULTIPLAYER_CONFIG.aoiRadiusMeters;
+        // Area-of-interest filtering: hide distant rival players & their private inventories
+        const visiblePlayers = rs.players
+          .filter(
+            (p) =>
+              p.playerId === session.playerId ||
+              p.teamId === session.teamId ||
+              (me && Math.hypot(p.x - me.x, p.z - me.z) <= aoiR)
+          )
+          .map((p) =>
+            p.playerId === session.playerId
+              ? p
+              : {
+                  ...p,
+                  inventory: { maxSlots: p.inventory.maxSlots, maxWeightKg: p.inventory.maxWeightKg, backpack: [], securePod: [] }
+                }
+          );
+
+        const visibleNodes = rs.lootNodes.filter(
+          (n) => !n.collected && (!me || Math.hypot(n.x - me.x, n.z - me.z) <= aoiR + 30)
+        );
+        const visibleBags = rs.lootBags.filter(
+          (b) => !me || Math.hypot(b.x - me.x, b.z - me.z) <= aoiR + 20
+        );
+        const visiblePirates = rs.pirates.filter(
+          (pir) => !me || Math.hypot(pir.x - me.x, pir.z - me.z) <= aoiR + 35
+        );
+
+        filteredRaid = {
+          ...rs,
+          players: visiblePlayers,
+          lootNodes: visibleNodes,
+          lootBags: visibleBags,
+          pirates: visiblePirates
+        };
+      }
+    }
+
+    const totalStorageValue = calcStacksValue(room.save.shelter.storage);
+    void totalStorageValue;
+
+    return {
+      protocolVersion: PROTOCOL_VERSION,
+      serverTimeMs: this.nowMsFn(),
+      tick: this.globalTick,
+      roomCode: room.roomCode,
+      youPlayerId: session.playerId,
+      youTeamId: session.teamId,
+      mode: session.mode,
+      lastAckInputSeq: session.lastAckSeq,
+      members,
+      shelter: room.save.shelter,
+      selfGear: session.profile.gear,
+      selfVitals: session.profile.vitals,
+      selfInventory: session.profile.inventory,
+      selfPos,
+      raid: filteredRaid
+    };
+  }
+
+  private sendSnapshotToPlayer(session: ConnectedPlayerSession): void {
+    const snap = this.buildSnapshotForPlayer(session);
+    if (!snap) return;
+    this.send(session.playerId, {
+      type: 'WORLD_SNAPSHOT',
+      protocolVersion: PROTOCOL_VERSION,
+      snapshot: snap
+    });
+  }
+}

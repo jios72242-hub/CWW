@@ -1,0 +1,27 @@
+{
+  "name": "sea-comeback",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "dev:server": "node src/server/index.ts",
+    "dev:all": "node scripts/devAll.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host --port 4173",
+    "test": "vitest run",
+    "test:e2e": "node tests/e2e.mjs",
+    "balance:sim": "node src/shared/tools/balanceSimulator.ts"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/three": "^0.174.0",
+    "playwright": "^1.51.0",
+    "typescript": "^5.8.0",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.9"
+  }
+}
