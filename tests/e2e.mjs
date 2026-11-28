@@ -157,6 +157,50 @@ async function main() {
     assert.equal(afterBlur.input.moveX, 0, 'INPUT-03: blur must clear held movement');
     step('INPUT-03 blur clears input', { moveX: afterBlur.input.moveX });
 
+    // INPUT-04: touch pointercancel must reset the joystick and dive hold states.
+    // (Dispatched in the shelter; the dive button is hidden there but still bound, and the
+    // resulting input state is observable through the read-only playtest snapshot.)
+    const pointerCancel = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const fire = (el, type, extra = {}) =>
+        el.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 7,
+            pointerType: 'touch',
+            clientX: 20,
+            clientY: 20,
+            ...extra
+          })
+        );
+      const joy = document.querySelector('#touch-joystick');
+      fire(joy, 'pointerdown');
+      await sleep(250);
+      const joyPressed = { ...window.__GAME__.snapshot.input };
+      fire(joy, 'pointercancel');
+      await sleep(250);
+      const joyCancelled = { ...window.__GAME__.snapshot.input };
+
+      const dive = document.querySelector('#btn-dive-down');
+      fire(dive, 'pointerdown');
+      await sleep(250);
+      const divePressed = { ...window.__GAME__.snapshot.input };
+      fire(dive, 'pointercancel');
+      await sleep(250);
+      const diveCancelled = { ...window.__GAME__.snapshot.input };
+      return { joyPressed, joyCancelled, divePressed, diveCancelled };
+    });
+    assert.ok(
+      Math.abs(pointerCancel.joyPressed.moveX) + Math.abs(pointerCancel.joyPressed.moveZ) > 0.1,
+      `INPUT-04: joystick press should produce movement input, got ${JSON.stringify(pointerCancel.joyPressed)}`
+    );
+    assert.equal(pointerCancel.joyCancelled.moveX, 0, 'INPUT-04: pointercancel must reset joystick X');
+    assert.equal(pointerCancel.joyCancelled.moveZ, 0, 'INPUT-04: pointercancel must reset joystick Z');
+    assert.equal(pointerCancel.divePressed.diveDelta, -1, 'INPUT-04: dive press should dive');
+    assert.equal(pointerCancel.diveCancelled.diveDelta, 0, 'INPUT-04: pointercancel must reset dive');
+    step('INPUT-04 pointercancel resets touch inputs', pointerCancel);
+
     // Start the first (teaching) raid.
     await page.click('#btn-start-raid');
     await page.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID', null, { timeout: 20000 });

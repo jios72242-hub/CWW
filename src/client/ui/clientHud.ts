@@ -696,7 +696,11 @@ export class ClientHud {
       joyBase.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         activePid = e.pointerId;
-        joyBase.setPointerCapture(e.pointerId);
+        try {
+          joyBase.setPointerCapture(e.pointerId);
+        } catch {
+          // Synthetic/edge-case pointers may not be capturable; input still works.
+        }
         updateStick(e.clientX, e.clientY);
       });
       joyBase.addEventListener('pointermove', (e) => {
