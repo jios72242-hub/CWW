@@ -43,6 +43,7 @@ export interface HudCallbacks {
   onToggleHookAction: () => void;
   onSmartSalvageAction: () => void;
   onCancelHookAction: () => void;
+  onTriggerExtractAction: () => void;
   onFireWeaponAction: () => void;
   onSelectBuildKind: (kind: BuildingKind | null) => void;
   onDisconnect: () => void;
@@ -272,7 +273,7 @@ export class ClientHud {
         <div id="hud-compass-text" class="compass-line">回归点 ↑北 0m</div>
         <div id="extract-hint" class="extract-hint"></div>
         <div class="extract-wrap" id="extract-wrap" style="display:none">
-          <div class="extract-lbl" id="extract-lbl">正在返航… 按住 R</div>
+          <div class="extract-lbl" id="extract-lbl">正在返航…</div>
           <div class="bar-track"><div id="extract-fill" class="bar-fill bar-ok"></div></div>
         </div>
       </div>
@@ -339,7 +340,7 @@ export class ClientHud {
 
         <div id="raid-actions" class="action-cluster interactive" style="display:none">
           <button type="button" id="btn-return-hold" class="btn btn-ok porthole-btn art-emergency" style="display:none">
-            ${HUD_SVGS.pickup}<span>按住返航</span>
+            ${HUD_SVGS.pickup}<span>立即返航</span>
           </button>
           <button type="button" id="btn-dive-down" class="btn porthole-btn art-btn art-dive">
             ${HUD_SVGS.dive}<span>下潜</span>
@@ -418,10 +419,10 @@ export class ClientHud {
           <div><b>E</b>拾取附近物资</div>
           <div><b>C</b>按住下潜</div>
           <div><b>Space</b>按住上浮</div>
-          <div><b>R</b>在回归点按住返航（5 秒）</div>
+          <div><b>R</b>在回归点单按直接返航</div>
           <div><b>Esc</b>暂停与操作说明</div>
         </div>
-        <p class="subtitle">提示：撤离读条在松开 R、离开回归点、下潜或受击时会立即取消。</p>
+        <p class="subtitle">提示：回到绿色回归点并在船上时，按 R 或点击「立即返航」按钮即可直接返航。</p>
         <button type="button" id="btn-help-close" class="btn btn-warm btn-lg" style="width:100%">知道了</button>
       </div>
     `;
@@ -704,20 +705,15 @@ export class ClientHud {
     bindHoldDive('#btn-dive-down', -1);
     bindHoldDive('#btn-dive-up', 1);
 
-    // Touch-only hold-to-return button (the keyboard equivalent is R).
+    // Single-tap return button when inside the return beacon (the keyboard equivalent is R).
     if (this.returnHoldBtn) {
-      const setHold = (held: boolean) => {
-        this.touchExtract = held;
-        this.returnHoldBtn.classList.toggle('btn-warm', held);
-      };
-      this.returnHoldBtn.addEventListener('pointerdown', (e) => {
+      this.returnHoldBtn.addEventListener('click', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         this.audio.unlock();
-        setHold(true);
+        this.audio.playUiClick();
+        this.cb.onTriggerExtractAction();
       });
-      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
-        this.returnHoldBtn.addEventListener(ev, () => setHold(false));
-      }
     }
 
     // Pause menu / help overlay buttons.
@@ -1329,21 +1325,22 @@ export class ClientHud {
       if (inExtractRange) {
         this.extractHintEl.style.display = 'block';
         this.extractHintEl.textContent = holding
-          ? '正在返航… 保持按住，松开或离开圈内会取消'
-          : '已回到回归点：按住 R（或按住「返航」按钮）5 秒返航';
+          ? '正在返航…'
+          : '已回到回归点：按 R 或点击「立即返航」按钮直接返航';
       } else {
         this.extractHintEl.style.display = 'none';
       }
       if (progress > 0.02) {
+        const channelSec = TIME_CONFIG.extractionChannelSec;
+        const pct = channelSec > 0 ? Math.min(100, Math.round((progress / channelSec) * 100)) : 100;
         this.extractWrapEl.style.display = '';
-        this.extractFillEl.style.width = `${Math.min(
-          100,
-          Math.round((progress / TIME_CONFIG.extractionChannelSec) * 100)
-        )}%`;
-        this.extractLblEl.textContent = `正在返航… 剩余 ${(TIME_CONFIG.extractionChannelSec - progress).toFixed(1)}s（松开取消）`;
+        this.extractFillEl.style.width = `${pct}%`;
+        this.extractLblEl.textContent =
+          channelSec > 0
+            ? `正在返航… 剩余 ${Math.max(0, channelSec - progress).toFixed(1)}s`
+            : '正在返航…';
       } else {
         this.extractWrapEl.style.display = 'none';
-        if (this.lastExtractProgress > 0.3 && !holding) this.pushToast('已取消返航', 'info');
       }
       this.lastExtractProgress = progress;
     } else {

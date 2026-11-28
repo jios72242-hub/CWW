@@ -61,6 +61,8 @@ let inputSeq = 1;
 let paused = false;
 /** True while the salvage hook tool is selected: the next left-click on the sea casts it. */
 let hookArmed = false;
+/** Latches a single-tap/single-press R or return-button extract until the next INPUT_FRAME flush. */
+let pendingExtractTap = false;
 let lastBuiltInput: ClientInputState = {
   seq: 0,
   moveX: 0,
@@ -77,7 +79,23 @@ function isLocalMode(): boolean {
 function clearInputs(): void {
   codesDown.clear();
   keysDown.clear();
+  pendingExtractTap = false;
   hud.resetInputs();
+}
+
+function triggerExtractTap(): void {
+  if (!latestSnap || latestSnap.mode !== 'SEA_RAID' || !transport || paused) return;
+  pendingExtractTap = true;
+  inputSeq += 1;
+  const inp = buildCurrentInput();
+  inp.seq = inputSeq;
+  inp.extractHold = true;
+  lastBuiltInput = inp;
+  transport.send({
+    type: 'INPUT_FRAME',
+    protocolVersion: PROTOCOL_VERSION,
+    input: inp
+  });
 }
 
 function disarmHook(notify = false): void {
@@ -148,6 +166,7 @@ function connectTransport(
       latestSnap = msg.snapshot;
       interpolator.pushSnapshot(msg.snapshot);
       if (msg.snapshot.mode !== 'SEA_RAID') {
+        pendingExtractTap = false;
         disarmHook(false);
       }
     } else if (msg.type === 'EVENT_NOTICE') {
@@ -208,6 +227,7 @@ const hud = new ClientHud(
       castSmartSalvage();
     },
     onCancelHookAction: () => disarmHook(true),
+    onTriggerExtractAction: () => triggerExtractTap(),
     onFireWeaponAction: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
@@ -359,6 +379,9 @@ window.addEventListener('keydown', (e) => {
     } else if (code === 'KeyF' || k === 'f') {
       if (e.repeat) return;
       (document.getElementById('btn-fire-weapon') as HTMLButtonElement | null)?.click();
+    } else if (code === 'KeyR' || k === 'r') {
+      if (e.repeat) return;
+      triggerExtractTap();
     }
   }
 });
@@ -612,7 +635,7 @@ function buildCurrentInput(): ClientInputState {
   const sprint =
     hud.touchSprint || isPressed('ShiftLeft', 'shift') || isPressed('ShiftRight', 'shift');
 
-  const extractHold = hud.touchExtract || isPressed('KeyR', 'r');
+  const extractHold = pendingExtractTap || hud.touchExtract || isPressed('KeyR', 'r');
   hud.extractHoldInput = extractHold;
 
   return {
@@ -644,6 +667,7 @@ function frame(nowMs: number): void {
       protocolVersion: PROTOCOL_VERSION,
       input: inp
     });
+    pendingExtractTap = false;
   }
 
   transport?.stepLocal?.(realDt);

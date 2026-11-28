@@ -165,7 +165,7 @@ describe('P0-1 · Active extraction (EXT)', () => {
     expect(simOf(core, pid).extractionProgressSec).toBe(0);
   });
 
-  it('EXT-03 holding return for 5s settles exactly once and banks items once', () => {
+  it('EXT-03 single-tap return inside beacon extracts immediately, settles once, and banks items once', () => {
     const { core } = makeCore();
     const pid = core.handleRawPacket(null, H('ext03', { createRoom: true }))!;
     const roomCode = core.getSession(pid)!.roomCode;
@@ -173,7 +173,7 @@ describe('P0-1 · Active extraction (EXT)', () => {
     moveToBeacon(core, pid);
     simOf(core, pid).inventory.backpack.push({ itemId: 'driftwood', qty: 3 });
     setInput(core, pid, { extractHold: true });
-    tickSeconds(core, TIME_CONFIG.extractionChannelSec + 0.5);
+    tickSeconds(core, 0.05);
     expect(core.getSession(pid)!.mode).toBe('SHELTER');
     const qty = core.getRoomSave(roomCode)!.shelter.storage.find((s) => s.itemId === 'driftwood')?.qty ?? 0;
     expect(qty).toBe(8 + 3);
@@ -183,41 +183,35 @@ describe('P0-1 · Active extraction (EXT)', () => {
     expect(qtyAfter).toBe(qty);
   });
 
-  it('EXT-04 holding 3s then releasing cancels to 0 and never completes', () => {
+  it('EXT-04 pressing return outside the beacon does not extract and keeps progress at 0', () => {
     const { core } = makeCore();
     const pid = core.handleRawPacket(null, H('ext04', { createRoom: true }))!;
     startRaid(core, pid);
-    moveToBeacon(core, pid);
+    // Spawn is 18m from the beacon (outside 10m interact radius).
     setInput(core, pid, { extractHold: true });
-    tickSeconds(core, 3);
-    expect(simOf(core, pid).extractionProgressSec).toBeGreaterThan(2.5);
-    setInput(core, pid, { extractHold: false });
-    tickSeconds(core, 0.1);
+    tickSeconds(core, 1);
     expect(simOf(core, pid).extractionProgressSec).toBe(0);
-    tickSeconds(core, 5);
     expect(core.getSession(pid)!.mode).toBe('SEA_RAID');
   });
 
-  it('EXT-05 leaving the beacon or diving cancels the channel', () => {
+  it('EXT-05 leaving the beacon or diving refuses extraction', () => {
     const { core } = makeCore();
     const pid = core.handleRawPacket(null, H('ext05', { createRoom: true }))!;
     startRaid(core, pid);
-    moveToBeacon(core, pid);
+    // Out of range: must not extract even with extractHold=true.
     setInput(core, pid, { extractHold: true });
-    tickSeconds(core, 2);
-    // Move out of the interaction radius while still holding.
-    simOf(core, pid).x += 40;
-    tickSeconds(core, 0.1);
+    tickSeconds(core, 0.2);
+    expect(core.getSession(pid)!.mode).toBe('SEA_RAID');
     expect(simOf(core, pid).extractionProgressSec).toBe(0);
-    // Back in range but diving (aboardBoat=false, deep enough that re-boarding cannot trigger)
-    // must also cancel.
+    // Inside beacon radius horizontally, but diving (aboardBoat=false, inWater=true): must not extract.
     moveToBeacon(core, pid);
-    tickSeconds(core, 2);
-    simOf(core, pid).aboardBoat = false;
-    simOf(core, pid).y = -5;
-    simOf(core, pid).inWater = true;
-    tickSeconds(core, 0.1);
-    expect(simOf(core, pid).extractionProgressSec).toBe(0);
+    const sim = simOf(core, pid);
+    sim.aboardBoat = false;
+    sim.y = -5;
+    sim.inWater = true;
+    tickSeconds(core, 0.2);
+    expect(core.getSession(pid)!.mode).toBe('SEA_RAID');
+    expect(sim.extractionProgressSec).toBe(0);
   });
 
   it('EXT-06 taking damage interrupts the channel and emits the interrupt notice', () => {

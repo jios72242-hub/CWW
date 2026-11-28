@@ -369,11 +369,11 @@ async function main() {
       maxVerticalJitter: +maxVerticalJitter.toFixed(3)
     });
 
-    // Return and hold R for 5s to extract.
+    // Return and single-tap the return button to extract immediately (no 5s hold required).
     await sailTo(page, own.x, own.z, { tolerance: 4 });
-    await page.keyboard.down('KeyR');
-    await page.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 15000 });
-    await page.keyboard.up('KeyR');
+    await page.waitForSelector('#btn-return-hold', { state: 'visible', timeout: 5000 });
+    await page.click('#btn-return-hold');
+    await page.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 4000 });
     await sleep(500);
     const resultConfirm = await page.$('#btn-result-confirm');
     if (resultConfirm) {

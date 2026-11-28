@@ -260,7 +260,7 @@ export class AuthoritativeServerCore {
       case 'SALVAGE_STORED':
         if (t.step === 'AWAIT_FIRST_SALVAGE' && event.qty > 0) {
           t.step = 'AWAIT_RETURN';
-          notices.push('第一份物资已收进背包：回到绿色回归点，在船上按住 R 5 秒撤离。');
+          notices.push('第一份物资已收进背包：回到绿色回归点，在船上按 R 或点击返航按钮直接撤离。');
         }
         break;
       case 'EXTRACTION_COMPLETED':

@@ -23,8 +23,8 @@ export const TUTORIAL_STEP_VIEWS: Record<TutorialStep, TutorialStepView> = {
   },
   AWAIT_RETURN: {
     title: '③ 回回归点撤离',
-    objective: '驾驶回到绿色回归点，在船上按住 R 5 秒完成撤离。',
-    hint: '松开 R、离开圈内、下潜或受击都会取消读条。'
+    objective: '驾驶回到绿色回归点，在船上按 R 或点击返航按钮直接撤离。',
+    hint: '需在回归点圈内且处于船上（未下潜），单点即可安全返航。'
   },
   AWAIT_PURIFIER: {
     title: '④ 建造集露净水器',

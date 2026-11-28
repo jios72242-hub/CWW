@@ -875,8 +875,8 @@ export function stepSeaRaidTick(
     // grab-flash timer and the regular cooldown tick down here.
     player.grabFlashSec = Math.max(0, (player.grabFlashSec ?? 0) - dt);
 
-    // Extraction beacon channeling: the player must actively hold "return" (extractHold).
-    // Releasing the key, leaving the ring, diving/leaving the boat or taking damage cancels.
+    // Extraction beacon trigger: the player must actively tap/press "return" (extractHold)
+    // while inside the beacon ring and aboard the boat (never auto-extracts passively).
     const inExtractRange =
       Boolean(teamBeacon) &&
       distToOwnBeacon <= (teamBeacon?.interactRadius ?? 10) &&

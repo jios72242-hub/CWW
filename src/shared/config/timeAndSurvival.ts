@@ -8,8 +8,8 @@ export const TIME_CONFIG = {
   dayLengthGameSeconds: 1440,
   /** Total duration of one sea raid in real seconds (8 minutes) */
   raidDurationSec: 480,
-  /** Channel duration inside return beacon circle to extract cleanly */
-  extractionChannelSec: 5.0,
+  /** Channel duration inside return beacon circle to extract cleanly (0 = instant single-tap). */
+  extractionChannelSec: 0,
   /** Spawn protection time in seconds */
   spawnProtectionSec: 3.0
 } as const;
