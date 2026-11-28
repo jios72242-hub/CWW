@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+public
+tests
+scripts
+.git
+.github
+.agents
