@@ -301,13 +301,21 @@ export function reinforceRaftTile(
 ): { ok: boolean; reason?: string } {
   const tile = getTileAt(shelter, gx, gz);
   if (!tile) return { ok: false, reason: '该位置没有木筏' };
-  if (tile.tier >= 2) return { ok: false, reason: '该地块已达最高加固等级' };
-  if (!consumeRequiredItems(shelter.storage, RAFT_GRID_CONFIG.reinforceCost)) {
-    return { ok: false, reason: '加固材料不足（需 锈蚀合金×2、浮木板×1）' };
+  if (tile.tier >= 3) return { ok: false, reason: '该地块已达最高加固等级' };
+  const nextTier = (tile.tier + 1) as 2 | 3;
+  const cost = nextTier === 2 ? RAFT_GRID_CONFIG.reinforceCost : RAFT_GRID_CONFIG.reinforceCostLv3;
+  if (!consumeRequiredItems(shelter.storage, cost)) {
+    return {
+      ok: false,
+      reason:
+        nextTier === 2
+          ? '加固材料不足（需 锈蚀合金×2、浮木板×1）'
+          : '重装材料不足（需 锈蚀合金×4、聚酯瓶捆×2、铜线圈×1）'
+    };
   }
-  tile.tier = 2;
-  tile.maxHp = RAFT_GRID_CONFIG.tileMaxHpLv2;
-  tile.hp = RAFT_GRID_CONFIG.tileMaxHpLv2;
+  tile.tier = nextTier;
+  tile.maxHp = nextTier === 2 ? RAFT_GRID_CONFIG.tileMaxHpLv2 : RAFT_GRID_CONFIG.tileMaxHpLv3;
+  tile.hp = tile.maxHp;
   return { ok: true };
 }
 

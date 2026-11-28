@@ -1204,3 +1204,52 @@ body.hook-aiming .controls-bottom .porthole-btn {
 }
 body.hook-aiming .notice-stack { opacity: 0.3; transition: opacity 0.16s ease; }
 body.hook-aiming .toast { opacity: 0.35; }
+
+/* ---- level evolution badges & hazard UPGRADE buttons (upgrade sheet) ---- */
+.evo-line { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.level-stars { color: #fde047; letter-spacing: 1px; font-size: 12px; text-shadow: 0 1px 0 #101b23; }
+.evo-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1.5px solid #101b23;
+  background: linear-gradient(180deg, #f6dfae, #d9a05b);
+  color: #2a1a06;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+.btn-upgrade {
+  color: #241606 !important;
+  font-weight: 900;
+  border: 2.5px solid #101b23 !important;
+  border-radius: 9px !important;
+  background: repeating-linear-gradient(45deg, #fde047 0 10px, #f59e0b 10px 20px) !important;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 2px 0 #101b23 !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+.btn-upgrade:disabled { opacity: 0.5; }
+.upgrade-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 2.5px solid #101b23;
+  border-radius: 10px;
+  background: repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.16) 0 14px, rgba(0, 0, 0, 0) 14px 28px), linear-gradient(180deg, #1d7389, #0f4657);
+  box-shadow: inset 0 0 0 2px rgba(217, 160, 91, 0.55), 0 2px 0 #101b23;
+}
+.upgrade-banner b { color: #fde047; font-size: 13px; letter-spacing: 0.6px; text-shadow: 0 1px 0 #101b23; }
+.upgrade-banner span { color: #d7ecf3; font-size: 11px; }
+.level-ladder { display: inline-flex; gap: 4px; margin-top: 2px; }
+.level-pip {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1.5px solid #101b23;
+  background: #24343d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.level-pip.on { background: linear-gradient(180deg, #fde047, #f59e0b); }

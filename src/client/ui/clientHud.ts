@@ -1478,7 +1478,7 @@ export class ClientHud {
         }
       }
       const damagedTile = snap.shelter.tiles.find((t) => t.hp < t.maxHp);
-      const unreinforcedTile = snap.shelter.tiles.find((t) => t.tier === 1);
+      const upgradeableTile = snap.shelter.tiles.find((t) => t.tier < 3);
 
       const buildingCards = BUILDING_ORDER.map((kind) => {
         const def = BUILDINGS[kind];
@@ -1509,6 +1509,7 @@ export class ClientHud {
         </div>`;
       }).join('');
 
+      let anyUpgradeAffordable = false;
       const existingRows = snap.shelter.buildings
         .map((b) => {
           const def = BUILDINGS[b.kind];
@@ -1516,6 +1517,16 @@ export class ClientHud {
           const upCost = nextLv
             ? def.levels[nextLv].upgradeCosts.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ')
             : '已满级';
+          if (
+            nextLv &&
+            def.levels[nextLv].upgradeCosts.every(
+              (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
+            )
+          ) {
+            anyUpgradeAffordable = true;
+          }
+          const stars = `${'★'.repeat(b.level)}${'☆'.repeat(3 - b.level)}`;
+          const evoBadge = `Lv${b.level}${nextLv ? ` ▸ Lv${nextLv}` : ' MAX'}`;
           const isPurifier = b.kind === 'water_purifier';
           const runState = b.runState ?? (isPurifier ? 'OFF' : 'RUNNING');
           const stateLabel = !isPurifier
@@ -1537,13 +1548,14 @@ export class ClientHud {
               ${renderBuildingIconHtml(b.kind, b.level, 38)}
               <div>
                 <b>${def.name} Lv.${b.level}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
+                <div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${evoBadge}</span></div>
                 <div class="dim">升级: ${upCost}${prodTxt}</div>
               </div>
             </div>
             <div class="row-btns">
               ${isPurifier && runState === 'OFF' ? `<button type="button" class="btn btn-sm btn-ok" data-act="start-machine" data-uid="${b.uid}">按住启动</button>` : ''}
               ${isPurifier && (runState === 'RUNNING' || runState === 'OUTPUT_FULL') ? `<button type="button" class="btn btn-sm" data-act="stop-machine" data-uid="${b.uid}">停止</button>` : ''}
-              ${nextLv ? `<button type="button" class="btn btn-sm btn-warm" data-act="upgrade-building" data-uid="${b.uid}">升级</button>` : ''}
+              ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-building" data-uid="${b.uid}">⬆ 升级</button>` : ''}
               <button type="button" class="btn btn-sm btn-danger" data-act="demolish-building" data-uid="${b.uid}">拆除</button>
             </div>
           </div>`;
@@ -1557,9 +1569,14 @@ export class ClientHud {
         </div>
         <div class="row-btns" style="margin-bottom:8px">
           ${nextExpand ? `<button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="expand-tile" data-gx="${nextExpand.gx}" data-gz="${nextExpand.gz}"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" class="comic-sprite-icon" /> 扩建一块木筏 (${nextExpand.gx},${nextExpand.gz})</button>` : ''}
-          ${unreinforcedTile ? `<button type="button" class="btn btn-sm" data-act="reinforce-tile" data-gx="${unreinforcedTile.gx}" data-gz="${unreinforcedTile.gz}"><img src="${RAFT_TILE_ICON_URLS[2]}" width="22" height="22" class="comic-sprite-icon" /> 加固铁板</button>` : ''}
+          ${
+            upgradeableTile
+              ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
+              : ''
+          }
           ${damagedTile ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-tile" data-gx="${damagedTile.gx}" data-gz="${damagedTile.gz}">修补甲板</button>` : ''}
         </div>
+        ${anyUpgradeAffordable || upgradeableTile ? `<div class="upgrade-banner"><b>升级可用 / STAGE UP!</b><span>材料已就绪：点击下方 ⬆ 升级，设施与平台会切换成下一等级的重装形态</span></div>` : ''}
         <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 拆除 100% 返还材料）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
         <div class="drawer-sec"><b>建造新设施</b>${buildingCards}</div>
       `;
@@ -1581,13 +1598,15 @@ export class ClientHud {
           ? renderItemIconHtml('oxygen_canister', 34)
           : renderItemIconHtml('treasure_cask', 34);
       const hookLocked = r.kind === 'hook' && r.targetLevel === 2 && !snap.unlockedHookLv2;
+      const gearLevel = r.targetLevel - 1;
+      const gearStars = `${'★'.repeat(gearLevel)}${'☆'.repeat(3 - gearLevel)}`;
       return `<div class="drawer-row">
-        <div class="row-item-title">${iconHtml}<div><b>${r.title}</b><div class="dim">${costTxt}</div>${
+        <div class="row-item-title">${iconHtml}<div><b>${r.title}</b><div class="evo-line"><span class="level-stars">${gearStars}</span><span class="evo-badge">Lv${gearLevel} ▸ Lv${r.targetLevel}</span></div><div class="dim">${costTxt}</div>${
           hookLocked
             ? '<div class="dim warn">🔒 需要先让净水器产出并收取一份淡水</div>'
             : ''
         }</div></div>
-        <button type="button" class="btn btn-sm btn-warm" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}" ${hookLocked ? 'disabled' : ''}>${hookLocked ? '未解锁' : '升级'}</button>
+        <button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}" ${hookLocked ? 'disabled' : ''}>${hookLocked ? '未解锁' : '⬆ 升级'}</button>
       </div>`;
     }).join('');
 

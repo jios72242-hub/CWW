@@ -87,7 +87,7 @@ export type BuildingKind =
 export interface RaftTile {
   gx: number;
   gz: number;
-  tier: 1 | 2;
+  tier: 1 | 2 | 3;
   hp: number;
   maxHp: number;
 }

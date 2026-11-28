@@ -8,6 +8,7 @@ export const RAFT_GRID_CONFIG = {
   initialMax: 1,
   tileMaxHpLv1: 100,
   tileMaxHpLv2: 200,
+  tileMaxHpLv3: 320,
   expandCost: [
     { itemId: 'driftwood', qty: 2 },
     { itemId: 'polymer_scrap', qty: 1 }
@@ -15,6 +16,11 @@ export const RAFT_GRID_CONFIG = {
   reinforceCost: [
     { itemId: 'scrap_alloy', qty: 2 },
     { itemId: 'driftwood', qty: 1 }
+  ] as ItemStack[],
+  reinforceCostLv3: [
+    { itemId: 'scrap_alloy', qty: 4 },
+    { itemId: 'polymer_scrap', qty: 2 },
+    { itemId: 'copper_coil', qty: 1 }
   ] as ItemStack[],
   repairCost: [{ itemId: 'driftwood', qty: 1 }] as ItemStack[]
 } as const;

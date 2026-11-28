@@ -611,91 +611,125 @@ function buildRespawnBeacon(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
 /* 鲨口粉碎机炮台（防卫炮台）                                          */
 /* ------------------------------------------------------------------ */
 function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const gum = toonColor(kit, 0x7c2d2a);
-  add(root, cyl(0.5, 0.62, 0.26, 12), kit.darkSteel, 0, 0.52, 0);
-  add(root, cyl(0.26, 0.26, 0.22, 10), kit.steel, 0, 0.74, 0);
-  // rusty hopper + engine body
-  add(root, box(0.9, 0.5, 0.8), kit.rustIron, 0, 1.12, -0.14);
-  add(root, box(0.5, 0.36, 0.44), kit.rustIron, 0, 1.44, -0.24);
-  add(root, cyl(0.34, 0.46, 0.3, 8), kit.rustIron, 0, 1.68, -0.22);
-  add(root, torus(0.37, 0.035, 5, 14), kit.steel, 0, 1.82, -0.22);
-  for (const z of [0.1, -0.4]) {
-    add(root, box(0.94, 0.07, 0.1), kit.darkSteel, 0, 1.3, z);
-  }
-  // open shark jaws: upper jaw tilted up, lower jaw tilted down, teeth protrude past the lips
-  add(root, box(0.94, 0.34, 0.72), kit.rustIron, 0, 1.32, 0.3, -0.22, 0, 0);
-  add(root, box(0.72, 0.36, 0.52), gum, 0, 1.14, 0.36, 0.02, 0, 0);
-  add(root, box(0.9, 0.08, 0.2), kit.steel, 0, 1.47, 0.58, -0.22, 0, 0);
-  for (let i = 0; i < 6; i++) {
-    const x = -0.33 + i * 0.132;
-    add(root, cone(0.08, 0.24, 5), kit.ceramicWhite, x, 1.2, 0.66, Math.PI, 0, 0);
-  }
-  // animated lower jaw (chomps while the shredder runs)
-  const jaw = new THREE.Group();
-  jaw.name = 'jaw';
-  jaw.position.set(0, 0.96, 0.32);
-  jaw.rotation.x = 0.3;
-  jaw.userData.baseRx = 0.3;
-  const jawBody = new THREE.Mesh(box(0.86, 0.26, 0.7), kit.darkSteel);
-  const jawLip = new THREE.Mesh(box(0.82, 0.07, 0.18), kit.darkSteel);
-  jawLip.position.set(0, -0.1, 0.26);
-  jaw.add(jawBody, jawLip);
-  for (let i = 0; i < 5; i++) {
-    const x = -0.27 + i * 0.135;
-    const tooth = new THREE.Mesh(cone(0.075, 0.22, 5), kit.ceramicWhite);
-    tooth.position.set(x, 0.1, 0.32);
-    jaw.add(tooth);
-  }
-  root.add(jaw);
-  // side armor + spinning gear
-  for (const x of [-0.49, 0.49]) {
-    add(root, box(0.05, 0.52, 0.66), kit.steel, x, 1.14, -0.1);
-    add(root, sphere(0.03, 6, 5), kit.brassGold, x, 1.34, 0.14, 0, 0, 0, { noOutline: true });
-    add(root, sphere(0.03, 6, 5), kit.brassGold, x, 1.34, -0.32, 0, 0, 0, { noOutline: true });
-  }
-  const gearParts: THREE.BufferGeometry[] = [];
-  gearParts.push(new THREE.TorusGeometry(0.17, 0.05, 6, 12));
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const tooth = new THREE.BoxGeometry(0.07, 0.08, 0.06);
-    tooth.translate(Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0);
-    gearParts.push(tooth);
-  }
-  const gearGeo = mergeGeometries(gearParts, false);
-  if (gearGeo) {
-    add(root, gearGeo, kit.brassGold, 0.55, 1.18, -0.16, 0, Math.PI / 2, 0, { name: 'spinner' });
-  }
-  add(root, cyl(0.05, 0.05, 0.52, 6), kit.steel, -0.4, 1.34, 0.22, 0, 0, 0.55);
-  add(root, cyl(0.08, 0.08, 0.48, 8), kit.rustIron, -0.44, 1.6, -0.26);
-  add(root, sphere(0.09, 8, 6), kit.rustIron, -0.44, 1.85, -0.26);
-  add(root, torus(0.12, 0.03, 5, 10), kit.darkSteel, 0.46, 0.9, 0.2, Math.PI / 2);
-  if (level >= 2) {
-    add(root, box(1.0, 0.1, 0.9), kit.steel, 0, 1.52, -0.18);
-    for (const x of [-0.3, 0.3]) {
-      add(root, box(0.06, 0.8, 0.06), kit.darkSteel, x, 1.58, 0.3);
+  // The shield turret now follows the reference sheet's EVOLUTION of the junk catapult:
+  // Lv1 tire-band catapult -> Lv2 winch/counterweight launcher -> Lv3 power-belt auto catapult.
+  const rubber = toonColor(kit, 0x2a2f36);
+  const steelPlate = kit.steel;
+  const addTire = (x: number, z: number, r = 0.26, lying = true) => {
+    add(root, torus(r, r * 0.38, 6, 12), rubber, x, 0.5, z, lying ? Math.PI / 2 : 0, 0, 0);
+    add(root, cyl(r * 0.62, r * 0.62, 0.1, 10), kit.darkSteel, x, 0.5, z, lying ? Math.PI / 2 : 0, 0, 0);
+  };
+
+  if (level === 1) {
+    // Lv1 "Tire-Band Catapult": raw driftwood branches, rubber band, rusty tin-can ladle.
+    for (const sx of [-1, 1]) {
+      add(root, box(0.11, 0.82, 0.11), kit.woodTrim, sx * 0.5, 1.0, 0.32, -0.34, 0, sx * 0.1);
+      add(root, box(0.11, 0.82, 0.11), kit.woodTrim, sx * 0.5, 1.0, -0.32, 0.34, 0, sx * 0.1);
+      add(root, box(0.16, 0.09, 0.86), kit.woodDeck, sx * 0.5, 1.36, 0);
+      add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, sx * 0.5, 1.16, 0.32, Math.PI / 2);
     }
-    add(root, box(0.94, 0.06, 0.84), kit.hazard, 0, 1.98, -0.2);
-    add(root, cyl(0.1, 0.1, 0.34, 8), kit.brassGold, 0.58, 1.56, 0.18);
-    add(root, box(0.2, 0.2, 0.2), kit.steel, -0.56, 1.0, -0.3);
+    add(root, cyl(0.055, 0.055, 1.2, 6), kit.woodDeck, 0, 1.42, 0, 0, 0, Math.PI / 2);
+    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, -0.06, 1.3, 0.4, 0.62, 0, 0);
+    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, 0.06, 1.3, 0.4, -0.62, 0, 0);
+    add(root, cyl(0.2, 0.15, 0.24, 10), kit.rustIron, 0, 1.64, 0.02);
+    add(root, cyl(0.03, 0.03, 0.86, 6), kit.steel, 0, 1.36, 0.42, 0.85, 0, 0);
+    add(root, box(0.34, 0.12, 0.24), kit.rustIron, 0.38, 0.42, -0.46);
+    add(root, box(0.24, 0.22, 0.24), kit.woodDeck, -0.44, 0.5, -0.44);
+    addTire(-0.52, 0.52);
+    addTire(0.52, 0.52);
+    add(root, torus(0.16, 0.03, 5, 10), kit.ropeTan, 0, 1.66, 0.02, Math.PI / 2);
+  } else if (level === 2) {
+    // Lv2 "Winch & Counterweight Launcher": bigger frame, crank winch, counterweights, shock tires.
+    for (const sx of [-1, 1]) {
+      add(root, box(0.13, 0.92, 0.13), kit.woodTrim, sx * 0.52, 1.02, 0.36, -0.3, 0, sx * 0.08);
+      add(root, box(0.13, 0.92, 0.13), kit.woodTrim, sx * 0.52, 1.02, -0.34, 0.3, 0, sx * 0.08);
+      add(root, box(0.18, 0.1, 0.96), kit.woodDeck, sx * 0.52, 1.44, 0);
+      add(root, box(0.08, 0.5, 0.08), kit.steel, sx * 0.62, 1.62, -0.1, 0, 0, sx * 0.24);
+      add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, sx * 0.52, 1.2, 0.36, Math.PI / 2);
+    }
+    add(root, cyl(0.06, 0.06, 1.3, 6), kit.steel, 0, 1.5, 0, 0, 0, Math.PI / 2);
+    // winch drum + crank (spins)
+    const winch = add(root, cyl(0.16, 0.16, 0.4, 10), kit.rustIron, 0.58, 1.2, -0.2, 0, 0, Math.PI / 2, {
+      name: 'spinner'
+    });
+    void winch;
+    add(root, cyl(0.03, 0.03, 0.5, 5), kit.steel, 0.58, 1.42, -0.2, 0, 0, 0.5);
+    add(root, box(0.32, 0.14, 0.42), kit.darkSteel, -0.55, 0.62, -0.3);
+    add(root, box(0.38, 0.12, 0.34), kit.steel, -0.55, 0.76, -0.3);
+    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, 0.08, 1.34, 0.4, 0.62, 0, 0);
+    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, -0.08, 1.34, 0.4, -0.62, 0, 0);
+    add(root, cyl(0.24, 0.17, 0.28, 10), kit.rustIron, 0, 1.74, 0.02);
+    add(root, cyl(0.035, 0.035, 1.0, 6), kit.steel, 0, 1.44, 0.46, 0.82, 0, 0);
+    add(root, box(0.5, 0.06, 0.16), kit.hazard, 0.28, 1.1, -0.48, 0, 0.4, 0);
+    addTire(-0.58, 0.44);
+    addTire(0.58, 0.44);
+    addTire(0.58, -0.42);
+    add(root, box(0.4, 0.09, 0.3), kit.rustIron, 0.3, 0.44, 0.4);
+  } else {
+    // Lv3 "Power-Belt Automatic Catapult": steel frame, loader belt, motor, springs,
+    // hazard-striped armor and yellow power terminals.
+    for (const sx of [-1, 1]) {
+      add(root, box(0.12, 0.95, 0.12), kit.steel, sx * 0.54, 1.02, 0.34, -0.22, 0, sx * 0.06);
+      add(root, box(0.12, 0.95, 0.12), kit.steel, sx * 0.54, 1.02, -0.32, 0.22, 0, sx * 0.06);
+      add(root, box(0.18, 0.1, 1.0), kit.steel, sx * 0.54, 1.5, 0);
+    }
+    add(root, box(0.94, 0.16, 0.5), kit.hazard, 0, 1.02, -0.28, 0.1, 0, 0);
+    add(root, box(0.9, 0.08, 0.42), kit.darkSteel, 0, 1.16, -0.28, 0.1, 0, 0);
+    // loader belt + rollers
+    for (let i = 0; i < 5; i++) {
+      add(root, box(0.82, 0.05, 0.1), kit.darkSteel, 0, 0.92 + i * 0.04, -0.36 - i * 0.12, 0, 0, 0);
+    }
+    const roller = add(root, cyl(0.13, 0.13, 0.86, 10), kit.brassGold, 0, 1.2, -0.36, 0, 0, Math.PI / 2, {
+      name: 'spinner'
+    });
+    void roller;
+    add(root, cyl(0.3, 0.3, 0.34, 12), kit.rustIron, 0, 1.3, 0.3);
+    for (let i = 0; i < 4; i++) {
+      add(root, torus(0.08, 0.02, 5, 10), kit.copper, -0.44, 1.35 + i * 0.04, 0.28, Math.PI / 2);
+    }
+    add(root, cyl(0.05, 0.05, 1.1, 6), kit.steel, 0, 1.5, 0.1, 0, 0, Math.PI / 2);
+    add(root, cyl(0.33, 0.22, 0.34, 12), kit.rustIron, 0, 1.86, 0.02);
+    add(root, cyl(0.04, 0.04, 1.2, 6), kit.steel, 0, 1.52, 0.5, 0.78, 0, 0);
+    add(root, box(0.98, 0.18, 0.12), kit.hazard, 0, 1.02, 0.52);
+    add(root, box(0.2, 0.26, 0.2), kit.portYellow, 0.62, 0.56, 0.5, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.025, 0.025, 0.6, 6), kit.darkSteel, 0.5, 0.72, 0.42, 0.3, 0, 0.4);
+    add(root, box(0.24, 0.1, 0.18), kit.portBlue, -0.6, 0.54, 0.5, 0, 0, 0, { noOutline: true });
+    add(root, box(0.36, 0.16, 0.2), kit.steel, -0.58, 0.72, -0.38);
+    add(root, torus(0.14, 0.035, 5, 10), kit.copper, 0.3, 1.44, 0.0, Math.PI / 2);
+    addTire(-0.6, 0.54);
+    addTire(0.6, 0.54);
+    add(root, sphere(0.07, 8, 6), kit.glowYellow, 0.62, 0.72, 0.5, 0, 0, 0, { noOutline: true });
   }
+}
+
+
+/** Shared level dressing: every facility visibly gains scrap/armor/ports as it levels up. */
+function addLevelDressing(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  if (level === 1) return;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.16, 0.12, 0.16), kit.steel, sx * 0.68, 0.46, sz * 0.68);
+      add(root, sphere(0.028, 6, 5), kit.brassGold, sx * 0.68, 0.54, sz * 0.68, 0, 0, 0, {
+        noOutline: true
+      });
+    }
+  }
+  // Patchwork armor strip across the base edge.
+  add(root, box(1.1, 0.08, 0.1), kit.rustIron, 0, 0.44, -0.7);
+  add(root, box(0.5, 0.07, 0.1), kit.hazard, 0.38, 0.44, 0.7);
   if (level >= 3) {
-    add(root, torus(0.38, 0.04, 5, 14), kit.brassGold, 0, 1.66, -0.22);
-    add(root, sphere(0.1, 8, 6), kit.glowYellow, 0, 1.14, 0.42, 0, 0, 0, { noOutline: true });
-    const secondGear = mergeGeometries(
-      [
-        new THREE.TorusGeometry(0.12, 0.04, 6, 12),
-        ...Array.from({ length: 6 }, (_, i) => {
-          const a = (i / 6) * Math.PI * 2;
-          const t = new THREE.BoxGeometry(0.05, 0.06, 0.05);
-          t.translate(Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0);
-          return t;
-        })
-      ],
-      false
-    );
-    if (secondGear) add(root, secondGear, kit.copper, -0.34, 1.56, -0.3);
-    add(root, box(0.1, 0.52, 0.1), kit.brassGold, -0.52, 1.12, 0.3, 0, 0, 0.2);
-    add(root, box(0.16, 0.16, 0.16), kit.brassGold, 0.5, 1.9, -0.2);
+    // Heavy reinforced rim, junction box, cable and a small warning lamp.
+    add(root, box(1.5, 0.06, 0.1), kit.steel, 0, 0.3, 0.72);
+    add(root, box(1.5, 0.06, 0.1), kit.steel, 0, 0.3, -0.72);
+    add(root, box(0.1, 0.06, 1.5), kit.steel, 0.72, 0.3, 0);
+    add(root, box(0.1, 0.06, 1.5), kit.steel, -0.72, 0.3, 0);
+    add(root, box(0.28, 0.22, 0.16), kit.darkSteel, -0.5, 0.52, -0.62);
+    add(root, box(0.16, 0.12, 0.14), kit.portYellow, -0.5, 0.54, -0.54, 0, 0, 0, {
+      noOutline: true
+    });
+    add(root, cyl(0.022, 0.022, 0.5, 5), kit.darkSteel, -0.35, 0.55, -0.6, 0, 0, 0.5);
+    add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.62, 0.6, -0.6, 0, 0, 0, { noOutline: true });
+    add(root, torus(0.1, 0.025, 5, 10), kit.copper, 0.5, 0.52, 0.6, Math.PI / 2);
   }
 }
 
@@ -735,6 +769,7 @@ export function createShelterBuildingModel(
       buildStorageChest(root, kit, level);
       break;
   }
+  if (kind !== 'defense_turret') addLevelDressing(root, kit, level);
   finalize(root, kit);
   return root;
 }

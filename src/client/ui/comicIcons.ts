@@ -3,9 +3,10 @@ import type { AvatarStyleId, BuildingKind, ItemId } from '../../shared/types.ts'
 export const HERO_SCENE_URL = './art/hero_scene.png';
 export const TUB_BOAT_ICON_URL = './art/icons/tub_boat.png';
 export const HOOK_SLING_ICON_URL = './art/icons/hook_sling.png';
-export const RAFT_TILE_ICON_URLS: Record<1 | 2, string> = {
+export const RAFT_TILE_ICON_URLS: Record<1 | 2 | 3, string> = {
   1: './art/icons/raft_lv1.png',
-  2: './art/icons/raft_lv2.png'
+  2: './art/icons/raft_lv2.png',
+  3: './art/icons/raft_lv3.png'
 };
 
 export const AVATAR_PORTRAIT_URLS: Record<AvatarStyleId, string> = {

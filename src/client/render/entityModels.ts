@@ -319,12 +319,26 @@ function buildWeaponMounts(kit: MaterialKit, orangeMat: THREE.Material): {
   mounts: [THREE.Group, THREE.Group, THREE.Group];
   backTanks: THREE.Group;
 } {
-  // Back dual neon-orange saltwater pressure tanks (worn in SEA_RAID when Lv1)
+  // Back-mounted twin neon-orange saltwater pressure drums + hoses (reference sheet weapon).
   const backTanks = new THREE.Group();
-  for (const bx of [-0.12, 0.12]) {
-    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 0.15), orangeMat);
-    tank.position.set(bx, 1.0, -0.24);
-    backTanks.add(tank);
+  for (const bx of [-0.13, 0.13]) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.4, 10), orangeMat);
+    tank.position.set(bx, 1.02, -0.24);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.06, 8), kit.steel);
+    cap.position.set(bx, 1.24, -0.24);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.018, 5, 10), kit.darkSteel);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(bx, 0.96, -0.24);
+    backTanks.add(tank, cap, band);
+  }
+  for (const [hx, hy, hz, rot] of [
+    [0.1, 0.86, -0.18, 0.7],
+    [-0.1, 0.9, -0.2, -0.6]
+  ] as const) {
+    const hose = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 5, 10, Math.PI * 1.1), kit.darkSteel);
+    hose.position.set(hx, hy, hz);
+    hose.rotation.set(0.4, rot, 0.2);
+    backTanks.add(hose);
   }
   backTanks.visible = false;
 
@@ -338,7 +352,19 @@ function buildWeaponMounts(kit: MaterialKit, orangeMat: THREE.Material): {
   const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.12, 8), orangeMat);
   nozzle.rotation.x = Math.PI / 2;
   nozzle.position.set(0, 0.04, 0.48);
-  w1.add(stock, bottle, nozzle);
+  const pumpRod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.28, 6), kit.steel);
+  pumpRod.rotation.x = Math.PI / 2;
+  pumpRod.position.set(0.07, -0.02, 0.1);
+  const pumpHandle = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.018, 5, 10), kit.hullRed);
+  pumpHandle.rotation.y = Math.PI / 2;
+  pumpHandle.position.set(0.07, -0.02, -0.04);
+  const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 8), kit.ceramicWhite);
+  gauge.rotation.z = Math.PI / 2;
+  gauge.position.set(-0.07, 0.1, 0.2);
+  const hose = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.016, 5, 10, Math.PI), kit.darkSteel);
+  hose.position.set(-0.03, -0.04, 0.34);
+  hose.rotation.set(0.3, 0, 0.2);
+  w1.add(stock, bottle, nozzle, pumpRod, pumpHandle, gauge, hose);
 
   // Lv2: Electric Copper-Wrapped Driftwood Paddle
   const w2 = new THREE.Group();
@@ -348,7 +374,20 @@ function buildWeaponMounts(kit: MaterialKit, orangeMat: THREE.Material): {
   const blade = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.36, 0.045), kit.copper);
   blade.rotation.x = Math.PI * 0.42;
   blade.position.set(0, 0.2, 0.62);
-  w2.add(shaft, blade);
+  // copper coil wraps + duct-taped battery pack + glowing electrode tips (electric paddle sheet)
+  for (let i = 0; i < 3; i++) {
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 5, 10), kit.copper);
+    coil.rotation.x = Math.PI * 0.42;
+    coil.position.set(0, 0.02 + i * 0.045, 0.1 + i * 0.08);
+    w2.add(coil);
+  }
+  const battery = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.16), kit.hazard);
+  battery.position.set(0, -0.02, -0.02);
+  const electrode = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), kit.glowCyan);
+  electrode.position.set(0, 0.18, 0.56);
+  const electrode2 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), kit.glowYellow);
+  electrode2.position.set(0.1, 0.12, 0.5);
+  w2.add(shaft, blade, battery, electrode, electrode2);
   w2.visible = false;
 
   // Lv3: CRT Sonic Megaphone
@@ -358,7 +397,23 @@ function buildWeaponMounts(kit: MaterialKit, orangeMat: THREE.Material): {
   const horn = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.34, 10), kit.steel);
   horn.rotation.x = -Math.PI / 2;
   horn.position.set(0, 0.16, 0.28);
-  w3.add(crtBox, horn);
+  const hornRim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.022, 5, 12), kit.darkSteel);
+  hornRim.rotation.y = Math.PI / 2;
+  hornRim.position.set(0, 0.16, 0.45);
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 8), kit.hullRed);
+  knob.rotation.z = Math.PI / 2;
+  knob.position.set(0.13, 0.06, 0.05);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.26, 5), kit.steel);
+  antenna.position.set(-0.09, 0.24, 0.0);
+  antenna.rotation.z = 0.3;
+  // comic sound-wave rings
+  for (let i = 0; i < 2; i++) {
+    const wave = new THREE.Mesh(new THREE.TorusGeometry(0.2 + i * 0.07, 0.012, 4, 14, Math.PI * 1.2), kit.glowYellow);
+    wave.rotation.y = Math.PI / 2;
+    wave.position.set(0.02, 0.18 + i * 0.03, 0.46 + i * 0.03);
+    w3.add(wave);
+  }
+  w3.add(crtBox, horn, hornRim, knob, antenna);
   w3.visible = false;
 
   return { mounts: [w1, w2, w3], backTanks };

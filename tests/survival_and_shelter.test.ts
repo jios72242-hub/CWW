@@ -7,6 +7,7 @@ import {
   expandRaftTile,
   isWalkableOnShelterDeck,
   placeBuilding,
+  reinforceRaftTile,
   resolveShelterDeckMove,
   startBuilding,
   stepShelterTick,
@@ -191,5 +192,32 @@ describe('M2 Survival & Diving + M3 Shelter Grid Expansion & Production', () => 
     const blockSouth = resolveShelterDeckMove(shelter, lx, lz, lx, lz + 3.0);
     expect(blockSouth.z).toBeLessThanOrEqual(1.1);
     expect(isWalkableOnShelterDeck(shelter, blockSouth.x, blockSouth.z)).toBe(true);
+  });
+
+  it('reinforces a raft tile through three visual tiers (wood -> patchwork iron -> riveted steel)', () => {
+    const shelter = createInitialShelterState('SOLO01');
+    shelter.storage.push(
+      { itemId: 'scrap_alloy', qty: 20 },
+      { itemId: 'driftwood', qty: 20 },
+      { itemId: 'polymer_scrap', qty: 10 },
+      { itemId: 'copper_coil', qty: 10 }
+    );
+    const tile = shelter.tiles.find((t) => t.gx === -2 && t.gz === -2)!;
+    expect(tile.tier).toBe(1);
+
+    const lv2 = reinforceRaftTile(shelter, -2, -2);
+    expect(lv2.ok).toBe(true);
+    expect(tile.tier).toBe(2);
+    expect(tile.maxHp).toBe(200);
+
+    const lv3 = reinforceRaftTile(shelter, -2, -2);
+    expect(lv3.ok).toBe(true);
+    expect(tile.tier).toBe(3);
+    expect(tile.maxHp).toBe(320);
+    expect(tile.hp).toBe(320);
+
+    const capped = reinforceRaftTile(shelter, -2, -2);
+    expect(capped.ok).toBe(false);
+    expect(capped.reason).toContain('最高');
   });
 });

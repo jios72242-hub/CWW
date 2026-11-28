@@ -81,6 +81,9 @@ export class InstancedPools {
   private buoyMesh: THREE.InstancedMesh;
   private debrisMesh: THREE.InstancedMesh;
   private crateMesh: THREE.InstancedMesh;
+  private tier2Mesh: THREE.InstancedMesh;
+  private tier3Mesh: THREE.InstancedMesh;
+  private tierBumperMesh: THREE.InstancedMesh;
 
   constructor(kit: MaterialKit) {
     const tileSize = RAFT_GRID_CONFIG.tileSizeMeters - 0.08;
@@ -286,13 +289,70 @@ export class InstancedPools {
     this.crateMesh.count = 0;
     this.crateMesh.frustumCulled = false;
 
+    // 9. Raft reinforcement tiers (patched iron deck -> riveted steel deck with wiring ports).
+    const tier2Parts: Array<[THREE.BufferGeometry, number]> = [];
+    const p1 = new THREE.BoxGeometry(1.9, 0.035, 0.78);
+    p1.translate(0, 0, -0.36);
+    tier2Parts.push([p1, 0x8a8f96]);
+    const p2 = new THREE.BoxGeometry(1.18, 0.035, 0.62);
+    p2.translate(0.3, 0, 0.42);
+    tier2Parts.push([p2, 0x9a7c66]);
+    const tier2Geo = mergedColored(tier2Parts) ?? new THREE.BoxGeometry(1.9, 0.04, 1.9);
+    this.tier2Mesh = new THREE.InstancedMesh(
+      tier2Geo,
+      new THREE.MeshToonMaterial({ vertexColors: true, map: kit.rustIron.map, gradientMap: kit.toonGradient }),
+      256
+    );
+    this.tier2Mesh.count = 0;
+    this.tier2Mesh.frustumCulled = false;
+
+    const tier3Parts: Array<[THREE.BufferGeometry, number]> = [];
+    const deck = new THREE.BoxGeometry(1.94, 0.05, 1.94);
+    tier3Parts.push([deck, 0xaab3bd]);
+    for (let i = 0; i < 5; i++) {
+      const bar = new THREE.BoxGeometry(1.9, 0.02, 0.1);
+      bar.translate(0, 0.045, -0.8 + i * 0.4);
+      tier3Parts.push([bar, 0x5c6670]);
+    }
+    for (let i = 0; i < 5; i++) {
+      const bar = new THREE.BoxGeometry(0.1, 0.02, 1.9);
+      bar.translate(-0.8 + i * 0.4, 0.045, 0);
+      tier3Parts.push([bar, 0x5c6670]);
+    }
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const rivet = new THREE.CylinderGeometry(0.055, 0.06, 0.05, 6);
+        rivet.translate(sx * 0.86, 0.06, sz * 0.86);
+        tier3Parts.push([rivet, 0xc9a85a]);
+      }
+    }
+    const port = new THREE.BoxGeometry(0.26, 0.14, 0.18);
+    port.translate(0.72, 0.1, -0.72);
+    tier3Parts.push([port, 0xfacc15]);
+    const tier3Geo = mergedColored(tier3Parts) ?? new THREE.BoxGeometry(1.94, 0.06, 1.94);
+    this.tier3Mesh = new THREE.InstancedMesh(
+      tier3Geo,
+      new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient }),
+      256
+    );
+    this.tier3Mesh.count = 0;
+    this.tier3Mesh.frustumCulled = false;
+
+    const bumperGeo = new THREE.TorusGeometry(0.21, 0.085, 6, 12);
+    this.tierBumperMesh = new THREE.InstancedMesh(bumperGeo, kit.darkSteel, 512);
+    this.tierBumperMesh.count = 0;
+    this.tierBumperMesh.frustumCulled = false;
+
     this.shelterAmbientGroup.add(
       this.bollardMesh,
       this.patchMesh,
       this.tireMesh,
       this.buoyMesh,
       this.debrisMesh,
-      this.crateMesh
+      this.crateMesh,
+      this.tier2Mesh,
+      this.tier3Mesh,
+      this.tierBumperMesh
     );
   }
 
@@ -477,6 +537,46 @@ export class InstancedPools {
       slot.mesh.instanceMatrix.needsUpdate = true;
       if (slot.mesh.instanceColor) slot.mesh.instanceColor.needsUpdate = true;
     }
+
+    // Raft reinforcement tiers: patched-iron plates (Lv2) and riveted steel deck + bumpers (Lv3).
+    let tier2Count = 0;
+    let tier3Count = 0;
+    let bumperCount = 0;
+    for (const t of tiles) {
+      if (t.tier < 2) continue;
+      const wx = t.gx * step;
+      const wz = t.gz * step;
+      if (t.tier === 2 && tier2Count < 256) {
+        this.dummy.position.set(wx, 0.525, wz);
+        this.dummy.rotation.set(0, ((t.gx + t.gz) % 2) * Math.PI * 0.5, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.tier2Mesh.setMatrixAt(tier2Count++, this.dummy.matrix);
+      } else if (t.tier >= 3 && tier3Count < 256) {
+        this.dummy.position.set(wx, 0.53, wz);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.tier3Mesh.setMatrixAt(tier3Count++, this.dummy.matrix);
+      }
+      for (const [sx, sz] of [
+        [1, 1],
+        [-1, -1]
+      ] as Array<[number, number]>) {
+        if (bumperCount >= 512) break;
+        this.dummy.position.set(wx + sx * (step / 2 - 0.18), 0.52, wz + sz * (step / 2 - 0.18));
+        this.dummy.rotation.set(Math.PI / 2, 0, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.tierBumperMesh.setMatrixAt(bumperCount++, this.dummy.matrix);
+      }
+    }
+    this.tier2Mesh.count = tier2Count;
+    this.tier2Mesh.instanceMatrix.needsUpdate = true;
+    this.tier3Mesh.count = tier3Count;
+    this.tier3Mesh.instanceMatrix.needsUpdate = true;
+    this.tierBumperMesh.count = bumperCount;
+    this.tierBumperMesh.instanceMatrix.needsUpdate = true;
 
     let hintCount = 0;
     if (showExpandHints) {
