@@ -13,6 +13,7 @@ import {
   type PlayerActorRig
 } from './entityModels.ts';
 import { createShelterBuildingModel } from './buildingModels.ts';
+import { createMooredBoatModel, createShelterWorkshopModel } from './sceneryModels.ts';
 import { InstancedPools } from './instancedPools.ts';
 import {
   createOceanShaderMaterial,
@@ -40,6 +41,8 @@ export class SceneRenderer {
 
   private shelterGroup = new THREE.Group();
   private raidGroup = new THREE.Group();
+  private shelterWorkshop: THREE.Group;
+  private shelterBoat: THREE.Group;
 
   private playerActors = new Map<
     string,
@@ -53,6 +56,7 @@ export class SceneRenderer {
   private cameraLook = new THREE.Vector3();
   private cameraFollowReady = false;
   private aimReticleMesh: THREE.Mesh;
+  private aimMarkerGroup: THREE.Group;
   private salvageReticle!: THREE.Group;
   private salvageRingMat!: THREE.MeshBasicMaterial;
   private salvageFillMat!: THREE.MeshBasicMaterial;
@@ -83,7 +87,7 @@ export class SceneRenderer {
 
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(w < h ? 56 : 46, w / h, 0.5, 950);
+    this.camera = new THREE.PerspectiveCamera(w < h ? 52 : 46, w / h, 0.5, 950);
 
     try {
       this.renderer = new THREE.WebGLRenderer({
@@ -102,6 +106,8 @@ export class SceneRenderer {
 
     this.kit = createMaterialKit();
     this.pools = new InstancedPools(this.kit);
+    this.shelterWorkshop = createShelterWorkshopModel(this.kit);
+    this.shelterBoat = createMooredBoatModel(this.kit);
 
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x0e7490, 1.05);
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
@@ -130,7 +136,9 @@ export class SceneRenderer {
       this.pools.shelterRailsMesh,
       this.pools.shelterBarrelsMesh,
       this.pools.shelterAmbientGroup,
-      this.pools.expandHintsMesh
+      this.pools.expandHintsMesh,
+      this.shelterWorkshop,
+      this.shelterBoat
     );
 
     this.aimReticleMesh = new THREE.Mesh(
@@ -143,6 +151,17 @@ export class SceneRenderer {
       })
     );
     this.aimReticleMesh.rotation.x = -Math.PI / 2;
+    this.aimMarkerGroup = new THREE.Group();
+    const markerDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), this.kit.glowYellow);
+    markerDiamond.name = 'diamond';
+    markerDiamond.position.y = 1.45;
+    const markerBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.22, 2.4, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.34, depthWrite: false })
+    );
+    markerBeam.position.y = 0.75;
+    this.aimMarkerGroup.add(markerDiamond, markerBeam);
+    this.aimMarkerGroup.visible = false;
     this.aimReticleMesh.visible = false;
 
     // Point-targeted salvage reticle: a small circle drawn on the sea under the cursor.
@@ -179,7 +198,8 @@ export class SceneRenderer {
       this.pools.lootNodesMesh,
       this.pools.projectilesMesh,
       this.pools.rainMesh,
-      this.aimReticleMesh
+      this.aimReticleMesh,
+      this.aimMarkerGroup
     );
 
     // Bursts are used in both modes (salvage splashes at sea, facility drips in the shelter).
@@ -190,7 +210,7 @@ export class SceneRenderer {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     this.camera.aspect = w / h;
-    this.camera.fov = w < h ? 56 : 46;
+    this.camera.fov = w < h ? 52 : 46;
     this.camera.updateProjectionMatrix();
     if (this.renderer) {
       this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -354,11 +374,11 @@ export class SceneRenderer {
           ? 15.0
           : 12.5
         : isPortrait
-          ? 28.5
-          : 22.5
+          ? 23.5
+          : 19.5
       : isPortrait
-        ? 23.5
-        : 18.5;
+        ? 17.2
+        : 15.5;
     const baseDistZ = inRaid
       ? submerged
         ? isPortrait
@@ -368,8 +388,10 @@ export class SceneRenderer {
           ? 19.5
           : 16.0
       : isPortrait
-        ? 15.5
-        : 13.0;
+        ? 18.5
+        : 16.5;
+    const lookAheadZ = inRaid ? -5.5 : -2.0;
+    const lookHeight = inRaid ? 0.75 : 1.15;
     const camHeight = baseHeight * this.zoomFactor;
     const camDistZ = baseDistZ * this.zoomFactor;
 
@@ -388,7 +410,7 @@ export class SceneRenderer {
     );
     if (!this.cameraFollowReady || teleportDist > 60) {
       this.cameraFollow.set(desiredX, desiredY, desiredZ);
-      this.cameraLook.set(camPose.x, camPose.y + 0.6, camPose.z);
+      this.cameraLook.set(camPose.x, camPose.y + lookHeight, camPose.z + lookAheadZ);
       this.cameraFollowReady = true;
     } else {
       const posK = 1 - Math.exp(-dt * 9);
@@ -402,8 +424,8 @@ export class SceneRenderer {
         this.cameraFollow.z += dz * posK;
       }
       const lx = camPose.x - this.cameraLook.x;
-      const ly = camPose.y + 0.6 - this.cameraLook.y;
-      const lz = camPose.z - this.cameraLook.z;
+      const ly = camPose.y + lookHeight - this.cameraLook.y;
+      const lz = camPose.z + lookAheadZ - this.cameraLook.z;
       if (Math.abs(lx) + Math.abs(ly) + Math.abs(lz) > 0.008) {
         this.cameraLook.x += lx * lookK;
         this.cameraLook.y += ly * lookK;
@@ -454,6 +476,7 @@ export class SceneRenderer {
     demolishMode: boolean
   ): void {
     this.aimReticleMesh.visible = false;
+    this.aimMarkerGroup.visible = false;
     this.pools.syncShelterTiles(snap.shelter.tiles, showBuildHints, snap.shelter.buildings);
 
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
@@ -474,6 +497,9 @@ export class SceneRenderer {
         (maxGx + 0.5) * step,
         (maxGz + 0.5) * step
       );
+      this.shelterWorkshop.position.set((minGx + 0.25) * step, 0.27, (minGz - 1.25) * step);
+      this.shelterBoat.position.set((maxGx + 1.25) * step, Math.sin(this.animTime * 1.9) * 0.07, ((minGz + maxGz) * 0.5) * step);
+      this.shelterBoat.rotation.set(Math.sin(this.animTime * 1.35) * 0.018, -0.22, Math.sin(this.animTime * 1.7) * 0.025);
     }
 
     const activeB = new Set<string>();
@@ -576,6 +602,7 @@ export class SceneRenderer {
       actor.clawMesh.visible = false;
       if (m.playerId === snap.youPlayerId) {
         actor.root.position.set(selfPos.x, 0.51, selfPos.z);
+        actor.root.scale.setScalar(1.12);
         actor.root.rotation.y = selfPos.facingAngle;
         updatePlayerActorPose(actor, {
           animTime: this.animTime,
@@ -639,8 +666,14 @@ export class SceneRenderer {
       this.aimReticleMesh.position.set(bestReticleNode.x, bestReticleNode.y + 0.15, bestReticleNode.z);
       this.aimReticleMesh.scale.setScalar(1 + Math.sin(this.animTime * 6.5) * 0.16);
       this.aimReticleMesh.rotation.z = this.animTime * 1.8;
+      this.aimMarkerGroup.visible = true;
+      this.aimMarkerGroup.position.set(bestReticleNode.x, bestReticleNode.y + 0.25, bestReticleNode.z);
+      this.aimMarkerGroup.rotation.y = this.animTime * 1.7;
+      const diamond = this.aimMarkerGroup.getObjectByName('diamond');
+      if (diamond) diamond.position.y = 1.45 + Math.sin(this.animTime * 4.2) * 0.16;
     } else {
       this.aimReticleMesh.visible = false;
+      this.aimMarkerGroup.visible = false;
     }
 
     const activeBeacons = new Set<string>();
@@ -716,6 +749,7 @@ export class SceneRenderer {
         pl.playerId === snap.youPlayerId ? this.smoothedSelfSpeed : Math.hypot(pl.vx, pl.vz);
 
       actor.root.position.set(pos.x, pos.y, pos.z);
+      actor.root.scale.setScalar(1.05);
       actor.root.rotation.y = pos.facingAngle;
 
       // Render salvage boat independently: follows player when aboard, parks at surface when diving

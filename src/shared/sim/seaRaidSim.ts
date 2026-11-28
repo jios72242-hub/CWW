@@ -185,14 +185,28 @@ export function spawnLootNodesForSea(
 }
 
 /** First-run teaching raids get three fixed, retryable starter nodes (P1-2). */
+function teachingSpawnDirection(beacon: { x: number; z: number }): { x: number; z: number } {
+  const outward = outwardDirectionFromBeacon(beacon);
+  // Blend away-from-beacon with the portrait camera's forward direction so the first
+  // salvage is visible immediately instead of spawning behind the initial camera.
+  const x = outward.x * 0.35;
+  const z = outward.z * 0.35 - 0.65;
+  const len = Math.max(1e-6, Math.hypot(x, z));
+  return { x: x / len, z: z / len };
+}
+
 export function spawnTeachingStarterLoot(runtime: SeaRaidRuntime): void {
   if (!runtime.snapshot.teaching) return;
   const beacon = runtime.snapshot.beacons[0];
   if (!beacon) return;
-  const dir = outwardDirectionFromBeacon(beacon);
+  const dir = teachingSpawnDirection(beacon);
+  const spawnOffsetX = dir.x * FIRST_RUN_CONFIG.spawnDistanceMeters;
   for (const [idx, entry] of FIRST_RUN_CONFIG.starterLoot.entries()) {
-    const x = Math.round((beacon.x + dir.x * entry.distanceMeters) * 10) / 10;
-    const z = Math.round((beacon.z + dir.z * entry.distanceMeters) * 10) / 10;
+    // Keep the configured radial distances, but place the teaching chain on the portrait
+    // camera's centre line. Every node is visibly ahead of the player on first launch.
+    const x = Math.round((beacon.x + spawnOffsetX) * 10) / 10;
+    const forwardZ = Math.sqrt(Math.max(1, entry.distanceMeters ** 2 - spawnOffsetX ** 2));
+    const z = Math.round((beacon.z - forwardZ) * 10) / 10;
     const alreadyThere = runtime.snapshot.lootNodes.some(
       (n) => !n.collected && n.itemId === entry.itemId && Math.hypot(n.x - x, n.z - z) < 4
     );
@@ -289,7 +303,7 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
     runtime.snapshot.beacons[0];
   const bx = beacon ? beacon.x : 0;
   const bz = beacon ? beacon.z : 0;
-  const dir = outwardDirectionFromBeacon({ x: bx, z: bz });
+  const dir = runtime.snapshot.teaching ? teachingSpawnDirection({ x: bx, z: bz }) : outwardDirectionFromBeacon({ x: bx, z: bz });
   const dist = FIRST_RUN_CONFIG.spawnDistanceMeters;
   player.x = bx + dir.x * dist;
   player.z = bz + dir.z * dist;
@@ -302,7 +316,7 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
   player.boatX = player.x;
   player.boatZ = player.z;
   // Boat faces away from the beacon so the first salvage is straight ahead.
-  player.facingAngle = Math.atan2(dir.x, dir.z);
+  player.facingAngle = runtime.snapshot.teaching ? Math.PI : Math.atan2(dir.x, dir.z);
   player.boatFacing = player.facingAngle;
   player.alive = true;
   player.extracted = false;

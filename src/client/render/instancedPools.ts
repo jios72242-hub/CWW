@@ -637,7 +637,7 @@ export class InstancedPools {
       if (n.collected || idx >= 420) continue;
       const isLatched = latchedUids?.has(n.uid) ?? false;
       const bob = isLatched ? Math.sin(animTime * 18) * 0.12 : Math.sin(animTime * 2.4 + n.x * 0.4 + n.z * 0.3) * 0.16;
-      const baseSc = n.rarity === 'epic' ? 1.55 : n.rarity === 'rare' ? 1.3 : 1.0;
+      const baseSc = n.rarity === 'epic' ? 1.55 : n.rarity === 'rare' ? 1.3 : n.y > -1 ? 1.25 : 1.0;
       const sc = isLatched ? baseSc * (1.28 + Math.sin(animTime * 22) * 0.12) : baseSc;
       this.dummy.position.set(n.x, n.y + bob, n.z);
       this.dummy.rotation.set(

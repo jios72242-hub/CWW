@@ -18,8 +18,8 @@ export const TUTORIAL_STEP_VIEWS: Record<TutorialStep, TutorialStepView> = {
   },
   AWAIT_FIRST_SALVAGE: {
     title: '② 打捞第一份物资',
-    objective: '点右下「打捞钩」选中，再左键点击海面漂浮物附近，钩取落点周围的小圆形范围。',
-    hint: '落点圆形半径约 4.2 米；钩爪射程 Lv1 28 米，深海物资需要按住 C 下潜贴近。'
+    objective: '点右下「打捞钩」选中，再点海面精确投放；手机端再点一次「智能打捞」可自动瞄准。',
+    hint: '范围约 4.2 米；深海物资需要按住 C 下潜贴近。'
   },
   AWAIT_RETURN: {
     title: '③ 回回归点撤离',

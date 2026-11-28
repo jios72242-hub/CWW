@@ -876,8 +876,8 @@ export class AuthoritativeServerCore {
       initiator.playerId,
       'info',
       container.runtime.snapshot.teaching
-        ? '教学出海：船头前方有保底物资（聚酯瓶捆 14m、浮木板 22m、锈蚀合金 30m），前 90 秒不会遭遇海盗。点右下「打捞钩」选中后，左键点击海面漂浮物附近投放（落点半径约 4.2 米）；按住 C 离船下潜，Space 上浮，回到回归点后按住 R 5 秒返航。'
-        : '已出航进入公共海域！点「打捞钩」选中后左键点击海面投放，钩取落点周围小范围物资；远离回归点物资越丰富。按住 C 下潜、Space 上浮、R 返航。'
+        ? '教学出海：船头前方有保底物资，前 90 秒无海盗。点「打捞钩」后再点按钮即可智能打捞。'
+        : '已出航！点「打捞钩」后再点按钮智能打捞，或点击海面精确投放；远处物资更丰富。'
     );
     this.sendSnapshotToPlayer(initiator);
   }

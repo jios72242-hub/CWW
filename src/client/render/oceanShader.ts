@@ -70,7 +70,13 @@ export function createOceanShaderMaterial(): THREE.ShaderMaterial {
 
         // Clean sunlit specular sparkles & gentle foam crests
         float sparkle = pow(max(0.0, w1 * 0.55 + w2 * 0.45), 4.0);
-        col = mix(col, vec3(0.92, 0.99, 1.0), sparkle * (0.28 + uStormFactor * 0.28) * uDaylight);
+        col = mix(col, vec3(0.92, 0.99, 1.0), sparkle * (0.34 + uStormFactor * 0.24) * uDaylight);
+
+        // Hand-drawn broken wave contours: bright, sparse curves instead of realistic glare.
+        float ribbon = abs(sin(uv.x * 0.34 + uv.y * 0.12 + sin(uv.y * 0.19 - uTime * 0.45) * 1.25 - uTime * 0.72));
+        float inkWave = 1.0 - smoothstep(0.0, 0.052, ribbon);
+        float broken = smoothstep(0.05, 0.72, sin(uv.y * 0.63 - uv.x * 0.08 + uTime * 0.35));
+        col = mix(col, vec3(0.86, 0.99, 1.0), inkWave * broken * 0.32 * uDaylight * (1.0 - uStormFactor * 0.45));
 
         // Clean cartoon shoreline foam ring outside the shelter raft perimeter only
         if (uShowRaftFoam > 0.5) {
@@ -84,7 +90,7 @@ export function createOceanShaderMaterial(): THREE.ShaderMaterial {
         }
 
         // Translucent bright water lets underwater loot & sunken ruins remain readable
-        float alpha = mix(0.84, 0.92, uStormFactor);
+        float alpha = mix(0.80, 0.92, uStormFactor);
         gl_FragColor = vec4(col, alpha);
       }
     `

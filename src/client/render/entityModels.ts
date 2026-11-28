@@ -488,6 +488,20 @@ export function createPlayerRaftActor(
   propeller.add(b1, b2);
   propeller.position.set(0, -0.22, -2.05);
 
+  // Graphic V-wake stays attached to the craft and makes sailing readable without physics cost.
+  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xe8fdff, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false });
+  for (const sx of [-1, 1]) {
+    const wake = markNoOutline(new THREE.Mesh(new THREE.PlaneGeometry(0.16, 3.4), wakeMat));
+    wake.rotation.x = -Math.PI / 2;
+    wake.rotation.z = sx * 0.48;
+    wake.position.set(sx * 0.82, 0.08, -2.25);
+    boatGroup.add(wake);
+  }
+  const sternFoam = markNoOutline(new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 24, 1, 0.15, Math.PI - 0.3), wakeMat));
+  sternFoam.rotation.x = -Math.PI / 2;
+  sternFoam.position.set(0, 0.085, -1.72);
+  boatGroup.add(sternFoam);
+
   boatGroup.add(
     hull,
     rim,

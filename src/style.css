@@ -1253,3 +1253,58 @@ body.hook-aiming .toast { opacity: 0.35; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .level-pip.on { background: linear-gradient(180deg, #fde047, #f59e0b); }
+
+/* ==== Concept-match refinement: keep the world dominant on portrait screens ==== */
+.hud-top { gap: 4px; }
+.vitals-panel { padding: 4px 7px; border-radius: 11px; }
+.vitals-header { min-height: 25px; margin-bottom: 3px; }
+.vitals-header .chip { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 7px; font-size: 10px; }
+.header-mini-btns .btn-icon { min-width: 30px; min-height: 28px; width: 30px; height: 28px; padding: 0; }
+.bars-grid { gap: 3px 6px; }
+.vbar-lbl { margin-bottom: 1px; font-size: 10px; line-height: 1.05; }
+.vbar .bar-track { height: 8px; border-width: 2px; }
+.prep-panel { display: none !important; }
+.tutorial-pill { width: min(96vw, 480px); padding: 4px 8px; gap: 6px; border-width: 2px; border-radius: 10px; box-shadow: 0 3px 0 var(--g-ink); }
+.tutorial-pill .tut-copy { gap: 0; line-height: 1.25; }
+.tutorial-pill .tut-objective { font-size: 10px; }
+.tutorial-pill .dim { display: none; }
+.tutorial-pill .btn { min-height: 29px; padding: 2px 8px; font-size: 10px; }
+.notice-stack { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); }
+.toast { padding: 5px 9px; font-size: 11px; background: rgba(11, 48, 61, 0.9); }
+.controls-bottom { gap: 5px; }
+.drawer-tabs { gap: 3px; }
+.drawer-tabs .btn { min-height: 34px; padding: 3px 6px; font-size: 10px; }
+.joy-base { width: 96px; height: 96px; }
+.joy-knob { left: 22px; top: 22px; }
+.action-cluster { grid-template-columns: repeat(2, 64px); gap: 5px; }
+#raid-actions { grid-template-columns: repeat(3, 64px); }
+.porthole-btn { width: 64px; height: 64px; min-width: 64px; min-height: 64px; }
+#btn-sprint.art-accel { width: 52px; height: 52px; min-width: 52px; min-height: 52px; }
+#btn-return-hold.art-emergency { width: 128px; min-width: 128px; height: 58px; min-height: 58px; }
+.art-btn > span { bottom: 2%; font-size: 8px; padding: 1px 4px; }
+.drawer-panel { bottom: 218px !important; }
+.compass-panel { padding: 4px 8px; font-size: 10px; line-height: 1.3; }
+.extract-hint { font-size: 10px; }
+
+@media (min-width: 900px) {
+  .hud-top { max-width: 520px; }
+  .tutorial-pill { width: 480px; }
+  .notice-stack { top: 116px; }
+}
+
+@media (max-height: 700px) {
+  .tutorial-pill .tut-objective { max-width: 290px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .joy-base { width: 86px; height: 86px; }
+  .joy-knob { left: 17px; top: 17px; }
+  .action-cluster { grid-template-columns: repeat(2, 58px); }
+  #raid-actions { grid-template-columns: repeat(3, 58px); }
+  .porthole-btn { width: 58px; height: 58px; min-width: 58px; min-height: 58px; }
+}
+
+/* Notifications stay in document flow; fixed positioning used to cover the tutorial. */
+.notice-stack { position: relative; top: auto; left: auto; transform: none; }
+.toast { color: #fff8e1; text-shadow: 0 1px 0 #10232d; }
+
+/* Transient notices sit above the controls, leaving the sail-ahead loot area unobstructed. */
+.notice-stack { position: fixed; top: auto; bottom: 220px; left: 50%; transform: translateX(-50%); }
+@media (max-height: 700px) { .notice-stack { bottom: 190px; } }

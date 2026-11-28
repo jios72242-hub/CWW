@@ -402,7 +402,7 @@ export class ClientHud {
         <div class="help-grid">
           <div><b>WASD / 方向键</b>移动或航行</div>
           <div><b>Shift</b>按住疾跑</div>
-          <div><b>打捞钩</b>：先点右下「打捞钩」选中，再左键点击海面，钩取落点周围约 4.2 米圆形范围内的物资</div>
+          <div><b>打捞钩</b>：点一次选中，再点海面精确投放；点第二次按钮自动瞄准最近物资</div>
           <div><b>E</b>拾取附近物资</div>
           <div><b>C</b>按住下潜</div>
           <div><b>Space</b>按住上浮</div>
@@ -1033,10 +1033,10 @@ export class ClientHud {
     if (btn) {
       btn.classList.toggle('hook-armed', armed);
       btn.setAttribute('aria-pressed', armed ? 'true' : 'false');
-      btn.title = armed ? '打捞钩已选：左键点击海面投放' : '选择打捞钩（左键点击海面投放）';
+      btn.title = armed ? '点击自动瞄准最近物资；也可以直接点击海面精确投放' : '选择打捞钩';
     }
     const label = this.controlsEl?.querySelector('#fire-hook-label') as HTMLElement | null;
-    if (label) label.textContent = armed ? '点海面投放' : '打捞钩';
+    if (label) label.textContent = armed ? '智能打捞' : '打捞钩';
   }
 
   public pushToast(text: string, level = 'info'): void {
@@ -1226,9 +1226,15 @@ export class ClientHud {
             Math.hypot(n.x - snap.selfPos.x, n.z - snap.selfPos.z) <= hookRange &&
             Math.abs(n.y - snap.selfPos.y) <= SALVAGE_CONFIG.verticalToleranceMeters
         ).length;
+        const nearestLoot = snap.raid.lootNodes
+          .filter((n) => !n.collected && Math.abs(n.y - snap.selfPos.y) <= SALVAGE_CONFIG.verticalToleranceMeters)
+          .sort((a, b) => Math.hypot(a.x - snap.selfPos.x, a.z - snap.selfPos.z) - Math.hypot(b.x - snap.selfPos.x, b.z - snap.selfPos.z))[0];
+        const lootHint = nearestLoot
+          ? ` · 🎁 ${compassArrow(nearestLoot.x - snap.selfPos.x, nearestLoot.z - snap.selfPos.z)} ${Math.round(Math.hypot(nearestLoot.x - snap.selfPos.x, nearestLoot.z - snap.selfPos.z))}m`
+          : '';
         (this.compassEl.querySelector('#hud-compass-text') as HTMLElement).textContent =
-          `${boatHint}回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt} · 射程内物资 ${salvageableCount}${
-            this.hookArmed ? ' · 打捞钩已选：点击海面投放' : ''
+          `${boatHint}🏠 ${compassArrow(dx, dz)} ${dist}m${lootHint} · ${bandName}/${depthTxt} · 可打捞 ${salvageableCount}${
+            this.hookArmed ? ' · 再点按钮智能打捞' : ''
           }`;
       }
 

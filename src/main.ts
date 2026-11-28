@@ -13,6 +13,7 @@ import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { isAdjacentToRaft } from './shared/sim/shelterSim.ts';
+import { selectSmartSalvageTarget } from './shared/sim/smartSalvage.ts';
 import type {
   AuthoritativeWorldSnapshot,
   ClientInputState,
@@ -186,16 +187,13 @@ const hud = new ClientHud(
     onToggleHookAction: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
-      hookArmed = !hookArmed;
-      hud.setHookArmed(hookArmed);
-      if (!hookArmed) {
-        renderer?.setSalvageTarget(null);
-      } else {
-        hud.pushToast(
-          `已选打捞钩：左键点击海面投放，落点半径约 ${SALVAGE_CONFIG.castRadiusMeters.toFixed(1)} 米`,
-          'info'
-        );
+      if (hookArmed) {
+        castSmartSalvage();
+        return;
       }
+      hookArmed = true;
+      hud.setHookArmed(true);
+      hud.pushToast('点击海面精确打捞；再点一次「智能打捞」自动瞄准最近物资', 'info');
     },
     onFireWeaponAction: () => {
       const snap = latestSnap;
@@ -342,6 +340,31 @@ window.addEventListener('keyup', (e) => {
   if (e.key) keysDown.delete(e.key.toLowerCase());
 });
 
+function castSmartSalvage(): boolean {
+  if (!latestSnap || latestSnap.mode !== 'SEA_RAID' || !transport || paused || !latestSnap.raid) return false;
+  const p = interpolator.getPredictedSelfPos();
+  const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
+  const target = selectSmartSalvageTarget(
+    latestSnap.raid.lootNodes,
+    p,
+    range,
+    SALVAGE_CONFIG.castRadiusMeters,
+    SALVAGE_CONFIG.verticalToleranceMeters
+  );
+  if (!target) {
+    const deepNearby = latestSnap.raid.lootNodes.some(
+      (n) => !n.collected && Math.hypot(n.x - p.x, n.z - p.z) <= range && Math.abs(n.y - p.y) > SALVAGE_CONFIG.verticalToleranceMeters
+    );
+    hud.pushToast(deepNearby ? '附近只有深海物资：按住 C 下潜贴近后再智能打捞' : `射程 ${range}m 内没有物资，请继续航行`, 'warn');
+    return false;
+  }
+  audio.playHookFire();
+  renderer?.setSalvageTarget({ x: target.x, z: target.z, radius: SALVAGE_CONFIG.castRadiusMeters, valid: true });
+  transport.send({ type: 'FIRE_HOOK', protocolVersion: PROTOCOL_VERSION, aimX: target.x, aimY: target.y, aimZ: target.z });
+  hud.pushToast(`已瞄准 ${target.distanceMeters.toFixed(0)}m 外物资${target.clusterCount > 1 ? `，覆盖 ${target.clusterCount} 处` : ''}`, 'success');
+  return true;
+}
+
 function castSalvageAt(clientX: number, clientY: number): boolean {
   if (
     !renderer ||
@@ -406,6 +429,10 @@ window.addEventListener(
       paused ||
       hud.isOverlayOpen()
     ) {
+      return;
+    }
+    const eventTarget = e.target instanceof Element ? e.target : null;
+    if (eventTarget?.closest('button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom')) {
       return;
     }
     const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0);
