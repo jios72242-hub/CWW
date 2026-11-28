@@ -177,7 +177,7 @@ export class ClientHud {
           </button>
         </div>
 
-        <div class="divider-line"><span>或连接本机权威联机服 (2~4人合作庇护所)</span></div>
+        <div class="divider-line"><span>或在线多人联机 (2~4人合作庇护所 · 云端权威服)</span></div>
 
         <div class="form-row">
           <input id="input-ws-url" class="text-input" value="${this.wsUrlDefault}" />

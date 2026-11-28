@@ -16,11 +16,19 @@ import type { AuthoritativeWorldSnapshot, ClientInputState, RaidResultSummary } 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
+const PRODUCTION_WS_URL = 'wss://ws-server-production-b8afa6f6.up.railway.app';
 const urlParams = new URLSearchParams(window.location.search);
 const initialSlot = urlParams.get('slot') || '1';
 const rawHost = window.location.hostname || '127.0.0.1';
-const defaultHost = rawHost.endsWith('.github.io') ? '127.0.0.1' : rawHost;
-const initialWsUrl = urlParams.get('ws') || `ws://${defaultHost}:8787`;
+const isLocalNetwork =
+  window.location.protocol !== 'https:' &&
+  (rawHost === 'localhost' ||
+    rawHost === '127.0.0.1' ||
+    rawHost.startsWith('10.') ||
+    rawHost.startsWith('192.168.') ||
+    rawHost.startsWith('172.'));
+const initialWsUrl =
+  urlParams.get('ws') || (isLocalNetwork ? `ws://${rawHost}:8787` : PRODUCTION_WS_URL);
 
 const audio = new AudioSystem();
 const renderer = new SceneRenderer(canvas);
