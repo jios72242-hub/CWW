@@ -161,6 +161,21 @@ async function main() {
     );
     await page1.screenshot({ path: path.join(scratchDir, 'screen_expanded_deck.png') });
 
+    // Verify deck building demolition (demolish starter facility from drawer -> 100% refund, plus #btn-demolish-mode toggle)
+    await page1.click('#btn-tab-build');
+    const bCount0 = await page1.evaluate(() => window.__GAME__.shelter.buildings.length);
+    await page1.click('[data-act="demolish-building"]');
+    await page1.waitForFunction(
+      (exp) => window.__GAME__?.shelter?.buildings?.length === exp,
+      bCount0 - 1
+    );
+    await page1.click('#btn-demolish-mode');
+    await page1.waitForFunction(() => {
+      const b = document.querySelector('.demolish-banner');
+      return b && getComputedStyle(b).display !== 'none';
+    });
+    await page1.click('#btn-demolish-mode');
+
     // Launch into Sea Raid
     await page1.click('#btn-start-raid');
     await page1.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID');
@@ -177,6 +192,14 @@ async function main() {
     await page1.click('#btn-fire-weapon');
     await page1.waitForTimeout(250);
     await page1.screenshot({ path: path.join(scratchDir, 'screen_raid.png') });
+
+    // Verify diving detaches player while leaving boat parked at its surface coords
+    await page1.keyboard.down('KeyC');
+    await page1.waitForFunction(() => {
+      const me = window.__GAME__?.raid?.players?.find((p) => p.playerId === window.__GAME__.playerId);
+      return me && me.aboardBoat === false && me.y < -0.6;
+    }, null, { timeout: 6000 });
+    await page1.keyboard.up('KeyC');
 
     // 2. Two-Client Real WebSocket Multiplayer Room Sync + authToken Reload Recovery
     const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 720 } });

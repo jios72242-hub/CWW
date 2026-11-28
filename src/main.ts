@@ -10,6 +10,8 @@ import {
 import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
+import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
+import { GEAR_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { isAdjacentToRaft } from './shared/sim/shelterSim.ts';
 import type { AuthoritativeWorldSnapshot, ClientInputState, RaidResultSummary } from './shared/types.ts';
 
@@ -114,12 +116,13 @@ const hud = new ClientHud(
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SEA_RAID' || !transport) return;
       const p = interpolator.getPredictedSelfPos();
-      // Aim toward nearest uncollected loot node within range, else ahead
-      let aimX = p.x + Math.sin(p.facingAngle) * 14;
+      const hookSpec = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel];
+      // Aim toward nearest uncollected loot node within hook range, else ahead
+      let aimX = p.x + Math.sin(p.facingAngle) * Math.min(18, hookSpec.range * 0.7);
       let aimY = p.y;
-      let aimZ = p.z + Math.cos(p.facingAngle) * 14;
+      let aimZ = p.z + Math.cos(p.facingAngle) * Math.min(18, hookSpec.range * 0.7);
       if (snap.raid) {
-        let bestD = 30;
+        let bestD = hookSpec.range + 3;
         for (const n of snap.raid.lootNodes) {
           if (n.collected) continue;
           const d = Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z);
@@ -246,6 +249,33 @@ canvas.addEventListener('pointerdown', (e) => {
         aimZ: hit.z
       });
     }
+  } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {
+    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
+    const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const candidates = [hitBody, hitDeck].filter((h): h is NonNullable<typeof h> => h !== null);
+    let targetUid: string | null = null;
+    let bestDist = 1.6;
+    for (const h of candidates) {
+      for (const b of latestSnap.shelter.buildings) {
+        const d = Math.hypot(h.x - b.gx * step, h.z - b.gz * step);
+        if (d < bestDist) {
+          bestDist = d;
+          targetUid = b.uid;
+        }
+      }
+    }
+    if (targetUid) {
+      audio.playBuild();
+      transport.send({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'DEMOLISH',
+        gx: 0,
+        gz: 0,
+        uid: targetUid
+      });
+    }
   } else if (latestSnap.mode === 'SHELTER' && (hud.selectedBuildKind || hud.isBuildDrawerOpen())) {
     const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
     if (hit) {
@@ -336,7 +366,8 @@ function frame(nowMs: number): void {
     latestSnap,
     interpolator,
     realDt,
-    hud.selectedBuildKind !== null || hud.isBuildDrawerOpen()
+    hud.selectedBuildKind !== null || hud.isBuildDrawerOpen(),
+    hud.demolishMode
   );
   hud.update(latestSnap);
   void lastPingSentAt;

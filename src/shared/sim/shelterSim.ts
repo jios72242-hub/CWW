@@ -387,15 +387,15 @@ export function demolishBuilding(
   const idx = shelter.buildings.findIndex((it) => it.uid === uid);
   if (idx < 0) return { ok: false, reason: '未找到建筑' };
   const b = shelter.buildings[idx];
-  if (b.kind === 'storage_chest' && shelter.buildings.filter((x) => x.kind === 'storage_chest').length <= 1) {
-    return { ok: false, reason: '至少保留一座密封储物舱' };
-  }
   const def = BUILDINGS[b.kind];
-  // Refund 70% rounded down (at least 1 unit of first cost)
-  for (let i = 0; i < def.buildCosts.length; i++) {
-    const c = def.buildCosts[i];
-    const back = Math.max(i === 0 ? 1 : 0, Math.floor(c.qty * 0.7));
-    if (back > 0) addItemToUnlimitedStacks(shelter.storage, c.itemId, back);
+  // Refund 100% of build costs and any upgrade costs invested
+  for (const c of def.buildCosts) {
+    if (c.qty > 0) addItemToUnlimitedStacks(shelter.storage, c.itemId, c.qty);
+  }
+  for (let lv = 2 as 2 | 3; lv <= b.level; lv = (lv + 1) as 2 | 3) {
+    for (const c of def.levels[lv].upgradeCosts) {
+      if (c.qty > 0) addItemToUnlimitedStacks(shelter.storage, c.itemId, c.qty);
+    }
   }
   shelter.buildings.splice(idx, 1);
   return { ok: true };

@@ -73,15 +73,45 @@ export function spawnLootNodesForSea(
   runtime: SeaRaidRuntime,
   desiredMaxNodes: number
 ): void {
-  const { lootNodes, beacons } = runtime.snapshot;
-  const liveNodes = lootNodes.filter((n) => !n.collected);
-  const step = SEA_MAP_CONFIG.lootSampleStepMeters;
-  const limit = SEA_MAP_CONFIG.halfSize - 18;
+  const { lootNodes, beacons, players } = runtime.snapshot;
 
+  // Prune collected items and very distant uncollected nodes when streaming across unbounded sea
+  const activeHumans = players.filter((p) => p.alive && !p.extracted && !p.isBot);
+  if (activeHumans.length > 0 && lootNodes.length >= desiredMaxNodes * 0.85) {
+    for (let i = lootNodes.length - 1; i >= 0; i--) {
+      const n = lootNodes[i];
+      if (n.collected) {
+        lootNodes.splice(i, 1);
+        continue;
+      }
+      const nearAny = activeHumans.some((p) => Math.hypot(n.x - p.x, n.z - p.z) <= 260);
+      if (!nearAny) {
+        lootNodes.splice(i, 1);
+      }
+    }
+  }
+
+  const liveNodes = lootNodes.filter((n) => !n.collected);
   if (liveNodes.length >= desiredMaxNodes) return;
 
-  // Grid-stratified candidate points with deterministic random jitter
+  const step = SEA_MAP_CONFIG.lootSampleStepMeters;
+  const limit = SEA_MAP_CONFIG.halfSize;
+
+  // Build candidate coordinates: base sea grid + dynamic radial rings around active sailing players
   const candidates: Array<{ x: number; z: number }> = [];
+  if (activeHumans.length > 0) {
+    for (const p of activeHumans) {
+      for (let i = 0; i < 42; i++) {
+        const ang = runtime.rng.range(0, Math.PI * 2);
+        const dist = runtime.rng.range(24, 140);
+        candidates.push({
+          x: p.x + Math.cos(ang) * dist,
+          z: p.z + Math.sin(ang) * dist
+        });
+      }
+    }
+  }
+
   for (let gx = -limit; gx <= limit; gx += step) {
     for (let gz = -limit; gz <= limit; gz += step) {
       candidates.push({
@@ -105,8 +135,8 @@ export function spawnLootNodesForSea(
     const bandEval = evaluateDistanceLootBand(c.x, c.z, beacons);
     if (runtime.rng.next() > bandEval.config.densityProb) continue;
 
-    // Avoid piling directly on existing live node
-    const tooClose = liveNodes.some((n) => Math.hypot(n.x - c.x, n.z - c.z) < 8);
+    // Keep spacing light so clusters feel bountiful without stacking on the exact same pixel
+    const tooClose = liveNodes.some((n) => Math.hypot(n.x - c.x, n.z - c.z) < 6);
     if (tooClose) continue;
 
     const entry = runtime.rng.pickWeighted(bandEval.config.entries);
@@ -215,6 +245,10 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
   player.vy = 0;
   player.vz = 0;
   player.inWater = false;
+  player.aboardBoat = true;
+  player.boatX = player.x;
+  player.boatZ = player.z;
+  player.boatFacing = player.facingAngle;
   player.alive = true;
   player.extracted = false;
   player.extractionProgressSec = 0;
@@ -247,9 +281,46 @@ export function firePlayerHook(
   if (player.hook.active || player.fireCooldownSec > 0) return false;
 
   const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
-  const dx = aimX - player.x;
-  const dy = aimY - player.y;
-  const dz = aimZ - player.z;
+  let tx = aimX;
+  let ty = aimY;
+  let tz = aimZ;
+
+  // 3D magnetic aim-assist: snap onto closest uncollected loot node near the aim ray or endpoint
+  const rawDx = aimX - player.x;
+  const rawDz = aimZ - player.z;
+  const rayLen2D = Math.hypot(rawDx, rawDz) || 1;
+  const rdx = rawDx / rayLen2D;
+  const rdz = rawDz / rayLen2D;
+
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const node of runtime.snapshot.lootNodes) {
+    if (node.collected) continue;
+    const distFromPlayer = Math.hypot(node.x - player.x, node.y - player.y, node.z - player.z);
+    if (distFromPlayer > spec.range + 3.5) continue;
+    if (Math.abs(node.y - player.y) > 9.5) continue;
+
+    const toNodeX = node.x - player.x;
+    const toNodeZ = node.z - player.z;
+    const proj = Math.max(0, Math.min(spec.range, toNodeX * rdx + toNodeZ * rdz));
+    const closestX = player.x + rdx * proj;
+    const closestZ = player.z + rdz * proj;
+    const perpDist = Math.hypot(node.x - closestX, node.z - closestZ);
+    const endDist = Math.hypot(node.x - aimX, node.z - aimZ);
+    const snapErr = Math.min(perpDist, endDist);
+    if (snapErr <= 5.5) {
+      const score = snapErr * 2 + distFromPlayer * 0.15;
+      if (score < bestScore) {
+        bestScore = score;
+        tx = node.x;
+        ty = node.y;
+        tz = node.z;
+      }
+    }
+  }
+
+  const dx = tx - player.x;
+  const dy = ty - player.y;
+  const dz = tz - player.z;
   const len = Math.hypot(dx, dy, dz) || 1;
   player.hook = {
     active: true,
@@ -466,9 +537,6 @@ function generateBotInput(runtime: SeaRaidRuntime, bot: PlayerSimState): ClientI
   if (!goExtract && targetNode && d < 6) {
     pickupNearbyInRaid(runtime, bot, targetNode.uid);
   }
-  if (Math.abs(bot.x) > half || Math.abs(bot.z) > half) {
-    return { seq: 0, moveX: -Math.sign(bot.x), moveZ: -Math.sign(bot.z), diveDelta: 0, sprint: false, extractHold: false };
-  }
   return {
     seq: 0,
     moveX: insideBeacon ? 0 : dx / d,
@@ -575,14 +643,56 @@ export function stepSeaRaidTick(
     const nx = moveMag > 1 ? input.moveX / moveMag : input.moveX;
     const nz = moveMag > 1 ? input.moveZ / moveMag : input.moveZ;
 
-    // Update depth Y before survival oxygen step
-    if (input.diveDelta !== 0) {
-      player.y = Math.max(
-        -DIVING_CONFIG.maxDepthMeters,
-        Math.min(0, player.y + input.diveDelta * 6.5 * dt)
-      );
-    } else if (player.y > -0.35 && player.y < 0) {
-      player.y = Math.min(0, player.y + 3 * dt);
+    if (player.aboardBoat === undefined) {
+      player.aboardBoat = !player.inWater && player.y >= -0.35;
+    }
+    if (player.boatX === undefined) player.boatX = player.x;
+    if (player.boatZ === undefined) player.boatZ = player.z;
+    if (player.boatFacing === undefined) player.boatFacing = player.facingAngle;
+
+    // Boat parking on dive + swim-back re-boarding
+    if (player.aboardBoat) {
+      if (input.diveDelta < -0.05) {
+        player.aboardBoat = false;
+        player.y = Math.max(-DIVING_CONFIG.maxDepthMeters, -0.85);
+        if (!player.isBot) {
+          notices.push({
+            playerId: player.playerId,
+            level: 'info',
+            text: '已下潜离船！小船停在原地，返回小船旁即可重新登船'
+          });
+        }
+      } else {
+        player.y = 0;
+      }
+    } else {
+      if (input.diveDelta !== 0) {
+        player.y = Math.max(
+          -DIVING_CONFIG.maxDepthMeters,
+          Math.min(0, player.y + input.diveDelta * 7.2 * dt)
+        );
+      } else if (player.y > -0.35 && player.y < 0) {
+        player.y = Math.min(0, player.y + 3 * dt);
+      }
+
+      const distToBoat = Math.hypot(player.x - player.boatX, player.z - player.boatZ);
+      if (
+        distToBoat <= 4.2 &&
+        player.y >= -2.0 &&
+        (input.diveDelta > 0.05 || player.y >= -0.9)
+      ) {
+        player.aboardBoat = true;
+        player.y = 0;
+        player.x = player.boatX;
+        player.z = player.boatZ;
+        if (!player.isBot) {
+          notices.push({
+            playerId: player.playerId,
+            level: 'success',
+            text: '已回到打捞船上！'
+          });
+        }
+      }
     }
     player.inWater = player.y <= DIVING_CONFIG.submergedThresholdY;
 
@@ -606,15 +716,34 @@ export function stepSeaRaidTick(
 
     const overloadMult = calcOverloadSpeedMultiplier(player.inventory);
     const stormMoveMult = s.weatherPhase === 'STORM_ACTIVE' ? STORM_CONFIG.moveSpeedMultiplier : 1;
-    const baseSpeed = player.inWater ? GEAR_CONFIG.baseSwimSpeed : GEAR_CONFIG.baseBoatSpeed;
+    const baseSpeed = player.aboardBoat ? GEAR_CONFIG.baseBoatSpeed : GEAR_CONFIG.baseSwimSpeed;
     const effSpeed = baseSpeed * vitalsRes.speedMultiplier * overloadMult * stormMoveMult;
 
     player.vx = nx * effSpeed;
     player.vz = nz * effSpeed;
-    player.x = Math.max(-s.mapHalfSize + 4, Math.min(s.mapHalfSize - 4, player.x + player.vx * dt));
-    player.z = Math.max(-s.mapHalfSize + 4, Math.min(s.mapHalfSize - 4, player.z + player.vz * dt));
+    player.x += player.vx * dt;
+    player.z += player.vz * dt;
     if (moveMag > 0.05) {
       player.facingAngle = Math.atan2(nx, nz);
+    }
+    if (player.aboardBoat) {
+      player.boatX = player.x;
+      player.boatZ = player.z;
+      player.boatFacing = player.facingAngle;
+    }
+
+    // Auto-scoop nearby loot nodes within 2.6m for effortless sailing & diving pickup
+    if (!player.isBot) {
+      for (const node of s.lootNodes) {
+        if (node.collected) continue;
+        if (Math.hypot(node.x - player.x, node.y - player.y, node.z - player.z) <= 2.6) {
+          const added = addItemToBackpack(player.inventory, node.itemId, node.qty);
+          if (added > 0) {
+            node.qty -= added;
+            if (node.qty <= 0) node.collected = true;
+          }
+        }
+      }
     }
 
     // Active storm slowly wears hulls near surface unless inside safe beacon circle
@@ -712,8 +841,8 @@ export function stepSeaRaidTick(
       }
     }
 
-    // Extraction beacon channeling
-    if (teamBeacon && distToOwnBeacon <= teamBeacon.interactRadius && !player.inWater) {
+    // Extraction beacon channeling (must return aboard the boat)
+    if (teamBeacon && distToOwnBeacon <= teamBeacon.interactRadius && player.aboardBoat !== false && !player.inWater) {
       const speedMult = runtime.teamExtractionSpeedMult.get(player.teamId) ?? 1;
       player.extractionProgressSec += dt * speedMult;
       if (player.extractionProgressSec >= TIME_CONFIG.extractionChannelSec) {

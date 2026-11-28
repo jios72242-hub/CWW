@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import { GEAR_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { AuthoritativeWorldSnapshot, BuildingKind } from '../../shared/types.ts';
 import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import {
+  createGrapplingClawModel,
   createLootBagModel,
   createPirateBoatModel,
   createPlayerRaftActor,
@@ -39,10 +41,18 @@ export class SceneRenderer {
   private shelterGroup = new THREE.Group();
   private raidGroup = new THREE.Group();
 
-  private playerActors = new Map<string, PlayerActorRig & { hookLine: THREE.Line }>();
+  private playerActors = new Map<
+    string,
+    PlayerActorRig & { hookLine: THREE.Line; clawMesh: THREE.Group }
+  >();
   private lastSelfSample: { x: number; z: number } | null = null;
   private smoothedSelfSpeed = 0;
-  private buildingMeshes = new Map<string, { sig: string; mesh: THREE.Group }>();
+  private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
+  private aimReticleMesh: THREE.Mesh;
+  private buildingMeshes = new Map<
+    string,
+    { sig: string; mesh: THREE.Group; demolishRing: THREE.Mesh }
+  >();
   private pirateMeshes = new Map<string, THREE.Group>();
   private beaconMeshes = new Map<string, THREE.Group>();
   private bagMeshes = new Map<string, THREE.Group>();
@@ -114,11 +124,24 @@ export class SceneRenderer {
       this.pools.expandHintsMesh
     );
 
+    this.aimReticleMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.32, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85
+      })
+    );
+    this.aimReticleMesh.rotation.x = -Math.PI / 2;
+    this.aimReticleMesh.visible = false;
+
     this.raidGroup.add(
       this.pools.lootNodesMesh,
       this.pools.projectilesMesh,
       this.pools.rainMesh,
-      this.pools.burstMesh
+      this.pools.burstMesh,
+      this.aimReticleMesh
     );
 
     this.scene.add(this.shelterGroup, this.raidGroup);
@@ -176,7 +199,8 @@ export class SceneRenderer {
     snap: AuthoritativeWorldSnapshot | null,
     interpolator: SnapshotInterpolator,
     dt: number,
-    showBuildHints: boolean
+    showBuildHints: boolean,
+    demolishMode = false
   ): void {
     this.animTime += dt;
     this.oceanMat.uniforms.uTime.value = this.animTime;
@@ -220,6 +244,10 @@ export class SceneRenderer {
 
     const selfPos = interpolator.getPredictedSelfPos();
     this.skyGroup.position.set(selfPos.x, 0, selfPos.z);
+    const snapSeaX = Math.round(selfPos.x / 16) * 16;
+    const snapSeaZ = Math.round(selfPos.z / 16) * 16;
+    this.oceanMesh.position.set(snapSeaX, 0, snapSeaZ);
+    this.seabedMesh.position.set(snapSeaX, -40, snapSeaZ);
     if (this.lastSelfSample && dt > 0.0005) {
       const instSpeed = Math.hypot(selfPos.x - this.lastSelfSample.x, selfPos.z - this.lastSelfSample.z) / dt;
       const netSpeed = Math.hypot(snap.selfPos.vx, snap.selfPos.vz);
@@ -244,7 +272,7 @@ export class SceneRenderer {
     if (inRaid && snap.raid) {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
-      this.syncShelterScene(snap, interpolator, alpha, selfPos, showBuildHints);
+      this.syncShelterScene(snap, interpolator, alpha, selfPos, showBuildHints, demolishMode);
     }
 
     this.pools.stepEffects(dt, selfPos.x, selfPos.z, storm);
@@ -296,14 +324,15 @@ export class SceneRenderer {
     let actor = this.playerActors.get(playerId);
     if (!actor) {
       const built = createPlayerRaftActor(this.kit, avatar, isTeammate);
-      const hookGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const linePts = Array.from({ length: 14 }, () => new THREE.Vector3());
+      const hookGeo = new THREE.BufferGeometry().setFromPoints(linePts);
       const hookLine = new THREE.Line(hookGeo, new THREE.LineBasicMaterial({ color: 0xfde047 }));
       hookLine.visible = false;
-      this.raidGroup.add(hookLine);
-      actor = { ...built, hookLine };
+      const clawMesh = createGrapplingClawModel(this.kit);
+      clawMesh.visible = false;
+      built.boatGroup.visible = false;
+      this.raidGroup.add(built.boatGroup, hookLine, clawMesh);
+      actor = { ...built, hookLine, clawMesh };
       this.playerActors.set(playerId, actor);
     }
     if (actor.root.parent !== parent) {
@@ -317,8 +346,10 @@ export class SceneRenderer {
     interpolator: SnapshotInterpolator,
     alpha: number,
     selfPos: { x: number; y: number; z: number; facingAngle: number },
-    showBuildHints: boolean
+    showBuildHints: boolean,
+    demolishMode: boolean
   ): void {
+    this.aimReticleMesh.visible = false;
     this.pools.syncShelterTiles(snap.shelter.tiles, showBuildHints, snap.shelter.buildings);
 
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
@@ -349,11 +380,30 @@ export class SceneRenderer {
       if (!existing || existing.sig !== sig) {
         if (existing) this.shelterGroup.remove(existing.mesh);
         const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, b.level);
+        const demolishRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.72, 1.02, 20),
+          new THREE.MeshBasicMaterial({
+            color: 0xef4444,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85
+          })
+        );
+        demolishRing.userData.noOutline = true;
+        demolishRing.rotation.x = -Math.PI / 2;
+        demolishRing.position.y = 0.49;
+        demolishRing.visible = false;
+        mesh.add(demolishRing);
         this.shelterGroup.add(mesh);
-        this.buildingMeshes.set(b.uid, { sig, mesh });
+        this.buildingMeshes.set(b.uid, { sig, mesh, demolishRing });
       }
       const entry = this.buildingMeshes.get(b.uid)!;
       entry.mesh.position.set(b.gx * step, 0.29, b.gz * step);
+      entry.demolishRing.visible = demolishMode;
+      if (demolishMode) {
+        const dScale = 1 + Math.sin(this.animTime * 8) * 0.1;
+        entry.demolishRing.scale.setScalar(dScale);
+      }
 
       const spin = entry.mesh.getObjectByName('spinner');
       if (spin) spin.rotation.z = this.animTime * 4.5;
@@ -376,9 +426,11 @@ export class SceneRenderer {
       seenPlayers.add(m.playerId);
       const actor = this.ensurePlayerActor(m.playerId, m.avatar, true, this.shelterGroup);
       actor.boatGroup.visible = false;
+      actor.boatMarkerRing.visible = false;
       actor.diverGroup.visible = true;
       actor.teamRing.visible = false;
       actor.hookLine.visible = false;
+      actor.clawMesh.visible = false;
       if (m.playerId === snap.youPlayerId) {
         actor.root.position.set(selfPos.x, 0.51, selfPos.z);
         actor.root.rotation.y = selfPos.facingAngle;
@@ -416,8 +468,35 @@ export class SceneRenderer {
     selfPos: { x: number; y: number; z: number; facingAngle: number }
   ): void {
     const raid = snap.raid!;
-    this.pools.syncLootNodes(raid.lootNodes, this.animTime);
+    const latchedUids = new Set<string>();
+    for (const pl of raid.players) {
+      if (pl.hook.active && pl.hook.latchedNodeUid) {
+        latchedUids.add(pl.hook.latchedNodeUid);
+      }
+    }
+    this.pools.syncLootNodes(raid.lootNodes, this.animTime, latchedUids);
     this.pools.syncProjectiles(raid.projectiles);
+
+    // Highlight nearest hookable loot node within range with pulsing golden target reticle
+    const hookSpec = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel];
+    let bestReticleNode: { x: number; y: number; z: number } | null = null;
+    let bestReticleDist = hookSpec.range + 2;
+    for (const n of raid.lootNodes) {
+      if (n.collected) continue;
+      const d = Math.hypot(n.x - selfPos.x, n.y - selfPos.y, n.z - selfPos.z);
+      if (d < bestReticleDist) {
+        bestReticleDist = d;
+        bestReticleNode = n;
+      }
+    }
+    if (bestReticleNode) {
+      this.aimReticleMesh.visible = true;
+      this.aimReticleMesh.position.set(bestReticleNode.x, bestReticleNode.y + 0.15, bestReticleNode.z);
+      this.aimReticleMesh.scale.setScalar(1 + Math.sin(this.animTime * 6.5) * 0.16);
+      this.aimReticleMesh.rotation.z = this.animTime * 1.8;
+    } else {
+      this.aimReticleMesh.visible = false;
+    }
 
     const activeBeacons = new Set<string>();
     for (const b of raid.beacons) {
@@ -486,37 +565,83 @@ export class SceneRenderer {
 
       const pos =
         pl.playerId === snap.youPlayerId ? selfPos : interpolator.interpolateRemotePlayer(pl, alpha);
-      const inBoat = pos.y > -0.6;
+      const aboardBoat = pl.aboardBoat !== false;
+      const submerged = pos.y <= -0.6;
       const moveSpd =
         pl.playerId === snap.youPlayerId ? this.smoothedSelfSpeed : Math.hypot(pl.vx, pl.vz);
 
       actor.root.position.set(pos.x, pos.y, pos.z);
       actor.root.rotation.y = pos.facingAngle;
-      actor.boatGroup.visible = inBoat;
-      actor.propeller.rotation.z = this.animTime * 16;
+
+      // Render salvage boat independently: follows player when aboard, parks at surface when diving
+      const bx = aboardBoat ? pos.x : (pl.boatX ?? pos.x);
+      const bz = aboardBoat ? pos.z : (pl.boatZ ?? pos.z);
+      const bYaw = aboardBoat ? pos.facingAngle : (pl.boatFacing ?? pos.facingAngle);
+      actor.boatGroup.visible = true;
+      actor.boatGroup.position.set(bx, Math.sin(this.animTime * 2.4 + bx * 0.1) * 0.08, bz);
+      actor.boatGroup.rotation.y = bYaw;
+      actor.boatMarkerRing.visible = !aboardBoat && pl.playerId === snap.youPlayerId;
+      actor.propeller.rotation.z = aboardBoat ? this.animTime * 16 : this.animTime * 2.5;
+
       updatePlayerActorPose(actor, {
         animTime: this.animTime,
         speed: moveSpd,
         inRaid: true,
-        inBoat,
-        submerged: !inBoat,
+        inBoat: aboardBoat,
+        submerged,
         weaponLevel: pl.gear.weaponLevel
       });
 
+      const prevHook = this.prevHookState.get(pl.playerId) ?? { active: false, latched: false };
+      const isLatched = Boolean(pl.hook.active && pl.hook.latchedNodeUid);
+      if (!prevHook.latched && isLatched) {
+        this.pools.spawnBurst(pl.hook.x, pl.hook.y, pl.hook.z, 0xfacc15, 12);
+        this.pools.spawnBurst(pl.hook.x, pl.hook.y, pl.hook.z, 0x38bdf8, 8);
+      } else if (prevHook.active && prevHook.latched && !pl.hook.active) {
+        this.pools.spawnBurst(pos.x, pos.y + 1.2, pos.z, 0xfde047, 10);
+      }
+      this.prevHookState.set(pl.playerId, { active: pl.hook.active, latched: isLatched });
+
       if (pl.hook.active) {
         actor.hookLine.visible = true;
+        actor.clawMesh.visible = true;
+        const startX = pos.x;
+        const startY = pos.y + 0.72;
+        const startZ = pos.z;
         const posAttr = actor.hookLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-        posAttr.setXYZ(0, pos.x, pos.y + 0.65, pos.z);
-        posAttr.setXYZ(1, pl.hook.x, pl.hook.y, pl.hook.z);
+        const segCount = posAttr.count - 1;
+        for (let s = 0; s <= segCount; s++) {
+          const t = s / segCount;
+          const baseX = startX + (pl.hook.x - startX) * t;
+          const baseY = startY + (pl.hook.y - startY) * t;
+          const baseZ = startZ + (pl.hook.z - startZ) * t;
+          const whip = !pl.hook.returning
+            ? Math.sin(t * Math.PI) * Math.sin(this.animTime * 28 - t * 9) * 0.34
+            : isLatched
+              ? Math.sin(t * Math.PI) * Math.sin(this.animTime * 42 + t * 6) * 0.09
+              : Math.sin(t * Math.PI) * -0.18;
+          posAttr.setXYZ(s, baseX + whip * 0.45, baseY + Math.abs(whip) * 0.55, baseZ - whip * 0.45);
+        }
         posAttr.needsUpdate = true;
+
+        actor.clawMesh.position.set(pl.hook.x, pl.hook.y, pl.hook.z);
+        actor.clawMesh.lookAt(pl.hook.x + pl.hook.dirX, pl.hook.y + pl.hook.dirY, pl.hook.z + pl.hook.dirZ);
+        actor.clawMesh.rotateZ(pl.hook.returning ? this.animTime * 8 : this.animTime * 16);
+        actor.clawMesh.scale.setScalar(isLatched ? 1.28 : 1.0);
+        if (isLatched && Math.sin(this.animTime * 35) > 0.85) {
+          this.pools.spawnBurst(pl.hook.x, pl.hook.y, pl.hook.z, 0xbae6fd, 3);
+        }
       } else {
         actor.hookLine.visible = false;
+        actor.clawMesh.visible = false;
       }
     }
     for (const [pid, actor] of this.playerActors) {
       if (!seenPlayers.has(pid)) {
         actor.root.visible = false;
+        actor.boatGroup.visible = false;
         actor.hookLine.visible = false;
+        actor.clawMesh.visible = false;
       }
     }
   }

@@ -216,6 +216,10 @@ export interface PlayerSimState {
   alive: boolean;
   extracted: boolean;
   inWater: boolean;
+  aboardBoat?: boolean;
+  boatX?: number;
+  boatZ?: number;
+  boatFacing?: number;
   x: number;
   y: number;
   z: number;

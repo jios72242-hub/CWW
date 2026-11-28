@@ -103,9 +103,10 @@ export class SnapshotInterpolator {
       return;
     }
 
+    const meRaid = this.curr.raid?.players.find((p) => p.playerId === this.curr!.youPlayerId);
+    const isOffBoat = meRaid ? meRaid.aboardBoat === false : this.predictedSelf.y < -0.6;
     if (mag > 0.05) {
-      const spd =
-        this.predictedSelf.y < -0.6 ? GEAR_CONFIG.baseSwimSpeed : GEAR_CONFIG.baseBoatSpeed;
+      const spd = isOffBoat ? GEAR_CONFIG.baseSwimSpeed : GEAR_CONFIG.baseBoatSpeed;
       this.predictedSelf.x += nx * spd * dt;
       this.predictedSelf.z += nz * spd * dt;
       this.predictedSelf.facingAngle = Math.atan2(nx, nz);
@@ -113,7 +114,7 @@ export class SnapshotInterpolator {
     if (this.curr.mode === 'SEA_RAID' && input.diveDelta !== 0) {
       this.predictedSelf.y = Math.max(
         -38,
-        Math.min(0, this.predictedSelf.y + input.diveDelta * 6.5 * dt)
+        Math.min(0, this.predictedSelf.y + input.diveDelta * 7.2 * dt)
       );
     }
   }

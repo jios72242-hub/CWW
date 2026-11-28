@@ -79,9 +79,9 @@ export class InstancedPools {
     this.expandHintsMesh.frustumCulled = false;
 
     // 4. Sea loot collectibles (toon shaded beveled boxes/octahedra)
-    const lootGeo = new THREE.BoxGeometry(0.95, 0.72, 0.95);
+    const lootGeo = new THREE.BoxGeometry(1.05, 0.78, 1.05);
     const lootMat = new THREE.MeshToonMaterial({ gradientMap: kit.toonGradient });
-    this.lootNodesMesh = new THREE.InstancedMesh(lootGeo, lootMat, 180);
+    this.lootNodesMesh = new THREE.InstancedMesh(lootGeo, lootMat, 420);
     this.lootNodesMesh.count = 0;
     this.lootNodesMesh.frustumCulled = false;
 
@@ -261,14 +261,24 @@ export class InstancedPools {
     }
   }
 
-  public syncLootNodes(nodes: readonly WorldLootNode[], animTime: number): void {
+  public syncLootNodes(
+    nodes: readonly WorldLootNode[],
+    animTime: number,
+    latchedUids?: ReadonlySet<string>
+  ): void {
     let idx = 0;
     for (const n of nodes) {
-      if (n.collected || idx >= 180) continue;
-      const bob = Math.sin(animTime * 2.4 + n.x * 0.4 + n.z * 0.3) * 0.16;
-      const sc = n.rarity === 'epic' ? 1.55 : n.rarity === 'rare' ? 1.3 : 1.0;
+      if (n.collected || idx >= 420) continue;
+      const isLatched = latchedUids?.has(n.uid) ?? false;
+      const bob = isLatched ? Math.sin(animTime * 18) * 0.12 : Math.sin(animTime * 2.4 + n.x * 0.4 + n.z * 0.3) * 0.16;
+      const baseSc = n.rarity === 'epic' ? 1.55 : n.rarity === 'rare' ? 1.3 : 1.0;
+      const sc = isLatched ? baseSc * (1.28 + Math.sin(animTime * 22) * 0.12) : baseSc;
       this.dummy.position.set(n.x, n.y + bob, n.z);
-      this.dummy.rotation.set(Math.sin(animTime + idx) * 0.12, animTime * 0.65 + idx, 0);
+      this.dummy.rotation.set(
+        isLatched ? Math.sin(animTime * 14) * 0.25 : Math.sin(animTime + idx) * 0.12,
+        isLatched ? animTime * 5.2 : animTime * 0.65 + idx,
+        0
+      );
       this.dummy.scale.setScalar(sc);
       this.dummy.updateMatrix();
       this.lootNodesMesh.setMatrixAt(idx, this.dummy.matrix);

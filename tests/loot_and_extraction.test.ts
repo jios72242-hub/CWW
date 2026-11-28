@@ -14,6 +14,7 @@ import {
   createSeaRaidRuntime,
   firePlayerHook,
   killPlayerInRaid,
+  spawnLootNodesForSea,
   spawnPlayerInRaid,
   stepSeaRaidTick,
   type RaidCompletionEvent,
@@ -200,5 +201,91 @@ describe('M1 Distance-Tiered Loot, Backpack/SecurePod, Death Drop & Extraction',
     killPlayerInRaid(raid, p2, '测试阵亡', notices, comps);
     expect(raid.snapshot.lootBags.length).toBeGreaterThanOrEqual(1);
     expect(comps[0].outcome).toBe('DIED');
+  });
+
+  it('allows unbounded sea sailing, parks the boat on dive until returning, and applies magnetic hook assist', () => {
+    const raid = createSeaRaidRuntime({
+      raidId: 'unbounded_dive',
+      seed: 321,
+      teamIds: ['T1'],
+      teamNames: { T1: '探索队' }
+    });
+    const p = makeSimPlayer('diver1', 'T1');
+    spawnPlayerInRaid(raid, p);
+    expect(p.aboardBoat).toBe(true);
+
+    // Sail well beyond old halfSize=300 boundary
+    for (let i = 0; i < 600; i++) {
+      stepSeaRaidTick(raid, 0.05, () => ({
+        seq: i,
+        moveX: 1,
+        moveZ: 0,
+        diveDelta: 0,
+        sprint: true,
+        extractHold: false
+      }));
+    }
+    expect(p.x).toBeGreaterThan(420);
+    expect(p.aboardBoat).toBe(true);
+    expect(p.boatX).toBeCloseTo(p.x, 2);
+
+    // Replenish loot around distant sailing position
+    spawnLootNodesForSea(raid, SEA_MAP_CONFIG.maxWorldLootNodes);
+    const nearbyLoot = raid.snapshot.lootNodes.filter(
+      (n) => !n.collected && Math.hypot(n.x - p.x, n.z - p.z) < 145
+    );
+    expect(nearbyLoot.length).toBeGreaterThan(5);
+
+    // Magnetic hook assist: aim slightly off-target and confirm hook snaps onto nearby loot
+    raid.snapshot.lootNodes.push({
+      uid: 'magnet_node',
+      itemId: 'scrap_alloy',
+      qty: 1,
+      x: p.x + 12,
+      y: 0,
+      z: p.z + 2.8,
+      band: 2,
+      rarity: 'common',
+      collected: false
+    });
+    expect(firePlayerHook(raid, p, p.x + 14, 0, p.z)).toBe(true);
+    expect(p.hook.dirZ).toBeGreaterThan(0.1);
+
+    // Dive: boat stays parked at parkedX while diver swims 25m away underwater
+    const parkedX = p.boatX!;
+    const parkedZ = p.boatZ!;
+    for (let i = 0; i < 80; i++) {
+      stepSeaRaidTick(raid, 0.05, () => ({
+        seq: 1000 + i,
+        moveX: 0,
+        moveZ: 1,
+        diveDelta: -1,
+        sprint: false,
+        extractHold: false
+      }));
+    }
+    expect(p.aboardBoat).toBe(false);
+    expect(p.inWater).toBe(true);
+    expect(p.boatX).toBeCloseTo(parkedX, 3);
+    expect(p.boatZ).toBeCloseTo(parkedZ, 3);
+    expect(Math.hypot(p.x - parkedX, p.z - parkedZ)).toBeGreaterThan(15);
+
+    // Surface and swim back to the parked boat -> re-boards cleanly
+    for (let i = 0; i < 160; i++) {
+      const dx = parkedX - p.x;
+      const dz = parkedZ - p.z;
+      const d = Math.hypot(dx, dz) || 1;
+      stepSeaRaidTick(raid, 0.05, () => ({
+        seq: 2000 + i,
+        moveX: dx / d,
+        moveZ: dz / d,
+        diveDelta: 1,
+        sprint: false,
+        extractHold: false
+      }));
+      if (p.aboardBoat) break;
+    }
+    expect(p.aboardBoat).toBe(true);
+    expect(p.inWater).toBe(false);
   });
 });

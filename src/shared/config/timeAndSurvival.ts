@@ -43,10 +43,10 @@ export const DIVING_CONFIG = {
   maxDepthMeters: 38,
   /** Below this negative Y, player is treated as submerged */
   submergedThresholdY: -0.6,
-  oxygenRecoverPerSec: 28,
-  baseOxygenDrainPerSec: 1.4,
-  depthDrainPerMeterPerSec: 0.14,
-  sprintOxygenMult: 1.45,
+  oxygenRecoverPerSec: 36,
+  baseOxygenDrainPerSec: 0.95,
+  depthDrainPerMeterPerSec: 0.09,
+  sprintOxygenMult: 1.35,
   suffocationHpLossPerSec: 10,
   oxygenMaxByLevel: {
     1: 100,
@@ -62,10 +62,10 @@ export const DIVING_CONFIG = {
 
 export const GEAR_CONFIG = {
   baseBoatSpeed: 10.5,
-  baseSwimSpeed: 6.2,
+  baseSwimSpeed: 7.4,
   sprintMultiplier: 1.42,
-  backpackSlots: 12,
-  backpackMaxWeightKg: 26,
+  backpackSlots: 16,
+  backpackMaxWeightKg: 28,
   overloadStartRatio: 0.7,
   overloadMinSpeedMult: 0.65,
   /** Configurable Secure Pod defaults */
@@ -74,9 +74,9 @@ export const GEAR_CONFIG = {
   deathDurabilityLoss: 25,
   maxDurability: 100,
   hookByLevel: {
-    1: { range: 20, flySpeed: 28, reelSpeed: 16, cooldownSec: 0.75, latchRadius: 2.1 },
-    2: { range: 26, flySpeed: 34, reelSpeed: 22, cooldownSec: 0.6, latchRadius: 2.5 },
-    3: { range: 32, flySpeed: 40, reelSpeed: 28, cooldownSec: 0.45, latchRadius: 2.9 }
+    1: { range: 28, flySpeed: 38, reelSpeed: 26, cooldownSec: 0.35, latchRadius: 3.8 },
+    2: { range: 36, flySpeed: 45, reelSpeed: 32, cooldownSec: 0.28, latchRadius: 4.4 },
+    3: { range: 45, flySpeed: 52, reelSpeed: 38, cooldownSec: 0.22, latchRadius: 5.2 }
   } as Record<
     1 | 2 | 3,
     { range: number; flySpeed: number; reelSpeed: number; cooldownSec: number; latchRadius: number }

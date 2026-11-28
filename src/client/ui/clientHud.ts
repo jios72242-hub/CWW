@@ -63,6 +63,7 @@ export class ClientHud {
   public touchDive = 0;
   public touchSprint = false;
   public selectedBuildKind: BuildingKind | null = null;
+  public demolishMode = false;
   public selectedRaftCoord: { gx: number; gz: number } | null = null;
 
   private activeDrawer: DrawerKind = 'none';
@@ -83,6 +84,7 @@ export class ClientHud {
   private resStripEl!: HTMLElement;
   private noticeEl!: HTMLElement;
   private stormBannerEl!: HTMLElement;
+  private demolishBannerEl!: HTMLElement;
   private tutorialEl!: HTMLElement;
   private drawerEl!: HTMLElement;
   private controlsEl!: HTMLElement;
@@ -247,6 +249,11 @@ export class ClientHud {
     this.stormBannerEl.className = 'storm-banner';
     this.stormBannerEl.style.display = 'none';
 
+    this.demolishBannerEl = document.createElement('div');
+    this.demolishBannerEl.className = 'storm-banner demolish-banner';
+    this.demolishBannerEl.style.display = 'none';
+    this.demolishBannerEl.textContent = '🧹 拆除模式已开启：直接点击甲板上画红圈的设施即可拆除（100%返还建造/升级材料）';
+
     this.tutorialEl = document.createElement('div');
     this.tutorialEl.className = 'panel comic-panel tutorial-pill interactive';
     this.tutorialEl.style.display = 'none';
@@ -264,6 +271,7 @@ export class ClientHud {
       <div class="drawer-tabs interactive">
         <button type="button" id="btn-tab-bag" class="btn btn-sm comic-tab">${HUD_SVGS.backpack} 背包/仓库</button>
         <button type="button" id="btn-tab-build" class="btn btn-sm comic-tab">${HUD_SVGS.hammer} 扩建/建造</button>
+        <button type="button" id="btn-demolish-mode" class="btn btn-sm btn-danger">🧹 拆除设施</button>
         <button type="button" id="btn-tab-craft" class="btn btn-sm comic-tab">${HUD_SVGS.wrench} 整备升级</button>
       </div>
       <div class="thumb-row">
@@ -323,7 +331,7 @@ export class ClientHud {
       this.controlsEl,
       this.resultModalEl
     );
-    this.topHudEl.append(this.stormBannerEl, this.tutorialEl, this.noticeEl);
+    this.topHudEl.append(this.stormBannerEl, this.demolishBannerEl, this.tutorialEl, this.noticeEl);
     this.root.appendChild(this.hudWrap);
 
     this.resStripEl = this.topHudEl.querySelector('#hud-res-strip')!;
@@ -420,9 +428,19 @@ export class ClientHud {
       this.hudWrap.style.display = 'none';
     });
 
+    const syncDemolishUi = () => {
+      const btn = this.controlsEl.querySelector('#btn-demolish-mode');
+      btn?.classList.toggle('btn-warm', this.demolishMode);
+      btn?.classList.toggle('btn-danger', !this.demolishMode);
+      this.demolishBannerEl.style.display =
+        this.demolishMode && this.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
+    };
+
     const toggleDrawer = (d: DrawerKind) => {
       this.audio.unlock();
       this.audio.playUiClick();
+      this.demolishMode = false;
+      syncDemolishUi();
       this.activeDrawer = this.activeDrawer === d ? 'none' : d;
       this.lastDrawerSig = '';
       if (this.activeDrawer !== 'build') {
@@ -435,6 +453,18 @@ export class ClientHud {
     this.controlsEl.querySelector('#btn-tab-bag')?.addEventListener('click', () => toggleDrawer('bag'));
     this.controlsEl.querySelector('#btn-tab-build')?.addEventListener('click', () => toggleDrawer('build'));
     this.controlsEl.querySelector('#btn-tab-craft')?.addEventListener('click', () => toggleDrawer('craft'));
+    this.controlsEl.querySelector('#btn-demolish-mode')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.demolishMode = !this.demolishMode;
+      if (this.demolishMode) {
+        this.activeDrawer = 'none';
+        this.drawerEl.style.display = 'none';
+        this.selectedBuildKind = null;
+        this.cb.onSelectBuildKind(null);
+      }
+      syncDemolishUi();
+    });
 
     const drinkFirstAvailable = () => {
       const snap = this.latestSnap;
@@ -832,15 +862,25 @@ export class ClientHud {
       const bandEv = evaluateDistanceLootBand(snap.selfPos.x, snap.selfPos.z, snap.raid.beacons);
       const bandName = LOOT_BANDS[bandEv.band].name;
       const depthTxt = snap.selfPos.y < -0.6 ? `水深 ${Math.abs(snap.selfPos.y).toFixed(1)}m` : '海面';
+      const meSim = snap.raid.players.find((p) => p.playerId === snap.youPlayerId);
+      const boatHint =
+        meSim && meSim.aboardBoat === false
+          ? (() => {
+              const bx = meSim.boatX ?? snap.selfPos.x;
+              const bz = meSim.boatZ ?? snap.selfPos.z;
+              const bdx = bx - snap.selfPos.x;
+              const bdz = bz - snap.selfPos.z;
+              const bd = Math.round(Math.hypot(bdx, bdz));
+              return `🚤 小船 ${compassArrow(bdx, bdz)} ${bd}m(靠近登船) · `;
+            })()
+          : '';
       if (ownBeacon) {
         const dx = ownBeacon.x - snap.selfPos.x;
         const dz = ownBeacon.z - snap.selfPos.z;
         const dist = Math.round(Math.hypot(dx, dz));
         (this.compassEl.querySelector('#hud-compass-text') as HTMLElement).textContent =
-          `回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt}`;
+          `${boatHint}回归点 ${compassArrow(dx, dz)} ${dist}m · ${bandName} · ${depthTxt}`;
       }
-
-      const meSim = snap.raid.players.find((p) => p.playerId === snap.youPlayerId);
       if (meSim && meSim.extractionProgressSec > 0.05) {
         this.extractWrapEl.style.display = '';
         this.extractFillEl.style.width = `${Math.min(
@@ -876,9 +916,15 @@ export class ClientHud {
       this.shelterControlGroup.style.display = inRaid ? 'none' : 'grid';
       this.raidControlGroup.style.display = inRaid ? 'grid' : 'none';
       const tabBuild = this.controlsEl.querySelector('#btn-tab-build') as HTMLElement | null;
+      const tabDemolish = this.controlsEl.querySelector('#btn-demolish-mode') as HTMLElement | null;
       const tabCraft = this.controlsEl.querySelector('#btn-tab-craft') as HTMLElement | null;
       if (tabBuild) tabBuild.style.display = inRaid ? 'none' : '';
+      if (tabDemolish) tabDemolish.style.display = inRaid ? 'none' : '';
       if (tabCraft) tabCraft.style.display = inRaid ? 'none' : '';
+      if (inRaid) {
+        this.demolishMode = false;
+        this.demolishBannerEl.style.display = 'none';
+      }
       if (inRaid && (this.activeDrawer === 'build' || this.activeDrawer === 'craft')) {
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
@@ -1059,8 +1105,8 @@ export class ClientHud {
           ${unreinforcedTile ? `<button type="button" class="btn btn-sm" data-act="reinforce-tile" data-gx="${unreinforcedTile.gx}" data-gz="${unreinforcedTile.gz}"><img src="${RAFT_TILE_ICON_URLS[2]}" width="22" height="22" class="comic-sprite-icon" /> 加固铁板</button>` : ''}
           ${damagedTile ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-tile" data-gx="${damagedTile.gx}" data-gz="${damagedTile.gz}">修补甲板</button>` : ''}
         </div>
+        <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 拆除 100% 返还材料）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
         <div class="drawer-sec"><b>建造新设施</b>${buildingCards}</div>
-        <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length}）</b>${existingRows}</div>
       `;
       return;
     }

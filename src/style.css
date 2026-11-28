@@ -462,6 +462,11 @@ body {
   color: #fef08a;
 }
 
+.demolish-banner {
+  background: linear-gradient(180deg, #ef4444, #b91c1c);
+  color: #fef08a;
+}
+
 .tutorial-pill {
   width: min(94vw, 460px);
   margin: 0 auto;
@@ -508,11 +513,11 @@ body {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 224px;
+  bottom: 248px;
   width: min(95vw, 520px);
-  max-height: 43vh;
+  max-height: 38vh;
   overflow-y: auto;
-  z-index: 30;
+  z-index: 24;
 }
 
 .drawer-head {
@@ -572,13 +577,21 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 20;
+  z-index: 30;
 }
 
 .drawer-tabs {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
+}
+
+.drawer-tabs .btn {
+  padding: 4px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+  gap: 3px;
 }
 
 .comic-tab {

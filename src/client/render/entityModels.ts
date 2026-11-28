@@ -5,6 +5,7 @@ import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 export interface PlayerActorRig {
   root: THREE.Group;
   boatGroup: THREE.Group;
+  boatMarkerRing: THREE.Group;
   diverGroup: THREE.Group;
   bodyGroup: THREE.Group;
   headGroup: THREE.Group;
@@ -17,6 +18,28 @@ export interface PlayerActorRig {
   backTanks: THREE.Group;
   mechanicWrench: THREE.Group | null;
   teamRing: THREE.Mesh;
+}
+
+/** Builds a visible 3-pronged cel-shaded grappling claw for active salvage hooks. */
+export function createGrapplingClawModel(kit: MaterialKit): THREE.Group {
+  const g = new THREE.Group();
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.36, 8), kit.copper);
+  collar.rotation.x = Math.PI / 2;
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), kit.glowCyan);
+  core.position.z = 0.24;
+  for (let i = 0; i < 3; i++) {
+    const ang = (i / 3) * Math.PI * 2;
+    const arm = new THREE.Group();
+    arm.rotation.z = ang;
+    const prong = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.42, 5), kit.steel);
+    prong.position.set(0, 0.22, 0.28);
+    prong.rotation.x = 0.55;
+    arm.add(prong);
+    g.add(arm);
+  }
+  g.add(collar, core);
+  addComicOutline(g, kit.outlineMat, 1.07);
+  return g;
 }
 
 export interface PlayerPoseOptions {
@@ -435,6 +458,38 @@ export function createPlayerRaftActor(
   );
   addComicOutline(boatGroup, kit.outlineMat, 1.045);
 
+  // Boarding halo ring + beacon buoy shown when the player leaves the boat to dive
+  const boatMarkerRing = new THREE.Group();
+  const parkRing = markNoOutline(
+    new THREE.Mesh(
+      new THREE.RingGeometry(3.2, 3.85, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72
+      })
+    )
+  );
+  parkRing.rotation.x = -Math.PI / 2;
+  parkRing.position.y = 0.14;
+  const parkPillar = markNoOutline(
+    new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.45, 7.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    )
+  );
+  parkPillar.position.y = 3.8;
+  boatMarkerRing.add(parkRing, parkPillar);
+  boatMarkerRing.visible = false;
+  boatGroup.add(boatMarkerRing);
+
   // --- Full-Body Articulated Comic Protagonist / Crew Model (Artwork 4) ---
   const diverGroup = new THREE.Group();
   const skinMat = toonMat(pal.skin, kit);
@@ -706,10 +761,11 @@ export function createPlayerRaftActor(
   teamRing.rotation.x = -Math.PI / 2;
   teamRing.position.y = 0.07;
 
-  root.add(boatGroup, diverGroup, teamRing);
+  root.add(diverGroup, teamRing);
   return {
     root,
     boatGroup,
+    boatMarkerRing,
     diverGroup,
     bodyGroup,
     headGroup,
@@ -750,6 +806,19 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
     rig.leftArmPivot.rotation.set(-0.9 + Math.sin(animTime * 5) * 0.35, 0, -0.2);
     rig.rightArmPivot.rotation.set(-0.65, 0, 0.14);
     rig.headGroup.rotation.set(-0.55, 0, 0);
+    return;
+  }
+
+  if (inRaid && !inBoat) {
+    // Treading water at the ocean surface while boat stays parked elsewhere
+    const kick = Math.sin(animTime * 7.5) * 0.42;
+    rig.diverGroup.position.set(0, -0.58 + Math.sin(animTime * 3.8) * 0.08, 0);
+    rig.diverGroup.rotation.set(0.24 * moveBlend, 0, 0);
+    rig.leftLegPivot.rotation.set(kick, 0, 0);
+    rig.rightLegPivot.rotation.set(-kick, 0, 0);
+    rig.leftArmPivot.rotation.set(-0.55, 0, -0.45 - Math.sin(animTime * 4.5) * 0.25);
+    rig.rightArmPivot.rotation.set(-0.55, 0, 0.45 + Math.sin(animTime * 4.5) * 0.25);
+    rig.headGroup.rotation.set(-0.1, 0, 0);
     return;
   }
 

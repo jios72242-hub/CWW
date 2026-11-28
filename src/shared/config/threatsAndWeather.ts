@@ -92,7 +92,7 @@ export const STORM_CONFIG = {
   shelterActiveDurationSec: 45,
   /** Effects during active storm */
   moveSpeedMultiplier: 0.76,
-  hookLatchMultiplier: 0.72,
+  hookLatchMultiplier: 0.95,
   seaHullDamagePerSec: 1.25,
   shelterOuterTileDamagePerSec: 0.65,
   turretMitigationPerTurret: 0.25,
@@ -103,7 +103,7 @@ export const MULTIPLAYER_CONFIG = {
   maxPlayersPerShelter: 4,
   maxPlayersPerRaid: 12,
   /** Area-of-interest culling radius (meters) sent by authoritative server */
-  aoiRadiusMeters: 125,
+  aoiRadiusMeters: 165,
   /** Snapshot broadcast interval in ms (20Hz = 50ms) */
   snapshotIntervalMs: 50,
   /** Server lag-compensation history window in ms */
@@ -111,5 +111,5 @@ export const MULTIPLAYER_CONFIG = {
   /** Max allowed speed margin before anti-cheat clamps */
   speedCheatTolerance: 1.15,
   /** Max interaction distance for loot pickup */
-  pickupMaxDistanceMeters: 7.5
+  pickupMaxDistanceMeters: 10.5
 } as const;

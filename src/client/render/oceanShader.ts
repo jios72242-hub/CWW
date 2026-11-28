@@ -60,39 +60,31 @@ export function createOceanShaderMaterial(): THREE.ShaderMaterial {
 
       void main() {
         vec2 uv = vWorldPos.xz;
-        float w = wavePattern(uv * 0.4, uTime);
-        float c = wavePattern(uv * 0.88 + vec2(3.5, -2.8), -uTime * 0.8);
-
-        // Stepped cel-shaded water bands (bright turquoise comic water)
-        float rawBand = clamp(0.5 + w * 0.36 + vWaveHeight * 0.9, 0.0, 1.0);
-        float celBand = floor(rawBand * 3.5) / 3.5;
-        vec3 baseCol = mix(uDeepColor, uShallowColor, celBand);
+        float w1 = sin(uv.x * 0.16 + uTime * 0.95) * cos(uv.y * 0.18 - uTime * 0.72);
+        float w2 = sin((uv.x + uv.y) * 0.11 - uTime * 0.6);
+        float grad = clamp(0.5 + w1 * 0.3 + vWaveHeight * 0.75, 0.0, 1.0);
+        vec3 baseCol = mix(uDeepColor, uShallowColor, smoothstep(0.15, 0.85, grad));
 
         vec3 stormCol = vec3(0.08, 0.21, 0.33);
-        vec3 col = mix(baseCol, stormCol, uStormFactor * 0.58) * (0.48 + 0.52 * uDaylight);
+        vec3 col = mix(baseCol, stormCol, uStormFactor * 0.52) * (0.54 + 0.46 * uDaylight);
 
-        // Crisp comic current streaks & foam crests
-        float crestThresh = mix(0.62, 0.36, uStormFactor);
-        float crest = step(crestThresh, w * 0.58 + c * 0.52);
-        col = mix(col, vec3(0.95, 0.99, 1.0), crest * (0.42 + uStormFactor * 0.35));
+        // Clean sunlit specular sparkles & gentle foam crests
+        float sparkle = pow(max(0.0, w1 * 0.55 + w2 * 0.45), 4.0);
+        col = mix(col, vec3(0.92, 0.99, 1.0), sparkle * (0.28 + uStormFactor * 0.28) * uDaylight);
 
-        // Stylized cartoon current ribbons
-        float streamLine = step(0.92, sin(uv.x * 0.22 + uv.y * 0.14 - uTime * 1.4));
-        col = mix(col, vec3(0.86, 0.98, 1.0), streamLine * 0.22 * uDaylight);
-
-        // Shoreline cartoon foam ring outside the shelter raft perimeter only
+        // Clean cartoon shoreline foam ring outside the shelter raft perimeter only
         if (uShowRaftFoam > 0.5) {
           vec2 center = (uRaftBounds.xy + uRaftBounds.zw) * 0.5;
           vec2 halfExt = (uRaftBounds.zw - uRaftBounds.xy) * 0.5;
           float distOut = length(max(abs(uv - center) - halfExt, 0.0));
-          float pulse = 0.2 + 0.16 * sin(uTime * 2.6 + uv.x * 0.6 + uv.y * 0.6);
-          if (distOut > 0.0 && distOut < 1.05 + pulse) {
-            col = mix(col, vec3(0.96, 0.99, 1.0), 0.68);
+          float pulse = 0.16 + 0.12 * sin(uTime * 2.2 + uv.x * 0.45 + uv.y * 0.45);
+          if (distOut > 0.0 && distOut < 0.95 + pulse) {
+            col = mix(col, vec3(0.96, 0.99, 1.0), 0.72);
           }
         }
 
-        // Sea transparency lets sunken commercial city silhouettes peek through shallow water!
-        float alpha = mix(0.76, 0.9, uStormFactor);
+        // Translucent bright water lets underwater loot & sunken ruins remain readable
+        float alpha = mix(0.84, 0.92, uStormFactor);
         gl_FragColor = vec4(col, alpha);
       }
     `

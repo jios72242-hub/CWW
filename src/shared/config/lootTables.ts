@@ -1,20 +1,20 @@
 import type { ItemId, LootBandId, ReturnBeaconState } from '../types.ts';
 
 export const SEA_MAP_CONFIG = {
-  /** Sea extends [-300..+300] on X and Z (600m x 600m) */
+  /** Initial loot seeding radius around origin & beacons (sea itself is unbounded) */
   halfSize: 300,
   /** Return beacons sit around radius 220m on outer ring */
   beaconRingRadius: 220,
-  /** Inside 45m of ANY return beacon: near-zero loot and no pirates */
-  beaconSafeNoLootRadius: 45,
+  /** Inside 26m of ANY return beacon: near-zero loot and no pirates */
+  beaconSafeNoLootRadius: 26,
   /** Channel radius to extract at own team's beacon */
   beaconInteractRadius: 10,
   /** Grid step for procedural loot sampling */
-  lootSampleStepMeters: 28,
-  /** Max live loot nodes maintained in the sea */
-  maxWorldLootNodes: 150,
+  lootSampleStepMeters: 20,
+  /** Max live loot nodes maintained around active players */
+  maxWorldLootNodes: 320,
   /** Respawn check interval in seconds */
-  lootRespawnIntervalSec: 12,
+  lootRespawnIntervalSec: 5,
   /** Loot bag lifetime after player/pirate death */
   lootBagTtlSec: 240
 } as const;
@@ -43,22 +43,22 @@ export const LOOT_BANDS: Record<LootBandId, LootBandConfig> = {
     band: 0,
     name: '归航安全圈',
     minNearestBeaconDist: 0,
-    maxNearestBeaconDist: 45,
-    densityProb: 0.04,
+    maxNearestBeaconDist: 26,
+    densityProb: 0.02,
     entries: [
-      { itemId: 'driftwood', minQty: 1, maxQty: 1, weight: 65, minDepth: 0, maxDepth: 0 },
-      { itemId: 'polymer_scrap', minQty: 1, maxQty: 1, weight: 35, minDepth: 0, maxDepth: 0 }
+      { itemId: 'driftwood', minQty: 1, maxQty: 2, weight: 65, minDepth: 0, maxDepth: 0 },
+      { itemId: 'polymer_scrap', minQty: 1, maxQty: 2, weight: 35, minDepth: 0, maxDepth: 0 }
     ]
   },
   1: {
     band: 1,
     name: '近海漂流带',
-    minNearestBeaconDist: 45,
-    maxNearestBeaconDist: 130,
-    densityProb: 0.34,
+    minNearestBeaconDist: 26,
+    maxNearestBeaconDist: 120,
+    densityProb: 0.54,
     entries: [
-      { itemId: 'driftwood', minQty: 1, maxQty: 2, weight: 32, minDepth: 0, maxDepth: 2 },
-      { itemId: 'polymer_scrap', minQty: 1, maxQty: 2, weight: 28, minDepth: 0, maxDepth: 3 },
+      { itemId: 'driftwood', minQty: 1, maxQty: 3, weight: 32, minDepth: 0, maxDepth: 2 },
+      { itemId: 'polymer_scrap', minQty: 1, maxQty: 3, weight: 28, minDepth: 0, maxDepth: 3 },
       { itemId: 'scrap_alloy', minQty: 1, maxQty: 2, weight: 16, minDepth: 0, maxDepth: 7 },
       { itemId: 'raw_fish', minQty: 1, maxQty: 2, weight: 12, minDepth: 0, maxDepth: 6 },
       { itemId: 'seed_pack', minQty: 1, maxQty: 1, weight: 6, minDepth: 0, maxDepth: 5 },
@@ -68,14 +68,14 @@ export const LOOT_BANDS: Record<LootBandId, LootBandConfig> = {
   2: {
     band: 2,
     name: '暗礁沉船带',
-    minNearestBeaconDist: 130,
-    maxNearestBeaconDist: 220,
-    densityProb: 0.62,
+    minNearestBeaconDist: 120,
+    maxNearestBeaconDist: 215,
+    densityProb: 0.75,
     entries: [
-      { itemId: 'scrap_alloy', minQty: 2, maxQty: 3, weight: 24, minDepth: 0, maxDepth: 14 },
-      { itemId: 'copper_coil', minQty: 1, maxQty: 2, weight: 24, minDepth: 4, maxDepth: 18 },
+      { itemId: 'scrap_alloy', minQty: 2, maxQty: 4, weight: 24, minDepth: 0, maxDepth: 14 },
+      { itemId: 'copper_coil', minQty: 1, maxQty: 3, weight: 24, minDepth: 4, maxDepth: 18 },
       { itemId: 'polymer_scrap', minQty: 2, maxQty: 3, weight: 14, minDepth: 0, maxDepth: 8 },
-      { itemId: 'titanium_frame', minQty: 1, maxQty: 1, weight: 14, minDepth: 10, maxDepth: 22 },
+      { itemId: 'titanium_frame', minQty: 1, maxQty: 2, weight: 14, minDepth: 10, maxDepth: 22 },
       { itemId: 'dried_fish', minQty: 1, maxQty: 2, weight: 8, minDepth: 0, maxDepth: 6 },
       { itemId: 'med_gel', minQty: 1, maxQty: 1, weight: 6, minDepth: 0, maxDepth: 12 },
       { itemId: 'blueprint_chip', minQty: 1, maxQty: 1, weight: 6, minDepth: 10, maxDepth: 22 },
@@ -85,14 +85,14 @@ export const LOOT_BANDS: Record<LootBandId, LootBandConfig> = {
   3: {
     band: 3,
     name: '远海深渊区',
-    minNearestBeaconDist: 220,
-    maxNearestBeaconDist: 9999,
-    densityProb: 0.9,
+    minNearestBeaconDist: 215,
+    maxNearestBeaconDist: 999999,
+    densityProb: 0.94,
     entries: [
-      { itemId: 'copper_coil', minQty: 2, maxQty: 3, weight: 18, minDepth: 6, maxDepth: 26 },
+      { itemId: 'copper_coil', minQty: 2, maxQty: 4, weight: 18, minDepth: 6, maxDepth: 26 },
       { itemId: 'titanium_frame', minQty: 1, maxQty: 2, weight: 24, minDepth: 12, maxDepth: 34 },
       { itemId: 'blueprint_chip', minQty: 1, maxQty: 2, weight: 18, minDepth: 14, maxDepth: 36 },
-      { itemId: 'treasure_cask', minQty: 1, maxQty: 1, weight: 16, minDepth: 10, maxDepth: 32 },
+      { itemId: 'treasure_cask', minQty: 1, maxQty: 2, weight: 16, minDepth: 10, maxDepth: 32 },
       { itemId: 'abyssal_core', minQty: 1, maxQty: 1, weight: 12, minDepth: 22, maxDepth: 38 },
       { itemId: 'oxygen_canister', minQty: 1, maxQty: 1, weight: 6, minDepth: 8, maxDepth: 24 },
       { itemId: 'salted_fish', minQty: 1, maxQty: 2, weight: 6, minDepth: 0, maxDepth: 12 }
