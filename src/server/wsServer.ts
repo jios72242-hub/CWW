@@ -152,8 +152,15 @@ export class SeaWsServer {
 
     for (const f of frames) {
       if (f.opcode === 0x8) {
-        conn.closed = true;
-        conn.socket.end(encodeWsFrame(0x8, Buffer.alloc(0)));
+        try {
+          conn.socket.end(encodeWsFrame(0x8, Buffer.alloc(0)));
+        } catch {
+          conn.socket.destroy();
+        }
+        // The peer completed the closing handshake. Clean up right here: the later
+        // socket 'close' event would be ignored by onSocketClose() because conn.closed
+        // is already set, which used to leak the connection and leave a phantom session.
+        this.onSocketClose(conn);
         return;
       }
       if (f.opcode === 0x9) {

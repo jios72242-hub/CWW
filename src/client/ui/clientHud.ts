@@ -423,6 +423,12 @@ export class ClientHud {
     this.topHudEl.querySelector('#btn-leave-lobby')?.addEventListener('click', () => {
       this.inLobby = true;
       this.activeDrawer = 'none';
+      // Never keep a build/demolish selection alive across a world transition: it used to
+      // survive into the next session and turn plain deck taps into accidental builds.
+      this.selectedBuildKind = null;
+      this.cb.onSelectBuildKind(null);
+      this.demolishMode = false;
+      this.demolishBannerEl.style.display = 'none';
       this.cb.onDisconnect();
       this.lobbyEl.style.display = 'flex';
       this.hudWrap.style.display = 'none';
@@ -515,9 +521,13 @@ export class ClientHud {
       this.audio.unlock();
       this.audio.playUiClick();
       this.demolishMode = false;
-      syncDemolishUi();
+      this.demolishBannerEl.style.display = 'none';
       this.activeDrawer = 'none';
       this.drawerEl.style.display = 'none';
+      // Starting a raid must not remember a selected building kind, otherwise the player
+      // returns from the sea with an invisible build mode still armed.
+      this.selectedBuildKind = null;
+      this.cb.onSelectBuildKind(null);
       this.cb.onSend({
         type: 'RAID_ACTION',
         protocolVersion: PROTOCOL_VERSION,
@@ -744,11 +754,8 @@ export class ClientHud {
       if ((e.target as HTMLElement).closest('#btn-result-confirm')) {
         this.pendingResult = null;
         this.resultModalEl.style.display = 'none';
-        this.cb.onSend({
-          type: 'RAID_ACTION',
-          protocolVersion: PROTOCOL_VERSION,
-          action: 'RESPAWN_SHELTER'
-        });
+        // Do NOT send RESPAWN_SHELTER here: the server has already moved the player back to
+        // the shelter, and re-sending it used to reset a successful extraction's HP to 80.
       }
     });
   }
@@ -915,6 +922,11 @@ export class ClientHud {
 
     if (this.lastModeRendered !== snap.mode) {
       this.lastModeRendered = snap.mode;
+      // Any mode transition invalidates the build/demolish interaction state.
+      this.selectedBuildKind = null;
+      this.cb.onSelectBuildKind(null);
+      this.demolishMode = false;
+      this.demolishBannerEl.style.display = 'none';
       this.shelterControlGroup.style.display = inRaid ? 'none' : 'grid';
       this.raidControlGroup.style.display = inRaid ? 'grid' : 'none';
       const tabBuild = this.controlsEl.querySelector('#btn-tab-build') as HTMLElement | null;

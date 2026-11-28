@@ -19,6 +19,7 @@ import {
   createSeaRaidRuntime,
   firePlayerHook,
   firePlayerWeapon,
+  killPlayerInRaid,
   pickupNearbyInRaid,
   spawnPlayerInRaid,
   stepSeaRaidTick,
@@ -188,10 +189,55 @@ export class AuthoritativeServerCore {
     const s = this.sessionsByPlayerId.get(playerId);
     if (!s) return;
     s.online = false;
+    // Leaving the world (tab close, reload, "return to lobby", network drop) must not let a
+    // raider keep the sea loot: treat it as a death drop and pull the avatar out of the raid.
+    this.abandonRaidOnExit(s, '断线退出了海域');
     const room = this.rooms.get(s.roomCode);
     if (room) {
       this.persistRoom(room);
     }
+  }
+
+  /**
+   * Forcibly leaves an active sea raid without extraction: the backpack is dropped in place,
+   * the gear takes the normal death durability penalty, the simulated avatar is removed from
+   * the raid and the session returns to the shelter. Used by disconnects and by the legacy
+   * RESPAWN_SHELTER action, so neither can be used to bank unextracted loot (or to reset
+   * vitals for free while standing in the shelter).
+   */
+  public abandonRaidOnExit(session: ConnectedPlayerSession, reason: string): void {
+    const raidId = session.activeRaidId;
+    if (session.mode !== 'SEA_RAID' || !raidId) {
+      session.mode = 'SHELTER';
+      session.activeRaidId = null;
+      return;
+    }
+    session.activeRaidId = null;
+    session.mode = 'SHELTER';
+
+    const container = this.raids.get(raidId);
+    if (container) {
+      const rt = container.runtime;
+      const player = rt.snapshot.players.find((p) => p.playerId === session.playerId);
+      if (player) {
+        if (player.alive && !player.extracted) {
+          const notices: Parameters<typeof killPlayerInRaid>[3] = [];
+          const completions: Parameters<typeof killPlayerInRaid>[4] = [];
+          killPlayerInRaid(rt, player, reason, notices, completions);
+        }
+        const idx = rt.snapshot.players.indexOf(player);
+        if (idx >= 0) rt.snapshot.players.splice(idx, 1);
+      }
+      if (rt.snapshot.players.every((p) => p.isBot)) {
+        this.raids.delete(raidId);
+      }
+    }
+
+    const v = session.profile.vitals;
+    v.hp = SURVIVAL_CONFIG.respawnHp;
+    v.hunger = Math.max(SURVIVAL_CONFIG.respawnHunger, v.hunger);
+    v.thirst = Math.max(SURVIVAL_CONFIG.respawnThirst, v.thirst);
+    v.oxygen = v.maxOxygen;
   }
 
   private handleHello(
@@ -365,22 +411,26 @@ export class AuthoritativeServerCore {
         return;
       }
       case 'USE_CONSUMABLE': {
+        // While at sea the simulation avatar owns the vitals/inventory; the profile must keep
+        // pointing at exactly those objects or the HUD would read stale values and consumables
+        // would re-apply an old HP/oxygen snapshot (free heal exploit).
+        const raidPlayer =
+          session.mode === 'SEA_RAID' && session.activeRaidId
+            ? this.raids
+                .get(session.activeRaidId)
+                ?.runtime.snapshot.players.find((p) => p.playerId === session.playerId)
+            : undefined;
         const res = useConsumableItem({
-          inv: session.profile.inventory,
+          inv: raidPlayer ? raidPlayer.inventory : session.profile.inventory,
           storage: room.save.shelter.storage,
-          vitals: session.profile.vitals,
+          vitals: raidPlayer ? raidPlayer.vitals : session.profile.vitals,
           itemId: msg.itemId,
           fromStorage: Boolean(msg.fromStorage),
           inRaid: session.mode === 'SEA_RAID'
         });
-        // Sync raid player copy if currently in raid
-        if (res.ok && session.mode === 'SEA_RAID' && session.activeRaidId) {
-          const rp = this.raids
-            .get(session.activeRaidId)
-            ?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
-          if (rp) {
-            rp.vitals = { ...session.profile.vitals };
-          }
+        if (res.ok && raidPlayer) {
+          session.profile.vitals = raidPlayer.vitals;
+          session.profile.inventory = raidPlayer.inventory;
         }
         if (!res.ok && res.reason) {
           this.sendNotice(session.playerId, 'warn', res.reason);
@@ -495,12 +545,18 @@ export class AuthoritativeServerCore {
           return;
         }
         if (msg.action === 'RESPAWN_SHELTER') {
-          session.mode = 'SHELTER';
-          session.activeRaidId = null;
-          session.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
-          session.profile.vitals.hunger = Math.max(SURVIVAL_CONFIG.respawnHunger, session.profile.vitals.hunger);
-          session.profile.vitals.thirst = Math.max(SURVIVAL_CONFIG.respawnThirst, session.profile.vitals.thirst);
-          session.profile.vitals.oxygen = session.profile.vitals.maxOxygen;
+          // Legacy client action sent from the raid-result modal. Leaving a live raid this way
+          // is an abandon (death drop), never a free teleport that keeps the loot; while
+          // already in the shelter it is a no-op, so it cannot be used as a free heal.
+          if (session.mode === 'SEA_RAID' && session.activeRaidId) {
+            this.abandonRaidOnExit(session, '主动撤回了庇护所');
+            this.persistRoom(room);
+            this.sendNotice(
+              session.playerId,
+              'warn',
+              '已放弃本次出海：背包物资掉落在海面，安全箱物资保留'
+            );
+          }
           this.sendSnapshotToPlayer(session);
           return;
         }
@@ -777,6 +833,15 @@ export class AuthoritativeServerCore {
           }
         }
       );
+
+      // Keep every online session pointing at its authoritative raid avatar, so the HUD
+      // (snapshot.selfVitals) always reflects real damage/drowning and consumables never
+      // resurrect a stale vitals snapshot.
+      for (const p of rt.snapshot.players) {
+        if (p.isBot) continue;
+        const sess = this.sessionsByPlayerId.get(p.playerId);
+        if (sess) sess.profile.vitals = p.vitals;
+      }
 
       for (const n of res.notices) {
         if (n.playerId) {

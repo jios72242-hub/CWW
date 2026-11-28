@@ -136,6 +136,16 @@ export function useConsumableItem(params: {
     def.restoreStamina !== undefined;
   if (!isConsumable) return { ok: false, reason: `${def.name}不可直接使用` };
 
+  // Never waste a consumable on a stat that is already full: only the stats this item can
+  // actually restore are considered (items may restore several at once, e.g. fish restores HP too).
+  const useful =
+    ((def.restoreHp ?? 0) > 0 && vitals.hp < vitals.maxHp - 0.5) ||
+    ((def.restoreHunger ?? 0) > 0 && vitals.hunger < vitals.maxHunger - 0.5) ||
+    ((def.restoreThirst ?? 0) > 0 && vitals.thirst < vitals.maxThirst - 0.5) ||
+    ((def.restoreOxygen ?? 0) > 0 && vitals.oxygen < vitals.maxOxygen - 0.5) ||
+    ((def.restoreStamina ?? 0) > 0 && vitals.stamina < vitals.maxStamina - 0.5);
+  if (!useful) return { ok: false, reason: `${def.name}现在用不上（对应状态已满）` };
+
   if (fromStorage && inRaid) {
     return { ok: false, reason: '出海期间只能消耗随身背包或安全箱补给' };
   }
