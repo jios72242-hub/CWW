@@ -745,3 +745,329 @@ body {
 .chip-ok { background: #14532d; color: #86efac; }
 .btn-render-disabled { opacity: 0.4; pointer-events: none; }
 .drawer-row .btn:disabled { opacity: 0.45; }
+
+/* =========================================================================
+   Gemini art-direction UI pass (bright comic / scrap-metal / rope / wood)
+   Palette + shapes follow the shared Gemini asset sheets:
+   明亮海水青 + 锈铁 + 彩色塑料 + 麻绳包边 + 高对比粗描边.
+   ========================================================================= */
+:root {
+  --g-ink: #101b23;
+  --g-sea: #3ecfe8;
+  --g-sea-hi: #8ff0ff;
+  --g-sea-deep: #0e6378;
+  --g-teal: #14576b;
+  --g-teal-deep: #0c3f4e;
+  --g-rope: #d9a05b;
+  --g-rope-hi: #f2cd8e;
+  --g-rope-dark: #8f5a24;
+  --g-wood: #b9762f;
+  --g-wood-hi: #e7b06a;
+  --g-wood-dark: #7c4a1c;
+  --g-rust: #b45309;
+  --g-plastic: #facc15;
+  --g-orange: #fb923c;
+  --g-cream: #fdf3d8;
+  --g-green: #2f9e6a;
+  --g-red: #d94b3f;
+}
+
+/* ---- panels: teal scrap metal with rope inlay + stitched inner line ---- */
+.comic-panel {
+  position: relative;
+  background:
+    radial-gradient(140% 120% at 18% -10%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(180deg, #1e7f96 0%, var(--g-teal) 52%, #0f4657 100%);
+  border: 3px solid var(--g-ink);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 0 0 3px rgba(217, 160, 91, 0.55),
+    inset 0 0 0 5px rgba(16, 27, 35, 0.32),
+    inset 0 3px 0 rgba(255, 255, 255, 0.22),
+    0 5px 0 var(--g-ink),
+    0 12px 26px rgba(4, 18, 28, 0.55);
+}
+.comic-panel::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1.5px dashed rgba(255, 236, 194, 0.22);
+  border-radius: 11px;
+  pointer-events: none;
+}
+
+/* ---- buttons: chunky wooden/metal comic buttons ---- */
+.btn {
+  border: 3px solid var(--g-ink);
+  border-radius: 12px;
+  color: #241606;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  min-height: 44px;
+  background: linear-gradient(180deg, var(--g-wood-hi) 0%, var(--g-wood) 68%, #96591f 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.18),
+    0 3px 0 var(--g-ink);
+  transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.12s ease;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.btn:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.18), 0 1px 0 var(--g-ink);
+}
+.btn:disabled { filter: grayscale(0.55) brightness(0.85); }
+.btn-sm { min-height: 38px; border-width: 2.5px; border-radius: 10px; }
+.btn-lg { min-height: 52px; border-radius: 14px; }
+.btn-primary {
+  color: #f4feff;
+  text-shadow: 0 2px 0 rgba(6, 30, 40, 0.55);
+  background: linear-gradient(180deg, #5fd6ea 0%, #1c9cbc 62%, #0f6f8a 100%);
+}
+.btn-warm { color: #3a2404; background: linear-gradient(180deg, #ffe07a 0%, #f5b722 58%, #d68d0b 100%); }
+.btn-ok {
+  color: #f2fff6;
+  text-shadow: 0 2px 0 rgba(8, 40, 24, 0.45);
+  background: linear-gradient(180deg, #7bdc9f 0%, #34a86c 60%, #1f7d4d 100%);
+}
+.btn-danger {
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(60, 10, 6, 0.6);
+  background: repeating-linear-gradient(45deg, #e4573f 0 12px, #b93724 12px 24px);
+}
+.btn-icon {
+  min-width: 40px;
+  min-height: 40px;
+  border: 3px solid var(--g-ink);
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffe6a8, #d9a05b);
+  color: #241606;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 3px 0 var(--g-ink);
+}
+
+/* ---- round action buttons: rope ring around teal metal ---- */
+.porthole-btn {
+  border-radius: 50%;
+  border: 4px solid var(--g-ink);
+  box-shadow:
+    inset 0 0 0 4px var(--g-rope),
+    inset 0 0 0 6px rgba(16, 27, 35, 0.4),
+    inset 0 3px 8px rgba(255, 255, 255, 0.32),
+    0 4px 0 var(--g-ink),
+    0 10px 18px rgba(4, 18, 28, 0.45);
+  text-shadow: 0 2px 0 rgba(4, 26, 34, 0.55);
+}
+#btn-dive-down,
+#btn-dive-up {
+  color: #f4fdff;
+  background: radial-gradient(circle at 34% 26%, #7fe7f4, #2fa9c4 46%, #0f6f8a 100%);
+}
+#btn-pickup {
+  color: #f2fff6;
+  background: radial-gradient(circle at 34% 26%, #9be8b4, #3fae72 46%, #1d7a4c 100%);
+}
+#btn-fire-weapon {
+  color: #fff;
+  background: radial-gradient(circle at 34% 26%, #ff9d7a, #d9553c 46%, #a3311f 100%);
+}
+#btn-fire-hook {
+  color: #2c1b04;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  background: radial-gradient(circle at 34% 26%, #ffe9a6, #e9b23a 46%, #b57a12 100%);
+}
+#btn-start-raid {
+  color: #332004;
+  background: radial-gradient(circle at 34% 26%, #ffe89b, #f3a91c 52%, #d07f06 100%);
+}
+#btn-return-hold {
+  color: #fff7d6;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7);
+  background: repeating-linear-gradient(45deg, #f0b429 0 10px, #202c36 10px 20px);
+  animation: g-hazard-pulse 1.1s ease-in-out infinite;
+}
+@keyframes g-hazard-pulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.22); }
+}
+
+/* ---- resource chips: wooden planks ---- */
+.wood-res-strip { filter: drop-shadow(0 3px 0 rgba(16, 27, 35, 0.45)); }
+.wood-chip {
+  background: linear-gradient(180deg, var(--g-wood-hi) 0%, var(--g-wood) 62%, var(--g-wood-dark) 100%);
+  border: 3px solid var(--g-ink);
+  border-radius: 10px;
+  color: #2a1908;
+  font-weight: 900;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 240, 200, 0.4),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.16),
+    0 3px 0 var(--g-ink);
+}
+.wood-chip b { color: #1c1004; }
+
+/* ---- vitals bars ---- */
+.vbar .bar-track {
+  border: 2.5px solid var(--g-ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #0a2a35, #123d4d);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+.bar-fill { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35); }
+.bar-hp { background: linear-gradient(180deg, #ff8a7a, #e5442f 62%, #b72415); }
+.bar-hunger { background: linear-gradient(180deg, #ffcf6a, #ef9d24 62%, #c1770e); }
+.bar-thirst { background: linear-gradient(180deg, #8fe4ff, #2fa9c4 62%, #1a7f99); }
+.bar-stamina { background: linear-gradient(180deg, #ffef8a, #e6c322 62%, #b89a0c); }
+.bar-o2 { background: linear-gradient(180deg, #9ff6ff, #35c3ea 62%, #1b93b8); }
+
+/* ---- timer plaque ---- */
+.timer-plaque {
+  padding: 3px 12px;
+  border: 3px solid var(--g-ink);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #3b2a16, #241708 70%);
+  box-shadow: inset 0 0 0 2px var(--g-rope), 0 3px 0 var(--g-ink);
+  color: var(--g-plastic);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
+}
+
+/* ---- tutorial: wooden signboard ---- */
+.tutorial-pill {
+  background: linear-gradient(180deg, #f6dfae 0%, #dfb877 62%, #c1924f 100%);
+  border: 3px solid var(--g-ink);
+  border-radius: 12px;
+  color: #2f1c08;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.35),
+    0 4px 0 var(--g-ink);
+}
+.tutorial-pill .dim { color: #5a3d18; }
+.tutorial-pill::after { display: none; }
+
+/* ---- lobby ---- */
+.hero-banner-wrap {
+  border: 3px solid var(--g-ink);
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 3px rgba(217, 160, 91, 0.62), 0 4px 0 var(--g-ink);
+  background: #0b3947;
+}
+.hero-banner-img { width: 100%; height: auto; display: block; }
+.title-heading {
+  color: #fff8e1;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  text-shadow: 0 3px 0 var(--g-ink), 0 0 14px rgba(0, 0, 0, 0.35);
+}
+.avatar-card {
+  background: linear-gradient(180deg, #f7e3bd, #e2bd85);
+  border: 3px solid var(--g-ink);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35), 0 3px 0 var(--g-ink);
+}
+.avatar-card.selected {
+  outline: 3px solid var(--g-plastic);
+  box-shadow:
+    0 0 0 6px rgba(250, 204, 21, 0.22),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.5),
+    0 3px 0 var(--g-ink);
+}
+.avatar-card .avatar-name { color: #2a1a06; font-weight: 800; }
+.text-input {
+  background: linear-gradient(180deg, #fdf3d8, #efdcb4);
+  border: 3px solid var(--g-ink);
+  border-radius: 10px;
+  color: #2a1a06;
+  font-weight: 800;
+  box-shadow: inset 0 2px 4px rgba(120, 80, 30, 0.35);
+}
+.divider-line { color: #cfe9f2; }
+
+/* ---- toasts: paper speech cards ---- */
+.toast {
+  background: linear-gradient(180deg, #fff7dc, #f1dfb4);
+  border: 3px solid var(--g-ink);
+  border-radius: 12px;
+  color: #2a1a06;
+  font-weight: 800;
+  box-shadow: 0 3px 0 var(--g-ink), 0 8px 16px rgba(6, 22, 32, 0.35);
+}
+.toast-warn { background: linear-gradient(180deg, #ffe8b8, #f3c778); color: #4a2c05; border-color: var(--g-ink); }
+.toast-danger { background: linear-gradient(180deg, #ffe0d6, #f3b4a4); color: #61190e; border-color: var(--g-ink); }
+.toast-success { background: linear-gradient(180deg, #dcf7e4, #a9dfb9); color: #114a2a; border-color: var(--g-ink); }
+
+/* ---- drawers: paper rows on a teal metal tray ---- */
+.drawer-panel { background: linear-gradient(180deg, #1d7389 0%, #105062 58%, var(--g-teal-deep) 100%); }
+.drawer-sec {
+  background: rgba(8, 34, 44, 0.35);
+  border: 2px solid rgba(217, 160, 91, 0.35);
+  border-radius: 10px;
+  padding: 8px;
+}
+.drawer-row {
+  background: linear-gradient(180deg, rgba(255, 248, 230, 0.97), rgba(240, 224, 187, 0.97));
+  border: 2.5px solid var(--g-ink);
+  border-radius: 10px;
+  color: #2a1a06;
+  box-shadow: 0 2px 0 var(--g-ink);
+}
+.drawer-row b { color: #231508; }
+.drawer-row .dim { color: #6b4a1e; }
+.drawer-row .warn { color: #a02c12; }
+.drawer-head { color: var(--g-cream); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+
+/* ---- joystick: rope-ring thumbstick ---- */
+.joy-base {
+  border: 4px solid var(--g-ink);
+  background: radial-gradient(circle at 40% 30%, #37b4cf, #14576b 70%, #0c3f4e 100%);
+  box-shadow: inset 0 0 0 4px var(--g-rope), inset 0 6px 14px rgba(0, 0, 0, 0.35), 0 5px 0 var(--g-ink);
+}
+.joy-knob {
+  background: radial-gradient(circle at 34% 28%, #ffe5a6, #d9a05b 52%, #a86f2c 100%);
+  border: 3px solid var(--g-ink);
+  box-shadow: 0 3px 0 rgba(16, 27, 35, 0.6);
+}
+.rope-pill {
+  border-radius: 999px;
+  color: #2a1908;
+  background: linear-gradient(180deg, var(--g-rope-hi), var(--g-rope) 60%, #b57b38);
+}
+
+/* ---- extraction channel: hazard-striped track ---- */
+#extract-wrap .bar-track { border-color: var(--g-ink); }
+#extract-wrap .bar-fill {
+  background: repeating-linear-gradient(45deg, #fde047 0 10px, #f59e0b 10px 20px);
+}
+.extract-hint { color: #ffe8a3; font-weight: 800; }
+
+/* ---- chips ---- */
+.chip {
+  border: 2px solid var(--g-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  font-weight: 800;
+}
+
+/* ---- layout fixes for the art pass ---- */
+.comic-panel:not(.drawer-panel) { position: relative; }
+.drawer-panel {
+  position: fixed !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  bottom: 248px !important;
+  width: min(95vw, 520px);
+  max-height: 38vh;
+  overflow-y: auto;
+  z-index: 24;
+}
+.wood-res-strip { flex-wrap: nowrap !important; gap: 4px !important; }
+.wood-chip {
+  padding: 2px 6px !important;
+  gap: 3px !important;
+  border-width: 2px !important;
+  border-radius: 8px !important;
+  font-size: 11px !important;
+}
+.wood-chip .comic-sprite-icon { width: 18px !important; height: 18px !important; }
+.drawer-panel .drawer-row { padding: 7px 8px; margin-bottom: 6px; }
+.drawer-panel .row-btns { justify-content: flex-end; }
