@@ -281,7 +281,15 @@ function focusCanvas(): void {
   canvas.focus({ preventScroll: true });
 }
 
-window.addEventListener('resize', () => renderer?.resize());
+function handleViewportResize(): void {
+  renderer?.resize();
+}
+window.addEventListener('resize', handleViewportResize);
+window.addEventListener('orientationchange', () => {
+  handleViewportResize();
+  setTimeout(handleViewportResize, 150);
+});
+window.visualViewport?.addEventListener('resize', handleViewportResize);
 window.addEventListener('blur', () => {
   clearInputs();
   // First-run safety: losing the window must never leave a sticky input behind.

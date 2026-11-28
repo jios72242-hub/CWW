@@ -85,8 +85,8 @@ export class SceneRenderer {
     this.fog = new THREE.FogExp2(0xc7f0ff, 0.0032);
     this.scene.fog = this.fog;
 
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
+    const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     this.camera = new THREE.PerspectiveCamera(w < h ? 52 : 46, w / h, 0.5, 950);
 
     try {
@@ -207,8 +207,8 @@ export class SceneRenderer {
   }
 
   public resize(): void {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
+    const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 52 : 46;
     this.camera.updateProjectionMatrix();

@@ -454,6 +454,140 @@ async function main() {
     assert.deepEqual(report.consoleErrors, [], `unexpected console errors: ${report.consoleErrors.join('; ')}`);
     await ctx.close();
 
+    // ======================= RESPONSIVE-LANDSCAPE-01: mobile landscape + rotation =======================
+    const landCtx = await browser.newContext({ viewport: { width: 844, height: 390 } });
+    const landPage = await landCtx.newPage();
+    const landErrors = [];
+    landPage.on('console', (m) => {
+      if (m.type() === 'error') landErrors.push(m.text());
+    });
+    landPage.on('pageerror', (e) => landErrors.push(`pageerror: ${String(e)}`));
+
+    await landPage.goto(PREVIEW_URL, { waitUntil: 'networkidle', timeout: 90000 });
+    await landPage.evaluate(() => localStorage.clear());
+    await landPage.reload({ waitUntil: 'networkidle' });
+    await landPage.screenshot({ path: path.join(SHOTS, '05-landscape-lobby.png') });
+
+    const assertNoOverlapAndInside = async (label, pairs, insideSelectors) => {
+      const res = await landPage.evaluate(
+        ({ pairs, insideSelectors }) => {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const rectOf = (sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return null;
+            const st = getComputedStyle(el);
+            if (st.display === 'none' || st.visibility === 'hidden') return null;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) return null;
+            return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+          };
+          const outOfBounds = [];
+          for (const sel of insideSelectors) {
+            const r = rectOf(sel);
+            if (!r) continue;
+            if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) {
+              outOfBounds.push({ sel, r, vw, vh });
+            }
+          }
+          const overlaps = [];
+          for (const [aSel, bSel] of pairs) {
+            const a = rectOf(aSel);
+            const b = rectOf(bSel);
+            if (!a || !b) continue;
+            const ix = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+            const iy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+            if (ix > 1 && iy > 1) {
+              overlaps.push({ aSel, bSel, ix, iy, a, b });
+            }
+          }
+          return { outOfBounds, overlaps };
+        },
+        { pairs, insideSelectors }
+      );
+      assert.deepEqual(res.outOfBounds, [], `${label}: elements clipped outside viewport: ${JSON.stringify(res.outOfBounds)}`);
+      assert.deepEqual(res.overlaps, [], `${label}: overlapping HUD elements: ${JSON.stringify(res.overlaps)}`);
+    };
+
+    await landPage.click('#btn-play-solo');
+    await landPage.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 20000 });
+    await sleep(400);
+    await assertNoOverlapAndInside(
+      'LANDSCAPE-SHELTER-844x390',
+      [
+        ['.hud-top', '.joy-base'],
+        ['.hud-top', '#shelter-actions'],
+        ['.hud-top', '.drawer-tabs'],
+        ['.drawer-tabs', '.joy-wrap'],
+        ['.drawer-tabs', '#shelter-actions']
+      ],
+      ['.joy-base', '#btn-sprint', '#shelter-actions', '.drawer-tabs', '#hud-res-strip', '.vitals-panel']
+    );
+    await landPage.screenshot({ path: path.join(SHOTS, '06-landscape-shelter.png') });
+
+    await landPage.click('#btn-tab-build');
+    await landPage.waitForSelector('.drawer-panel', { state: 'visible', timeout: 5000 });
+    const drawerBox = await landPage.evaluate(() => {
+      const r = document.querySelector('.drawer-panel')?.getBoundingClientRect();
+      return r ? { top: r.top, bottom: r.bottom, height: r.height, vh: window.innerHeight } : null;
+    });
+    assert.ok(drawerBox && drawerBox.top >= 0 && drawerBox.bottom <= drawerBox.vh + 1 && drawerBox.height >= 160, `LANDSCAPE-DRAWER: bad drawer bounds ${JSON.stringify(drawerBox)}`);
+    await landPage.screenshot({ path: path.join(SHOTS, '07-landscape-drawer.png') });
+    await landPage.click('[data-act="close-drawer"]');
+    await sleep(200);
+
+    await landPage.click('#btn-start-raid');
+    await landPage.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID', null, { timeout: 20000 });
+    await sleep(400);
+    await landPage.click('#btn-fire-hook');
+    await landPage.waitForSelector('#btn-cancel-hook', { state: 'visible', timeout: 5000 });
+    await assertNoOverlapAndInside(
+      'LANDSCAPE-RAID-HOOK-844x390',
+      [
+        ['#hook-aim-bar', '.hud-top'],
+        ['#hook-aim-bar', '.joy-wrap'],
+        ['#hook-aim-bar', '#raid-actions'],
+        ['#hook-aim-bar', '.drawer-tabs'],
+        ['.drawer-tabs', '.joy-wrap'],
+        ['.drawer-tabs', '#raid-actions']
+      ],
+      ['#hook-aim-bar', '#btn-smart-salvage', '#btn-cancel-hook', '.joy-base', '#raid-actions', '.drawer-tabs']
+    );
+    await landPage.screenshot({ path: path.join(SHOTS, '08-landscape-raid-hook.png') });
+    await landPage.click('#btn-fire-hook');
+    assert.equal(await landPage.evaluate(() => window.__GAME__.hookArmed), false, 'LANDSCAPE: toggling hook button must cancel');
+
+    // Compact landscape (iPhone SE / small phone 667x375)
+    await landPage.setViewportSize({ width: 667, height: 375 });
+    await sleep(300);
+    await assertNoOverlapAndInside(
+      'LANDSCAPE-RAID-667x375',
+      [
+        ['.drawer-tabs', '.joy-wrap'],
+        ['.drawer-tabs', '#raid-actions'],
+        ['.hud-top', '.joy-base'],
+        ['.hud-top', '#raid-actions']
+      ],
+      ['.joy-base', '#raid-actions', '.drawer-tabs']
+    );
+    const landCanvasSize = await landPage.evaluate(() => {
+      const c = document.getElementById('game-canvas');
+      return { w: c.width, h: c.height };
+    });
+    assert.ok(landCanvasSize.w > landCanvasSize.h, `LANDSCAPE: canvas should be wider than tall, got ${JSON.stringify(landCanvasSize)}`);
+
+    // Rotate back to portrait (390x844) and confirm canvas updates
+    await landPage.setViewportSize({ width: 390, height: 844 });
+    await sleep(300);
+    const portCanvasSize = await landPage.evaluate(() => {
+      const c = document.getElementById('game-canvas');
+      return { w: c.width, h: c.height };
+    });
+    assert.ok(portCanvasSize.h > portCanvasSize.w, `PORTRAIT: canvas should be taller than wide after rotation, got ${JSON.stringify(portCanvasSize)}`);
+    assert.deepEqual(landErrors, [], `unexpected landscape console errors: ${landErrors.join('; ')}`);
+    step('RESPONSIVE-LANDSCAPE-01 844x390 & 667x375 & rotation', { drawerBox, landCanvasSize, portCanvasSize });
+    await landCtx.close();
+
     // ======================= RENDER-01: forced WebGL failure =======================
     const failCtx = await browser.newContext({ viewport: { width: 900, height: 700 } });
     const failPage = await failCtx.newPage();
