@@ -18,8 +18,8 @@ export const TUTORIAL_STEP_VIEWS: Record<TutorialStep, TutorialStepView> = {
   },
   AWAIT_FIRST_SALVAGE: {
     title: '② 打捞第一份物资',
-    objective: '点右下「打捞钩」选中，再点海面精确投放；手机端再点一次「智能打捞」可自动瞄准。',
-    hint: '范围约 4.2 米；点「取消打捞」/ 右键 / Esc 可取消打捞；深海物资需按住 C 下潜。'
+    objective: '点右下「打捞钩」选中，再点海面精确投放，或点上方「智能打捞」自动瞄准。',
+    hint: '再次点打捞按钮 / 点「✕ 取消」/ 右键 / Esc 可取消；深海物资需按住 C 下潜。'
   },
   AWAIT_RETURN: {
     title: '③ 回回归点撤离',

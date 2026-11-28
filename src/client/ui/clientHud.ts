@@ -41,6 +41,7 @@ export interface HudCallbacks {
   ) => void;
   onSend: (msg: ClientMessage) => void;
   onToggleHookAction: () => void;
+  onSmartSalvageAction: () => void;
   onCancelHookAction: () => void;
   onFireWeaponAction: () => void;
   onSelectBuildKind: (kind: BuildingKind | null) => void;
@@ -301,8 +302,9 @@ export class ClientHud {
     this.controlsEl.className = 'controls-bottom';
     this.controlsEl.innerHTML = `
       <div id="hook-aim-bar" class="hook-aim-bar interactive" style="display:none">
-        <span>🎯 打捞瞄准中：点击海面投放 / 点「智能打捞」</span>
-        <button type="button" id="btn-cancel-hook" class="btn btn-sm btn-danger">✕ 取消打捞</button>
+        <span>🎯 点海面投放</span>
+        <button type="button" id="btn-smart-salvage" class="btn btn-sm btn-warm">⚡ 智能打捞</button>
+        <button type="button" id="btn-cancel-hook" class="btn btn-sm btn-danger">✕ 取消</button>
       </div>
       <div class="drawer-tabs interactive">
         <button type="button" id="btn-tab-bag" class="btn btn-sm comic-tab">${HUD_SVGS.backpack} 背包/仓库</button>
@@ -412,7 +414,7 @@ export class ClientHud {
         <div class="help-grid">
           <div><b>WASD / 方向键</b>移动或航行</div>
           <div><b>Shift</b>按住疾跑</div>
-          <div><b>打捞钩</b>：点一次选中，再点海面精确投放；点第二次按钮自动瞄准最近物资；点「取消打捞」/ 右键 / Esc 可取消</div>
+          <div><b>打捞钩</b>：点一次选中，再点海面精确投放或点「智能打捞」；再次点打捞按钮 / 点「✕ 取消」/ 右键 / Esc 可取消</div>
           <div><b>E</b>拾取附近物资</div>
           <div><b>C</b>按住下潜</div>
           <div><b>Space</b>按住上浮</div>
@@ -652,6 +654,12 @@ export class ClientHud {
         action: 'START_RAID',
         withBots: true
       });
+    });
+
+    this.controlsEl.querySelector('#btn-smart-salvage')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.unlock();
+      this.cb.onSmartSalvageAction();
     });
 
     this.controlsEl.querySelector('#btn-cancel-hook')?.addEventListener('click', (e) => {
@@ -1091,11 +1099,11 @@ export class ClientHud {
       btn.classList.toggle('hook-armed', armed);
       btn.setAttribute('aria-pressed', armed ? 'true' : 'false');
       btn.title = armed
-        ? '点击自动瞄准最近物资；也可以直接点击海面精确投放，或点「取消打捞」/ 右键 / Esc 退出'
+        ? '再次点击取消打捞；也可以直接点击海面精确投放或点「智能打捞」'
         : '选择打捞钩';
     }
     const label = this.controlsEl?.querySelector('#fire-hook-label') as HTMLElement | null;
-    if (label) label.textContent = armed ? '智能打捞' : '打捞钩';
+    if (label) label.textContent = armed ? '取消打捞' : '打捞钩';
   }
 
   public pushToast(text: string, level = 'info'): void {
@@ -1297,7 +1305,7 @@ export class ClientHud {
           : '';
         this.compassTextEl.textContent =
           `${boatHint}🏠 ${compassArrow(dx, dz)} ${dist}m${lootHint} · ${bandName}/${depthTxt} · 可打捞 ${salvageableCount}${
-            this.hookArmed ? ' · 打捞中(点海面/智能打捞/取消)' : ''
+            this.hookArmed ? ' · 打捞中(再点按钮可取消)' : ''
           }`;
       }
 

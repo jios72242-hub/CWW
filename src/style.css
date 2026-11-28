@@ -1228,6 +1228,7 @@ body.hook-aiming .toast { opacity: 0.35; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#btn-smart-salvage,
 #btn-cancel-hook {
   min-height: 28px;
   padding: 2px 10px;
@@ -1338,4 +1339,8 @@ body.hook-aiming .toast { opacity: 0.35; }
 
 /* Transient notices sit above the controls, leaving the sail-ahead loot area unobstructed. */
 .notice-stack { position: fixed; top: auto; bottom: 220px; left: 50%; transform: translateX(-50%); }
-@media (max-height: 700px) { .notice-stack { bottom: 190px; } }
+body.hook-aiming .notice-stack { bottom: 266px; }
+@media (max-height: 700px) {
+  .notice-stack { bottom: 190px; }
+  body.hook-aiming .notice-stack { bottom: 232px; }
+}

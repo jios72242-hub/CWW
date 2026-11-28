@@ -235,12 +235,29 @@ async function main() {
     assert.equal(s.extraction.progressSec, 0, 'EXT-02: extraction progress must stay 0');
     step('EXT-02 no auto extraction', { progress: s.extraction.progressSec });
 
-    // Point-targeted salvage: select the hook, verify all cancel paths (cancel button, Esc, right-click),
+    // Point-targeted salvage: select the hook, verify all cancel paths (re-click button toggle, cancel button, Esc, right-click),
     // then re-select, sail next to the starter polymer node, and left-click to salvage.
     await page.click('#btn-fire-hook');
     let armed = await page.evaluate(() => window.__GAME__.hookArmed);
     assert.equal(armed, true, 'SALVAGE-01: clicking the hook button must select the hook tool');
+    assert.equal(
+      await page.evaluate(() => document.querySelector('#fire-hook-label')?.textContent),
+      '取消打捞',
+      'SALVAGE-CANCEL-01: armed hook button label must show 取消打捞'
+    );
+    await page.waitForSelector('#btn-smart-salvage', { state: 'visible', timeout: 5000 });
+    await page.waitForSelector('#btn-cancel-hook', { state: 'visible', timeout: 5000 });
 
+    // Clicking the salvage button a second time must toggle/cancel immediately.
+    await page.click('#btn-fire-hook');
+    assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), false, 'SALVAGE-CANCEL-01: clicking hook button again must cancel');
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.querySelector('#hook-aim-bar')).display),
+      'none',
+      'SALVAGE-CANCEL-01: aim bar must hide after toggle off'
+    );
+
+    await page.click('#btn-fire-hook');
     await page.waitForSelector('#btn-cancel-hook', { state: 'visible', timeout: 5000 });
     await page.click('#btn-cancel-hook');
     assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), false, 'SALVAGE-CANCEL-01: cancel button must disarm hook');
@@ -264,7 +281,7 @@ async function main() {
       );
     });
     assert.equal(await page.evaluate(() => window.__GAME__.hookArmed), false, 'SALVAGE-CANCEL-01: right-click must cancel hook');
-    step('SALVAGE-CANCEL-01 cancel button, Esc, right-click', { cancelledAll: true });
+    step('SALVAGE-CANCEL-01 toggle button, cancel button, Esc, right-click', { cancelledAll: true });
 
     await page.click('#btn-fire-hook');
     armed = await page.evaluate(() => window.__GAME__.hookArmed);

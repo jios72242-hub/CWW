@@ -195,12 +195,17 @@ const hud = new ClientHud(
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
       if (hookArmed) {
-        castSmartSalvage();
+        disarmHook(true);
         return;
       }
       hookArmed = true;
       hud.setHookArmed(true);
-      hud.pushToast('点击海面精确打捞，再点一次「智能打捞」自动瞄准；点「取消打捞」/右键/Esc 可取消', 'info');
+      hud.pushToast('已开启打捞：点海面精确投放，或点「智能打捞」自动瞄准；再点「取消打捞」/右键/Esc 可取消', 'info');
+    },
+    onSmartSalvageAction: () => {
+      const snap = latestSnap;
+      if (!snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
+      castSmartSalvage();
     },
     onCancelHookAction: () => disarmHook(true),
     onFireWeaponAction: () => {
@@ -442,7 +447,7 @@ window.addEventListener(
     const target = e.target instanceof Element ? e.target : null;
     if (
       target?.closest(
-        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-cancel-hook'
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook'
       )
     ) {
       return;
@@ -471,7 +476,7 @@ window.addEventListener(
     const eventTarget = e.target instanceof Element ? e.target : null;
     if (
       eventTarget?.closest(
-        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-cancel-hook'
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook'
       )
     ) {
       return;
