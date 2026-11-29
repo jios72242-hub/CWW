@@ -107,6 +107,19 @@ export class ClientHud {
   private resStripEl!: HTMLElement;
   private noticeEl!: HTMLElement;
   private stormBannerEl!: HTMLElement;
+  private defensePanelEl!: HTMLElement;
+  private defWaveEl!: HTMLElement;
+  private defPhaseEl!: HTMLElement;
+  private defTimerEl!: HTMLElement;
+  private defFishEl!: HTMLElement;
+  private defKillsEl!: HTMLElement;
+  private defTurretsEl!: HTMLElement;
+  private defIntegrityEl!: HTMLElement;
+  private defIntegrityTextEl!: HTMLElement;
+  private defHintEl!: HTMLElement;
+  private defStartBtn!: HTMLButtonElement;
+  private lastDefenseEventId = 0;
+  private defenseEventInit = false;
   private demolishBannerEl!: HTMLElement;
   private tutorialEl!: HTMLElement;
   private drawerEl!: HTMLElement;
@@ -277,6 +290,24 @@ export class ClientHud {
           <div class="bar-track"><div id="extract-fill" class="bar-fill bar-ok"></div></div>
         </div>
       </div>
+      <div class="panel comic-panel defense-panel interactive" id="defense-panel" style="display:none">
+        <div class="defense-top">
+          <span id="def-wave" class="wave-badge">WAVE 01</span>
+          <span id="def-phase" class="defense-phase">准备阶段</span>
+          <span id="def-timer" class="defense-timer">55s</span>
+        </div>
+        <div class="defense-meta">
+          <span>🐟 鱼群 <b id="def-fish">0</b></span>
+          <span>☠ 击杀 <b id="def-kills">0</b></span>
+          <span>🛠 炮台 <b id="def-turrets">0</b></span>
+          <span>🛡 基地 <b id="def-integrity-text">100%</b></span>
+        </div>
+        <div class="bar-track defense-track"><div id="def-fill" class="bar-fill bar-hp"></div></div>
+        <div class="defense-foot">
+          <span id="def-hint" class="dim">加固外圈甲板、建造防卫炮台，准备迎击鱼群。</span>
+          <button type="button" id="btn-defense-start" class="btn btn-sm btn-danger">⚔ 提前迎击</button>
+        </div>
+      </div>
     `;
 
     this.stormBannerEl = document.createElement('div');
@@ -439,6 +470,17 @@ export class ClientHud {
     this.root.appendChild(this.hudWrap);
 
     this.resStripEl = this.topHudEl.querySelector('#hud-res-strip')!;
+    this.defensePanelEl = this.topHudEl.querySelector('#defense-panel')!;
+    this.defWaveEl = this.topHudEl.querySelector('#def-wave')!;
+    this.defPhaseEl = this.topHudEl.querySelector('#def-phase')!;
+    this.defTimerEl = this.topHudEl.querySelector('#def-timer')!;
+    this.defFishEl = this.topHudEl.querySelector('#def-fish')!;
+    this.defKillsEl = this.topHudEl.querySelector('#def-kills')!;
+    this.defTurretsEl = this.topHudEl.querySelector('#def-turrets')!;
+    this.defIntegrityEl = this.topHudEl.querySelector('#def-fill')!;
+    this.defIntegrityTextEl = this.topHudEl.querySelector('#def-integrity-text')!;
+    this.defHintEl = this.topHudEl.querySelector('#def-hint')!;
+    this.defStartBtn = this.topHudEl.querySelector('#btn-defense-start')!;
     this.hpFill = this.topHudEl.querySelector('#hp-fill')!;
     this.hpText = this.topHudEl.querySelector('#hp-text')!;
     this.hungerFill = this.topHudEl.querySelector('#hunger-fill')!;
@@ -533,6 +575,12 @@ export class ClientHud {
 
     this.topHudEl.querySelector('#btn-leave-lobby')?.addEventListener('click', () => {
       this.returnToLobby();
+    });
+
+    this.defStartBtn?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.cb.onSend({ type: 'DEFENSE_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'START_WAVE' });
     });
 
     const toggleDrawer = (d: DrawerKind) => {
@@ -1397,6 +1445,63 @@ export class ClientHud {
       this.stormBannerEl.textContent = '⚠ 暴风雨预警！请规划返航撤离路线';
     } else {
       this.stormBannerEl.style.display = 'none';
+    }
+
+    // ---- Post-apocalyptic tower-defense panel (fish waves + rogue swells) ----
+    const def = !inRaid ? snap.shelter.defense : null;
+    if (this.defensePanelEl) {
+      if (!def) {
+        this.defensePanelEl.style.display = 'none';
+        this.defenseEventInit = false;
+      } else {
+        this.defensePanelEl.style.display = 'block';
+        const maxEventId = def.events.reduce((m, e) => Math.max(m, e.id), 0);
+        if (!this.defenseEventInit || this.lastDefenseEventId > maxEventId) {
+          this.lastDefenseEventId = maxEventId;
+          this.defenseEventInit = true;
+        }
+        for (const ev of def.events) {
+          if (ev.id <= this.lastDefenseEventId) continue;
+          this.lastDefenseEventId = ev.id;
+          this.pushToast(ev.text, ev.level);
+          if (ev.level === 'danger' || ev.level === 'warn') this.audio.playAlert();
+        }
+
+        const turretCount = snap.shelter.buildings.filter(
+          (b) => b.kind === 'defense_turret' && b.hp > 0
+        ).length;
+        this.defWaveEl.textContent = `WAVE ${String(Math.max(1, def.wave)).padStart(2, '0')}`;
+        this.defFishEl.textContent = String(def.fish.length);
+        this.defKillsEl.textContent = String(def.kills);
+        this.defTurretsEl.textContent = String(turretCount);
+        this.defIntegrityTextEl.textContent = `${Math.round(def.integrity)}%`;
+        this.defIntegrityEl.style.width = `${Math.max(0, Math.min(100, def.integrity))}%`;
+        this.defStartBtn.style.display = def.phase === 'PREP' ? 'inline-flex' : 'none';
+        this.defensePanelEl.classList.toggle('wave-active', def.phase === 'WAVE');
+        this.defensePanelEl.classList.toggle('surge-warning', def.surgeWarnSec > 0);
+        if (def.phase === 'LOCKED') {
+          this.defPhaseEl.textContent = '防御系统待解锁';
+          this.defTimerEl.textContent = '完成教学';
+          this.defHintEl.textContent = '完成新手教学后，鱼群会开始袭击基地；提前建造防卫炮台。';
+        } else if (def.phase === 'PREP') {
+          this.defPhaseEl.textContent = '准备阶段';
+          this.defTimerEl.textContent = `${Math.ceil(Math.max(0, def.prepSec))}s`;
+          this.defHintEl.textContent = `下一波：第 ${def.wave + 1} 波鱼群 · ${turretCount === 0 ? '⚠ 当前没有防卫炮台，鱼群会直接啃咬甲板！' : '炮台会自动迎击，可提前迎击抢时间。'}`;
+        } else if (def.phase === 'WAVE') {
+          if (def.surgeWarnSec > 0) {
+            this.defPhaseEl.textContent = `巨浪预警 ${Math.ceil(def.surgeWarnSec)}s`;
+            this.defHintEl.textContent = '巨浪将拍击外圈甲板！赶紧修复或升级炮台减伤。';
+          } else {
+            this.defPhaseEl.textContent = '鱼群来袭';
+            this.defHintEl.textContent = turretCount === 0 ? '⚠ 没有炮台反击！鱼群正在啃咬甲板，尽快建造防卫炮台。' : '鱼群啃咬外圈甲板与设施；炮台自动开火，可边打边抢修。';
+          }
+          this.defTimerEl.textContent = `${def.fish.length} 条`;
+        } else {
+          this.defPhaseEl.textContent = '战场清理中';
+          this.defTimerEl.textContent = `${Math.ceil(Math.max(0, def.clearHoldSec))}s`;
+          this.defHintEl.textContent = '波次已清空，战利品自动入库，准备下一波。';
+        }
+      }
     }
 
     if (this.lastModeRendered !== snap.mode) {

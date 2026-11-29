@@ -44,6 +44,7 @@ import {
   upgradeBuilding,
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
+import { startShelterDefenseWaveNow } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -638,6 +639,18 @@ export class AuthoritativeServerCore {
         this.broadcastRoomSnapshot(room);
         return;
       }
+      case 'DEFENSE_ACTION': {
+        if (session.mode !== 'SHELTER') {
+          this.sendNotice(session.playerId, 'warn', '必须在庇护所中才能指挥基地防御');
+          return;
+        }
+        if (msg.action === 'START_WAVE') {
+          const res = startShelterDefenseWaveNow(room.save.shelter);
+          if (!res.ok) this.sendNotice(session.playerId, 'warn', res.reason ?? '暂时无法开始防御');
+          this.sendSnapshotToPlayer(session);
+        }
+        return;
+      }
       case 'CRAFT_ACTION': {
         if (session.mode !== 'SHELTER') {
           this.sendNotice(session.playerId, 'warn', '请先回到庇护所整备台');
@@ -896,7 +909,11 @@ export class AuthoritativeServerCore {
 
     // 1. Step all rooms (shelter survival + shelter production + shelter walk movement)
     for (const room of this.rooms.values()) {
-      stepShelterTick(room.save.shelter, dt);
+      const hasShelterPlayer = Array.from(room.memberIds).some((pid) => {
+        const ps = this.sessionsByPlayerId.get(pid);
+        return Boolean(ps && ps.online && ps.mode === 'SHELTER');
+      });
+      stepShelterTick(room.save.shelter, dt, { defense: hasShelterPlayer });
 
       for (const pid of room.memberIds) {
         const s = this.sessionsByPlayerId.get(pid);

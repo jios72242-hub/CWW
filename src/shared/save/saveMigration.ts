@@ -1,5 +1,6 @@
 import { INITIAL_SHELTER_STORAGE, ITEMS } from '../config/items.ts';
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
 import { DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
@@ -104,7 +105,8 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     nextUid: 4,
     tutorial: createFreshTutorialState(),
     totalRaidsCompleted: 0,
-    totalExtractedValue: 0
+    totalExtractedValue: 0,
+    defense: createInitialShelterDefenseState()
   };
 }
 
@@ -318,7 +320,8 @@ function normalizeShelter(
     tutorial,
     buildings: normalizeBuildings(raw.buildings),
     storage: Array.isArray(raw.storage) ? (raw.storage as ItemStack[]) : [],
-    tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles()
+    tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles(),
+    defense: normalizeShelterDefense(raw.defense)
   } as ShelterState & Record<string, unknown>;
   // Drop the legacy numeric tutorial fields so saves only carry the explicit machine.
   delete merged.tutorialStep;

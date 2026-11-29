@@ -1489,3 +1489,120 @@ body.weapon-flash #ui-root::after {
     radial-gradient(ellipse at 50% 58%, rgba(255, 255, 255, 0.42), rgba(120, 220, 255, 0.14) 32%, transparent 62%);
   animation: weapon-flash-fade 0.2s ease-out forwards;
 }
+
+/* ==== Post-apocalyptic base defense (tower-defense waves) ==== */
+.defense-panel {
+  width: min(94vw, 440px);
+  margin: 0 auto;
+  padding: 7px 10px 6px;
+  border-color: #7f1d1d;
+  background:
+    repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.14) 0 8px, transparent 8px 16px),
+    linear-gradient(180deg, #78350f 0%, #451a03 100%);
+  color: #fef3c7;
+}
+.defense-panel::before {
+  content: '';
+  display: block;
+  height: 5px;
+  margin: -7px -10px 6px;
+  border-radius: 7px 7px 0 0;
+  background: repeating-linear-gradient(45deg, #facc15 0 9px, #1c1917 9px 18px);
+  border-bottom: 2px solid #1c1917;
+}
+.defense-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wave-badge {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 2px solid #1c1917;
+  border-radius: 6px;
+  background: #dc2626;
+  color: #fff;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.6px;
+  box-shadow: 0 2px 0 #1c1917;
+}
+.defense-phase {
+  flex: 1 1 auto;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fee2e2;
+  text-shadow: 0 1px 0 #1c1917;
+}
+.defense-timer {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 2px solid #1c1917;
+  border-radius: 999px;
+  background: #facc15;
+  color: #1c1917;
+  font-size: 11px;
+  font-weight: 900;
+}
+.defense-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fcd34d;
+}
+.defense-meta b { color: #fff; }
+.defense-track {
+  height: 7px;
+  margin: 4px 0;
+  border: 2px solid #1c1917;
+  background: #1f2937;
+}
+#def-fill {
+  width: 100%;
+  background: linear-gradient(90deg, #22c55e, #eab308 55%, #ef4444 100%);
+  transition: width 0.25s ease-out;
+}
+.defense-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  line-height: 1.25;
+}
+.defense-foot .dim { color: #fde68a; }
+.defense-panel .btn-sm {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 900;
+  border: 2px solid #1c1917;
+  border-radius: 8px;
+  background: #dc2626;
+  color: #fff;
+  box-shadow: 0 2px 0 #1c1917;
+}
+.defense-panel.wave-active {
+  border-color: #ef4444;
+  animation: defense-alert 1.15s ease-in-out infinite;
+}
+.defense-panel.surge-warning {
+  border-color: #f97316;
+  animation: defense-alert 0.55s ease-in-out infinite;
+  background:
+    repeating-linear-gradient(135deg, rgba(249, 115, 22, 0.22) 0 8px, transparent 8px 16px),
+    linear-gradient(180deg, #7c2d12 0%, #431407 100%);
+}
+@keyframes defense-alert {
+  0%, 100% { box-shadow: 0 3px 0 var(--ink); }
+  50% { box-shadow: 0 3px 0 var(--ink), 0 0 16px rgba(239, 68, 68, 0.7); }
+}
+@media (max-width: 540px) {
+  .defense-panel { padding: 6px 8px 5px; }
+  .defense-phase { font-size: 12px; }
+  .defense-meta { gap: 2px 9px; font-size: 10px; }
+  .defense-foot { font-size: 9px; }
+}

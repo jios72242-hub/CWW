@@ -489,6 +489,31 @@ async function main() {
     assert.equal(s.tutorial.completed, true, 'SAVE-01: tutorial must persist');
     step('SAVE-01 reload', { purifier: purifierReloaded, tutorial: s.tutorial.step });
     assert.deepEqual(report.consoleErrors, [], `unexpected console errors: ${report.consoleErrors.join('; ')}`);
+
+    // DEFENSE-01: post-apocalyptic tower-defense waves unlock after the tutorial and can be
+    // started early from the HUD; authoritative fish waves must show up on the next snapshot.
+    await page.waitForFunction(
+      () => window.__GAME__?.shelter?.defense?.phase === 'PREP',
+      null,
+      { timeout: 15000 }
+    );
+    assert.equal(await page.isVisible('#defense-panel'), true, 'DEFENSE-01: defense panel must be visible in shelter');
+    await page.click('#btn-defense-start');
+    await page.waitForFunction(
+      () => window.__GAME__?.shelter?.defense?.phase === 'WAVE',
+      null,
+      { timeout: 8000 }
+    );
+    const defenseWave = await page.evaluate(() => {
+      const d = window.__GAME__.shelter.defense;
+      return { phase: d.phase, wave: d.wave, fish: d.fish.length, integrity: d.integrity, events: d.events.length };
+    });
+    assert.equal(defenseWave.phase, 'WAVE', 'DEFENSE-01: wave should be active');
+    assert.ok(defenseWave.fish >= 3, `DEFENSE-01: expected fish wave, got ${defenseWave.fish}`);
+    assert.ok(defenseWave.events > 0, 'DEFENSE-01: wave should emit HUD events');
+    await sleep(1600);
+    await page.screenshot({ path: path.join(SHOTS, '09-defense-wave.png') });
+    step('DEFENSE-01 fish wave', defenseWave);
     await ctx.close();
 
     // ======================= RESPONSIVE-LANDSCAPE-01: mobile landscape + rotation =======================

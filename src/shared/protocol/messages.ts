@@ -89,6 +89,11 @@ export type ClientMessage =
       withBots?: boolean;
     }
   | {
+      type: 'DEFENSE_ACTION';
+      protocolVersion: number;
+      action: 'START_WAVE';
+    }
+  | {
       type: 'PING';
       protocolVersion: number;
       clientTimeMs: number;
@@ -312,6 +317,15 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           kind: typeof raw.kind === 'string' ? (raw.kind as BuildingKind) : undefined,
           uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined
         }
+      };
+    }
+    case 'DEFENSE_ACTION': {
+      if (raw.action !== 'START_WAVE') {
+        return { ok: false, reason: 'Invalid DEFENSE_ACTION action' };
+      }
+      return {
+        ok: true,
+        msg: { type: 'DEFENSE_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'START_WAVE' }
       };
     }
     case 'CRAFT_ACTION': {

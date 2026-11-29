@@ -148,6 +148,68 @@ export interface ShelterState {
   tutorial: TutorialState;
   totalRaidsCompleted: number;
   totalExtractedValue: number;
+  /** Post-apocalyptic tower-defense wave state (fish raids + rogue waves). */
+  defense: ShelterDefenseState;
+}
+
+export type ShelterDefensePhase = 'LOCKED' | 'PREP' | 'WAVE' | 'CLEAR';
+export type ShelterFishKind = 'mutant' | 'armor' | 'shark';
+
+export interface ShelterFishState {
+  uid: string;
+  kind: ShelterFishKind;
+  x: number;
+  y: number;
+  z: number;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  targetGx: number;
+  targetGz: number;
+  biteCooldownSec: number;
+  /** >0 right after a bite (renderer splash cue), counts down. */
+  biteFlashSec: number;
+  scale: number;
+}
+
+export interface ShelterDefenseShot {
+  id: number;
+  fromX: number;
+  fromY: number;
+  fromZ: number;
+  toX: number;
+  toY: number;
+  toZ: number;
+  ageSec: number;
+}
+
+export interface ShelterDefenseEvent {
+  id: number;
+  level: 'info' | 'warn' | 'danger' | 'success';
+  text: string;
+  ageSec: number;
+}
+
+export interface ShelterDefenseState {
+  phase: ShelterDefensePhase;
+  /** Current/next wave number: 0 during the first prep. */
+  wave: number;
+  prepSec: number;
+  clearHoldSec: number;
+  fish: ShelterFishState[];
+  shots: ShelterDefenseShot[];
+  events: ShelterDefenseEvent[];
+  surgeTimerSec: number;
+  surgeWarnSec: number;
+  surgeSeq: number;
+  kills: number;
+  wavesCleared: number;
+  /** 0-100 average raft deck integrity shown on the HUD. */
+  integrity: number;
+  nextEventId: number;
+  nextShotId: number;
+  nextFishId: number;
 }
 
 export type WeatherPhase = 'CLEAR' | 'STORM_WARNING' | 'STORM_ACTIVE';

@@ -1,6 +1,7 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES } from '../config/items.ts';
 import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
+import { stepShelterDefense } from './shelterDefense.ts';
 import {
   DIVING_CONFIG,
   FIRST_RUN_CONFIG,
@@ -480,7 +481,11 @@ export function collectAllShelterProduction(shelter: ShelterState): ItemStack[] 
 }
 
 /** Steps shelter daylight cycle, storm warnings/wear on outer raft tiles, and facility production. */
-export function stepShelterTick(shelter: ShelterState, dt: number): void {
+export function stepShelterTick(
+  shelter: ShelterState,
+  dt: number,
+  opts?: { defense?: boolean }
+): void {
   shelter.worldTimeSec += dt * TIME_CONFIG.gameSecondsPerRealSecond;
   const daylight = evaluateDaylight(shelter.worldTimeSec);
 
@@ -542,6 +547,9 @@ export function stepShelterTick(shelter: ShelterState, dt: number): void {
       }
     }
   }
+
+  // Post-apocalyptic tower-defense waves run only while the base is attended (core gates this).
+  if (opts?.defense) stepShelterDefense(shelter, dt);
 }
 
 export function craftAtBench(

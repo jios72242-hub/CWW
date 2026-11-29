@@ -49,6 +49,7 @@ export class SceneRenderer {
     PlayerActorRig & { hookLine: THREE.Line; clawMesh: THREE.Group }
   >();
   private lastSelfSample: { x: number; z: number } | null = null;
+  private lastSurgeSeq = -1;
   private smoothedSelfSpeed = 0;
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
   private prevGrabFlash = new Map<string, number>();
@@ -385,6 +386,29 @@ export class SceneRenderer {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
       this.syncShelterScene(snap, interpolator, alpha, selfPos, showBuildHints, demolishMode);
+      const def = snap.shelter.defense;
+      if (def) {
+        this.pools.syncShelterDefense(def, dt, this.animTime);
+        if (this.lastSurgeSeq === -1) {
+          this.lastSurgeSeq = def.surgeSeq;
+        } else if (def.surgeSeq !== this.lastSurgeSeq) {
+          this.lastSurgeSeq = def.surgeSeq;
+          // Rogue swell smash: big expanding water rings + spray around the raft edge.
+          this.pools.spawnRing(selfPos.x, 0.18, selfPos.z, 0x7dd3fc, 16, 1.1);
+          this.pools.spawnRing(selfPos.x, 0.16, selfPos.z, 0xffffff, 10, 0.8);
+          for (let i = 0; i < 20; i++) {
+            const a = (i / 20) * Math.PI * 2;
+            const r = 9 + (i % 3) * 1.6;
+            this.pools.spawnBurst(
+              selfPos.x + Math.cos(a) * r,
+              0.3,
+              selfPos.z + Math.sin(a) * r,
+              0x7dd3fc,
+              7
+            );
+          }
+        }
+      }
     }
 
     this.pools.stepEffects(dt, selfPos.x, selfPos.z, storm);

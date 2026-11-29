@@ -2,7 +2,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { ITEMS } from '../../shared/config/items.ts';
-import type { PlacedBuilding, ProjectileState, RaftTile, WorldLootNode } from '../../shared/types.ts';
+import type {
+  PlacedBuilding,
+  ProjectileState,
+  RaftTile,
+  ShelterDefenseState,
+  ShelterFishKind,
+  WorldLootNode
+} from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 
 interface BurstParticle {
@@ -86,6 +93,9 @@ export class InstancedPools {
   private tierBumperMesh: THREE.InstancedMesh;
   public readonly projectileTrailMesh: THREE.InstancedMesh;
   public readonly ringMesh: THREE.InstancedMesh;
+  public readonly shelterFishMesh: THREE.InstancedMesh;
+  public readonly shelterTracerMesh: THREE.InstancedMesh;
+  private fishRender = new Map<string, { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind }>();
   private lastProjectiles = new Map<string, { x: number; y: number; z: number; color: number }>();
   private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
 
@@ -213,6 +223,49 @@ export class InstancedPools {
     this.ringMesh = new THREE.InstancedMesh(ringGeo, ringMat, 32);
     this.ringMesh.count = 0;
     this.ringMesh.frustumCulled = false;
+
+    // Shelter tower-defense: mutant fish + turret tracer beams.
+    const fishParts: Array<[THREE.BufferGeometry, number]> = [];
+    const fbody = new THREE.SphereGeometry(0.55, 8, 6);
+    fbody.scale(1.15, 0.72, 0.7);
+    fishParts.push([fbody, 0xffffff]);
+    const ftail = new THREE.ConeGeometry(0.34, 0.78, 4);
+    ftail.rotateX(-Math.PI / 2);
+    ftail.translate(0, 0, -0.92);
+    fishParts.push([ftail, 0xa8b3c2]);
+    const fdorsal = new THREE.ConeGeometry(0.22, 0.55, 3);
+    fdorsal.translate(0, 0.6, -0.12);
+    fishParts.push([fdorsal, 0x8b95a5]);
+    const ffinL = new THREE.ConeGeometry(0.16, 0.46, 3);
+    ffinL.rotateZ(Math.PI / 2);
+    ffinL.translate(-0.62, -0.05, 0.05);
+    fishParts.push([ffinL, 0x8b95a5]);
+    const ffinR = ffinL.clone();
+    ffinR.scale(-1, 1, 1);
+    fishParts.push([ffinR, 0x8b95a5]);
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.SphereGeometry(0.15, 6, 5);
+      eye.translate(sx * 0.27, 0.2, 0.38);
+      fishParts.push([eye, 0xffffff]);
+      const pupil = new THREE.SphereGeometry(0.075, 5, 4);
+      pupil.translate(sx * 0.27, 0.2, 0.5);
+      fishParts.push([pupil, 0x111827]);
+    }
+    const fishGeo = mergedColored(fishParts)!;
+    const fishMat = new THREE.MeshToonMaterial({
+      vertexColors: true,
+      gradientMap: kit.toonGradient
+    });
+    this.shelterFishMesh = new THREE.InstancedMesh(fishGeo, fishMat, 36);
+    this.shelterFishMesh.count = 0;
+    this.shelterFishMesh.frustumCulled = false;
+
+    const tracerGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 6);
+    const tracerMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9 });
+    this.shelterTracerMesh = new THREE.InstancedMesh(tracerGeo, tracerMat, 32);
+    this.shelterTracerMesh.count = 0;
+    this.shelterTracerMesh.frustumCulled = false;
+    this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh);
 
     // 6. Storm rain streaks
     const rainGeo = new THREE.BoxGeometry(0.05, 1.35, 0.05);
@@ -748,6 +801,77 @@ export class InstancedPools {
     this.projectileTrailMesh.count = trailIdx;
     this.projectileTrailMesh.instanceMatrix.needsUpdate = true;
     if (this.projectileTrailMesh.instanceColor) this.projectileTrailMesh.instanceColor.needsUpdate = true;
+  }
+
+  /**
+   * Smoothly renders the shelter tower-defense wave: mutant fish circling the raft plus
+   * instanced turret tracer beams. Fish positions are authoritative but low-passed for 60fps.
+   */
+  public syncShelterDefense(def: ShelterDefenseState, dt: number, animTime: number): void {
+    const seen = new Set<string>();
+    let fishIdx = 0;
+    const k = 1 - Math.exp(-Math.max(0.001, dt) * 12);
+    for (const fish of def.fish) {
+      if (fishIdx >= 36) break;
+      seen.add(fish.uid);
+      let render = this.fishRender.get(fish.uid);
+      if (!render) {
+        render = { x: fish.x, z: fish.z, angle: fish.angle, biteFlash: fish.biteFlashSec, kind: fish.kind };
+        this.fishRender.set(fish.uid, render);
+      } else {
+        render.x += (fish.x - render.x) * k;
+        render.z += (fish.z - render.z) * k;
+        let diff = ((fish.angle - render.angle + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (diff < -Math.PI) diff += Math.PI * 2;
+        render.angle += diff * k;
+        render.biteFlash = fish.biteFlashSec;
+      }
+      const bob = Math.sin(animTime * 3.4 + fishIdx * 1.7) * 0.06;
+      this.dummy.position.set(render.x, fish.y + bob, render.z);
+      this.dummy.rotation.set(0, render.angle, Math.sin(animTime * 2.6 + fishIdx) * 0.08);
+      this.dummy.scale.setScalar(fish.scale * (1 + Math.sin(animTime * 4 + fishIdx) * 0.03));
+      this.dummy.updateMatrix();
+      this.shelterFishMesh.setMatrixAt(fishIdx, this.dummy.matrix);
+      const color = fish.kind === 'shark' ? 0xdc2626 : fish.kind === 'armor' ? 0xf59e0b : 0x34d399;
+      this.tmpColor.setHex(color);
+      this.shelterFishMesh.setColorAt(fishIdx, this.tmpColor);
+      // Bite splash cue (visual only).
+      if (fish.biteFlashSec > 0.28) {
+        this.spawnBurst(render.x, 0.25, render.z, 0x7dd3fc, 5);
+      }
+      fishIdx++;
+    }
+    for (const uid of [...this.fishRender.keys()]) {
+      if (!seen.has(uid)) this.fishRender.delete(uid);
+    }
+    this.shelterFishMesh.count = fishIdx;
+    this.shelterFishMesh.instanceMatrix.needsUpdate = true;
+    if (this.shelterFishMesh.instanceColor) this.shelterFishMesh.instanceColor.needsUpdate = true;
+
+    let tracerIdx = 0;
+    const up = new THREE.Vector3(0, 1, 0);
+    const dir = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    for (const shot of def.shots) {
+      if (tracerIdx >= 32) break;
+      dir.set(shot.toX - shot.fromX, shot.toY - shot.fromY, shot.toZ - shot.fromZ);
+      const len = dir.length();
+      if (len < 0.01) continue;
+      dir.multiplyScalar(1 / len);
+      quat.setFromUnitVectors(up, dir);
+      const alpha = Math.max(0, 1 - shot.ageSec / 0.28);
+      this.dummy.position.set((shot.fromX + shot.toX) / 2, (shot.fromY + shot.toY) / 2, (shot.fromZ + shot.toZ) / 2);
+      this.dummy.quaternion.copy(quat);
+      this.dummy.scale.set(alpha, len, alpha);
+      this.dummy.updateMatrix();
+      this.shelterTracerMesh.setMatrixAt(tracerIdx, this.dummy.matrix);
+      this.tmpColor.setHex(0xfde047);
+      this.shelterTracerMesh.setColorAt(tracerIdx, this.tmpColor);
+      tracerIdx++;
+    }
+    this.shelterTracerMesh.count = tracerIdx;
+    this.shelterTracerMesh.instanceMatrix.needsUpdate = true;
+    if (this.shelterTracerMesh.instanceColor) this.shelterTracerMesh.instanceColor.needsUpdate = true;
   }
 
   /** Spawns an expanding flat ring (splash / electric pulse / sonic wave). */
