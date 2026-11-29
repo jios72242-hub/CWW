@@ -533,6 +533,9 @@ window.addEventListener(
   'pointerdown',
   (e) => {
     if (!hookArmed || !latestSnap || latestSnap.mode !== 'SEA_RAID' || e.button !== 0) return;
+    // A direct canvas press is handled by the canvas pointerdown listener below; casting here
+    // as well used to fire two hooks (one hit + one empty miss) for every normal click.
+    if (e.target === canvas) return;
     const target = e.target instanceof Element ? e.target : null;
     if (
       target?.closest(
@@ -597,7 +600,9 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!renderer) return;
 
   if (latestSnap.mode === 'SEA_RAID') {
-    // Handled by the capture-phase listener above when the hook is armed.
+    // Capture-phase handles clicks on HUD panels (click-through); a direct canvas press is
+    // handled here so a normal click casts exactly one hook.
+    if (hookArmed) castSalvageAt(e.clientX, e.clientY);
     return;
   } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {
     const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);

@@ -477,6 +477,8 @@ export function firePlayerHook(
   const dy = cy - startY;
   const dz = cz - startZ;
   const len = Math.hypot(dx, dy, dz) || 1;
+  // Always give the claw a readable flight (at least ~0.36s) even for very close loot.
+  const flightSpeed = Math.max(9, Math.min(32, len / 0.36));
   player.hook = {
     active: true,
     returning: false,
@@ -486,7 +488,7 @@ export function firePlayerHook(
     targetX: cx,
     targetY: cy,
     targetZ: cz,
-    speed: 32,
+    speed: flightSpeed,
     dirX: dx / len,
     dirY: dy / len,
     dirZ: dz / len,
