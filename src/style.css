@@ -1473,3 +1473,19 @@ body.hook-aiming .notice-stack { bottom: 266px; }
     bottom: max(76px, calc(env(safe-area-inset-bottom) + 74px));
   }
 }
+
+/* ---- muzzle glow on fire: screen-space flash only (no camera shake) ---- */
+@keyframes weapon-flash-fade {
+  0% { opacity: 0.65; }
+  100% { opacity: 0; }
+}
+body.weapon-flash #ui-root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+  background:
+    radial-gradient(ellipse at 50% 58%, rgba(255, 255, 255, 0.42), rgba(120, 220, 255, 0.14) 32%, transparent 62%);
+  animation: weapon-flash-fade 0.2s ease-out forwards;
+}

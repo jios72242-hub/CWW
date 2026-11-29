@@ -256,11 +256,12 @@ export class SceneRenderer {
     const color = weaponLevel >= 3 ? 0xc084fc : weaponLevel === 2 ? 0xffe95a : 0x7fe7ff;
     const fx = x + Math.sin(facingAngle) * 1.2;
     const fz = z + Math.cos(facingAngle) * 1.2;
-    this.pools.spawnBurst(fx, y + 0.9, fz, color, 10);
-    this.pools.spawnBurst(fx, y + 0.9, fz, 0xffffff, 3);
-    this.pools.spawnRing(fx, 0.18, fz, color, weaponLevel === 3 ? 3.2 : 2.1, 0.45);
+    this.pools.spawnBurst(fx, y + 0.9, fz, color, 18);
+    this.pools.spawnBurst(fx, y + 0.9, fz, 0xffffff, 6);
+    this.pools.spawnRing(fx, 0.18, fz, color, weaponLevel === 3 ? 3.6 : 2.4, 0.5);
+    this.pools.spawnRing(fx, y + 0.72, fz, 0xffffff, 1.35, 0.3);
     if (weaponLevel === 2) {
-      this.pools.spawnRing(fx, 0.3, fz, 0xfff7b0, 1.4, 0.3);
+      this.pools.spawnRing(fx, 0.3, fz, 0xfff7b0, 1.7, 0.34);
     }
   }
 

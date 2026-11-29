@@ -703,9 +703,10 @@ export class InstancedPools {
       else dir.multiplyScalar(1 / speed);
       quat.setFromUnitVectors(up, dir);
 
+      const levelScale = p.isPirate ? 1.35 : localWeaponLevel >= 3 ? 1.5 : localWeaponLevel === 2 ? 1.28 : 1.15;
       this.dummy.position.set(p.x, p.y, p.z);
       this.dummy.quaternion.copy(quat);
-      this.dummy.scale.set(1.05, 1.05, 1.05 + Math.min(1.6, speed * 0.035));
+      this.dummy.scale.set(levelScale, levelScale, levelScale + Math.min(2.0, speed * 0.04));
       this.dummy.updateMatrix();
       this.projectilesMesh.setMatrixAt(idx, this.dummy.matrix);
       this.tmpColor.setHex(color);
@@ -716,7 +717,7 @@ export class InstancedPools {
       for (let t = 1; t <= 2 && trailIdx < 240; t++) {
         this.dummy.position.set(p.x - dir.x * 0.42 * t, p.y - dir.y * 0.42 * t, p.z - dir.z * 0.42 * t);
         this.dummy.quaternion.copy(quat);
-        this.dummy.scale.setScalar(t === 1 ? 0.9 : 0.55);
+        this.dummy.scale.setScalar(t === 1 ? 1.15 : 0.8);
         this.dummy.updateMatrix();
         this.projectileTrailMesh.setMatrixAt(trailIdx, this.dummy.matrix);
         this.projectileTrailMesh.setColorAt(trailIdx, this.tmpColor);
