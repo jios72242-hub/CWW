@@ -421,6 +421,110 @@ function buildWeaponMounts(kit: MaterialKit, orangeMat: THREE.Material): {
 
 
 /**
+ * Towed teardrop fishing net behind the boat: a translucent drop-shaped membrane with a
+ * proper knotted rope grid (longitudinal + transverse lines), rim rope and two tow lines.
+ */
+function buildTowedTeardropNet(kit: MaterialKit): THREE.Group {
+  const group = new THREE.Group();
+  const segs = 30;
+  const length = 4.4;
+  const startZ = -1.45;
+  const y = 0.1;
+  const halfWidth = (t: number): number => {
+    // Water-drop silhouette: narrow neck at the stern, widening into a bulb, then a
+    // rounded semicircular tail cap (instead of the old flat wide end).
+    const clamped = Math.max(0, Math.min(1, t));
+    const grow = Math.sin((Math.PI / 2) * Math.min(1, clamped / 0.86));
+    const capT = Math.max(0, (clamped - 0.86) / 0.14);
+    const cap = Math.sqrt(Math.max(0, 1 - capT * capT));
+    return (0.16 + 1.34 * grow) * cap;
+  };
+  const pointAt = (t: number, side: number): THREE.Vector3 =>
+    new THREE.Vector3(side * halfWidth(t), y, startZ - t * length);
+
+  // Translucent teardrop membrane (two triangles per length segment).
+  const verts: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const l = pointAt(t, -1);
+    const r = pointAt(t, 1);
+    verts.push(l.x, l.y, l.z, r.x, r.y, r.z);
+    if (i < segs) {
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+  }
+  const fillGeo = new THREE.BufferGeometry();
+  fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  fillGeo.setIndex(indices);
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: 0xc8f0e8,
+    transparent: true,
+    opacity: 0.17,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  group.add(markNoOutline(new THREE.Mesh(fillGeo, fillMat)));
+
+  const ropeMat = new THREE.LineBasicMaterial({
+    color: 0xf4e4bd,
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false
+  });
+
+  // Rim rope around the teardrop.
+  const rimPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= segs; i++) rimPts.push(pointAt(i / segs, -1));
+  for (let i = segs; i >= 0; i--) rimPts.push(pointAt(i / segs, 1));
+  const rim = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rimPts), ropeMat);
+  group.add(rim);
+
+  // Grid: longitudinal ropes (converge at the ends) + transverse ropes across the net.
+  const grid: THREE.Vector3[] = [];
+  const addSegment = (a: THREE.Vector3, b: THREE.Vector3) => grid.push(a, b);
+  for (const u of [-1, -0.66, -0.33, 0, 0.33, 0.66, 1]) {
+    let prev: THREE.Vector3 | null = null;
+    for (let i = 0; i <= 18; i++) {
+      const t = 0.025 + (i / 18) * 0.95;
+      const p = pointAt(t, u);
+      if (prev) addSegment(prev, p);
+      prev = p;
+    }
+  }
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 11;
+    addSegment(pointAt(t, -1), pointAt(t, 1));
+  }
+  const gridLines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(grid), ropeMat);
+  group.add(gridLines);
+
+  // Two tow ropes from the stern cleats to the net mouth.
+  const towMat = new THREE.LineBasicMaterial({ color: 0xd8c49a, transparent: true, opacity: 0.9 });
+  for (const side of [-1, 1]) {
+    const tow = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(side * 0.42, 0.2, -1.18),
+        pointAt(0.015, side)
+      ]),
+      towMat
+    );
+    group.add(tow);
+  }
+
+  // Tiny cork floats keep the silhouette readable from a distance.
+  for (const [t, side] of [[0.18, -1], [0.18, 1], [0.58, -1], [0.58, 1]] as Array<[number, number]>) {
+    const p = pointAt(t, side);
+    const float = markNoOutline(new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 5), kit.glowYellow));
+    float.position.set(p.x, y + 0.06, p.z);
+    group.add(float);
+  }
+
+  return group;
+}
+
+/**
  * Creates the articulated cel-shaded comic player character (matching Artwork 4)
  * plus the iconic red claw-foot bathtub salvage boat (Artwork 1, 3, 8).
  */
@@ -488,15 +592,10 @@ export function createPlayerRaftActor(
   propeller.add(b1, b2);
   propeller.position.set(0, -0.22, -2.05);
 
-  // Graphic V-wake stays attached to the craft and makes sailing readable without physics cost.
-  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xe8fdff, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false });
-  for (const sx of [-1, 1]) {
-    const wake = markNoOutline(new THREE.Mesh(new THREE.PlaneGeometry(0.16, 3.4), wakeMat));
-    wake.rotation.x = -Math.PI / 2;
-    wake.rotation.z = sx * 0.48;
-    wake.position.set(sx * 0.82, 0.08, -2.25);
-    boatGroup.add(wake);
-  }
+  // A visible trawl net drags behind the boat in a teardrop shape with a rope grid.
+  const towedNet = buildTowedTeardropNet(kit);
+  boatGroup.add(towedNet);
+  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xe8fdff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
   const sternFoam = markNoOutline(new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 24, 1, 0.15, Math.PI - 0.3), wakeMat));
   sternFoam.rotation.x = -Math.PI / 2;
   sternFoam.position.set(0, 0.085, -1.72);

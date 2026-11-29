@@ -58,6 +58,7 @@ export class SceneRenderer {
   private tileHpBars = new Map<string, HTMLElement>();
   private shipHpLayer: HTMLElement | null = null;
   private shipHpBars = new Map<string, HTMLElement>();
+  private shipSmoothScreen = new Map<string, { x: number; y: number }>();
   private smoothedSelfSpeed = 0;
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
   private hookSmoothPos = new Map<string, { x: number; y: number; z: number }>();
@@ -643,20 +644,37 @@ export class SceneRenderer {
         this.shipHpLayer.appendChild(el);
         this.shipHpBars.set(key, el);
       }
-      const aboard = pl.aboardBoat !== false;
-      const bx = aboard ? pl.x : (pl.boatX ?? pl.x);
-      const bz = aboard ? pl.z : (pl.boatZ ?? pl.z);
-      const screen = this.worldToScreen(bx, 2.9, bz);
-      if (!screen || screen.x < -100 || screen.x > window.innerWidth + 100 || screen.y < -30 || screen.y > window.innerHeight + 60) {
-        el.style.display = 'none';
-        continue;
-      }
       const pct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
       el.style.display = 'block';
-      el.style.transform = `translate3d(${Math.round(screen.x)}px, ${Math.round(screen.y)}px, 0) translate(-50%, -100%)`;
       el.classList.toggle('self', isSelf);
       el.classList.toggle('enemy', !isSelf);
       el.classList.toggle('low', pct <= BOAT_DANGER_PCT);
+      if (isSelf) {
+        // The player's boat bar is screen-anchored relative to the character instead of
+        // being re-projected from the bobbing world every frame — no jitter or drift.
+        this.shipSmoothScreen.delete(key);
+        el.style.transform = 'translate3d(50vw, 56vh, 0) translate(-50%, -100%)';
+      } else {
+        const aboard = pl.aboardBoat !== false;
+        const bx = aboard ? pl.x : (pl.boatX ?? pl.x);
+        const bz = aboard ? pl.z : (pl.boatZ ?? pl.z);
+        const screen = this.worldToScreen(bx, 2.9, bz);
+        if (!screen || screen.x < -100 || screen.x > window.innerWidth + 100 || screen.y < -30 || screen.y > window.innerHeight + 60) {
+          el.style.display = 'none';
+          this.shipSmoothScreen.delete(key);
+          continue;
+        }
+        const prev = this.shipSmoothScreen.get(key);
+        let sx = screen.x;
+        let sy = screen.y;
+        if (prev) {
+          const k = 1 - Math.exp(-Math.max(0.001, this.lastRenderDt) * 18);
+          sx = prev.x + (screen.x - prev.x) * k;
+          sy = prev.y + (screen.y - prev.y) * k;
+        }
+        this.shipSmoothScreen.set(key, { x: sx, y: sy });
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
       const label = el.querySelector('.ship-hp-label') as HTMLElement;
       const fill = el.querySelector('.ship-hp-track i') as HTMLElement;
       const value = el.querySelector('.ship-hp-value') as HTMLElement;
