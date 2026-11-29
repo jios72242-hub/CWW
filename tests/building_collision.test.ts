@@ -10,7 +10,8 @@ import {
   clampToNearestShelterDeckPos,
   isWalkableOnShelterDeck,
   placeBuilding,
-  resolveShelterDeckMove
+  resolveShelterDeckMove,
+  SHELTER_PLAYER_RADIUS
 } from '../src/shared/sim/shelterSim.ts';
 import type { PlacedBuilding } from '../src/shared/types.ts';
 
@@ -32,7 +33,7 @@ function assertOutsideChest(shelter: ReturnType<typeof shelterWithMaterials>, x:
   const chest = shelter.buildings.find((b) => b.kind === 'storage_chest')!;
   const box = getBuildingCollisionBox(chest.kind, chest.level);
   expect(
-    circleOverlapsBuildingBox(x, z, 0.36, chest.gx * TILE, chest.gz * TILE, box)
+    circleOverlapsBuildingBox(x, z, SHELTER_PLAYER_RADIUS, chest.gx * TILE, chest.gz * TILE, box)
   ).toBe(false);
 }
 
@@ -128,6 +129,25 @@ describe('Building collision volumes (no clipping through facilities)', () => {
     }
     expect(z).toBeLessThan(-1.6);
     expect(x).toBeCloseTo(corridorX, 1);
+  });
+
+  it('slides smoothly through the corridor at a diagonal angle', () => {
+    const shelter = shelterWithMaterials();
+    shelter.buildings = [];
+    const box = (uid: string, gx: number, gz: number): PlacedBuilding => ({
+      uid, kind: 'storage_chest', gx, gz, level: 1, rotation: 0, progressSec: 0, readyQty: 0,
+      hp: 140, maxHp: 140
+    });
+    shelter.buildings.push(box('left', 0, 0), box('right', 1, 0));
+    let x = TILE / 2;
+    let z = 2.2;
+    for (let i = 0; i < 70; i++) {
+      const moved = resolveShelterDeckMove(shelter, x, z, TILE / 2 + 0.1, z - 0.16);
+      x = moved.x;
+      z = moved.z;
+      expect(isWalkableOnShelterDeck(shelter, x, z)).toBe(true);
+    }
+    expect(z).toBeLessThan(-1.3);
   });
 
   it('legacy saves with overlapping facilities cannot be walked through', () => {

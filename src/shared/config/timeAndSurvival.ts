@@ -91,7 +91,7 @@ export const GEAR_CONFIG = {
 /** Point-targeted salvage hook: select the hook, then left-click the sea to cast. */
 export const SALVAGE_CONFIG = {
   /** Radius of the grab circle centered on the clicked sea point (small and precise). */
-  castRadiusMeters: 4.2,
+  castRadiusMeters: 0.8,
   /**
    * Vertical tolerance from the player's current depth. The grab is a vertical cylinder under
    * the clicked point, so deep-sea loot still requires diving close to it.

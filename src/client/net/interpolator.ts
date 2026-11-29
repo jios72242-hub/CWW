@@ -101,6 +101,22 @@ export class SnapshotInterpolator {
     // Continuous reconciliation: bleed the latest server error in over ~/6 s instead of
     // snapping at 20 Hz. The camera and boat visually follow this prediction, so both stay
     // glass-smooth while authority still wins.
+    const mag = Math.hypot(input.moveX, input.moveZ);
+    // While standing still, do NOT bleed the last snapshot error backwards: that used to make
+    // the boat visibly slide back a little after releasing the stick. Freeze visual position;
+    // corrections resume as soon as the player moves again.
+    if (mag <= 0.05 && Math.abs(input.diveDelta) <= 0.05) {
+      if (Math.hypot(this.reconcile.x, this.reconcile.y, this.reconcile.z) > 2.2) {
+        this.predictedSelf.x += this.reconcile.x;
+        this.predictedSelf.y += this.reconcile.y;
+        this.predictedSelf.z += this.reconcile.z;
+        this.reconcile.x = 0;
+        this.reconcile.y = 0;
+        this.reconcile.z = 0;
+      }
+      if (this.curr.mode === 'SHELTER') this.predictedSelf.y = 0;
+      return;
+    }
     {
       const k = 1 - Math.exp(-dt * 5);
       let ax = this.reconcile.x * k;
@@ -122,7 +138,6 @@ export class SnapshotInterpolator {
       this.reconcile.y -= ay;
       this.reconcile.z -= az;
     }
-    const mag = Math.hypot(input.moveX, input.moveZ);
     const nx = mag > 1 ? input.moveX / mag : input.moveX;
     const nz = mag > 1 ? input.moveZ / mag : input.moveZ;
 

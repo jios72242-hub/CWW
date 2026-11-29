@@ -152,7 +152,17 @@ export function spawnLootNodesForSea(
     if (tooClose) continue;
 
     const entry = runtime.rng.pickWeighted(bandEval.config.entries);
-    const depth = -runtime.rng.range(entry.minDepth, entry.maxDepth);
+    // Valuable salvage must be meaningfully below the surface; surface grabbing is for junk.
+    const VALUABLE_MIN_DEPTH: Record<string, number> = {
+      copper_coil: 8,
+      oxygen_canister: 10,
+      titanium_frame: 16,
+      blueprint_chip: 16,
+      treasure_cask: 18,
+      abyssal_core: 26
+    };
+    const rolledDepth = runtime.rng.range(entry.minDepth, entry.maxDepth);
+    const depth = -Math.max(rolledDepth, VALUABLE_MIN_DEPTH[entry.itemId] ?? 0);
     const qty = runtime.rng.int(entry.minQty, entry.maxQty);
     const node: WorldLootNode = {
       uid: allocUid(runtime, 'loot'),
@@ -331,6 +341,10 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
     x: player.x,
     y: 0,
     z: player.z,
+    targetX: player.x,
+    targetY: player.y,
+    targetZ: player.z,
+    speed: 0,
     dirX: 0,
     dirY: 0,
     dirZ: -1,
@@ -355,54 +369,32 @@ export interface SalvageGrabResult {
  * collected. Cast distance is still limited by the hook level's range, and the depth filter
  * (relative to the player's current depth) keeps deep-sea loot dive-gated.
  */
-export function firePlayerHook(
+function collectHookLoot(
   runtime: SeaRaidRuntime,
   player: PlayerSimState,
-  aimX: number,
-  aimZ: number
-): SalvageGrabResult {
-  const notices: RaidNotice[] = [];
-  const collected: ItemStack[] = [];
-  if (!player.alive || player.extracted) return { ok: false, collected, notices };
-  if (player.fireCooldownSec > 0) {
-    return { ok: false, collected, notices, reason: '打捞冷却中' };
-  }
-
-  const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
+  cx: number,
+  cy: number,
+  cz: number,
+  notices: RaidNotice[]
+): { collected: ItemStack[]; latchedUid: string | null; capacityHit: boolean } {
   const radius = SALVAGE_CONFIG.castRadiusMeters;
-  const cx = Number.isFinite(aimX) ? aimX : player.x;
-  const cz = Number.isFinite(aimZ) ? aimZ : player.z;
-  const castDist = Math.hypot(cx - player.x, cz - player.z);
-  if (castDist > spec.range) {
-    notices.push({
-      playerId: player.playerId,
-      level: 'warn',
-      text: `抛钩距离不足：落点 ${castDist.toFixed(1)}m，超出当前钩爪射程 ${Math.round(spec.range)}m。`
-    });
-    return { ok: false, collected, notices, reason: '超出抛钩距离' };
-  }
-  player.fireCooldownSec = spec.cooldownSec;
-
+  const collected: ItemStack[] = [];
+  let capacityHit = false;
   const candidates = runtime.snapshot.lootNodes
     .filter((node) => {
       if (node.collected) return false;
       if (Math.hypot(node.x - cx, node.z - cz) > radius) return false;
-      return Math.abs(node.y - player.y) <= SALVAGE_CONFIG.verticalToleranceMeters;
+      return Math.abs(node.y - cy) <= SALVAGE_CONFIG.verticalToleranceMeters;
     })
-    .sort(
-      (a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz)
-    );
-
+    .sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
   if (candidates.length === 0) {
     notices.push({
       playerId: player.playerId,
       level: 'info',
-      text: `落点 ${radius.toFixed(1)}m 圆形范围内没有可抓取的物资：对准漂浮物再抛出，或按住 C 下潜贴近深海物资。`
+      text: `钩爪落空：点击点附近 ${radius.toFixed(1)}m 圆形范围内没有物资；按住 C 下潜贴近深海物资，或点得更准。`
     });
-    return { ok: true, collected, notices };
+    return { collected, latchedUid: null, capacityHit };
   }
-
-  let capacityHit = false;
   for (const node of candidates) {
     const added = addItemToBackpack(player.inventory, node.itemId, node.qty);
     if (added <= 0) {
@@ -415,14 +407,12 @@ export function firePlayerHook(
     node.qty -= added;
     if (node.qty <= 0) node.collected = true;
   }
-
-  player.grabFlashSec = SALVAGE_CONFIG.flashSec;
+  const summary = collected.map((stack) => `${ITEMS[stack.itemId].name}×${stack.qty}`).join('、');
   if (collected.length > 0) {
-    const summary = collected.map((stack) => `${ITEMS[stack.itemId].name}×${stack.qty}`).join('、');
     notices.push({
       playerId: player.playerId,
       level: 'success',
-      text: `打捞成功（落点 ${radius.toFixed(1)}m 范围）：${summary}`
+      text: `钩爪命中！打捞成功：${summary}`
     });
   }
   if (capacityHit) {
@@ -432,7 +422,155 @@ export function firePlayerHook(
       text: '背包容量或负重已满，部分物资留在海里。'
     });
   }
-  return { ok: true, collected, notices, reason: capacityHit ? '背包已满' : undefined };
+  return { collected, latchedUid: candidates.find((n) => n.collected)?.uid ?? null, capacityHit };
+}
+
+/**
+ * Casts the point-targeted salvage hook. The authoritative hook then travels to the clicked
+ * point and only collects when it physically arrives (see stepPlayerHook). `defer` is used by
+ * the live authoritative core; direct callers (tests/tools) can keep the immediate behavior.
+ */
+export function firePlayerHook(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  aimX: number,
+  aimZ: number,
+  aimY: number = player.y,
+  opts?: { defer?: boolean }
+): SalvageGrabResult {
+  const notices: RaidNotice[] = [];
+  const collected: ItemStack[] = [];
+  if (!player.alive || player.extracted) return { ok: false, collected, notices };
+  if (player.fireCooldownSec > 0) {
+    return { ok: false, collected, notices, reason: '打捞冷却中' };
+  }
+  const spec = GEAR_CONFIG.hookByLevel[player.gear.hookLevel];
+  const cx = Number.isFinite(aimX) ? aimX : player.x;
+  const cz = Number.isFinite(aimZ) ? aimZ : player.z;
+  const cy = Number.isFinite(aimY) ? aimY : player.y;
+  const castDist = Math.hypot(cx - player.x, cz - player.z);
+  if (castDist > spec.range) {
+    notices.push({
+      playerId: player.playerId,
+      level: 'warn',
+      text: `抛钩距离不足：落点 ${castDist.toFixed(1)}m，超出当前钩爪射程 ${Math.round(spec.range)}m。`
+    });
+    return { ok: false, collected, notices, reason: '超出抛钩距离' };
+  }
+  player.fireCooldownSec = spec.cooldownSec;
+
+  if (!opts?.defer) {
+    const result = collectHookLoot(runtime, player, cx, cy, cz, notices);
+    if (result.collected.length > 0) player.grabFlashSec = SALVAGE_CONFIG.flashSec;
+    return {
+      ok: true,
+      collected: result.collected,
+      notices,
+      reason: result.capacityHit ? '背包已满' : undefined
+    };
+  }
+
+  const startX = player.x;
+  const startY = player.y + 0.72;
+  const startZ = player.z;
+  const dx = cx - startX;
+  const dy = cy - startY;
+  const dz = cz - startZ;
+  const len = Math.hypot(dx, dy, dz) || 1;
+  player.hook = {
+    active: true,
+    returning: false,
+    x: startX,
+    y: startY,
+    z: startZ,
+    targetX: cx,
+    targetY: cy,
+    targetZ: cz,
+    speed: 32,
+    dirX: dx / len,
+    dirY: dy / len,
+    dirZ: dz / len,
+    dist: 0,
+    latchedNodeUid: null,
+    targetUid: null
+  };
+  notices.push({
+    playerId: player.playerId,
+    level: 'info',
+    text: `钩爪飞出（点击点 ${SALVAGE_CONFIG.castRadiusMeters.toFixed(1)}m 小圆判定）…`
+  });
+  return { ok: true, collected, notices };
+}
+
+/** Advances the authoritative hook flight / latching / return phase. */
+export function stepPlayerHook(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  dt: number,
+  notices: RaidNotice[]
+): void {
+  const hook = player.hook;
+  if (!hook.active) return;
+  if (!player.alive || player.extracted) {
+    hook.active = false;
+    return;
+  }
+  const originX = player.x;
+  const originY = player.y + 0.72;
+  const originZ = player.z;
+  if (!hook.returning) {
+    const dx = hook.targetX - hook.x;
+    const dy = hook.targetY - hook.y;
+    const dz = hook.targetZ - hook.z;
+    const dist = Math.hypot(dx, dy, dz);
+    const step = Math.max(0.35, hook.speed * dt);
+    if (dist <= step + 0.06) {
+      hook.x = hook.targetX;
+      hook.y = hook.targetY;
+      hook.z = hook.targetZ;
+      const res = collectHookLoot(runtime, player, hook.targetX, hook.targetY, hook.targetZ, notices);
+      hook.latchedNodeUid = res.latchedUid;
+      player.grabFlashSec = res.collected.length > 0 ? SALVAGE_CONFIG.flashSec : 0;
+      hook.returning = true;
+      hook.dist = 0;
+      const bx = originX - hook.x;
+      const by = originY - hook.y;
+      const bz = originZ - hook.z;
+      const bl = Math.hypot(bx, by, bz) || 1;
+      hook.dirX = bx / bl;
+      hook.dirY = by / bl;
+      hook.dirZ = bz / bl;
+    } else {
+      hook.x += (dx / dist) * step;
+      hook.y += (dy / dist) * step;
+      hook.z += (dz / dist) * step;
+      hook.dist += step;
+      hook.dirX = dx / dist;
+      hook.dirY = dy / dist;
+      hook.dirZ = dz / dist;
+    }
+    return;
+  }
+  const dx = originX - hook.x;
+  const dy = originY - hook.y;
+  const dz = originZ - hook.z;
+  const dist = Math.hypot(dx, dy, dz);
+  const step = Math.max(0.35, hook.speed * 1.2 * dt);
+  if (dist <= step) {
+    hook.x = originX;
+    hook.y = originY;
+    hook.z = originZ;
+    hook.active = false;
+    hook.latchedNodeUid = null;
+    hook.returning = false;
+  } else {
+    hook.x += (dx / dist) * step;
+    hook.y += (dy / dist) * step;
+    hook.z += (dz / dist) * step;
+    hook.dirX = dx / dist;
+    hook.dirY = dy / dist;
+    hook.dirZ = dz / dist;
+  }
 }
 
 export function firePlayerWeapon(
@@ -732,6 +870,7 @@ export function stepSeaRaidTick(
     player.spawnProtectionSec = Math.max(0, player.spawnProtectionSec - dt);
     player.fireCooldownSec = Math.max(0, player.fireCooldownSec - dt);
     player.attackCooldownSec = Math.max(0, player.attackCooldownSec - dt);
+    stepPlayerHook(runtime, player, dt, notices);
 
     const input = player.isBot
       ? generateBotInput(runtime, player)

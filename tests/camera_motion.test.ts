@@ -59,6 +59,18 @@ describe('Camera/boat motion smoothing (20Hz reconciliation -> continuous motion
     expect(maxStepChange).toBeLessThan(0.05);
   });
 
+  it('does not bleed a stale correction backwards while the player is idle', () => {
+    const interp = new SnapshotInterpolator();
+    interp.pushSnapshot(makeSnap(0, 0, 0, -10), 0);
+    // A late server snapshot leaves a 1m forward correction pending.
+    interp.pushSnapshot(makeSnap(0, -1, 0, -10), 50);
+    const before = interp.getPredictedSelfPos();
+    for (let i = 0; i < 30; i++) interp.stepLocalPrediction(forward, 0);
+    const after = interp.getPredictedSelfPos();
+    expect(after.x).toBeCloseTo(before.x, 5);
+    expect(after.z).toBeCloseTo(before.z, 5);
+  });
+
   it('still snaps immediately after a teleport/respawn (error > 8m)', () => {
     const interp = new SnapshotInterpolator();
     interp.pushSnapshot(makeSnap(0, 0, 0, 0), 0);

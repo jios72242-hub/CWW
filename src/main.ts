@@ -435,8 +435,6 @@ function castSmartSalvage(): boolean {
     radius: SALVAGE_CONFIG.castRadiusMeters,
     valid: true
   });
-  renderer?.spawnBurstEffect(target.x, target.y + 0.25, target.z, 0xfde047);
-  renderer?.playSalvageHookCast(p.x, p.y, p.z, target.x, target.y, target.z);
   transport.send({ type: 'FIRE_HOOK', protocolVersion: PROTOCOL_VERSION, aimX: target.x, aimY: target.y, aimZ: target.z });
   hud.pushToast(`已瞄准 ${target.distanceMeters.toFixed(0)}m 外物资${target.clusterCount > 1 ? `，覆盖 ${target.clusterCount} 处` : ''}`, 'success');
   return true;
@@ -455,18 +453,33 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
   }
   const p = interpolator.getInterpolatedSelfPos();
   const aimPlaneY = Math.min(0, p.y);
-  const hit = renderer.screenToSeaPoint(clientX, clientY, aimPlaneY);
+  // Prefer the loot icon under the cursor: clicking a floating icon must target that exact
+  // item (and its depth), not the sea plane further away — this was why moving casts missed.
+  let lootTarget: { x: number; y: number; z: number } | null = null;
+  let lootTooDeep = false;
+  let bestPx = 30;
+  for (const node of latestSnap.raid?.lootNodes ?? []) {
+    if (node.collected) continue;
+    const screen = renderer.worldToScreen(node.x, node.y, node.z);
+    if (!screen) continue;
+    const d = Math.hypot(screen.x - clientX, screen.y - clientY);
+    if (d >= bestPx) continue;
+    bestPx = d;
+    lootTarget = { x: node.x, y: node.y, z: node.z };
+    lootTooDeep = Math.abs(node.y - p.y) > SALVAGE_CONFIG.verticalToleranceMeters;
+  }
+  const hit = lootTarget ?? renderer.screenToSeaPoint(clientX, clientY, aimPlaneY);
   if (!hit) return false;
+  if (lootTooDeep) {
+    hud.pushToast('物资在深处：按住 C 下潜贴近后再抛钩。', 'warn');
+    return false;
+  }
   const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
   const valid = Math.hypot(hit.x - p.x, hit.z - p.z) <= range;
-  if (valid) {
-    audio.playHookFire();
-    renderer.spawnBurstEffect(hit.x, aimPlaneY + 0.25, hit.z, 0x38bdf8);
-    renderer.playSalvageHookCast(p.x, p.y, p.z, hit.x, aimPlaneY, hit.z);
-  }
+  if (valid) audio.playHookFire();
   renderer.setSalvageTarget({
     x: hit.x,
-    y: aimPlaneY,
+    y: hit.y,
     z: hit.z,
     radius: SALVAGE_CONFIG.castRadiusMeters,
     valid
@@ -475,7 +488,7 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
     type: 'FIRE_HOOK',
     protocolVersion: PROTOCOL_VERSION,
     aimX: hit.x,
-    aimY: aimPlaneY,
+    aimY: hit.y,
     aimZ: hit.z
   });
   return true;

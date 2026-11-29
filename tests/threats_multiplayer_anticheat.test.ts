@@ -71,7 +71,7 @@ describe('M4 Threats/Storm + M5 Co-op Server + M6 PvP/Interrupt/AntiCheat', () =
       vitals: { hp: 100, maxHp: 100, hunger: 100, maxHunger: 100, thirst: 100, maxThirst: 100, stamina: 100, maxStamina: 100, oxygen: 100, maxOxygen: 100 },
       gear: { hookLevel: 1 as const, oxygenLevel: 1 as const, weaponLevel: 1 as const, securePodSlots: 1 as const, durability: 100, maxDurability: 100 },
       inventory: { maxSlots: 12, maxWeightKg: 26, backpack: [], securePod: [] },
-      hook: { active: false, returning: false, x: 0, y: 0, z: 0, dirX: 0, dirY: 0, dirZ: -1, dist: 0, latchedNodeUid: null },
+      hook: { active: false, returning: false, x: 0, y: 0, z: 0, targetX: 0, targetY: 0, targetZ: 0, speed: 0, dirX: 0, dirY: 0, dirZ: -1, dist: 0, latchedNodeUid: null },
       fireCooldownSec: 0,
       attackCooldownSec: 0,
       extractionProgressSec: 0,

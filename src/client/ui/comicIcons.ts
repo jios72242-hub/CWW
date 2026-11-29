@@ -92,6 +92,22 @@ export const HUD_SVGS = {
   )
 };
 
+/**
+ * Returns a texture URL for an item exactly like the inventory icon: the shared PNG art when
+ * available, otherwise the generated comic SVG as a data URL. Used by floating loot models.
+ */
+export function getItemIconTextureUrl(itemId: ItemId): string {
+  const png = ITEM_PNG_MAP[itemId];
+  if (png) return png;
+  const html = renderItemIconHtml(itemId, 64);
+  const img = html.match(/src="([^"]+)"/);
+  if (img) return img[1];
+  if (html.trim().startsWith('<svg')) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(html)}`;
+  }
+  return '';
+}
+
 export function renderItemIconHtml(itemId: ItemId, size = 34): string {
   const png = ITEM_PNG_MAP[itemId];
   if (png) {

@@ -12,6 +12,7 @@ import type {
   WorldLootNode
 } from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
+import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
 
 interface BurstParticle {
   x: number;
@@ -69,6 +70,8 @@ export class InstancedPools {
   public readonly shelterBarrelsMesh: THREE.InstancedMesh;
   public readonly expandHintsMesh: THREE.InstancedMesh;
   public readonly lootNodesMesh: THREE.InstancedMesh;
+  public readonly lootIconGroup = new THREE.Group();
+  private lootIconMeshes = new Map<string, { mesh: THREE.InstancedMesh; texture: THREE.Texture }>();
   public readonly projectilesMesh: THREE.InstancedMesh;
   public readonly rainMesh: THREE.InstancedMesh;
   public readonly burstMesh: THREE.InstancedMesh;
@@ -784,44 +787,69 @@ export class InstancedPools {
     this.buildHintsMesh.instanceMatrix.needsUpdate = true;
   }
 
+  /**
+   * Floating loot is drawn as billboards using the exact inventory icon art, for every item
+   * (shared PNG for the core salvage loot, generated comic SVG for consumables).
+   */
   public syncLootNodes(
     nodes: readonly WorldLootNode[],
     animTime: number,
-    latchedUids?: ReadonlySet<string>
+    latchedUids?: ReadonlySet<string>,
+    cameraQuat?: THREE.Quaternion
   ): void {
-    let idx = 0;
+    this.lootNodesMesh.count = 0;
+    const groups = new Map<string, WorldLootNode[]>();
     for (const n of nodes) {
-      if (n.collected || idx >= 420) continue;
-      const isLatched = latchedUids?.has(n.uid) ?? false;
-      const bob = isLatched ? Math.sin(animTime * 18) * 0.12 : Math.sin(animTime * 2.4 + n.x * 0.4 + n.z * 0.3) * 0.16;
-      const baseSc = n.rarity === 'epic' ? 1.55 : n.rarity === 'rare' ? 1.3 : n.y > -1 ? 1.25 : 1.0;
-      const sc = isLatched ? baseSc * (1.28 + Math.sin(animTime * 22) * 0.12) : baseSc;
-      this.dummy.position.set(n.x, n.y + bob, n.z);
-      this.dummy.rotation.set(
-        isLatched ? Math.sin(animTime * 14) * 0.25 : Math.sin(animTime + idx) * 0.12,
-        isLatched ? animTime * 5.2 : animTime * 0.65 + idx,
-        0
-      );
-      this.dummy.scale.setScalar(sc);
-      this.dummy.updateMatrix();
-      this.lootNodesMesh.setMatrixAt(idx, this.dummy.matrix);
-
-      const def = ITEMS[n.itemId];
-      this.tmpColor.set(def?.color ?? '#facc15');
-      this.lootNodesMesh.setColorAt(idx, this.tmpColor);
-      idx++;
+      if (n.collected) continue;
+      const list = groups.get(n.itemId) ?? [];
+      if (list.length >= 64) continue;
+      list.push(n);
+      groups.set(n.itemId, list);
     }
-    this.lootNodesMesh.count = idx;
-    this.lootNodesMesh.instanceMatrix.needsUpdate = true;
-    if (this.lootNodesMesh.instanceColor) {
-      this.lootNodesMesh.instanceColor.needsUpdate = true;
+    for (const [itemId, list] of groups) {
+      let entry = this.lootIconMeshes.get(itemId);
+      if (!entry) {
+        const url = getItemIconTextureUrl(itemId as Parameters<typeof getItemIconTextureUrl>[0]);
+        const texture = new THREE.TextureLoader().load(url);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.minFilter = THREE.LinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        const geo = new THREE.PlaneGeometry(1.45, 1.45);
+        const mat = new THREE.MeshBasicMaterial({
+          map: texture,
+          transparent: true,
+          alphaTest: 0.03,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          toneMapped: false
+        });
+        const mesh = new THREE.InstancedMesh(geo, mat, 64);
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        this.lootIconGroup.add(mesh);
+        entry = { mesh, texture };
+        this.lootIconMeshes.set(itemId, entry);
+      }
+      let idx = 0;
+      for (const n of list) {
+        const isLatched = latchedUids?.has(n.uid) ?? false;
+        const bob = isLatched ? Math.sin(animTime * 18) * 0.12 : Math.sin(animTime * 2.4 + n.x * 0.4 + n.z * 0.3) * 0.16;
+        const baseSc = n.rarity === 'epic' ? 1.45 : n.rarity === 'rare' ? 1.22 : n.y > -1 ? 1.08 : 1.0;
+        const sc = isLatched ? baseSc * (1.18 + Math.sin(animTime * 22) * 0.1) : baseSc;
+        this.dummy.position.set(n.x, n.y + bob + 0.55, n.z);
+        this.dummy.quaternion.copy(cameraQuat ?? new THREE.Quaternion());
+        this.dummy.scale.setScalar(sc);
+        this.dummy.updateMatrix();
+        entry.mesh.setMatrixAt(idx++, this.dummy.matrix);
+      }
+      entry.mesh.count = idx;
+      entry.mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (const [itemId, entry] of this.lootIconMeshes) {
+      if (!groups.has(itemId)) entry.mesh.count = 0;
     }
   }
 
-  /**
-   * Renders authoritative projectiles with per-shot muzzle flash, a moving glow trail and
-   * impact splash rings. Positions are pre-interpolated by the caller for 20Hz->60fps smoothness.
-   */
   public syncProjectiles(
     projs: readonly ProjectileState[],
     localWeaponLevel = 1

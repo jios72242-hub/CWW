@@ -322,28 +322,22 @@ async function main() {
       if (!raid || !me) return null;
       const nodes = raid.lootNodes
         .filter((n) => !n.collected && n.itemId === 'polymer_scrap')
-        .map((n) => ({ x: n.x, z: n.z, d: Math.hypot(n.x - me.x, n.z - me.z) }))
+        .map((n) => ({ x: n.x, y: n.y, z: n.z, d: Math.hypot(n.x - me.x, n.z - me.z) }))
         .sort((a, b) => a.d - b.d);
-      return nodes[0] ? { x: nodes[0].x, z: nodes[0].z, d: +nodes[0].d.toFixed(1) } : null;
+      return nodes[0] ? { x: nodes[0].x, y: nodes[0].y, z: nodes[0].z, d: +nodes[0].d.toFixed(1) } : null;
     });
     assert.ok(polymer, 'SALVAGE-01: teaching raid should include a polymer starter node');
     await sailTo(page, polymer.x, polymer.z, { tolerance: 4 });
 
-    const clickTarget = await page.evaluate(({ x, z }) => {
+    const clickTarget = await page.evaluate(({ x, y, z }) => {
       const g = window.__GAME__;
-      for (const dz of [-3.5, -2.5, -1.5, 0, 1.5]) {
-        for (const dx of [0, -1.5, 1.5]) {
-          const pr = g.project(x + dx, 0, z + dz);
-          if (pr && pr.x > 40 && pr.x < window.innerWidth - 40 && pr.y > 150 && pr.y < window.innerHeight - 140) {
-            return { cx: x + dx, cz: z + dz, pr };
-          }
-        }
-      }
-      return null;
+      const pr = g.project(x, y, z);
+      return pr ? { cx: x, cz: z, pr } : null;
     }, polymer);
-    assert.ok(clickTarget, 'SALVAGE-01: no clickable sea point around the polymer node');
+    assert.ok(clickTarget, 'SALVAGE-01: no clickable spot for the polymer icon');
+    // The loot icon itself is the target; the tiny hook circle is centred on it.
     await page.mouse.click(clickTarget.pr.x, clickTarget.pr.y);
-    await sleep(950);
+    await sleep(1300);
     let backpackGrab = await page.evaluate(() => window.__GAME__.snapshot.inventory);
     assert.ok(
       backpackGrab.some((b) => b.itemId === 'polymer_scrap' && b.qty > 0),

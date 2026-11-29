@@ -56,6 +56,8 @@ export class SceneRenderer {
   private tileHpBars = new Map<string, HTMLElement>();
   private smoothedSelfSpeed = 0;
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
+  private hookSmoothPos = new Map<string, { x: number; y: number; z: number }>();
+  private lastRenderDt = 1 / 60;
   private prevGrabFlash = new Map<string, number>();
   private cameraFollow = new THREE.Vector3();
   private cameraLook = new THREE.Vector3();
@@ -232,6 +234,7 @@ export class SceneRenderer {
 
     this.raidGroup.add(
       this.pools.lootNodesMesh,
+      this.pools.lootIconGroup,
       this.pools.projectilesMesh,
       this.pools.projectileTrailMesh,
       this.pools.ringMesh,
@@ -352,6 +355,7 @@ export class SceneRenderer {
     buildPlacementKind: BuildingKind | 'barricade' | null = null
   ): void {
     this.animTime += dt;
+    this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
     this.updateSalvageHookCast(dt);
     this.oceanMat.uniforms.uTime.value = this.animTime;
 
@@ -496,25 +500,16 @@ export class SceneRenderer {
       this.cameraLook.set(camPose.x, camPose.y + lookHeight, camPose.z + lookAheadZ);
       this.cameraFollowReady = true;
     } else {
-      // Tight-ish follow: the target is already continuous, this only de-noises corrections.
-      const posK = 1 - Math.exp(-dt * 5);
-      const lookK = 1 - Math.exp(-dt * 8);
-      const dx = desiredX - this.cameraFollow.x;
-      const dy = desiredY - this.cameraFollow.y;
-      const dz = desiredZ - this.cameraFollow.z;
-      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 0.006) {
-        this.cameraFollow.x += dx * posK;
-        this.cameraFollow.y += dy * posK;
-        this.cameraFollow.z += dz * posK;
-      }
-      const lx = camPose.x - this.cameraLook.x;
-      const ly = camPose.y + lookHeight - this.cameraLook.y;
-      const lz = camPose.z + lookAheadZ - this.cameraLook.z;
-      if (Math.abs(lx) + Math.abs(ly) + Math.abs(lz) > 0.005) {
-        this.cameraLook.x += lx * lookK;
-        this.cameraLook.y += ly * lookK;
-        this.cameraLook.z += lz * lookK;
-      }
+      // Horizontal tracking is direct: the predicted target is already smooth. Any low-pass
+      // lag here made the camera keep drifting forward after release, which looked like the
+      // boat moving backwards. Only the vertical component is softly filtered.
+      const dyK = 1 - Math.exp(-dt * 8);
+      this.cameraFollow.x = desiredX;
+      this.cameraFollow.z = desiredZ;
+      this.cameraFollow.y += (desiredY - this.cameraFollow.y) * dyK;
+      this.cameraLook.x = camPose.x;
+      this.cameraLook.z = camPose.z + lookAheadZ;
+      this.cameraLook.y += (camPose.y + lookHeight - this.cameraLook.y) * dyK;
     }
     this.camera.position.copy(this.cameraFollow);
     this.camera.lookAt(this.cameraLook.x, this.cameraLook.y, this.cameraLook.z);
@@ -904,7 +899,7 @@ export class SceneRenderer {
         latchedUids.add(pl.hook.latchedNodeUid);
       }
     }
-    this.pools.syncLootNodes(raid.lootNodes, this.animTime, latchedUids);
+    this.pools.syncLootNodes(raid.lootNodes, this.animTime, latchedUids, this.camera.quaternion);
     // Smooth 20Hz projectile positions and add per-shot muzzle/impact effects.
     const smoothProjectiles = raid.projectiles.map((p) => {
       const pos = interpolator.interpolateProjectile(p, alpha);
@@ -1046,6 +1041,23 @@ export class SceneRenderer {
       this.prevGrabFlash.set(pl.playerId, flash);
 
       const prevHook = this.prevHookState.get(pl.playerId) ?? { active: false, latched: false };
+      let hookPos = this.hookSmoothPos.get(pl.playerId);
+      if (pl.hook.active) {
+        if (!hookPos) {
+          hookPos = { x: pl.hook.x, y: pl.hook.y, z: pl.hook.z };
+          this.hookSmoothPos.set(pl.playerId, hookPos);
+        } else {
+          const k = 1 - Math.exp(-this.lastRenderDt * 24);
+          hookPos.x += (pl.hook.x - hookPos.x) * k;
+          hookPos.y += (pl.hook.y - hookPos.y) * k;
+          hookPos.z += (pl.hook.z - hookPos.z) * k;
+        }
+      } else {
+        this.hookSmoothPos.delete(pl.playerId);
+      }
+      const hookX = hookPos?.x ?? pl.hook.x;
+      const hookY = hookPos?.y ?? pl.hook.y;
+      const hookZ = hookPos?.z ?? pl.hook.z;
       const isLatched = Boolean(pl.hook.active && pl.hook.latchedNodeUid);
       if (!prevHook.latched && isLatched) {
         this.pools.spawnBurst(pl.hook.x, pl.hook.y, pl.hook.z, 0xfacc15, 12);
@@ -1065,9 +1077,9 @@ export class SceneRenderer {
         const segCount = posAttr.count - 1;
         for (let s = 0; s <= segCount; s++) {
           const t = s / segCount;
-          const baseX = startX + (pl.hook.x - startX) * t;
-          const baseY = startY + (pl.hook.y - startY) * t;
-          const baseZ = startZ + (pl.hook.z - startZ) * t;
+          const baseX = startX + (hookX - startX) * t;
+          const baseY = startY + (hookY - startY) * t;
+          const baseZ = startZ + (hookZ - startZ) * t;
           const whip = !pl.hook.returning
             ? Math.sin(t * Math.PI) * Math.sin(this.animTime * 28 - t * 9) * 0.34
             : isLatched
@@ -1077,12 +1089,12 @@ export class SceneRenderer {
         }
         posAttr.needsUpdate = true;
 
-        actor.clawMesh.position.set(pl.hook.x, pl.hook.y, pl.hook.z);
-        actor.clawMesh.lookAt(pl.hook.x + pl.hook.dirX, pl.hook.y + pl.hook.dirY, pl.hook.z + pl.hook.dirZ);
+        actor.clawMesh.position.set(hookX, hookY, hookZ);
+        actor.clawMesh.lookAt(hookX + pl.hook.dirX, hookY + pl.hook.dirY, hookZ + pl.hook.dirZ);
         actor.clawMesh.rotateZ(pl.hook.returning ? this.animTime * 8 : this.animTime * 16);
         actor.clawMesh.scale.setScalar(isLatched ? 1.28 : 1.0);
         if (isLatched && Math.sin(this.animTime * 35) > 0.85) {
-          this.pools.spawnBurst(pl.hook.x, pl.hook.y, pl.hook.z, 0xbae6fd, 3);
+          this.pools.spawnBurst(hookX, hookY, hookZ, 0xbae6fd, 3);
         }
       } else {
         actor.hookLine.visible = false;

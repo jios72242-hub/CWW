@@ -73,13 +73,13 @@ export const LOOT_BANDS: Record<LootBandId, LootBandConfig> = {
     densityProb: 0.75,
     entries: [
       { itemId: 'scrap_alloy', minQty: 2, maxQty: 4, weight: 24, minDepth: 0, maxDepth: 14 },
-      { itemId: 'copper_coil', minQty: 1, maxQty: 3, weight: 24, minDepth: 4, maxDepth: 18 },
+      { itemId: 'copper_coil', minQty: 1, maxQty: 3, weight: 24, minDepth: 10, maxDepth: 20 },
       { itemId: 'polymer_scrap', minQty: 2, maxQty: 3, weight: 14, minDepth: 0, maxDepth: 8 },
-      { itemId: 'titanium_frame', minQty: 1, maxQty: 2, weight: 14, minDepth: 10, maxDepth: 22 },
+      { itemId: 'titanium_frame', minQty: 1, maxQty: 2, weight: 14, minDepth: 18, maxDepth: 28 },
       { itemId: 'dried_fish', minQty: 1, maxQty: 2, weight: 8, minDepth: 0, maxDepth: 6 },
       { itemId: 'med_gel', minQty: 1, maxQty: 1, weight: 6, minDepth: 0, maxDepth: 12 },
-      { itemId: 'blueprint_chip', minQty: 1, maxQty: 1, weight: 6, minDepth: 10, maxDepth: 22 },
-      { itemId: 'treasure_cask', minQty: 1, maxQty: 1, weight: 4, minDepth: 12, maxDepth: 22 }
+      { itemId: 'blueprint_chip', minQty: 1, maxQty: 1, weight: 6, minDepth: 18, maxDepth: 28 },
+      { itemId: 'treasure_cask', minQty: 1, maxQty: 1, weight: 4, minDepth: 20, maxDepth: 30 }
     ]
   },
   3: {
@@ -89,12 +89,12 @@ export const LOOT_BANDS: Record<LootBandId, LootBandConfig> = {
     maxNearestBeaconDist: 999999,
     densityProb: 0.94,
     entries: [
-      { itemId: 'copper_coil', minQty: 2, maxQty: 4, weight: 18, minDepth: 6, maxDepth: 26 },
-      { itemId: 'titanium_frame', minQty: 1, maxQty: 2, weight: 24, minDepth: 12, maxDepth: 34 },
-      { itemId: 'blueprint_chip', minQty: 1, maxQty: 2, weight: 18, minDepth: 14, maxDepth: 36 },
-      { itemId: 'treasure_cask', minQty: 1, maxQty: 2, weight: 16, minDepth: 10, maxDepth: 32 },
-      { itemId: 'abyssal_core', minQty: 1, maxQty: 1, weight: 12, minDepth: 22, maxDepth: 38 },
-      { itemId: 'oxygen_canister', minQty: 1, maxQty: 1, weight: 6, minDepth: 8, maxDepth: 24 },
+      { itemId: 'copper_coil', minQty: 2, maxQty: 4, weight: 18, minDepth: 12, maxDepth: 28 },
+      { itemId: 'titanium_frame', minQty: 1, maxQty: 2, weight: 24, minDepth: 20, maxDepth: 36 },
+      { itemId: 'blueprint_chip', minQty: 1, maxQty: 2, weight: 18, minDepth: 22, maxDepth: 38 },
+      { itemId: 'treasure_cask', minQty: 1, maxQty: 2, weight: 16, minDepth: 22, maxDepth: 36 },
+      { itemId: 'abyssal_core', minQty: 1, maxQty: 1, weight: 12, minDepth: 28, maxDepth: 42 },
+      { itemId: 'oxygen_canister', minQty: 1, maxQty: 1, weight: 6, minDepth: 12, maxDepth: 26 },
       { itemId: 'salted_fish', minQty: 1, maxQty: 2, weight: 6, minDepth: 0, maxDepth: 12 }
     ]
   }

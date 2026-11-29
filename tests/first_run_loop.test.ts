@@ -123,7 +123,7 @@ function makeSimPlayer(playerId: string, teamId: string): PlayerSimState {
     vitals: { hp: 100, maxHp: 100, hunger: 100, maxHunger: 100, thirst: 100, maxThirst: 100, stamina: 100, maxStamina: 100, oxygen: 100, maxOxygen: 100 },
     gear: { hookLevel: 1, oxygenLevel: 1, weaponLevel: 1, securePodSlots: 1, durability: 100, maxDurability: 100 },
     inventory: { maxSlots: 16, maxWeightKg: 28, backpack: [], securePod: [] },
-    hook: { active: false, returning: false, x: 0, y: 0, z: 0, dirX: 0, dirY: 0, dirZ: -1, dist: 0, latchedNodeUid: null, targetUid: null },
+    hook: { active: false, returning: false, x: 0, y: 0, z: 0, targetX: 0, targetY: 0, targetZ: 0, speed: 0, dirX: 0, dirY: 0, dirZ: -1, dist: 0, latchedNodeUid: null, targetUid: null },
     fireCooldownSec: 0,
     attackCooldownSec: 0,
     extractionProgressSec: 0,
@@ -274,7 +274,7 @@ describe('P1-1 (revised) · Point-targeted salvage hook (SALVAGE)', () => {
     const { raid, p } = makeRaid();
     raid.snapshot.lootNodes.push(
       { uid: 'centre', itemId: 'scrap_alloy', qty: 1, x: p.x + 10, y: 0, z: p.z, band: 1, rarity: 'common', collected: false },
-      { uid: 'edge', itemId: 'driftwood', qty: 2, x: p.x + 13, y: 0, z: p.z + 1, band: 1, rarity: 'common', collected: false },
+      { uid: 'edge', itemId: 'driftwood', qty: 2, x: p.x + 10.4, y: 0, z: p.z + 0.5, band: 1, rarity: 'common', collected: false },
       { uid: 'outside', itemId: 'polymer_scrap', qty: 2, x: p.x + 2, y: 0, z: p.z, band: 1, rarity: 'common', collected: false }
     );
     const res = firePlayerHook(raid, p, p.x + 10, p.z);
@@ -282,6 +282,31 @@ describe('P1-1 (revised) · Point-targeted salvage hook (SALVAGE)', () => {
     expect(res.collected.map((c) => c.itemId).sort()).toEqual(['driftwood', 'scrap_alloy']);
     expect(raid.snapshot.lootNodes.find((n) => n.uid === 'outside')!.collected).toBe(false);
     expect(res.notices.some((n) => n.text.includes('打捞成功'))).toBe(true);
+  });
+
+  it('SALVAGE-07 deferred hook only succeeds after the claw reaches the clicked point', () => {
+    const { raid, p } = makeRaid();
+    raid.snapshot.lootNodes.push({
+      uid: 'delayed', itemId: 'scrap_alloy', qty: 1, x: p.x + 6, y: 0, z: p.z, band: 1, rarity: 'common', collected: false
+    });
+    const cast = firePlayerHook(raid, p, p.x + 6, p.z, 0, { defer: true });
+    expect(cast.ok).toBe(true);
+    expect(cast.collected).toEqual([]);
+    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'delayed')!.collected).toBe(false);
+    expect(p.hook.active).toBe(true);
+    const notices: Parameters<typeof stepSeaRaidTick>[0] extends never ? never : any[] = [];
+    const idle = () => ({ seq: 0, moveX: 0, moveZ: 0, diveDelta: 0, sprint: false, extractHold: false });
+    // A couple of tiny ticks: the hook is still flying, so loot must still be in the sea.
+    stepSeaRaidTick(raid, 0.01, idle);
+    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'delayed')!.collected).toBe(false);
+    for (let i = 0; i < 120 && p.hook.active; i++) {
+      const res = stepSeaRaidTick(raid, 0.05, idle);
+      notices.push(...res.notices);
+    }
+    expect(p.hook.active).toBe(false);
+    expect(raid.snapshot.lootNodes.find((n) => n.uid === 'delayed')!.collected).toBe(true);
+    expect(p.inventory.backpack.find((b) => b.itemId === 'scrap_alloy')?.qty ?? 0).toBeGreaterThanOrEqual(1);
+    expect(notices.some((n) => n.text.includes('打捞成功'))).toBe(true);
   });
 
   it('SALVAGE-02 refuses a cast beyond the hook range without consuming loot or cooldown', () => {

@@ -277,6 +277,10 @@ export interface HookSimState {
   x: number;
   y: number;
   z: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  speed: number;
   dirX: number;
   dirY: number;
   dirZ: number;

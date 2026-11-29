@@ -19,6 +19,7 @@ import {
   createSeaRaidRuntime,
   firePlayerHook,
   firePlayerWeapon,
+  stepPlayerHook,
   killPlayerInRaid,
   pickupNearbyInRaid,
   spawnPlayerInRaid,
@@ -470,7 +471,7 @@ export class AuthoritativeServerCore {
         const p = container?.runtime.snapshot.players.find((x) => x.playerId === session.playerId);
         if (container && p) {
           // Point-targeted salvage: the clicked sea point becomes the centre of a small circle.
-          const res = firePlayerHook(container.runtime, p, msg.aimX, msg.aimZ);
+          const res = firePlayerHook(container.runtime, p, msg.aimX, msg.aimZ, msg.aimY, { defer: true });
           for (const n of res.notices) {
             this.sendNotice(n.playerId ?? session.playerId, n.level, n.text);
           }
@@ -835,6 +836,10 @@ export class AuthoritativeServerCore {
               x: 0,
               y: 0,
               z: 0,
+              targetX: 0,
+              targetY: 0,
+              targetZ: 0,
+              speed: 0,
               dirX: 0,
               dirY: 0,
               dirZ: -1,
@@ -894,6 +899,10 @@ export class AuthoritativeServerCore {
         x: 0,
         y: 0,
         z: 0,
+        targetX: 0,
+        targetY: 0,
+        targetZ: 0,
+        speed: 0,
         dirX: 0,
         dirY: 0,
         dirZ: -1,

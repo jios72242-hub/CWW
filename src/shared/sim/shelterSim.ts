@@ -33,7 +33,7 @@ import {
   hasRequiredItems
 } from './inventory.ts';
 
-export const SHELTER_PLAYER_RADIUS = 0.36;
+export const SHELTER_PLAYER_RADIUS = 0.32;
 
 function tileKey(gx: number, gz: number): string {
   return `${gx},${gz}`;
@@ -169,6 +169,41 @@ export function clampToNearestShelterDeckPos(
 }
 
 /**
+ * Removes residual overlap with facility volumes by pushing along the shallowest axis.
+ * Used as a corner-assist during movement so the diver does not snag on building corners.
+ */
+function pushOutOfFacilities(
+  shelter: ShelterState,
+  x: number,
+  z: number,
+  radius: number
+): { x: number; z: number } {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  let px = x;
+  let pz = z;
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (const b of shelter.buildings) {
+      const box = getBuildingCollisionBox(b.kind, b.level);
+      const bx = b.gx * step;
+      const bz = b.gz * step;
+      const ex = box.halfX + radius + 0.02;
+      const ez = box.halfZ + radius + 0.02;
+      const dx = px - bx;
+      const dz = pz - bz;
+      if (Math.abs(dx) >= ex || Math.abs(dz) >= ez) continue;
+      const penX = ex - Math.abs(dx);
+      const penZ = ez - Math.abs(dz);
+      if (penX <= penZ) px = bx + (dx >= 0 ? 1 : -1) * ex;
+      else pz = bz + (dz >= 0 ? 1 : -1) * ez;
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  return { x: px, z: pz };
+}
+
+/**
  * Resolves movement on the shelter deck with sub-step collision & smooth edge sliding
  * so the character can never step off the raft into the ocean.
  */
@@ -189,7 +224,7 @@ export function resolveShelterDeckMove(
   const dist = Math.hypot(totalDx, totalDz);
   if (dist <= 1e-6) return { x: px, z: pz };
 
-  const subSteps = Math.max(1, Math.ceil(dist / 0.18));
+  const subSteps = Math.max(1, Math.ceil(dist / 0.1));
   const sx = totalDx / subSteps;
   const sz = totalDz / subSteps;
 
@@ -202,7 +237,14 @@ export function resolveShelterDeckMove(
     } else if (Math.abs(sz) > 1e-6 && isWalkableOnShelterDeck(shelter, px, pz + sz, radius)) {
       pz += sz;
     } else {
-      break;
+      // Corner assist: slide around the nearest facility instead of snagging on its corner.
+      const pushed = pushOutOfFacilities(shelter, px + sx, pz + sz, radius);
+      if (isWalkableOnShelterDeck(shelter, pushed.x, pushed.z, radius)) {
+        px = pushed.x;
+        pz = pushed.z;
+      } else {
+        break;
+      }
     }
   }
   return { x: px, z: pz };
