@@ -1,9 +1,18 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
-import { BARRICADE_CONFIG, BARRICADE_SIDES } from '../config/barricades.ts';
+import { BARRICADE_CONFIG, BARRICADE_SIDES, BARRICADE_SIDE_VECTORS } from '../config/barricades.ts';
+import {
+  OPPOSITE_WALL_SIDE,
+  WALL_DEFS,
+  WATER_BOOM_FIELD_RADIUS,
+  getWallSpec,
+  wallCollisionCenter
+} from '../config/walls.ts';
 import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefense.ts';
 import type {
+  BarricadeSide,
   PlacedBuilding,
   RaftTile,
+  RaftWallState,
   ShelterDefenseEvent,
   ShelterDefenseState,
   ShelterFishKind,
@@ -50,6 +59,7 @@ export function createInitialShelterDefenseState(): ShelterDefenseState {
     wavesCleared: 0,
     integrity: 100,
     tileHits: [],
+    wallHits: [],
     nextEventId: 1,
     nextShotId: 1,
     nextFishId: 1
@@ -80,6 +90,7 @@ export function normalizeShelterDefense(raw: unknown): ShelterDefenseState {
     kills: typeof r.kills === 'number' ? r.kills : 0,
     wavesCleared: typeof r.wavesCleared === 'number' ? r.wavesCleared : 0,
     tileHits: [],
+    wallHits: [],
     nextEventId: typeof r.nextEventId === 'number' ? r.nextEventId : 1,
     nextShotId: typeof r.nextShotId === 'number' ? r.nextShotId : 1,
     nextFishId: typeof r.nextFishId === 'number' ? r.nextFishId : 1
@@ -158,13 +169,72 @@ function pushTileHit(shelter: ShelterState, tile: RaftTile): void {
   }
 }
 
-/** Damage flows: barricade on the struck edge -> deck tile (building on it grants extra protection). */
+/** Raises / refreshes the floating durability bar of a freshly damaged wall. */
+function pushWallHit(shelter: ShelterState, wall: RaftWallState): void {
+  const def = shelter.defense;
+  if (!def) return;
+  if (!Array.isArray(def.wallHits)) def.wallHits = [];
+  const existing = def.wallHits.find((h) => h.uid === wall.uid);
+  if (existing) existing.ageSec = 0;
+  else {
+    def.wallHits.push({ uid: wall.uid, ageSec: 0 });
+    if (def.wallHits.length > 24) def.wallHits.shift();
+  }
+}
+
+/**
+ * Ordered barriers between an incoming hit and the deck:
+ * floating water obstacles first (they sit in the water in front of the deck), then the modular
+ * walls standing on that deck cell (full-cell blocks always, half-cell walls only on the struck
+ * side). The old edge barricades are the last line.
+ */
+function wallsInPath(
+  shelter: ShelterState,
+  tile: RaftTile,
+  side: BarricadeSide | null
+): RaftWallState[] {
+  const walls = shelter.walls ?? [];
+  const out: RaftWallState[] = [];
+  if (side) {
+    const v = BARRICADE_SIDE_VECTORS[side];
+    for (const w of walls) {
+      if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') continue;
+      if (w.gx !== tile.gx + v.dx || w.gz !== tile.gz + v.dz) continue;
+      if (w.side !== OPPOSITE_WALL_SIDE[side]) continue;
+      out.push(w);
+    }
+  }
+  for (const w of walls) {
+    const blueprint = WALL_DEFS[w.kind];
+    if (!blueprint || blueprint.footprint === 'water_cell') continue;
+    if (w.gx !== tile.gx || w.gz !== tile.gz) continue;
+    if (side && blueprint.footprint === 'deck_half' && w.side !== side) continue;
+    out.push(w);
+  }
+  return out;
+}
+
+/** Removes a destroyed wall and broadcasts the loss to the HUD. */
+function destroyWall(shelter: ShelterState, wall: RaftWallState): void {
+  const def = shelter.defense;
+  const idx = (shelter.walls ?? []).indexOf(wall);
+  if (idx >= 0) shelter.walls.splice(idx, 1);
+  if (def?.wallHits) def.wallHits = def.wallHits.filter((h) => h.uid !== wall.uid);
+  const name = WALL_DEFS[wall.kind]?.name ?? '围墙';
+  pushDefenseEvent(def, 'danger', `${name} 被摧毁了！`);
+}
+
+/**
+ * Damage flows: floating obstacle -> modular wall -> legacy barricade -> deck tile.
+ * Spiked walls reflect a share of everything they absorb back onto the attacker.
+ */
 function damageTileAndBuilding(
   shelter: ShelterState,
   tile: RaftTile,
   damage: number,
   source: 'fish' | 'surge',
-  attacker?: { x: number; z: number }
+  attacker?: { x: number; z: number },
+  attackerFish?: ShelterFishState
 ): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const def = shelter.defense;
@@ -177,6 +247,29 @@ function damageTileAndBuilding(
     const dz = attacker.z - tile.gz * step;
     side = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : (dz > 0 ? 'S' : 'N');
   }
+
+  // Modular walls absorb first and bite back through their spikes / barbed wire.
+  let reflected = 0;
+  for (const wall of wallsInPath(shelter, tile, side)) {
+    if (wall.hp <= 0) continue;
+    const spec = getWallSpec(wall.kind, wall.level);
+    const absorbed = Math.min(wall.hp, remaining);
+    wall.hp = Math.max(0, wall.hp - absorbed);
+    remaining -= absorbed;
+    reflected += absorbed * spec.reflectRatio + spec.reflectFlat;
+    // Lv3 reinforced barrel walls weld the barbed wire to the base grid: a nasty shock.
+    if (spec.contactDps && attackerFish) reflected += spec.contactDps * 1.2;
+    pushWallHit(shelter, wall);
+    pushTileHit(shelter, tile);
+    if (wall.hp <= 0) destroyWall(shelter, wall);
+    if (remaining <= 0.01) break;
+  }
+  if (reflected > 0 && attackerFish) {
+    attackerFish.hp -= reflected;
+    attackerFish.biteFlashSec = Math.max(attackerFish.biteFlashSec, 0.22);
+  }
+  if (remaining <= 0.01) return;
+
   const walls = shelter.barricades.filter((w) => w.gx === tile.gx && w.gz === tile.gz && (!side || w.side === side));
   const wall = walls.find((w) => w.hp > 0) ?? (source === 'surge' ? shelter.barricades.find((w) => w.gx === tile.gx && w.gz === tile.gz && w.hp > 0) : undefined);
   if (wall && wall.hp > 0) {
@@ -219,11 +312,12 @@ export function damageShelterTile(
   gz: number,
   damage: number,
   source: 'fish' | 'surge',
-  attacker?: { x: number; z: number }
+  attacker?: { x: number; z: number },
+  attackerFish?: ShelterFishState
 ): void {
   const tile = shelter.tiles.find((t) => t.gx === gx && t.gz === gz);
   if (!tile) return;
-  damageTileAndBuilding(shelter, tile, damage, source, attacker);
+  damageTileAndBuilding(shelter, tile, damage, source, attacker, attackerFish);
 }
 
 function spawnFish(shelter: ShelterState, wave: number): void {
@@ -394,8 +488,26 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     const dx = tx - fish.x;
     const dz = tz - fish.z;
     const dist = Math.hypot(dx, dz);
+
+    // Floating spiked obstacles snag and shred anything swimming through their cell.
+    let speedMult = 1;
+    for (const w of shelter.walls ?? []) {
+      if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') continue;
+      const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+      if (Math.hypot(fish.x - box.x, fish.z - box.z) > WATER_BOOM_FIELD_RADIUS) continue;
+      const spec = getWallSpec(w.kind, w.level);
+      speedMult = Math.min(speedMult, spec.slowMult ?? 0.6);
+      fish.hp -= (spec.contactDps ?? 0) * dt;
+      fish.biteFlashSec = Math.max(fish.biteFlashSec, 0.12);
+      pushWallHit(shelter, w);
+    }
+    if (fish.hp <= 0) {
+      def.kills += 1;
+      continue;
+    }
+
     if (dist > cfg.fishBiteRange || !tile) {
-      const move = Math.min(dist, fish.speed * dt);
+      const move = Math.min(dist, fish.speed * speedMult * dt);
       if (dist > 1e-4) {
         fish.x += (dx / dist) * move;
         fish.z += (dz / dist) * move;
@@ -411,7 +523,14 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       fish.biteCooldownSec = cfg.fishBiteIntervalSec;
       fish.biteFlashSec = 0.32;
       const damage = cfg.fishBiteDamageBase + (def.wave - 1) * cfg.fishBiteDamagePerWave;
-      damageTileAndBuilding(shelter, tile, damage * (fish.kind === 'shark' ? 2.2 : fish.kind === 'armor' ? 1.3 : 1), 'fish', { x: fish.x, z: fish.z });
+      damageTileAndBuilding(
+        shelter,
+        tile,
+        damage * (fish.kind === 'shark' ? 2.2 : fish.kind === 'armor' ? 1.3 : 1),
+        'fish',
+        { x: fish.x, z: fish.z },
+        fish
+      );
     }
     survivors.push(fish);
   }
@@ -433,6 +552,9 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   def.shots = def.shots.filter((s) => s.ageSec < 0.28);
   for (const hit of def.tileHits) hit.ageSec += dt;
   def.tileHits = def.tileHits.filter((h) => h.ageSec < 6);
+  if (!Array.isArray(def.wallHits)) def.wallHits = [];
+  for (const hit of def.wallHits) hit.ageSec += dt;
+  def.wallHits = def.wallHits.filter((h) => h.ageSec < 6 && (shelter.walls ?? []).some((w) => w.uid === h.uid));
   recalcIntegrity(shelter);
 
   if (def.phase === 'LOCKED') {

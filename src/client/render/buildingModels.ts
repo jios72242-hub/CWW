@@ -37,22 +37,22 @@ function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferG
   return geo;
 }
 
-const box = (w: number, h: number, d: number) =>
+export const box = (w: number, h: number, d: number) =>
   cachedGeo(`box:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d));
-const cyl = (rt: number, rb: number, h: number, seg = 10) =>
+export const cyl = (rt: number, rb: number, h: number, seg = 10) =>
   cachedGeo(`cyl:${rt}:${rb}:${h}:${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
-const sphere = (r: number, ws = 10, hs = 8) =>
+export const sphere = (r: number, ws = 10, hs = 8) =>
   cachedGeo(`sph:${r}:${ws}:${hs}`, () => new THREE.SphereGeometry(r, ws, hs));
-const cone = (r: number, h: number, seg = 6) =>
+export const cone = (r: number, h: number, seg = 6) =>
   cachedGeo(`cone:${r}:${h}:${seg}`, () => new THREE.ConeGeometry(r, h, seg));
-const torus = (r: number, t: number, rs = 6, ts = 12, arc = Math.PI * 2) =>
+export const torus = (r: number, t: number, rs = 6, ts = 12, arc = Math.PI * 2) =>
   cachedGeo(`tor:${r}:${t}:${rs}:${ts}:${arc}`, () => new THREE.TorusGeometry(r, t, rs, ts, arc));
-const dodeca = (r: number, detail = 0) =>
+export const dodeca = (r: number, detail = 0) =>
   cachedGeo(`dod:${r}:${detail}`, () => new THREE.DodecahedronGeometry(r, detail));
-const octa = (r: number, detail = 0) =>
+export const octa = (r: number, detail = 0) =>
   cachedGeo(`oct:${r}:${detail}`, () => new THREE.OctahedronGeometry(r, detail));
 
-function toonColor(kit: MaterialKit, color: number): THREE.MeshToonMaterial {
+export function toonColor(kit: MaterialKit, color: number): THREE.MeshToonMaterial {
   let byColor = toonCache.get(kit);
   if (!byColor) {
     byColor = new Map();
@@ -70,7 +70,7 @@ interface PartOpts {
   noOutline?: boolean;
 }
 
-function add(
+export function add(
   root: THREE.Group,
   geo: THREE.BufferGeometry,
   mat: THREE.Material,
@@ -91,7 +91,7 @@ function add(
   return mesh;
 }
 
-function addDirected(
+export function addDirected(
   root: THREE.Group,
   geo: THREE.BufferGeometry,
   mat: THREE.Material,
@@ -109,7 +109,7 @@ function addDirected(
   return mesh;
 }
 
-function expandNormals(geo: THREE.BufferGeometry, thickness: number): THREE.BufferGeometry {
+export function expandNormals(geo: THREE.BufferGeometry, thickness: number): THREE.BufferGeometry {
   const out = geo.clone();
   const pos = out.getAttribute('position');
   const nrm = out.getAttribute('normal');

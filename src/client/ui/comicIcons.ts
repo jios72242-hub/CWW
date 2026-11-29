@@ -1,4 +1,4 @@
-import type { AvatarStyleId, BuildingKind, ItemId } from '../../shared/types.ts';
+import type { AvatarStyleId, BuildingKind, ItemId, WallKind } from '../../shared/types.ts';
 
 export const HERO_SCENE_URL = './art/hero_scene.png';
 export const TUB_BOAT_ICON_URL = './art/icons/tub_boat.png';
@@ -169,4 +169,63 @@ export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40)
     `<path d="M6 8v17M26 8v17M5 9h22" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M7 11l18 11M25 11L7 22M16 11v11" stroke="#38bdf8" stroke-width="2"/><circle cx="16" cy="10" r="2.6" fill="#fb923c" stroke="#1b242c" stroke-width="1.8"/>`,
     size
   );
+}
+
+/** Bold comic icons for the four modular defensive walls (drawn to match the art sheet). */
+export function renderWallIconHtml(kind: WallKind, size = 40): string {
+  switch (kind) {
+    case 'scrap_seawall':
+      return makeComicSvg(
+        `<rect x="4" y="23" width="24" height="5" rx="1" fill="#d9914c" stroke="#1b242c" stroke-width="2"/>
+         <path d="M6 12l20-2M6 16l20-2M7 20l19-3" stroke="#a06f3e" stroke-width="4" stroke-linecap="round"/>
+         <path d="M8 13l18-2M8 17l18-2" stroke="#1b242c" stroke-width="1.4" opacity="0.6"/>
+         <circle cx="11" cy="18" r="4" fill="#24282e" stroke="#1b242c" stroke-width="2"/>
+         <circle cx="11" cy="18" r="1.4" fill="#8b95a2"/>
+         <circle cx="22" cy="17" r="3.6" fill="#24282e" stroke="#1b242c" stroke-width="2"/>
+         <path d="M14 8l6-4M20 10l6-4M9 9l3-5" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
+         <path d="M14 8l6-4M20 10l6-4" stroke="#1b242c" stroke-width="1" opacity="0.5"/>`,
+        size
+      );
+    case 'barrel_wall':
+      return makeComicSvg(
+        `<rect x="4" y="7" width="24" height="19" rx="1" fill="#8d9dad" stroke="#1b242c" stroke-width="2"/>
+         <path d="M7 7v19M11 7v19M15 7v19M19 7v19M23 7v19" stroke="#5f7189" stroke-width="1.4"/>
+         <rect x="4" y="9" width="24" height="4" fill="#fbbf24" stroke="#1b242c" stroke-width="1.4"/>
+         <path d="M6 9l4 4M12 9l4 4M18 9l4 4M24 9l4 4" stroke="#1b242c" stroke-width="2"/>
+         <rect x="12" y="15" width="7" height="6" fill="#7b8b9c" stroke="#1b242c" stroke-width="1.4"/>
+         <circle cx="22" cy="23" r="4.4" fill="#2596ff" stroke="#1b242c" stroke-width="2"/>
+         <path d="M18 23h8M22 19v8" stroke="#93c5fd" stroke-width="1.2"/>
+         <path d="M4 6c2-2 3 2 5 0s3 2 5 0 3 2 5 0 3 2 5 0" stroke="#4a535e" stroke-width="1.5" fill="none"/>`,
+        size
+      );
+    case 'spike_fortress':
+      return makeComicSvg(
+        `<rect x="4" y="9" width="20" height="15" rx="1" fill="#8d9dad" stroke="#1b242c" stroke-width="2"/>
+         <rect x="6" y="12" width="8" height="7" fill="#3b4958" stroke="#1b242c" stroke-width="1.4"/>
+         <path d="M7 14h6M7 16.5h6" stroke="#8ea2b8" stroke-width="1.2"/>
+         <rect x="16" y="12" width="6" height="10" fill="#6f8296" stroke="#1b242c" stroke-width="1.4"/>
+         <path d="M23 12l5-2M23 16l5-2M23 20l5-2M23 24l5-2" stroke="#cfd8e3" stroke-width="3.2" stroke-linecap="round"/>
+         <path d="M8 9l2-5M13 9l2-5M18 9l2-5" stroke="#cfd8e3" stroke-width="2.6" stroke-linecap="round"/>
+         <rect x="3" y="24" width="22" height="4" rx="2" fill="#2596ff" stroke="#1b242c" stroke-width="1.6"/>
+         <path d="M7 24v4M13 24v4M19 24v4" stroke="#0b63b8" stroke-width="1.2"/>`,
+        size
+      );
+    case 'water_boom':
+      return makeComicSvg(
+        `<rect x="3" y="22" width="26" height="7" rx="2" fill="#38bdf8" opacity="0.55"/>
+         <path d="M5 24l22-9M27 24L5 15" stroke="#b07a45" stroke-width="3.4" stroke-linecap="round"/>
+         <path d="M5 24l22-9M27 24L5 15" stroke="#1b242c" stroke-width="0.9" opacity="0.55"/>
+         <circle cx="9" cy="23" r="3" fill="#f97316" stroke="#1b242c" stroke-width="1.6"/>
+         <circle cx="18" cy="25" r="2.6" fill="#fbbf24" stroke="#1b242c" stroke-width="1.6"/>
+         <circle cx="24" cy="22" r="2.6" fill="#f97316" stroke="#1b242c" stroke-width="1.6"/>
+         <path d="M26 8c1 3-1 4 0 7M6 7c1 3-1 4 0 7" stroke="#4a535e" stroke-width="1.4" fill="none"/>
+         <path d="M26 15v4M26 19l-2 3M26 19l2 3M6 14v4M6 18l-2 3M6 18l2 3" stroke="#4a535e" stroke-width="1.8" stroke-linecap="round"/>`,
+        size
+      );
+    default:
+      return makeComicSvg(
+        `<rect x="6" y="10" width="20" height="14" fill="#8d9dad" stroke="#1b242c" stroke-width="2"/>`,
+        size
+      );
+  }
 }

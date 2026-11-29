@@ -84,6 +84,20 @@ export type BuildingKind =
   | 'respawn_beacon'
   | 'defense_turret';
 
+/** Four modular 1x1 defensive walls from the fence-design sheet. */
+export type WallKind =
+  | 'scrap_seawall'
+  | 'barrel_wall'
+  | 'spike_fortress'
+  | 'water_boom';
+
+/**
+ * `deck_full` blocks a whole deck cell, `deck_half` is a thin upright wall standing on the
+ * outer half of a deck cell (the inner half stays walkable), `water_cell` floats on the open
+ * ocean in front of the deck and never takes deck space.
+ */
+export type WallFootprint = 'deck_full' | 'deck_half' | 'water_cell';
+
 export interface RaftTile {
   gx: number;
   gz: number;
@@ -150,6 +164,8 @@ export interface ShelterState {
   totalExtractedValue: number;
   /** Edge barricades that do not occupy deck tiles. */
   barricades: RaftBarricadeState[];
+  /** Modular defensive walls (deck blocks, half-cell upright walls, floating water obstacles). */
+  walls: RaftWallState[];
   /** Post-apocalyptic tower-defense wave state (fish raids + rogue waves). */
   defense: ShelterDefenseState;
 }
@@ -204,6 +220,27 @@ export interface RaftBarricadeState {
   maxHp: number;
 }
 
+/**
+ * One placed modular wall. `side` is the direction the wall faces: for deck walls it points at
+ * the open ocean it guards, for floating water obstacles it points back at the deck it is moored
+ * to. `gx/gz` is the deck cell (deck walls) or the water cell (water obstacles).
+ */
+export interface RaftWallState {
+  uid: string;
+  kind: WallKind;
+  gx: number;
+  gz: number;
+  side: BarricadeSide;
+  level: 1 | 2 | 3;
+  hp: number;
+  maxHp: number;
+}
+
+export interface ShelterWallHit {
+  uid: string;
+  ageSec: number;
+}
+
 export interface ShelterTileHit {
   gx: number;
   gz: number;
@@ -228,6 +265,8 @@ export interface ShelterDefenseState {
   integrity: number;
   /** Recently attacked deck tiles (for the floating durability bars). */
   tileHits: ShelterTileHit[];
+  /** Recently damaged defensive walls (for their floating durability bars). */
+  wallHits: ShelterWallHit[];
   nextEventId: number;
   nextShotId: number;
   nextFishId: number;

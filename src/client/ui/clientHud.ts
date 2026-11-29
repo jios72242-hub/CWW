@@ -1,6 +1,7 @@
 import { BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
+import { WALL_DEFS, WALL_ORDER, isWallKind } from '../../shared/config/walls.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
@@ -14,7 +15,8 @@ import type {
   AvatarStyleId,
   BuildingKind,
   ItemId,
-  RaidResultSummary
+  RaidResultSummary,
+  WallKind
 } from '../../shared/types.ts';
 import type { AudioSystem } from '../audio/audioSystem.ts';
 import {
@@ -25,13 +27,14 @@ import {
   RAFT_TILE_ICON_URLS,
   renderBuildingIconHtml,
   renderItemIconHtml,
+  renderWallIconHtml,
   TUB_BOAT_ICON_URL,
   WEAPON_ICON_URLS
 } from './comicIcons.ts';
 
 export type DrawerKind = 'none' | 'bag' | 'build' | 'craft';
-/** What the build-placement mode is currently placing: a facility or an edge barricade. */
-export type BuildSelection = BuildingKind | 'barricade';
+/** What the build-placement mode is currently placing: a facility, an edge barricade or a wall. */
+export type BuildSelection = BuildingKind | 'barricade' | WallKind;
 
 export interface HudCallbacks {
   onConnectSolo: (name: string, avatar: AvatarStyleId, slot: string) => void;
@@ -1095,6 +1098,43 @@ export class ClientHud {
         this.cb.onSelectBuildKind('barricade');
         this.syncBuildPlacementBar();
         this.audio.playUiClick();
+      } else if (act === 'select-wall-kind') {
+        const kind = btn.dataset.kind as WallKind;
+        this.selectedBuildKind = kind;
+        this.activeDrawer = 'none';
+        this.drawerEl.style.display = 'none';
+        this.cb.onSelectBuildKind(kind);
+        this.syncBuildPlacementBar();
+        this.audio.playUiClick();
+      } else if (act === 'upgrade-wall') {
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'UPGRADE_WALL',
+          gx: 0,
+          gz: 0,
+          uid: btn.dataset.uid
+        });
+      } else if (act === 'repair-wall') {
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'REPAIR_WALL',
+          gx: 0,
+          gz: 0,
+          uid: btn.dataset.uid
+        });
+      } else if (act === 'demolish-wall') {
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'DEMOLISH_WALL',
+          gx: 0,
+          gz: 0,
+          uid: btn.dataset.uid
+        });
       } else if (act === 'select-build-kind') {
         const kind = btn.dataset.kind as BuildingKind;
         this.selectedBuildKind = kind;
@@ -1987,6 +2027,33 @@ export class ClientHud {
       this.buildPlacementBarEl.style.display = 'flex';
       return;
     }
+    if (isWallKind(kind)) {
+      const wallDef = WALL_DEFS[kind];
+      const spec = wallDef.levels[1];
+      const missingW = wallDef.buildCosts.filter(
+        (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty
+      );
+      const costW = wallDef.buildCosts
+        .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
+        .join(' · ');
+      const space =
+        wallDef.footprint === 'deck_full'
+          ? '占 1 整格甲板'
+          : wallDef.footprint === 'deck_half'
+            ? '只占半个甲板格'
+            : '部署在水面 · 不占甲板';
+      const where =
+        wallDef.footprint === 'water_cell'
+          ? '点甲板外侧水面高亮 · 自动朝海'
+          : '点临水边缘高亮 · 自动朝海';
+      this.buildPlacementTitleEl.textContent = `🧱 选位建造：${wallDef.name}`;
+      this.buildPlacementCostEl.textContent = `${where} · ${space} · 耐久 ${spec.maxHp} · 反伤 ${Math.round(
+        spec.reflectRatio * 100
+      )}%+${spec.reflectFlat} · ${costW}${missingW.length ? ' · 材料不足' : ''}`;
+      this.buildPlacementCostEl.classList.toggle('warn', missingW.length > 0);
+      this.buildPlacementBarEl.style.display = 'flex';
+      return;
+    }
     const def = BUILDINGS[kind];
     const missing = def.buildCosts
       .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
@@ -2019,6 +2086,7 @@ export class ClientHud {
       bld: snap.shelter.buildings.map(
         (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}`
       ),
+      walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
       gear: snap.selfGear,
       unlock: snap.unlockedHookLv2,
       sel: this.selectedBuildKind
@@ -2131,6 +2199,107 @@ export class ClientHud {
         </div>`;
       }).join('');
 
+      const wallCards = WALL_ORDER.map((kind) => {
+        const def = WALL_DEFS[kind];
+        const spec = def.levels[1];
+        const spaceChip =
+          def.footprint === 'deck_full'
+            ? '<span class="chip">占 1 整格</span>'
+            : def.footprint === 'deck_half'
+              ? '<span class="chip">占半格</span>'
+              : '<span class="chip chip-ok">水面部署</span>';
+        const costTxt = def.buildCosts
+          .map((c) => {
+            const owned = countItemInStacks(snap.shelter.storage, c.itemId);
+            return `${ITEMS[c.itemId].name} ${owned}/${c.qty}`;
+          })
+          .join(' ');
+        const missing = def.buildCosts
+          .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
+          .filter((e) => e.owned < e.c.qty)
+          .map((e) => `${ITEMS[e.c.itemId].name}还差 ${e.c.qty - e.owned}`);
+        const battle =
+          def.footprint === 'water_cell'
+            ? `减速 ${Math.round((1 - (spec.slowMult ?? 1)) * 100)}% · 接触伤害 ${spec.contactDps ?? 0}/秒 · 反伤 ${Math.round(
+                spec.reflectRatio * 100
+              )}%`
+            : `反伤 ${Math.round(spec.reflectRatio * 100)}% + ${spec.reflectFlat} · 优先承受啃咬`;
+        return `<div class="drawer-row">
+          <div class="row-item-title">
+            ${renderWallIconHtml(kind, 42)}
+            <div>
+              <b>${def.name}</b> ${spaceChip}
+              <div class="dim">耐久 ${spec.maxHp} · ${battle}</div>
+              <div class="dim">${costTxt}</div>
+              ${missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
+            </div>
+          </div>
+          <div class="row-btns">
+            <button type="button" class="btn btn-sm btn-primary" data-act="select-wall-kind" data-kind="${kind}">🧱 选位建造</button>
+          </div>
+        </div>`;
+      }).join('');
+
+      const wallRows = (snap.shelter.walls ?? [])
+        .map((w) => {
+          const def = WALL_DEFS[w.kind];
+          if (!def) return '';
+          const spec = def.levels[w.level];
+          const pct = Math.max(0, Math.min(100, Math.round((w.hp / Math.max(1, w.maxHp)) * 100)));
+          const nextLv = w.level < 3 ? ((w.level + 1) as 2 | 3) : null;
+          const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
+          const canUpgrade =
+            Boolean(nextLv) &&
+            upCosts.every((c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty);
+          const upCostTxt = nextLv
+            ? upCosts
+                .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
+                .join(' ')
+            : '已满级';
+          const canRepair =
+            w.hp < w.maxHp &&
+            def.repairCost.every((c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty);
+          const repairTxt = def.repairCost
+            .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
+            .join(' ');
+          const stars = `${'★'.repeat(w.level)}${'☆'.repeat(3 - w.level)}`;
+          const battle =
+            def.footprint === 'water_cell'
+              ? `减速 ${Math.round((1 - (spec.slowMult ?? 1)) * 100)}% · 接触 ${spec.contactDps ?? 0}/秒`
+              : `反伤 ${Math.round(spec.reflectRatio * 100)}% + ${spec.reflectFlat}`;
+          return `<div class="drawer-row">
+            <div class="row-item-title">
+              ${renderWallIconHtml(w.kind, 38)}
+              <div>
+                <b>${def.name} Lv.${w.level}</b>
+                <span class="chip ${pct < 35 ? 'chip-danger' : pct < 70 ? 'chip-gold' : 'chip-ok'}">耐久 ${pct}%</span>
+                <div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${w.hp.toFixed(
+                  0
+                )}/${w.maxHp}</span></div>
+                <div class="dim">${battle} · 升级: ${upCostTxt}</div>
+              </div>
+            </div>
+            <div class="row-btns">
+              ${
+                nextLv
+                  ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-wall" data-uid="${w.uid}" ${
+                      canUpgrade ? '' : 'disabled title="材料不足"'
+                    }>${canUpgrade ? '⬆ 升级' : '材料不足'}</button>`
+                  : ''
+              }
+              ${
+                w.hp < w.maxHp
+                  ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-wall" data-uid="${w.uid}" ${
+                      canRepair ? '' : 'disabled title="修补材料不足"'
+                    }>修补(${repairTxt})</button>`
+                  : ''
+              }
+              <button type="button" class="btn btn-sm btn-danger" data-act="demolish-wall" data-uid="${w.uid}">拆除(90%)</button>
+            </div>
+          </div>`;
+        })
+        .join('');
+
       let anyUpgradeAffordable = false;
       const existingRows = snap.shelter.buildings
         .map((b) => {
@@ -2216,8 +2385,13 @@ export class ClientHud {
         </div>
         ${anyUpgradeAffordable || tileUpgradeAffordable ? `<div class="upgrade-banner"><b>升级可用 / STAGE UP!</b><span>材料已就绪：点击下方 ⬆ 升级，设施与平台会切换成下一等级的重装形态</span></div>` : ''}
         <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 拆除返还 90% 材料）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
+        <div class="drawer-sec"><b>🧱 围墙防御系统（${(snap.shelter.walls ?? []).length} 座 · 自带耐久/碰撞/反伤）</b>${
+          wallRows ||
+          '<div class="dim">暂无围墙。鱼群会优先啃咬外缘围墙，带尖刺的围墙会把伤害反弹给鱼群。</div>'
+        }</div>
+        <div class="drawer-sec"><b>建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
         <div class="drawer-sec"><b>建造新设施</b>${buildingCards}</div>
-        <div class="drawer-sec"><b>甲板边缘防护墙（不占甲板）</b>
+        <div class="drawer-sec"><b>简易甲板边缘护板（旧式 · 不占甲板格）</b>
           <div class="drawer-row">
             <div class="row-item-title">
               ${renderItemIconHtml('scrap_alloy', 38)}

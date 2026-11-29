@@ -12,13 +12,23 @@ import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
-import { isAdjacentToRaft, isExposedBarricadeSide } from './shared/sim/shelterSim.ts';
+import { WALL_DEFS, WALL_SIDE_VECTORS, isWallKind, wallCollisionCenter } from './shared/config/walls.ts';
+import {
+  isAdjacentToRaft,
+  isExposedBarricadeSide,
+  validateWallPlacement,
+  wallPlacementSides
+} from './shared/sim/shelterSim.ts';
 import { selectSmartSalvageTarget } from './shared/sim/smartSalvage.ts';
 import type {
   AuthoritativeWorldSnapshot,
+  BarricadeSide,
+  BuildingKind,
   ClientInputState,
   PlaytestSnapshot,
-  RaidResultSummary
+  RaidResultSummary,
+  ShelterState,
+  WallKind
 } from './shared/types.ts';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -269,7 +279,9 @@ const hud = new ClientHud(
         snap.selfGear.weaponLevel
       );
     },
-    onSelectBuildKind: () => undefined,
+    onSelectBuildKind: (kind) => {
+      if (!kind) renderer?.setWallGhost(null);
+    },
     onDisconnect: () => {
       unsubscribeMsg?.();
       transport?.disconnect();
@@ -606,6 +618,102 @@ window.addEventListener(
   true
 );
 
+/**
+ * Chooses which way a modular wall should face from the clicked point. Deck walls face the nearest
+ * exposed rim; floating obstacles face back at the deck neighbour closest to the click.
+ */
+function pickWallSide(
+  kind: WallKind,
+  gx: number,
+  gz: number,
+  hitX: number,
+  hitZ: number,
+  shelter: ShelterState
+): BarricadeSide | null {
+  const validSides = wallPlacementSides(shelter, kind, gx, gz);
+  if (validSides.length === 0) return null;
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const cx = gx * step;
+  const cz = gz * step;
+  if (WALL_DEFS[kind].footprint === 'water_cell') {
+    let best = validSides[0];
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const side of validSides) {
+      const v = WALL_SIDE_VECTORS[side];
+      const score = -Math.hypot(cx + v.dx * step - hitX, cz + v.dz * step - hitZ);
+      if (score > bestScore) {
+        bestScore = score;
+        best = side;
+      }
+    }
+    return best;
+  }
+  let dx = hitX - cx;
+  let dz = hitZ - cz;
+  const len = Math.hypot(dx, dz);
+  if (len > 1e-4) {
+    dx /= len;
+    dz /= len;
+  } else {
+    dz = 1;
+  }
+  let best = validSides[0];
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const side of validSides) {
+    const v = WALL_SIDE_VECTORS[side];
+    const score = dx * v.dx + dz * v.dz;
+    if (score > bestScore) {
+      bestScore = score;
+      best = side;
+    }
+  }
+  return best;
+}
+
+/** Hover preview for the wall placement mode: exact model, real side, green/red validity. */
+window.addEventListener(
+  'pointermove',
+  (e) => {
+    if (!renderer) return;
+    const snap = latestSnap;
+    if (!snap || snap.mode !== 'SHELTER' || paused || hud.isOverlayOpen()) {
+      renderer.setWallGhost(null);
+      return;
+    }
+    const selection = hud.selectedBuildKind;
+    if (!selection || !isWallKind(selection)) {
+      renderer.setWallGhost(null);
+      return;
+    }
+    const target = e.target instanceof Element ? e.target : null;
+    if (
+      target?.closest(
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .build-placement-bar'
+      )
+    ) {
+      renderer.setWallGhost(null);
+      return;
+    }
+    const water = WALL_DEFS[selection].footprint === 'water_cell';
+    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, water ? 0.12 : 0.51);
+    if (!hit) {
+      renderer.setWallGhost(null);
+      return;
+    }
+    const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
+    const side = pickWallSide(selection, gx, gz, hit.x, hit.z, snap.shelter);
+    if (!side) {
+      renderer.setWallGhost(null);
+      return;
+    }
+    const valid = validateWallPlacement(snap.shelter, selection, gx, gz, side, {
+      checkCosts: false
+    }).ok;
+    renderer.setWallGhost(selection, gx, gz, side, valid);
+  },
+  { passive: true }
+);
+
 canvas.addEventListener('pointerdown', (e) => {
   audio.unlock();
   focusCanvas();
@@ -620,8 +728,11 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {
     const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
     const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+    const hitWater = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.12);
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    const candidates = [hitBody, hitDeck].filter((h): h is NonNullable<typeof h> => h !== null);
+    const candidates = [hitBody, hitDeck, hitWater].filter(
+      (h): h is NonNullable<typeof h> => h !== null
+    );
     let targetUid: string | null = null;
     let bestDist = 1.6;
     for (const h of candidates) {
@@ -633,7 +744,30 @@ canvas.addEventListener('pointerdown', (e) => {
         }
       }
     }
-    if (targetUid) {
+    // Walls may sit on the outer half of a cell or float on the water, so test their solid centre.
+    let wallUid: string | null = null;
+    let bestWallDist = 1.9;
+    for (const h of candidates) {
+      for (const w of latestSnap.shelter.walls ?? []) {
+        const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+        const d = Math.hypot(h.x - box.x, h.z - box.z);
+        if (d < bestWallDist) {
+          bestWallDist = d;
+          wallUid = w.uid;
+        }
+      }
+    }
+    if (wallUid && bestWallDist <= bestDist) {
+      audio.playUiClick();
+      transport.send({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'DEMOLISH_WALL',
+        gx: 0,
+        gz: 0,
+        uid: wallUid
+      });
+    } else if (targetUid) {
       audio.playBuild();
       transport.send({
         type: 'BUILD_ACTION',
@@ -645,6 +779,44 @@ canvas.addEventListener('pointerdown', (e) => {
       });
     }
   } else if (latestSnap.mode === 'SHELTER' && hud.selectedBuildKind) {
+    const selection = hud.selectedBuildKind;
+    // Modular walls: click the rim (or an adjacent water cell) and the facing side auto-picks.
+    if (isWallKind(selection)) {
+      const water = WALL_DEFS[selection].footprint === 'water_cell';
+      // Water cells sit lower than the deck, so the pick ray must use the sea plane.
+      const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, water ? 0.12 : 0.51);
+      if (!hit) return;
+      const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
+      const side = pickWallSide(selection, gx, gz, hit.x, hit.z, latestSnap.shelter);
+      if (!side) {
+        audio.playUiClick();
+        hud.pushToast(
+          water ? '水面拒马必须紧贴甲板外缘的水面部署' : '围墙只能建在临水甲板边缘，请点击外圈甲板',
+          'warn'
+        );
+        return;
+      }
+      const check = validateWallPlacement(latestSnap.shelter, selection, gx, gz, side, {
+        checkCosts: false
+      });
+      if (!check.ok) {
+        audio.playUiClick();
+        hud.pushToast(check.reason ?? '此处无法部署围墙', 'warn');
+        return;
+      }
+      audio.playBuild();
+      transport.send({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'PLACE_WALL',
+        gx,
+        gz,
+        wallKind: selection,
+        side
+      });
+      hud.cancelBuildPlacement();
+      return;
+    }
     // Placement mode: the player explicitly picks a deck tile from the green highlights.
     const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
     if (hit) {
@@ -674,7 +846,7 @@ canvas.addEventListener('pointerdown', (e) => {
             action: 'PLACE',
             gx,
             gz,
-            kind: hud.selectedBuildKind
+            kind: hud.selectedBuildKind as BuildingKind
           });
         }
         hud.cancelBuildPlacement();
@@ -773,6 +945,10 @@ function frame(nowMs: number): void {
   }
 
   transport?.stepLocal?.(realDt);
+
+  if (!hud.selectedBuildKind || !isWallKind(hud.selectedBuildKind)) {
+    renderer?.setWallGhost(null);
+  }
 
   renderer?.render(
     latestSnap,

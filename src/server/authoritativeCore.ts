@@ -46,7 +46,8 @@ import {
   upgradeBuilding,
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
-import { placeBarricade } from '../shared/sim/shelterSim.ts';
+import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
+import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
 import { startShelterDefenseWaveNow } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
 import type {
@@ -612,6 +613,63 @@ export class AuthoritativeServerCore {
           const r = placeBarricade(sh, msg.gx, msg.gz, msg.side ?? 'N');
           ok = r.ok;
           resultMsg = r.ok ? '防护墙已挂载到甲板边缘' : (r.reason ?? '防护墙建造失败');
+        } else if (msg.action === 'PLACE_WALL') {
+          const kind = msg.wallKind;
+          if (!kind || !isWallKind(kind)) {
+            ok = false;
+            resultMsg = '未知围墙类型';
+          } else {
+            const playerPoints: Array<{ x: number; z: number }> = [];
+            for (const pid of room.memberIds) {
+              const ms = this.sessionsByPlayerId.get(pid);
+              if (ms && ms.online && ms.mode === 'SHELTER') {
+                playerPoints.push({ x: ms.shelterPos.x, z: ms.shelterPos.z });
+              }
+            }
+            // Clients normally send the facing side they picked; fall back to the first valid rim.
+            const validSides = wallPlacementSides(sh, kind, msg.gx, msg.gz);
+            const side =
+              msg.side && validSides.includes(msg.side) ? msg.side : validSides[0] ?? 'S';
+            const r = placeWall(sh, kind, msg.gx, msg.gz, side, { avoidPoints: playerPoints });
+            ok = r.ok;
+            resultMsg = r.ok
+              ? `${WALL_DEFS[kind].name} 已部署（Lv1 · 耐久 ${r.wall?.maxHp ?? 0}）`
+              : (r.reason ?? '围墙建造失败');
+            if (r.ok) {
+              for (const pid of room.memberIds) {
+                const ms = this.sessionsByPlayerId.get(pid);
+                if (ms && ms.online && ms.mode === 'SHELTER') {
+                  const clamped = clampToNearestShelterDeckPos(sh, ms.shelterPos.x, ms.shelterPos.z);
+                  ms.shelterPos.x = clamped.x;
+                  ms.shelterPos.z = clamped.z;
+                }
+              }
+            }
+          }
+        } else if (msg.action === 'UPGRADE_WALL' && msg.uid) {
+          const r = upgradeWall(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? `围墙升至 Lv${r.wall?.level} · 耐久 ${r.wall?.maxHp}`
+            : (r.reason ?? '围墙升级失败');
+          if (r.ok) {
+            for (const pid of room.memberIds) {
+              const ms = this.sessionsByPlayerId.get(pid);
+              if (ms && ms.online && ms.mode === 'SHELTER') {
+                const clamped = clampToNearestShelterDeckPos(sh, ms.shelterPos.x, ms.shelterPos.z);
+                ms.shelterPos.x = clamped.x;
+                ms.shelterPos.z = clamped.z;
+              }
+            }
+          }
+        } else if (msg.action === 'REPAIR_WALL' && msg.uid) {
+          const r = repairWall(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok ? '围墙已修补至满耐久' : (r.reason ?? '围墙修补失败');
+        } else if (msg.action === 'DEMOLISH_WALL' && msg.uid) {
+          const r = demolishWall(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok ? '已拆除围墙并返还 90% 材料' : (r.reason ?? '围墙拆除失败');
         } else if (msg.action === 'START_MACHINE' && msg.uid) {
           const r = startBuilding(sh, msg.uid);
           ok = r.ok;

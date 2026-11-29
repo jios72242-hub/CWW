@@ -744,6 +744,7 @@ body {
 .result-tip { margin-top: 8px; color: #fca5a5; }
 .dim.warn, .warn { color: #fca5a5; }
 .chip-ok { background: #14532d; color: #86efac; }
+.chip-danger { background: #7f1d1d; color: #fca5a5; }
 .btn-render-disabled { opacity: 0.4; pointer-events: none; }
 .drawer-row .btn:disabled { opacity: 0.45; }
 

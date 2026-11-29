@@ -1,6 +1,6 @@
 import { INITIAL_SHELTER_STORAGE, ITEMS } from '../config/items.ts';
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
-import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
+import { getWallSpec, isWallKind } from '../config/walls.ts';import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
 import { DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
@@ -12,6 +12,7 @@ import type {
   PlayerVitals,
   RaftTile,
   RaftBarricadeState,
+  RaftWallState,
   ShelterState,
   TutorialState,
   TutorialStep
@@ -108,6 +109,7 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     totalRaidsCompleted: 0,
     totalExtractedValue: 0,
     barricades: [],
+    walls: [],
     defense: createInitialShelterDefenseState()
   };
 }
@@ -324,6 +326,40 @@ function normalizeBarricades(raw: unknown): RaftBarricadeState[] {
     }));
 }
 
+function normalizeWalls(raw: unknown): RaftWallState[] {
+  if (!Array.isArray(raw)) return [];
+  const validSides = new Set(['N', 'E', 'S', 'W']);
+  const out: RaftWallState[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const w = item as Record<string, unknown>;
+    const kind = typeof w.kind === 'string' && isWallKind(w.kind) ? w.kind : null;
+    if (!kind) continue;
+    const level: 1 | 2 | 3 =
+      w.level === 3 ? 3 : w.level === 2 ? 2 : 1;
+    const spec = getWallSpec(kind, level);
+    const maxHp = Number.isFinite(Number(w.maxHp)) ? Math.max(1, Number(w.maxHp)) : spec.maxHp;
+    out.push({
+      uid: typeof w.uid === 'string' ? w.uid : `w_${Math.random().toString(36).slice(2, 8)}`,
+      kind,
+      gx: Number.isFinite(Number(w.gx)) ? Math.round(Number(w.gx)) : 0,
+      gz: Number.isFinite(Number(w.gz)) ? Math.round(Number(w.gz)) : 0,
+      side: (typeof w.side === 'string' && validSides.has(w.side) ? w.side : 'S') as RaftWallState['side'],
+      level,
+      maxHp,
+      hp: Number.isFinite(Number(w.hp)) ? Math.max(0, Number(w.hp)) : maxHp
+    });
+  }
+  // Drop duplicated anchors left by any old bug: one wall per grid cell.
+  const seen = new Set<string>();
+  return out.filter((w) => {
+    const key = `${w.gx},${w.gz}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function normalizeShelter(
   roomCode: string,
   raw: Record<string, unknown>,
@@ -339,6 +375,7 @@ function normalizeShelter(
     storage: Array.isArray(raw.storage) ? (raw.storage as ItemStack[]) : [],
     tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles(),
     barricades: normalizeBarricades(raw.barricades),
+    walls: normalizeWalls(raw.walls),
     defense: normalizeShelterDefense(raw.defense)
   } as ShelterState & Record<string, unknown>;
   // Drop the legacy numeric tutorial fields so saves only carry the explicit machine.

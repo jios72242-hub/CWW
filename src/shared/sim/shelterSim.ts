@@ -1,6 +1,13 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDE_VECTORS, BARRICADE_SIDES } from '../config/barricades.ts';
 import {
+  WALL_DEFS,
+  WALL_SIDE_VECTORS,
+  getWallSpec,
+  isWallKind,
+  wallCollisionCenter
+} from '../config/walls.ts';
+import {
   buildingBoxesOverlap,
   circleOverlapsBuildingBox,
   getBuildingCollisionBox,
@@ -25,7 +32,9 @@ import type {
   RaftTile,
   BarricadeSide,
   RaftBarricadeState,
-  ShelterState
+  RaftWallState,
+  ShelterState,
+  WallKind
 } from '../types.ts';
 import {
   addItemToUnlimitedStacks,
@@ -89,6 +98,13 @@ export function isWalkableOnShelterDeck(
     for (const b of shelter.buildings) {
       const box = getBuildingCollisionBox(b.kind, b.level);
       if (circleOverlapsBuildingBox(x, z, radius, b.gx * step, b.gz * step, box)) {
+        return false;
+      }
+    }
+    for (const w of shelter.walls ?? []) {
+      if (WALL_DEFS[w.kind]?.footprint === 'water_cell') continue;
+      const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+      if (circleOverlapsBuildingBox(x, z, radius, box.x, box.z, box)) {
         return false;
       }
     }
@@ -196,6 +212,20 @@ function pushOutOfFacilities(
       const penZ = ez - Math.abs(dz);
       if (penX <= penZ) px = bx + (dx >= 0 ? 1 : -1) * ex;
       else pz = bz + (dz >= 0 ? 1 : -1) * ez;
+      moved = true;
+    }
+    for (const w of shelter.walls ?? []) {
+      if (WALL_DEFS[w.kind]?.footprint === 'water_cell') continue;
+      const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+      const ex = box.halfX + radius + 0.02;
+      const ez = box.halfZ + radius + 0.02;
+      const dx = px - box.x;
+      const dz = pz - box.z;
+      if (Math.abs(dx) >= ex || Math.abs(dz) >= ez) continue;
+      const penX = ex - Math.abs(dx);
+      const penZ = ez - Math.abs(dz);
+      if (penX <= penZ) px = box.x + (dx >= 0 ? 1 : -1) * ex;
+      else pz = box.z + (dz >= 0 ? 1 : -1) * ez;
       moved = true;
     }
     if (!moved) break;
@@ -485,6 +515,226 @@ export function exposedBarricadeSides(shelter: ShelterState): Array<{ gx: number
   return out;
 }
 
+/* ------------------------------------------------------------------ */
+/* 围墙防御系统（Modular defensive walls）                              */
+/* ------------------------------------------------------------------ */
+
+export function getWallAt(shelter: ShelterState, gx: number, gz: number): RaftWallState | undefined {
+  return (shelter.walls ?? []).find((w) => w.gx === gx && w.gz === gz);
+}
+
+export function getWallByUid(shelter: ShelterState, uid: string): RaftWallState | undefined {
+  return (shelter.walls ?? []).find((w) => w.uid === uid);
+}
+
+/**
+ * Sides on which a wall of this kind could stand at (gx, gz):
+ * deck walls need an exposed ocean edge, floating obstacles need deck contact in that direction.
+ */
+export function wallPlacementSides(
+  shelter: ShelterState,
+  kind: WallKind,
+  gx: number,
+  gz: number
+): BarricadeSide[] {
+  const def = WALL_DEFS[kind];
+  if (!def) return [];
+  if (def.footprint === 'water_cell') {
+    return BARRICADE_SIDES.filter((side) => {
+      const v = WALL_SIDE_VECTORS[side];
+      return hasTileAt(shelter, gx + v.dx, gz + v.dz);
+    });
+  }
+  return BARRICADE_SIDES.filter((side) => isExposedBarricadeSide(shelter, gx, gz, side));
+}
+
+/** True when the wall solid volume would trap a player standing at one of these points. */
+function wallTrapsPlayer(
+  kind: WallKind,
+  side: BarricadeSide,
+  gx: number,
+  gz: number,
+  points: ReadonlyArray<{ x: number; z: number; radius?: number }>
+): boolean {
+  if (WALL_DEFS[kind].footprint === 'water_cell') return false;
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const box = wallCollisionCenter(kind, side, gx, gz, step);
+  for (const p of points) {
+    if (pointIntersectsFacilityBox(p.x, p.z, p.radius ?? SHELTER_PLAYER_RADIUS, box.x, box.z, box)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Pure wall placement validation shared by the server, the client preview and tests.
+ * Floating water obstacles only need open water touching the deck; deck walls need the
+ * anchoring cell to be free of facilities and any earlier wall.
+ */
+export function validateWallPlacement(
+  shelter: ShelterState,
+  kind: WallKind,
+  gx: number,
+  gz: number,
+  side: BarricadeSide,
+  opts?: {
+    avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }>;
+    checkCosts?: boolean;
+  }
+): { ok: boolean; reason?: string } {
+  if (!isWallKind(kind)) return { ok: false, reason: '未知围墙类型' };
+  const def = WALL_DEFS[kind];
+  if (!isWithinRaftBounds(gx, gz)) return { ok: false, reason: '超出木筏可建造边界' };
+
+  if (def.footprint === 'water_cell') {
+    if (hasTileAt(shelter, gx, gz)) {
+      return { ok: false, reason: `${def.name}必须部署在甲板外侧的水面上` };
+    }
+    const v = WALL_SIDE_VECTORS[side];
+    if (!hasTileAt(shelter, gx + v.dx, gz + v.dz)) {
+      return { ok: false, reason: `${def.name}必须紧贴甲板外缘的水面部署` };
+    }
+    if ((shelter.walls ?? []).some((w) => w.gx === gx && w.gz === gz)) {
+      return { ok: false, reason: '该水格已有水面障碍' };
+    }
+    if (opts?.checkCosts !== false && !hasRequiredItems(shelter.storage, def.buildCosts)) {
+      return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
+    }
+    return { ok: true };
+  }
+
+  if (!hasTileAt(shelter, gx, gz)) return { ok: false, reason: `${def.name}必须建在木筏甲板上` };
+  if (!isExposedBarricadeSide(shelter, gx, gz, side)) {
+    return { ok: false, reason: '该侧不是临水甲板边缘，围墙必须朝向外面的大海' };
+  }
+  if (shelter.buildings.some((b) => b.gx === gx && b.gz === gz)) {
+    return { ok: false, reason: '该甲板格已有设施，请先拆除或换一格' };
+  }
+  if ((shelter.walls ?? []).some((w) => w.gx === gx && w.gz === gz)) {
+    return { ok: false, reason: '该甲板格已有一座围墙' };
+  }
+  if (opts?.avoidPoints && wallTrapsPlayer(kind, side, gx, gz, opts.avoidPoints)) {
+    return { ok: false, reason: '有玩家站在围墙位置，无法建造（会卡进围墙）' };
+  }
+  if (opts?.checkCosts !== false && !hasRequiredItems(shelter.storage, def.buildCosts)) {
+    return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
+  }
+  return { ok: true };
+}
+
+export function placeWall(
+  shelter: ShelterState,
+  kind: WallKind,
+  gx: number,
+  gz: number,
+  side: BarricadeSide,
+  opts?: { avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }> }
+): { ok: boolean; wall?: RaftWallState; reason?: string } {
+  const check = validateWallPlacement(shelter, kind, gx, gz, side, {
+    checkCosts: true,
+    avoidPoints: opts?.avoidPoints
+  });
+  if (!check.ok) return { ok: false, reason: check.reason };
+  const def = WALL_DEFS[kind];
+  if (!consumeRequiredItems(shelter.storage, def.buildCosts)) {
+    return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
+  }
+  const spec = getWallSpec(kind, 1);
+  const created: RaftWallState = {
+    uid: `w_${shelter.nextUid++}`,
+    kind,
+    gx,
+    gz,
+    side,
+    level: 1,
+    hp: spec.maxHp,
+    maxHp: spec.maxHp
+  };
+  if (!Array.isArray(shelter.walls)) shelter.walls = [];
+  shelter.walls.push(created);
+  return { ok: true, wall: created };
+}
+
+export function upgradeWall(
+  shelter: ShelterState,
+  uid: string
+): { ok: boolean; wall?: RaftWallState; reason?: string } {
+  const wall = getWallByUid(shelter, uid);
+  if (!wall) return { ok: false, reason: '未找到该围墙' };
+  if (wall.level >= 3) return { ok: false, reason: '围墙已升至最高 Lv3' };
+  const nextLv = (wall.level + 1) as 2 | 3;
+  const def = WALL_DEFS[wall.kind];
+  const spec = getWallSpec(wall.kind, nextLv);
+  if (!consumeRequiredItems(shelter.storage, spec.upgradeCosts)) {
+    return { ok: false, reason: `升级 ${def.name} Lv${nextLv} 材料不足` };
+  }
+  wall.level = nextLv;
+  wall.maxHp = spec.maxHp;
+  wall.hp = spec.maxHp;
+  return { ok: true, wall };
+}
+
+export function repairWall(
+  shelter: ShelterState,
+  uid: string
+): { ok: boolean; wall?: RaftWallState; reason?: string } {
+  const wall = getWallByUid(shelter, uid);
+  if (!wall) return { ok: false, reason: '未找到该围墙' };
+  if (wall.hp >= wall.maxHp) return { ok: false, reason: '围墙耐久完好' };
+  const def = WALL_DEFS[wall.kind];
+  if (!consumeRequiredItems(shelter.storage, def.repairCost)) {
+    return { ok: false, reason: `修补 ${def.name} 材料不足` };
+  }
+  wall.hp = wall.maxHp;
+  return { ok: true, wall };
+}
+
+export function demolishWall(
+  shelter: ShelterState,
+  uid: string
+): { ok: boolean; reason?: string; refund?: ItemStack[] } {
+  const idx = (shelter.walls ?? []).findIndex((w) => w.uid === uid);
+  if (idx < 0) return { ok: false, reason: '未找到该围墙' };
+  const wall = shelter.walls[idx];
+  const def = WALL_DEFS[wall.kind];
+  const refund: ItemStack[] = [];
+  const refundQty = (qty: number): number => (qty > 0 ? Math.max(1, Math.floor(qty * 0.9)) : 0);
+  for (const c of def.buildCosts) {
+    const qty = refundQty(c.qty);
+    if (qty > 0) {
+      addItemToUnlimitedStacks(shelter.storage, c.itemId, qty);
+      refund.push({ itemId: c.itemId, qty });
+    }
+  }
+  for (let lv = 2 as 2 | 3; lv <= wall.level; lv = (lv + 1) as 2 | 3) {
+    for (const c of def.levels[lv].upgradeCosts) {
+      const qty = refundQty(c.qty);
+      if (qty > 0) {
+        addItemToUnlimitedStacks(shelter.storage, c.itemId, qty);
+        const existing = refund.find((r) => r.itemId === c.itemId);
+        if (existing) existing.qty += qty;
+        else refund.push({ itemId: c.itemId, qty });
+      }
+    }
+  }
+  shelter.walls.splice(idx, 1);
+  return { ok: true, refund };
+}
+
+/** Walls whose solid volume protects this deck tile (used by storm wear and durability UI). */
+export function wallsCoveringTile(shelter: ShelterState, gx: number, gz: number): RaftWallState[] {
+  const out: RaftWallState[] = [];
+  for (const w of shelter.walls ?? []) {
+    if (w.gx === gx && w.gz === gz) out.push(w);
+    else if (WALL_DEFS[w.kind]?.footprint === 'water_cell') {
+      const v = WALL_SIDE_VECTORS[w.side];
+      if (w.gx + v.dx === gx && w.gz + v.dz === gz) out.push(w);
+    }
+  }
+  return out;
+}
+
 export function placeBuilding(
   shelter: ShelterState,
   kind: BuildingKind,
@@ -657,7 +907,7 @@ export function stepShelterTick(
     }
   }
 
-  // Storm wear on unreinforced edge tiles (mitigated by defense turrets)
+  // Storm wear on unreinforced edge tiles (mitigated by defense turrets and covered by walls)
   if (shelter.weatherPhase === 'STORM_ACTIVE') {
     const { turretMitigation } = calcShelterRespawnBonus(shelter);
     const tileSet = new Set(shelter.tiles.map((t) => tileKey(t.gx, t.gz)));
@@ -669,8 +919,19 @@ export function stepShelterTick(
         !tileSet.has(tileKey(tile.gx, tile.gz - 1));
       if (!isEdge) continue;
       const tierMult = tile.tier >= 3 ? 0.15 : tile.tier === 2 ? 0.35 : 1.0;
+      // Solid walls break the swell before it reaches the planks; a floating boom cushions it.
+      const covering = wallsCoveringTile(shelter, tile.gx, tile.gz);
+      const wallMult = covering.some((w) => WALL_DEFS[w.kind]?.footprint !== 'water_cell')
+        ? 0.35
+        : covering.length > 0
+          ? 0.62
+          : 1;
       const dmg =
-        STORM_CONFIG.shelterOuterTileDamagePerSec * tierMult * (1 - turretMitigation) * dt;
+        STORM_CONFIG.shelterOuterTileDamagePerSec *
+        tierMult *
+        wallMult *
+        (1 - turretMitigation) *
+        dt;
       tile.hp = Math.max(15, tile.hp - dmg);
     }
   }

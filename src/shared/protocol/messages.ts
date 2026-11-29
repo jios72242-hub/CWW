@@ -4,7 +4,8 @@ import type {
   BuildingKind,
   ClientInputState,
   ItemId,
-  RaidResultSummary
+  RaidResultSummary,
+  WallKind
 } from '../types.ts';
 
 export const PROTOCOL_VERSION = 1;
@@ -71,10 +72,15 @@ export type ClientMessage =
         | 'COLLECT_ALL'
         | 'START_MACHINE'
         | 'STOP_MACHINE'
-        | 'PLACE_BARRICADE';
+        | 'PLACE_BARRICADE'
+        | 'PLACE_WALL'
+        | 'UPGRADE_WALL'
+        | 'REPAIR_WALL'
+        | 'DEMOLISH_WALL';
       gx: number;
       gz: number;
       kind?: BuildingKind;
+      wallKind?: WallKind;
       uid?: string;
       side?: 'N' | 'E' | 'S' | 'W';
     }
@@ -302,7 +308,11 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'COLLECT_ALL',
         'START_MACHINE',
         'STOP_MACHINE',
-        'PLACE_BARRICADE'
+        'PLACE_BARRICADE',
+        'PLACE_WALL',
+        'UPGRADE_WALL',
+        'REPAIR_WALL',
+        'DEMOLISH_WALL'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };
@@ -318,6 +328,7 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           gx,
           gz,
           kind: typeof raw.kind === 'string' ? (raw.kind as BuildingKind) : undefined,
+          wallKind: typeof raw.wallKind === 'string' ? (raw.wallKind as WallKind) : undefined,
           uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined,
           side:
             raw.side === 'N' || raw.side === 'E' || raw.side === 'S' || raw.side === 'W'

@@ -1,9 +1,22 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
-import { isExposedBarricadeSide, validateBarricadePlacement, validateBuildingPlacement } from '../../shared/sim/shelterSim.ts';
+import {
+  isExposedBarricadeSide,
+  validateBarricadePlacement,
+  validateBuildingPlacement,
+  validateWallPlacement,
+  wallPlacementSides
+} from '../../shared/sim/shelterSim.ts';
 import { BARRICADE_SIDES } from '../../shared/config/barricades.ts';
-import type { AuthoritativeWorldSnapshot, BuildingKind } from '../../shared/types.ts';
+import { WALL_DEFS, isWallKind, wallCollisionCenter } from '../../shared/config/walls.ts';
+import type {
+  AuthoritativeWorldSnapshot,
+  BarricadeSide,
+  BuildingKind,
+  ShelterState,
+  WallKind
+} from '../../shared/types.ts';
 import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import {
   createGrapplingClawModel,
@@ -15,6 +28,7 @@ import {
   type PlayerActorRig
 } from './entityModels.ts';
 import { createShelterBuildingModel } from './buildingModels.ts';
+import { createRaftWallModel } from './wallModels.ts';
 import { createMooredBoatModel, createShelterWorkshopModel } from './sceneryModels.ts';
 import { InstancedPools } from './instancedPools.ts';
 import {
@@ -25,6 +39,14 @@ import {
 import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 
 const BOAT_DANGER_PCT = 35;
+
+/** Y rotation that turns the model's +Z front toward the wall's facing side. */
+const WALL_SIDE_YAW: Record<BarricadeSide, number> = {
+  S: 0,
+  N: Math.PI,
+  E: Math.PI / 2,
+  W: -Math.PI / 2
+};
 
 export class SceneRenderer {
   private canvas: HTMLCanvasElement;
@@ -90,6 +112,16 @@ export class SceneRenderer {
     string,
     { sig: string; mesh: THREE.Group; demolishRing: THREE.Mesh }
   >();
+  private wallMeshes = new Map<string, { sig: string; mesh: THREE.Group }>();
+  private wallHitSeen = new Map<string, number>();
+  private ghostWallKind: WallKind | null = null;
+  private ghostWallMesh: THREE.Group | null = null;
+  private ghostWallMat = new THREE.MeshBasicMaterial({
+    color: 0x4ade80,
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false
+  });
   private buildingFxNext = new Map<string, number>();
   private pirateMeshes = new Map<string, THREE.Group>();
   private beaconMeshes = new Map<string, THREE.Group>();
@@ -386,7 +418,7 @@ export class SceneRenderer {
     dt: number,
     showBuildHints: boolean,
     demolishMode = false,
-    buildPlacementKind: BuildingKind | 'barricade' | null = null
+    buildPlacementKind: BuildingKind | 'barricade' | WallKind | null = null
   ): void {
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
@@ -757,6 +789,26 @@ export class SceneRenderer {
           });
         }
       }
+      // Modular walls: always show a damaged wall's bar, plus any fresh hit during a wave.
+      const recentWallHits = new Set((def.wallHits ?? []).map((h) => h.uid));
+      for (const w of shelter.walls ?? []) {
+        const damaged = w.hp < w.maxHp - 0.5;
+        if (!damaged && !recentWallHits.has(w.uid)) continue;
+        const blueprint = WALL_DEFS[w.kind];
+        if (!blueprint) continue;
+        const water = blueprint.footprint === 'water_cell';
+        const pct = Math.max(0, Math.min(100, Math.round((w.hp / Math.max(1, w.maxHp)) * 100)));
+        const center = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+        entries.push({
+          key: `mw:${w.uid}`,
+          x: center.x,
+          y: blueprint.barHeight,
+          z: center.z,
+          label: `${blueprint.shortName} Lv${w.level} ${pct}%`,
+          pct,
+          color: water ? '#fb923c' : pct > 60 ? '#a3e635' : pct > 30 ? '#f59e0b' : '#ef4444'
+        });
+      }
     }
     const activeKeys = new Set<string>();
     for (const entry of entries.slice(0, 22)) {
@@ -823,13 +875,19 @@ export class SceneRenderer {
     selfPos: { x: number; y: number; z: number; facingAngle: number },
     showBuildHints: boolean,
     demolishMode: boolean,
-    buildPlacementKind: BuildingKind | 'barricade' | null
+    buildPlacementKind: BuildingKind | 'barricade' | WallKind | null
   ): void {
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
     this.salvageReticle.visible = false;
-    this.pools.syncShelterTiles(snap.shelter.tiles, showBuildHints, snap.shelter.buildings);
+    this.pools.syncShelterTiles(
+      snap.shelter.tiles,
+      showBuildHints,
+      snap.shelter.buildings,
+      snap.shelter.walls ?? []
+    );
     this.pools.syncBarricades(snap.shelter.barricades ?? []);
+    this.syncWalls(snap.shelter);
     if (buildPlacementKind === 'barricade') {
       const spots: Array<{ gx: number; gz: number }> = [];
       for (const t of snap.shelter.tiles) {
@@ -839,6 +897,27 @@ export class SceneRenderer {
             validateBarricadePlacement(snap.shelter, t.gx, t.gz, side, { checkCosts: false }).ok
         );
         if (okSide) spots.push({ gx: t.gx, gz: t.gz });
+      }
+      this.pools.syncBuildHints(spots);
+    } else if (buildPlacementKind && isWallKind(buildPlacementKind)) {
+      const spots: Array<{ gx: number; gz: number }> = [];
+      const kind = buildPlacementKind;
+      if (WALL_DEFS[kind].footprint === 'water_cell') {
+        for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
+          for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
+            const sides = wallPlacementSides(snap.shelter, kind, gx, gz);
+            if (sides.length === 0) continue;
+            if (!validateWallPlacement(snap.shelter, kind, gx, gz, sides[0], { checkCosts: false }).ok) continue;
+            spots.push({ gx, gz });
+          }
+        }
+      } else {
+        for (const t of snap.shelter.tiles) {
+          const sides = wallPlacementSides(snap.shelter, kind, t.gx, t.gz);
+          if (sides.length === 0) continue;
+          if (!validateWallPlacement(snap.shelter, kind, t.gx, t.gz, sides[0], { checkCosts: false }).ok) continue;
+          spots.push({ gx: t.gx, gz: t.gz });
+        }
       }
       this.pools.syncBuildHints(spots);
     } else if (buildPlacementKind) {
@@ -1005,6 +1084,124 @@ export class SceneRenderer {
     for (const [pid, actor] of this.playerActors) {
       actor.root.visible = seenPlayers.has(pid);
     }
+  }
+
+  /** Frees the merged geometry of a wall model (materials/textures are shared by the kit). */
+  private disposeWallGroup(group: THREE.Object3D): void {
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+    });
+  }
+
+  /**
+   * Modular walls: one detailed model per placed wall, oriented by its facing side.
+   * Floating water obstacles bob on the swell; all walls shake and spark while being chewed.
+   */
+  private syncWalls(shelter: ShelterState): void {
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const active = new Set<string>();
+    const hitAges = new Map<string, number>();
+    for (const hit of shelter.defense?.wallHits ?? []) hitAges.set(hit.uid, hit.ageSec);
+
+    for (const w of shelter.walls ?? []) {
+      active.add(w.uid);
+      const sig = `${w.kind}:${w.level}`;
+      let entry = this.wallMeshes.get(w.uid);
+      if (!entry || entry.sig !== sig) {
+        if (entry) {
+          this.shelterGroup.remove(entry.mesh);
+          this.disposeWallGroup(entry.mesh);
+        }
+        const mesh = createRaftWallModel(this.kit, w.kind, w.level);
+        this.shelterGroup.add(mesh);
+        entry = { sig, mesh };
+        this.wallMeshes.set(w.uid, entry);
+      }
+      const blueprint = WALL_DEFS[w.kind];
+      const water = blueprint?.footprint === 'water_cell';
+      const bob = water
+        ? Math.sin(this.animTime * 1.35 + w.gx * 0.8 + w.gz * 0.6) * 0.045
+        : 0;
+      const mesh = entry.mesh;
+      mesh.position.set(w.gx * step, (water ? 0.06 : 0.51) + bob, w.gz * step);
+      mesh.rotation.set(
+        water ? Math.sin(this.animTime * 1.1 + w.gx) * 0.025 : 0,
+        WALL_SIDE_YAW[w.side],
+        water ? Math.cos(this.animTime * 0.9 + w.gz) * 0.02 : 0
+      );
+
+      const hitAge = hitAges.get(w.uid);
+      if (hitAge !== undefined) {
+        const prev = this.wallHitSeen.get(w.uid);
+        // A fresh bite resets ageSec to ~0; refresh sparks then (not every frame).
+        if (prev === undefined || hitAge + 0.06 < prev) {
+          const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+          const sparkColor = blueprint?.color
+            ? Number.parseInt(blueprint.color.slice(1), 16)
+            : 0xf59e0b;
+          this.pools.spawnBurst(box.x, water ? 0.8 : 1.15, box.z, sparkColor, 4);
+        }
+        this.wallHitSeen.set(w.uid, hitAge);
+        const shake = Math.max(0, 1 - hitAge / 0.3);
+        mesh.position.x += Math.sin(this.animTime * 62) * 0.04 * shake;
+        mesh.position.z += Math.cos(this.animTime * 55) * 0.03 * shake;
+      }
+    }
+
+    for (const [uid, entry] of this.wallMeshes) {
+      if (active.has(uid)) continue;
+      this.shelterGroup.remove(entry.mesh);
+      this.disposeWallGroup(entry.mesh);
+      this.wallMeshes.delete(uid);
+      this.wallHitSeen.delete(uid);
+    }
+  }
+
+  /**
+   * Translucent placement preview for the currently selected wall: exact model, real orientation
+   * and a green/red tint telling whether that rim or water cell is a legal anchor.
+   */
+  public setWallGhost(
+    kind: WallKind | null,
+    gx = 0,
+    gz = 0,
+    side: BarricadeSide = 'S',
+    valid = true
+  ): void {
+    if (!kind) {
+      this.ghostWallKind = null;
+      if (this.ghostWallMesh) {
+        this.shelterGroup.remove(this.ghostWallMesh);
+        this.disposeWallGroup(this.ghostWallMesh);
+        this.ghostWallMesh = null;
+      }
+      return;
+    }
+    if (this.ghostWallKind !== kind || !this.ghostWallMesh) {
+      this.ghostWallKind = kind;
+      if (this.ghostWallMesh) {
+        this.shelterGroup.remove(this.ghostWallMesh);
+        this.disposeWallGroup(this.ghostWallMesh);
+      }
+      const model = createRaftWallModel(this.kit, kind, 1);
+      model.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        if (obj.userData.isOutline) {
+          obj.visible = false;
+          return;
+        }
+        obj.material = this.ghostWallMat;
+      });
+      model.userData.isGhost = true;
+      this.ghostWallMesh = model;
+      this.shelterGroup.add(model);
+    }
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const water = WALL_DEFS[kind].footprint === 'water_cell';
+    this.ghostWallMesh.position.set(gx * step, water ? 0.08 : 0.51, gz * step);
+    this.ghostWallMesh.rotation.y = WALL_SIDE_YAW[side];
+    this.ghostWallMat.color.setHex(valid ? 0x4ade80 : 0xef4444);
+    this.ghostWallMat.opacity = valid ? 0.42 : 0.3;
   }
 
   private syncRaidScene(

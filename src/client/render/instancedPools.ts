@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { ITEMS } from '../../shared/config/items.ts';
+import { WALL_DEFS } from '../../shared/config/walls.ts';
 import type {
   PlacedBuilding,
   ProjectileState,
@@ -9,6 +10,7 @@ import type {
   ShelterDefenseState,
   ShelterFishKind,
   RaftBarricadeState,
+  RaftWallState,
   WorldLootNode
 } from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
@@ -483,7 +485,8 @@ export class InstancedPools {
   public syncShelterTiles(
     tiles: readonly RaftTile[],
     showExpandHints: boolean,
-    buildings: readonly PlacedBuilding[] = []
+    buildings: readonly PlacedBuilding[] = [],
+    walls: readonly RaftWallState[] = []
   ): void {
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
     const count = Math.min(tiles.length, 256);
@@ -544,6 +547,11 @@ export class InstancedPools {
 
     // Build perimeter guardrails along every open-ocean edge (leaving fishing nets clear)
     let railCount = 0;
+    const wallByCell = new Map<string, RaftWallState>();
+    for (const w of walls) {
+      if (WALL_DEFS[w.kind]?.footprint === 'water_cell') continue;
+      wallByCell.set(`${w.gx},${w.gz}`, w);
+    }
     const edgeOffset = step * 0.5 - 0.09;
     const edgeDirs: Array<[number, number, number]> = [
       [0, -1, 0],
@@ -553,8 +561,14 @@ export class InstancedPools {
     ];
     for (const t of tiles) {
       if (fishingNets.has(`${t.gx},${t.gz}`)) continue;
+      const wall = wallByCell.get(`${t.gx},${t.gz}`);
       for (const [dx, dz, rotY] of edgeDirs) {
         if (occupied.has(`${t.gx + dx},${t.gz + dz}`)) continue;
+        // A modular wall replaces the little scrap guardrail on the edges it covers.
+        if (wall) {
+          const side = dz < 0 ? 'N' : dz > 0 ? 'S' : dx > 0 ? 'E' : 'W';
+          if (WALL_DEFS[wall.kind]?.footprint === 'deck_full' || wall.side === side) continue;
+        }
         if (railCount >= 600) break;
         this.dummy.position.set(t.gx * step + dx * edgeOffset, 0.52, t.gz * step + dz * edgeOffset);
         this.dummy.rotation.set(0, rotY, 0);
