@@ -84,6 +84,10 @@ export class InstancedPools {
   private tier2Mesh: THREE.InstancedMesh;
   private tier3Mesh: THREE.InstancedMesh;
   private tierBumperMesh: THREE.InstancedMesh;
+  public readonly projectileTrailMesh: THREE.InstancedMesh;
+  public readonly ringMesh: THREE.InstancedMesh;
+  private lastProjectiles = new Map<string, { x: number; y: number; z: number; color: number }>();
+  private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
 
   constructor(kit: MaterialKit) {
     const tileSize = RAFT_GRID_CONFIG.tileSizeMeters - 0.08;
@@ -196,6 +200,19 @@ export class InstancedPools {
     this.projectilesMesh = new THREE.InstancedMesh(projGeo, projMat, 80);
     this.projectilesMesh.count = 0;
     this.projectilesMesh.frustumCulled = false;
+
+    const trailGeo = new THREE.SphereGeometry(0.22, 6, 5);
+    const trailMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32 });
+    this.projectileTrailMesh = new THREE.InstancedMesh(trailGeo, trailMat, 240);
+    this.projectileTrailMesh.count = 0;
+    this.projectileTrailMesh.frustumCulled = false;
+
+    const ringGeo = new THREE.TorusGeometry(1, 0.06, 4, 20);
+    ringGeo.rotateX(Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 });
+    this.ringMesh = new THREE.InstancedMesh(ringGeo, ringMat, 32);
+    this.ringMesh.count = 0;
+    this.ringMesh.frustumCulled = false;
 
     // 6. Storm rain streaks
     const rainGeo = new THREE.BoxGeometry(0.05, 1.35, 0.05);
@@ -661,23 +678,81 @@ export class InstancedPools {
     }
   }
 
-  public syncProjectiles(projs: readonly ProjectileState[]): void {
-    const count = Math.min(projs.length, 80);
-    for (let i = 0; i < count; i++) {
-      const p = projs[i];
+  /**
+   * Renders authoritative projectiles with per-shot muzzle flash, a moving glow trail and
+   * impact splash rings. Positions are pre-interpolated by the caller for 20Hz->60fps smoothness.
+   */
+  public syncProjectiles(
+    projs: readonly ProjectileState[],
+    localWeaponLevel = 1
+  ): void {
+    const levelColor = localWeaponLevel >= 3 ? 0xc084fc : localWeaponLevel === 2 ? 0xffe95a : 0x7fe7ff;
+    const seen = new Set<string>();
+    const up = new THREE.Vector3(0, 1, 0);
+    const dir = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    let idx = 0;
+    let trailIdx = 0;
+    for (const p of projs) {
+      if (idx >= 80) break;
+      seen.add(p.uid);
+      const color = p.isPirate ? 0xff6a3c : levelColor;
+      const speed = Math.hypot(p.vx, p.vy, p.vz);
+      dir.set(p.vx, p.vy, p.vz);
+      if (speed < 1e-4) dir.set(0, 0, -1);
+      else dir.multiplyScalar(1 / speed);
+      quat.setFromUnitVectors(up, dir);
+
       this.dummy.position.set(p.x, p.y, p.z);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.setScalar(p.isPirate ? 1.35 : 1.05);
+      this.dummy.quaternion.copy(quat);
+      this.dummy.scale.set(1.05, 1.05, 1.05 + Math.min(1.6, speed * 0.035));
       this.dummy.updateMatrix();
-      this.projectilesMesh.setMatrixAt(i, this.dummy.matrix);
-      this.tmpColor.setHex(p.isPirate ? 0xef4444 : 0x38bdf8);
-      this.projectilesMesh.setColorAt(i, this.tmpColor);
+      this.projectilesMesh.setMatrixAt(idx, this.dummy.matrix);
+      this.tmpColor.setHex(color);
+      this.projectilesMesh.setColorAt(idx, this.tmpColor);
+      idx++;
+
+      // Trailing glow segments behind the projectile.
+      for (let t = 1; t <= 2 && trailIdx < 240; t++) {
+        this.dummy.position.set(p.x - dir.x * 0.42 * t, p.y - dir.y * 0.42 * t, p.z - dir.z * 0.42 * t);
+        this.dummy.quaternion.copy(quat);
+        this.dummy.scale.setScalar(t === 1 ? 0.9 : 0.55);
+        this.dummy.updateMatrix();
+        this.projectileTrailMesh.setMatrixAt(trailIdx, this.dummy.matrix);
+        this.projectileTrailMesh.setColorAt(trailIdx, this.tmpColor);
+        trailIdx++;
+      }
+
+      const prev = this.lastProjectiles.get(p.uid);
+      if (!prev) {
+        // New shot: muzzle flash + a small air/water ring at the launch point.
+        this.spawnBurst(p.x - dir.x * 0.6, p.y - dir.y * 0.6, p.z - dir.z * 0.6, color, 7);
+        this.spawnRing(p.x - dir.x * 0.6, Math.max(0.16, p.y - 0.5), p.z - dir.z * 0.6, color, 1.5, 0.4);
+      }
+      this.lastProjectiles.set(p.uid, { x: p.x, y: p.y, z: p.z, color });
     }
-    this.projectilesMesh.count = count;
+
+    // Projectiles that disappeared hit something / expired: splash ring + impact burst.
+    for (const [uid, last] of [...this.lastProjectiles]) {
+      if (seen.has(uid)) continue;
+      this.spawnBurst(last.x, last.y, last.z, last.color, 10);
+      this.spawnBurst(last.x, last.y, last.z, 0xffffff, 4);
+      this.spawnRing(last.x, Math.max(0.16, last.y - 0.2), last.z, last.color, 3.0, 0.55);
+      this.lastProjectiles.delete(uid);
+    }
+
+    this.projectilesMesh.count = idx;
     this.projectilesMesh.instanceMatrix.needsUpdate = true;
-    if (this.projectilesMesh.instanceColor) {
-      this.projectilesMesh.instanceColor.needsUpdate = true;
-    }
+    if (this.projectilesMesh.instanceColor) this.projectilesMesh.instanceColor.needsUpdate = true;
+    this.projectileTrailMesh.count = trailIdx;
+    this.projectileTrailMesh.instanceMatrix.needsUpdate = true;
+    if (this.projectileTrailMesh.instanceColor) this.projectileTrailMesh.instanceColor.needsUpdate = true;
+  }
+
+  /** Spawns an expanding flat ring (splash / electric pulse / sonic wave). */
+  public spawnRing(x: number, y: number, z: number, colorHex: number, maxScale = 2.6, lifeSec = 0.5): void {
+    if (this.rings.length >= 32) this.rings.shift();
+    this.rings.push({ x, y, z, r1: maxScale, life: lifeSec, maxLife: lifeSec, color: colorHex });
   }
 
   public spawnBurst(x: number, y: number, z: number, colorHex = 0xbae6fd, count = 8): void {
@@ -738,6 +813,31 @@ export class InstancedPools {
         dirty.add(j.mesh);
       }
       for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Impact / splash rings expand and disappear.
+    if (this.rings.length > 0) {
+      let ringIdx = 0;
+      const survivors: typeof this.rings = [];
+      for (const ring of this.rings) {
+        ring.life -= dt;
+        if (ring.life <= 0) continue;
+        survivors.push(ring);
+        const t = 1 - ring.life / ring.maxLife;
+        const scale = 0.4 + (ring.r1 - 0.4) * (1 - (1 - t) * (1 - t));
+        this.dummy.position.set(ring.x, ring.y, ring.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(scale);
+        this.dummy.updateMatrix();
+        this.ringMesh.setMatrixAt(ringIdx, this.dummy.matrix);
+        this.tmpColor.setHex(ring.color);
+        this.ringMesh.setColorAt(ringIdx, this.tmpColor);
+        ringIdx++;
+      }
+      this.rings = survivors;
+      this.ringMesh.count = ringIdx;
+      this.ringMesh.instanceMatrix.needsUpdate = true;
+      if (this.ringMesh.instanceColor) this.ringMesh.instanceColor.needsUpdate = true;
     }
 
     if (stormIntensity <= 0.05) {

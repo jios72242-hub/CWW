@@ -260,6 +260,14 @@ const hud = new ClientHud(
         aimZ,
         clientShotTimeMs: Date.now()
       });
+      // Local muzzle feedback only (projectile/hit FX are driven by authoritative snapshots).
+      renderer?.playWeaponFireFx(
+        p.x,
+        p.y,
+        p.z,
+        p.facingAngle,
+        snap.selfGear.weaponLevel
+      );
     },
     onSelectBuildKind: () => undefined,
     onDisconnect: () => {
@@ -795,6 +803,12 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
   },
   get hookArmed() {
     return hookArmed;
+  },
+  get cameraTarget() {
+    return interpolator.getInterpolatedSelfPos();
+  },
+  get predictedSelf() {
+    return interpolator.getPredictedSelfPos();
   },
   project(x: number, y: number, z: number) {
     return renderer?.worldToScreen(x, y, z) ?? null;

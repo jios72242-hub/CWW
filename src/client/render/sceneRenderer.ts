@@ -197,6 +197,8 @@ export class SceneRenderer {
     this.raidGroup.add(
       this.pools.lootNodesMesh,
       this.pools.projectilesMesh,
+      this.pools.projectileTrailMesh,
+      this.pools.ringMesh,
       this.pools.rainMesh,
       this.aimReticleMesh,
       this.aimMarkerGroup
@@ -241,6 +243,25 @@ export class SceneRenderer {
 
   public spawnBurstEffect(x: number, y: number, z: number, colorHex = 0xbae6fd): void {
     this.pools.spawnBurst(x, y, z, colorHex, 8);
+  }
+
+  /** Local firing feedback: muzzle flash + splash/sonic ring in front of the boat. No camera shake. */
+  public playWeaponFireFx(
+    x: number,
+    y: number,
+    z: number,
+    facingAngle: number,
+    weaponLevel: 1 | 2 | 3
+  ): void {
+    const color = weaponLevel >= 3 ? 0xc084fc : weaponLevel === 2 ? 0xffe95a : 0x7fe7ff;
+    const fx = x + Math.sin(facingAngle) * 1.2;
+    const fz = z + Math.cos(facingAngle) * 1.2;
+    this.pools.spawnBurst(fx, y + 0.9, fz, color, 10);
+    this.pools.spawnBurst(fx, y + 0.9, fz, 0xffffff, 3);
+    this.pools.spawnRing(fx, 0.18, fz, color, weaponLevel === 3 ? 3.2 : 2.1, 0.45);
+    if (weaponLevel === 2) {
+      this.pools.spawnRing(fx, 0.3, fz, 0xfff7b0, 1.4, 0.3);
+    }
   }
 
   /** Shows/updates the point-targeted salvage circle (radius in world meters). */
@@ -395,11 +416,10 @@ export class SceneRenderer {
     const camHeight = baseHeight * this.zoomFactor;
     const camDistZ = baseDistZ * this.zoomFactor;
 
-    // Camera stability (product-owner revision): follow the *interpolated* authoritative
-    // self position instead of the local prediction, then low-pass the follow point with a
-    // frame-rate independent filter and a small dead-zone. This removes the 20 Hz
-    // prediction/server correction jitter that made the view shake while sailing.
-    const camPose = interpolator.getInterpolatedSelfPos();
+    // Camera stability: follow the locally predicted boat position (continuous, full frame
+    // rate) whose server-reconciliation error is bled in smoothly instead of snapping at
+    // 20 Hz. A light follow filter removes residual sub-centimetre corrections.
+    const camPose = interpolator.getPredictedSelfPos();
     const desiredX = camPose.x;
     const desiredY = camPose.y + camHeight;
     const desiredZ = camPose.z + camDistZ;
@@ -413,12 +433,13 @@ export class SceneRenderer {
       this.cameraLook.set(camPose.x, camPose.y + lookHeight, camPose.z + lookAheadZ);
       this.cameraFollowReady = true;
     } else {
-      const posK = 1 - Math.exp(-dt * 9);
-      const lookK = 1 - Math.exp(-dt * 14);
+      // Tight-ish follow: the target is already continuous, this only de-noises corrections.
+      const posK = 1 - Math.exp(-dt * 5);
+      const lookK = 1 - Math.exp(-dt * 8);
       const dx = desiredX - this.cameraFollow.x;
       const dy = desiredY - this.cameraFollow.y;
       const dz = desiredZ - this.cameraFollow.z;
-      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 0.01) {
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 0.006) {
         this.cameraFollow.x += dx * posK;
         this.cameraFollow.y += dy * posK;
         this.cameraFollow.z += dz * posK;
@@ -426,7 +447,7 @@ export class SceneRenderer {
       const lx = camPose.x - this.cameraLook.x;
       const ly = camPose.y + lookHeight - this.cameraLook.y;
       const lz = camPose.z + lookAheadZ - this.cameraLook.z;
-      if (Math.abs(lx) + Math.abs(ly) + Math.abs(lz) > 0.008) {
+      if (Math.abs(lx) + Math.abs(ly) + Math.abs(lz) > 0.005) {
         this.cameraLook.x += lx * lookK;
         this.cameraLook.y += ly * lookK;
         this.cameraLook.z += lz * lookK;
@@ -646,7 +667,12 @@ export class SceneRenderer {
       }
     }
     this.pools.syncLootNodes(raid.lootNodes, this.animTime, latchedUids);
-    this.pools.syncProjectiles(raid.projectiles);
+    // Smooth 20Hz projectile positions and add per-shot muzzle/impact effects.
+    const smoothProjectiles = raid.projectiles.map((p) => {
+      const pos = interpolator.interpolateProjectile(p, alpha);
+      return { ...p, x: pos.x, y: pos.y, z: pos.z };
+    });
+    this.pools.syncProjectiles(smoothProjectiles, snap.selfGear.weaponLevel);
 
     // Highlight the nearest loot node that is inside the circular salvage range.
     const hookSpec = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel];

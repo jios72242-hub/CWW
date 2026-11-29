@@ -35,14 +35,20 @@ export class SnapshotInterpolator {
   private prev: AuthoritativeWorldSnapshot | null = null;
   private curr: AuthoritativeWorldSnapshot | null = null;
   private currReceivedAtMs = 0;
+  private snapBuffer: Array<{ snap: AuthoritativeWorldSnapshot; receivedAt: number }> = [];
 
   private predictedSelf = { x: 0, y: 0, z: 0, facingAngle: 0, initialized: false };
+  /** Un-applied server reconciliation error, spread over subsequent frames instead of snapping. */
+  private reconcile = { x: 0, y: 0, z: 0 };
 
   public pushSnapshot(snap: AuthoritativeWorldSnapshot, nowMs = performance.now()): void {
     const modeChanged = this.curr !== null && this.curr.mode !== snap.mode;
     this.prev = this.curr;
     this.curr = snap;
     this.currReceivedAtMs = nowMs;
+    if (modeChanged) this.snapBuffer.length = 0;
+    this.snapBuffer.push({ snap, receivedAt: nowMs });
+    if (this.snapBuffer.length > 4) this.snapBuffer.shift();
 
     if (!this.predictedSelf.initialized || modeChanged) {
       this.predictedSelf = {
@@ -52,19 +58,31 @@ export class SnapshotInterpolator {
         facingAngle: snap.selfPos.facingAngle,
         initialized: true
       };
+      this.reconcile.x = 0;
+      this.reconcile.y = 0;
+      this.reconcile.z = 0;
     } else {
       const err = Math.hypot(
         snap.selfPos.x - this.predictedSelf.x,
         snap.selfPos.z - this.predictedSelf.z
       );
       if (err > 8) {
+        // Teleport / respawn: snap immediately.
         this.predictedSelf.x = snap.selfPos.x;
         this.predictedSelf.y = snap.selfPos.y;
         this.predictedSelf.z = snap.selfPos.z;
+        this.reconcile.x = 0;
+        this.reconcile.y = 0;
+        this.reconcile.z = 0;
       } else {
-        this.predictedSelf.x = lerp(this.predictedSelf.x, snap.selfPos.x, 0.35);
-        this.predictedSelf.y = lerp(this.predictedSelf.y, snap.selfPos.y, 0.38);
-        this.predictedSelf.z = lerp(this.predictedSelf.z, snap.selfPos.z, 0.35);
+        // Do NOT jump 35% toward the server on every snapshot (that was the 20Hz wobble).
+        // Blend the fresh error into the pending correction so the correction velocity does
+        // not kink at snapshot boundaries, then bleed it in continuously in stepLocalPrediction.
+        const errX = snap.selfPos.x - this.predictedSelf.x;
+        const errZ = snap.selfPos.z - this.predictedSelf.z;
+        this.reconcile.x = this.reconcile.x * 0.5 + errX * 0.5;
+        this.reconcile.y = this.reconcile.y * 0.5 + (snap.selfPos.y - this.predictedSelf.y) * 0.5;
+        this.reconcile.z = this.reconcile.z * 0.5 + errZ * 0.5;
       }
       this.predictedSelf.facingAngle = lerpAngle(
         this.predictedSelf.facingAngle,
@@ -80,6 +98,30 @@ export class SnapshotInterpolator {
 
   public stepLocalPrediction(input: ClientInputState, dt: number): void {
     if (!this.curr || !this.predictedSelf.initialized) return;
+    // Continuous reconciliation: bleed the latest server error in over ~/6 s instead of
+    // snapping at 20 Hz. The camera and boat visually follow this prediction, so both stay
+    // glass-smooth while authority still wins.
+    {
+      const k = 1 - Math.exp(-dt * 5);
+      let ax = this.reconcile.x * k;
+      let ay = this.reconcile.y * k;
+      let az = this.reconcile.z * k;
+      // Cap correction velocity so a big server correction can never kick the camera.
+      const maxStep = 0.9 * dt;
+      const stepLen = Math.hypot(ax, ay, az);
+      if (stepLen > maxStep && stepLen > 1e-6) {
+        const f = maxStep / stepLen;
+        ax *= f;
+        ay *= f;
+        az *= f;
+      }
+      this.predictedSelf.x += ax;
+      this.predictedSelf.y += ay;
+      this.predictedSelf.z += az;
+      this.reconcile.x -= ax;
+      this.reconcile.y -= ay;
+      this.reconcile.z -= az;
+    }
     const mag = Math.hypot(input.moveX, input.moveZ);
     const nx = mag > 1 ? input.moveX / mag : input.moveX;
     const nz = mag > 1 ? input.moveZ / mag : input.moveZ;
@@ -134,26 +176,53 @@ export class SnapshotInterpolator {
   }
 
   /**
-   * Camera-grade self position: interpolates the two latest authoritative snapshots instead
-   * of the local prediction. This removes the 20Hz prediction-vs-server correction jitter
-   * that used to make the camera shake while sailing.
+   * Camera-grade self position with a fixed render delay and a small snapshot buffer.
+   *
+   * The old implementation interpolated prev->curr over one snapshot interval and then held
+   * still until the next snapshot, which made a constant-speed boat advance in a sawtooth at
+   * low/variable frame rates (visible camera judder). Rendering one snapshot-delay behind lets
+   * us always sample a bracketed, constant-velocity segment; if the stream stalls we
+   * extrapolate briefly with the authoritative velocity instead of freezing.
    */
   public getInterpolatedSelfPos(nowMs = performance.now()): InterpolatedEntityPos {
-    if (!this.curr) return { x: 0, y: 0, z: 0, facingAngle: 0 };
-    if (!this.prev) {
-      return {
-        x: this.curr.selfPos.x,
-        y: this.curr.selfPos.y,
-        z: this.curr.selfPos.z,
-        facingAngle: this.curr.selfPos.facingAngle
-      };
+    const buf = this.snapBuffer;
+    if (buf.length === 0) return { x: 0, y: 0, z: 0, facingAngle: 0 };
+    const sample = (snap: AuthoritativeWorldSnapshot): InterpolatedEntityPos => ({
+      x: snap.selfPos.x,
+      y: snap.selfPos.y,
+      z: snap.selfPos.z,
+      facingAngle: snap.selfPos.facingAngle
+    });
+    if (buf.length === 1) return sample(buf[0].snap);
+
+    const RENDER_DELAY_MS = 62;
+    const targetMs = nowMs - RENDER_DELAY_MS;
+    if (targetMs <= buf[0].receivedAt) return sample(buf[0].snap);
+
+    for (let i = 1; i < buf.length; i++) {
+      const a = buf[i - 1];
+      const b = buf[i];
+      if (targetMs <= b.receivedAt) {
+        const span = Math.max(1, b.receivedAt - a.receivedAt);
+        const t = Math.max(0, Math.min(1, (targetMs - a.receivedAt) / span));
+        return {
+          x: lerp(a.snap.selfPos.x, b.snap.selfPos.x, t),
+          y: lerp(a.snap.selfPos.y, b.snap.selfPos.y, t),
+          z: lerp(a.snap.selfPos.z, b.snap.selfPos.z, t),
+          facingAngle: lerpAngle(a.snap.selfPos.facingAngle, b.snap.selfPos.facingAngle, t)
+        };
+      }
     }
-    const a = this.getAlpha(nowMs);
+
+    // Stream stall: extrapolate from the latest authoritative position with its velocity.
+    const last = buf[buf.length - 1];
+    const overSec = Math.max(0, Math.min(120, targetMs - last.receivedAt)) / 1000;
+    const sp = last.snap.selfPos;
     return {
-      x: lerp(this.prev.selfPos.x, this.curr.selfPos.x, a),
-      y: lerp(this.prev.selfPos.y, this.curr.selfPos.y, a),
-      z: lerp(this.prev.selfPos.z, this.curr.selfPos.z, a),
-      facingAngle: lerpAngle(this.prev.selfPos.facingAngle, this.curr.selfPos.facingAngle, a)
+      x: sp.x + sp.vx * overSec,
+      y: sp.y,
+      z: sp.z + sp.vz * overSec,
+      facingAngle: sp.facingAngle
     };
   }
 

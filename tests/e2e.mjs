@@ -369,6 +369,43 @@ async function main() {
       maxVerticalJitter: +maxVerticalJitter.toFixed(3)
     });
 
+    // CAMERA-02: frame-level motion stability while sailing (20Hz corrections must not snap).
+    await page.keyboard.down('KeyW');
+    const motionSamples = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const out = [];
+          const step = () => {
+            const cam = window.__GAME__?.diagnostics?.camera;
+            if (cam) out.push({ t: performance.now(), x: cam.x, y: cam.y, z: cam.z });
+            if (out.length < 70) requestAnimationFrame(step);
+            else resolve(out);
+          };
+          requestAnimationFrame(step);
+        })
+    );
+    await page.keyboard.up('KeyW');
+    const motionSpeeds = [];
+    for (let i = 1; i < motionSamples.length; i++) {
+      const dt = Math.max(1, motionSamples[i].t - motionSamples[i - 1].t) / 1000;
+      motionSpeeds.push(
+        Math.hypot(motionSamples[i].x - motionSamples[i - 1].x, motionSamples[i].z - motionSamples[i - 1].z) / dt
+      );
+    }
+    const steady = motionSpeeds.slice(15);
+    const sortedSpeeds = [...steady].sort((a, b) => a - b);
+    const pct = (q) => sortedSpeeds[Math.floor(q * (sortedSpeeds.length - 1))];
+    const speedSpread = pct(0.9) - pct(0.1);
+    let maxJerk = 0;
+    for (let i = 1; i < steady.length; i++) maxJerk = Math.max(maxJerk, Math.abs(steady[i] - steady[i - 1]));
+    assert.ok(speedSpread < 4.2, `CAMERA-02: camera speed oscillation too large (${speedSpread.toFixed(2)} m/s)`);
+    assert.ok(maxJerk < 6.5, `CAMERA-02: camera motion snapped (jerk ${maxJerk.toFixed(2)} m/s)`);
+    step('CAMERA-02 smooth forward motion', {
+      samples: steady.length,
+      speedSpread: +speedSpread.toFixed(2),
+      maxJerk: +maxJerk.toFixed(2)
+    });
+
     // Return and single-tap the return button to extract immediately (no 5s hold required).
     await sailTo(page, own.x, own.z, { tolerance: 4 });
     await page.waitForSelector('#btn-return-hold', { state: 'visible', timeout: 5000 });
