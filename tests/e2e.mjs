@@ -452,19 +452,67 @@ async function main() {
     step('P0-1 active extraction', { polymerAfterExtract, tutorial: s.tutorial.step });
     await page.screenshot({ path: path.join(SHOTS, '02-extracted.png') });
 
-    // Build the purifier from the drawer.
+    // BUILD-PLACE-01: select the purifier option, then explicitly pick a free deck tile.
     await page.click('#btn-tab-build');
     await sleep(250);
-    const placeBtn = await page.$('[data-act="place-quick"][data-kind="water_purifier"]');
-    assert.ok(placeBtn, 'P1-4: water purifier build button must be available');
-    await placeBtn.click();
-    await sleep(400);
+    const placeBtn = await page.$('[data-act="select-build-kind"][data-kind="water_purifier"]');
+    assert.ok(placeBtn, 'P1-4: water purifier placement option must be available');
+    await page.evaluate(() => {
+      const btn = document.querySelector('[data-act="select-build-kind"][data-kind="water_purifier"]');
+      btn?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await sleep(250);
+    const placementDiag = await page.evaluate(() => {
+      const bar = document.querySelector('#build-placement-bar');
+      return {
+        selected: window.__GAME__?.selectedBuildKind ?? null,
+        barExists: Boolean(bar),
+        barStyle: bar ? bar.getAttribute('style') : null,
+        barRect: bar ? bar.getBoundingClientRect().toJSON() : null,
+        hudVisible: document.querySelector('.hud-top') ? getComputedStyle(document.querySelector('.hud-top')).display : null
+      };
+    });
+    console.log('[e2e] placement diag', JSON.stringify(placementDiag));
+    await page.waitForSelector('#build-placement-bar', { state: 'visible', timeout: 5000 });
+    const placementTarget = await page.evaluate(() => {
+      const g = window.__GAME__;
+      const sh = g.shelter;
+      const step = 2.2;
+      const occupied = new Set(sh.buildings.map((b) => `${b.gx},${b.gz}`));
+      for (const t of sh.tiles) {
+        if (occupied.has(`${t.gx},${t.gz}`)) continue;
+        const p = g.project(t.gx * step, 0.5, t.gz * step);
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (p.x < 60 || p.x > window.innerWidth - 60 || p.y < 160 || p.y > window.innerHeight - 190) continue;
+        const hit = document.elementFromPoint(p.x, p.y);
+        if (hit && hit.id === 'game-canvas') return { gx: t.gx, gz: t.gz, x: p.x, y: p.y };
+      }
+      return null;
+    });
+    assert.ok(placementTarget, 'BUILD-PLACE-01: no unblocked free deck tile found');
+    await page.mouse.click(placementTarget.x, placementTarget.y);
+    await page.waitForFunction(
+      () => window.__GAME__.shelter.buildings.some((b) => b.kind === 'water_purifier'),
+      null,
+      { timeout: 5000 }
+    );
+    const placementState = await page.evaluate(() => ({
+      barHidden: document.querySelector('#build-placement-bar')?.style.display === 'none',
+      drawerHidden: document.querySelector('.drawer-panel')?.style.display === 'none'
+    }));
+    assert.equal(placementState.barHidden, true, 'BUILD-PLACE-01: placement bar must close after building');
+    assert.equal(placementState.drawerHidden, true, 'BUILD-PLACE-01: drawer stays closed while placing');
+    await sleep(300);
     s = await snapshot(page);
     const purifier = s.buildings.find((b) => b.kind === 'water_purifier');
     assert.ok(purifier, 'P1-4: water purifier must be placed');
+    step('BUILD-PLACE-01 select option then choose tile', placementTarget);
     assert.equal(purifier.state, 'OFF', 'P1-4: new purifier must start OFF');
     step('P1-4 purifier placed', purifier);
 
+    // Reopen the build drawer (placement mode closed it) to start the new machine.
+    await page.click('#btn-tab-build');
+    await page.waitForSelector('[data-act="start-machine"]', { state: 'visible', timeout: 5000 });
     const startBtn = await page.$('[data-act="start-machine"]');
     assert.ok(startBtn, 'P1-4: start button must exist');
     // The start ritual listens for a bubbling pointerdown on the drawer, so dispatch it

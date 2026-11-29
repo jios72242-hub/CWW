@@ -1,0 +1,43 @@
+import { BUILDINGS } from './buildings.ts';
+import { SHELTER_DEFENSE_CONFIG } from './shelterDefense.ts';
+import type { BuildingKind } from '../types.ts';
+
+export interface BuildingStatLine {
+  label: string;
+  value: string;
+}
+
+/**
+ * Player-facing numeric progression for a facility level. Used by the build drawer so an
+ * upgrade always shows exactly which numbers go up (production, storage, defence, repair).
+ */
+export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): BuildingStatLine[] {
+  const def = BUILDINGS[kind];
+  const spec = def.levels[level];
+  const lines: BuildingStatLine[] = [{ label: '耐久', value: `${spec.maxHp}` }];
+  if (spec.productionIntervalSec && spec.outputQty) {
+    lines.push({
+      label: '产出',
+      value: `${spec.outputQty}件/${spec.productionIntervalSec}s`
+    });
+  }
+  if (spec.storageBonusSlots) {
+    lines.push({ label: '仓库', value: `+${spec.storageBonusSlots}格` });
+  }
+  if (kind === 'respawn_beacon') {
+    lines.push({ label: '归航加速', value: `+${Math.round((level - 1) * 20)}%` });
+  } else if (kind === 'gear_bench') {
+    lines.push({ label: '修理量', value: `+${50 + (level - 1) * 15}` });
+  } else if (kind === 'defense_turret') {
+    const range = SHELTER_DEFENSE_CONFIG.turretRangeBase + (level - 1) * SHELTER_DEFENSE_CONFIG.turretRangePerLevel;
+    const dmg = SHELTER_DEFENSE_CONFIG.turretDamageBase + (level - 1) * SHELTER_DEFENSE_CONFIG.turretDamagePerLevel;
+    lines.push({ label: '射程', value: `${range}m` }, { label: '伤害', value: `${dmg}` });
+  }
+  return lines;
+}
+
+export function formatBuildingStats(kind: BuildingKind, level: 1 | 2 | 3): string {
+  return getBuildingStatLines(kind, level)
+    .map((s) => `${s.label}${s.value}`)
+    .join(' · ');
+}

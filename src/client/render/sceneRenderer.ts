@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { validateBuildingPlacement } from '../../shared/sim/shelterSim.ts';
 import type { AuthoritativeWorldSnapshot, BuildingKind } from '../../shared/types.ts';
 import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import {
@@ -138,6 +139,7 @@ export class SceneRenderer {
       this.pools.shelterBarrelsMesh,
       this.pools.shelterAmbientGroup,
       this.pools.expandHintsMesh,
+      this.pools.buildHintsMesh,
       this.shelterWorkshop,
       this.shelterBoat
     );
@@ -312,7 +314,8 @@ export class SceneRenderer {
     interpolator: SnapshotInterpolator,
     dt: number,
     showBuildHints: boolean,
-    demolishMode = false
+    demolishMode = false,
+    buildPlacementKind: BuildingKind | null = null
   ): void {
     this.animTime += dt;
     this.oceanMat.uniforms.uTime.value = this.animTime;
@@ -385,7 +388,7 @@ export class SceneRenderer {
     if (inRaid && snap.raid) {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
-      this.syncShelterScene(snap, interpolator, alpha, selfPos, showBuildHints, demolishMode);
+      this.syncShelterScene(snap, interpolator, alpha, selfPos, showBuildHints, demolishMode, buildPlacementKind);
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
@@ -519,12 +522,26 @@ export class SceneRenderer {
     alpha: number,
     selfPos: { x: number; y: number; z: number; facingAngle: number },
     showBuildHints: boolean,
-    demolishMode: boolean
+    demolishMode: boolean,
+    buildPlacementKind: BuildingKind | null
   ): void {
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
     this.salvageReticle.visible = false;
     this.pools.syncShelterTiles(snap.shelter.tiles, showBuildHints, snap.shelter.buildings);
+    if (buildPlacementKind) {
+      const spots: Array<{ gx: number; gz: number }> = [];
+      for (const t of snap.shelter.tiles) {
+        const check = validateBuildingPlacement(snap.shelter, buildPlacementKind, t.gx, t.gz, {
+          checkCosts: false,
+          avoidPoints: [{ x: selfPos.x, z: selfPos.z }]
+        });
+        if (check.ok) spots.push({ gx: t.gx, gz: t.gz });
+      }
+      this.pools.syncBuildHints(spots);
+    } else {
+      this.pools.syncBuildHints([]);
+    }
 
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
     if (snap.shelter.tiles.length > 0) {

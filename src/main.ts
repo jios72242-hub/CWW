@@ -353,6 +353,10 @@ window.addEventListener('keydown', (e) => {
       setPaused(false);
       return;
     }
+    if (hud.selectedBuildKind) {
+      hud.cancelBuildPlacement();
+      return;
+    }
     if (hookArmed && latestSnap?.mode === 'SEA_RAID') {
       disarmHook(true);
       return;
@@ -581,7 +585,26 @@ canvas.addEventListener('pointerdown', (e) => {
         uid: targetUid
       });
     }
-  } else if (latestSnap.mode === 'SHELTER' && (hud.selectedBuildKind || hud.isBuildDrawerOpen())) {
+  } else if (latestSnap.mode === 'SHELTER' && hud.selectedBuildKind) {
+    // Placement mode: the player explicitly picks a deck tile from the green highlights.
+    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+    if (hit) {
+      const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
+      const hasDeck = latestSnap.shelter.tiles.some((t) => t.gx === gx && t.gz === gz);
+      if (hasDeck) {
+        audio.playBuild();
+        transport.send({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'PLACE',
+          gx,
+          gz,
+          kind: hud.selectedBuildKind
+        });
+        hud.cancelBuildPlacement();
+      }
+    }
+  } else if (latestSnap.mode === 'SHELTER' && hud.isBuildDrawerOpen()) {
     const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
     if (hit) {
       const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
@@ -593,16 +616,6 @@ canvas.addEventListener('pointerdown', (e) => {
           action: 'EXPAND_TILE',
           gx,
           gz
-        });
-      } else if (hud.selectedBuildKind) {
-        audio.playBuild();
-        transport.send({
-          type: 'BUILD_ACTION',
-          protocolVersion: PROTOCOL_VERSION,
-          action: 'PLACE',
-          gx,
-          gz,
-          kind: hud.selectedBuildKind
         });
       }
     }
@@ -690,7 +703,8 @@ function frame(nowMs: number): void {
     interpolator,
     realDt,
     hud.selectedBuildKind !== null || hud.isBuildDrawerOpen(),
-    hud.demolishMode
+    hud.demolishMode,
+    hud.selectedBuildKind
   );
   hud.update(latestSnap);
 
@@ -808,6 +822,9 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
   },
   get hookArmed() {
     return hookArmed;
+  },
+  get selectedBuildKind() {
+    return hud.selectedBuildKind;
   },
   get cameraTarget() {
     return interpolator.getInterpolatedSelfPos();

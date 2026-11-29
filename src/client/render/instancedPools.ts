@@ -93,6 +93,7 @@ export class InstancedPools {
   private tierBumperMesh: THREE.InstancedMesh;
   public readonly projectileTrailMesh: THREE.InstancedMesh;
   public readonly ringMesh: THREE.InstancedMesh;
+  public readonly buildHintsMesh: THREE.InstancedMesh;
   public readonly shelterFishMesh: THREE.InstancedMesh;
   public readonly shelterTracerMesh: THREE.InstancedMesh;
   private fishRender = new Map<string, { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind }>();
@@ -196,6 +197,23 @@ export class InstancedPools {
     this.expandHintsMesh = new THREE.InstancedMesh(hintGeo, hintMat, 256);
     this.expandHintsMesh.count = 0;
     this.expandHintsMesh.frustumCulled = false;
+
+    // Green pads showing where the currently selected facility can be placed.
+    const buildHintGeo = new THREE.PlaneGeometry(
+      RAFT_GRID_CONFIG.tileSizeMeters * 0.82,
+      RAFT_GRID_CONFIG.tileSizeMeters * 0.82
+    );
+    buildHintGeo.rotateX(-Math.PI / 2);
+    const buildHintMat = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this.buildHintsMesh = new THREE.InstancedMesh(buildHintGeo, buildHintMat, 256);
+    this.buildHintsMesh.count = 0;
+    this.buildHintsMesh.frustumCulled = false;
 
     // 4. Sea loot collectibles (toon shaded beveled boxes/octahedra)
     const lootGeo = new THREE.BoxGeometry(1.05, 0.78, 1.05);
@@ -695,6 +713,21 @@ export class InstancedPools {
         this.expandHintsMesh.computeBoundingSphere();
       }
     }
+  }
+
+  /** Renders green placement pads on every valid deck tile for the selected facility. */
+  public syncBuildHints(coords: ReadonlyArray<{ gx: number; gz: number }>): void {
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const count = Math.min(coords.length, 256);
+    for (let i = 0; i < count; i++) {
+      this.dummy.position.set(coords[i].gx * step, 0.57, coords[i].gz * step);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      this.buildHintsMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.buildHintsMesh.count = count;
+    this.buildHintsMesh.instanceMatrix.needsUpdate = true;
   }
 
   public syncLootNodes(

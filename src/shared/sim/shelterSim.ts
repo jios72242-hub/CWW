@@ -338,13 +338,20 @@ export function repairRaftTile(
   return { ok: true };
 }
 
-export function placeBuilding(
+/**
+ * Pure placement validation shared by the server, client ghost/highlight preview and tests.
+ * `checkCosts: false` lets the UI highlight geometrically valid deck tiles before pricing.
+ */
+export function validateBuildingPlacement(
   shelter: ShelterState,
   kind: BuildingKind,
   gx: number,
   gz: number,
-  opts?: { avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }> }
-): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  opts?: {
+    avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }>;
+    checkCosts?: boolean;
+  }
+): { ok: boolean; reason?: string } {
   const def = BUILDINGS[kind];
   if (!def) return { ok: false, reason: '未知建筑类型' };
   if (!hasTileAt(shelter, gx, gz)) return { ok: false, reason: '请先在此处扩建木筏甲板' };
@@ -368,6 +375,25 @@ export function placeBuilding(
       return { ok: false, reason: '有玩家站在该位置，无法建造（会卡进建筑）' };
     }
   }
+  if (opts?.checkCosts !== false && !hasRequiredItems(shelter.storage, def.buildCosts)) {
+    return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
+  }
+  return { ok: true };
+}
+
+export function placeBuilding(
+  shelter: ShelterState,
+  kind: BuildingKind,
+  gx: number,
+  gz: number,
+  opts?: { avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }> }
+): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  const validation = validateBuildingPlacement(shelter, kind, gx, gz, {
+    avoidPoints: opts?.avoidPoints,
+    checkCosts: true
+  });
+  if (!validation.ok) return { ok: false, reason: validation.reason };
+  const def = BUILDINGS[kind];
   if (!consumeRequiredItems(shelter.storage, def.buildCosts)) {
     return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
   }
@@ -401,16 +427,8 @@ export function upgradeBuilding(
   const nextLv = (b.level + 1) as 2 | 3;
   const def = BUILDINGS[b.kind];
   const spec = def.levels[nextLv];
-  // Growing models need room: refuse an upgrade that would sink the new collision volume into a neighbour.
-  const step = RAFT_GRID_CONFIG.tileSizeMeters;
-  const nextBox = getBuildingCollisionBox(b.kind, nextLv);
-  for (const other of shelter.buildings) {
-    if (other.uid === b.uid) continue;
-    const otherBox = getBuildingCollisionBox(other.kind, other.level);
-    if (buildingBoxesOverlap(b.gx * step, b.gz * step, nextBox, other.gx * step, other.gz * step, otherBox)) {
-      return { ok: false, reason: '升级后体积会与相邻设施碰撞，请先调整布局' };
-    }
-  }
+  // Upgrades always succeed once materials are paid; players are pushed out of the new
+  // footprint by the core afterwards. Never block progression on cosmetic neighbours.
   if (!consumeRequiredItems(shelter.storage, spec.upgradeCosts)) {
     return { ok: false, reason: `升级 ${def.name} Lv${nextLv} 材料不足` };
   }
@@ -652,9 +670,15 @@ export function repairGearAtBench(
   if (gear.durability >= gear.maxDurability) {
     return { ok: false, reason: '装备耐久已满，无需修理' };
   }
+  // Higher-level gear benches restore more durability per repair (Lv1 +50, Lv2 +65, Lv3 +80).
+  let benchLevel = 0;
+  for (const b of shelter.buildings) {
+    if (b.kind === 'gear_bench' && b.hp > 0) benchLevel = Math.max(benchLevel, b.level);
+  }
   if (!consumeRequiredItems(shelter.storage, GEAR_REPAIR_COST)) {
     return { ok: false, reason: '修理材料不足（需 浮木板×1、锈蚀合金×1）' };
   }
-  gear.durability = Math.min(GEAR_CONFIG.maxDurability, gear.durability + 50);
+  const repairAmount = 50 + Math.max(0, benchLevel - 1) * 15;
+  gear.durability = Math.min(GEAR_CONFIG.maxDurability, gear.durability + repairAmount);
   return { ok: true };
 }

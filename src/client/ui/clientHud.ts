@@ -1,4 +1,5 @@
 import { BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
@@ -118,6 +119,10 @@ export class ClientHud {
   private defIntegrityTextEl!: HTMLElement;
   private defHintEl!: HTMLElement;
   private defStartBtn!: HTMLButtonElement;
+  private buildPlacementBarEl!: HTMLElement;
+  private buildPlacementTitleEl!: HTMLElement;
+  private buildPlacementCostEl!: HTMLElement;
+  private drawerInteracting = false;
   private lastDefenseEventId = 0;
   private defenseEventInit = false;
   private demolishBannerEl!: HTMLElement;
@@ -329,6 +334,24 @@ export class ClientHud {
     this.drawerEl = document.createElement('div');
     this.drawerEl.className = 'panel comic-panel drawer-panel interactive';
     this.drawerEl.style.display = 'none';
+    // Do not rebuild the drawer DOM in the middle of a tap: the 20 Hz production updates used
+    // to replace the upgrade button between pointerdown and click, swallowing the action.
+    this.drawerEl.addEventListener('pointerdown', () => { this.drawerInteracting = true; }, true);
+    const endDrawerInteraction = () => {
+      if (!this.drawerInteracting) return;
+      this.drawerInteracting = false;
+      // Wait until after the click event (pointerup -> click) before refreshing the drawer,
+      // otherwise the button can be replaced under the tap and the action gets swallowed.
+      window.setTimeout(() => {
+        if (this.drawerInteracting) return;
+        if (this.latestSnap && this.activeDrawer !== 'none') {
+          this.lastDrawerSig = '';
+          this.renderDrawer(this.latestSnap);
+        }
+      }, 80);
+    };
+    window.addEventListener('pointerup', endDrawerInteraction);
+    window.addEventListener('pointercancel', endDrawerInteraction);
 
     this.controlsEl = document.createElement('div');
     this.controlsEl.className = 'controls-bottom';
@@ -466,6 +489,16 @@ export class ClientHud {
       this.pauseMenuEl,
       this.helpEl
     );
+    this.buildPlacementBarEl = document.createElement('div');
+    this.buildPlacementBarEl.id = 'build-placement-bar';
+    this.buildPlacementBarEl.className = 'build-placement-bar';
+    this.buildPlacementBarEl.style.display = 'none';
+    this.buildPlacementBarEl.innerHTML = `
+      <span id="build-placement-title" class="build-placement-title">🔨 选位建造</span>
+      <span id="build-placement-cost" class="build-placement-cost dim"></span>
+      <button type="button" id="btn-cancel-build-placement" class="btn btn-sm btn-warm">取消 (Esc)</button>
+    `;
+    this.topHudEl.append(this.buildPlacementBarEl);
     this.topHudEl.append(this.stormBannerEl, this.demolishBannerEl, this.tutorialEl, this.noticeEl);
     this.root.appendChild(this.hudWrap);
 
@@ -481,6 +514,12 @@ export class ClientHud {
     this.defIntegrityTextEl = this.topHudEl.querySelector('#def-integrity-text')!;
     this.defHintEl = this.topHudEl.querySelector('#def-hint')!;
     this.defStartBtn = this.topHudEl.querySelector('#btn-defense-start')!;
+    this.buildPlacementTitleEl = this.topHudEl.querySelector('#build-placement-title')!;
+    this.buildPlacementCostEl = this.topHudEl.querySelector('#build-placement-cost')!;
+    this.topHudEl.querySelector('#btn-cancel-build-placement')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.cancelBuildPlacement();
+    });
     this.hpFill = this.topHudEl.querySelector('#hp-fill')!;
     this.hpText = this.topHudEl.querySelector('#hp-text')!;
     this.hungerFill = this.topHudEl.querySelector('#hunger-fill')!;
@@ -867,10 +906,12 @@ export class ClientHud {
         this.audio.playEatDrink();
       } else if (act === 'select-build-kind') {
         const kind = btn.dataset.kind as BuildingKind;
-        this.selectedBuildKind = this.selectedBuildKind === kind ? null : kind;
+        this.selectedBuildKind = kind;
+        this.activeDrawer = 'none';
+        this.drawerEl.style.display = 'none';
         this.cb.onSelectBuildKind(this.selectedBuildKind);
-        this.lastDrawerSig = '';
-        if (this.latestSnap) this.renderDrawer(this.latestSnap);
+        this.syncBuildPlacementBar();
+        this.audio.playUiClick();
       } else if (act === 'expand-tile') {
         this.audio.playBuild();
         this.cb.onSend({
@@ -1447,6 +1488,8 @@ export class ClientHud {
       this.stormBannerEl.style.display = 'none';
     }
 
+    if (this.selectedBuildKind) this.syncBuildPlacementBar();
+
     // ---- Post-apocalyptic tower-defense panel (fish waves + rogue swells) ----
     const def = !inRaid ? snap.shelter.defense : null;
     if (this.defensePanelEl) {
@@ -1509,6 +1552,7 @@ export class ClientHud {
       // Any mode transition invalidates the build/demolish interaction state.
       this.selectedBuildKind = null;
       this.cb.onSelectBuildKind(null);
+      this.syncBuildPlacementBar();
       this.demolishMode = false;
       this.syncDemolishUi();
       this.shelterControlGroup.style.display = inRaid ? 'none' : 'grid';
@@ -1569,12 +1613,45 @@ export class ClientHud {
     }
   }
 
+  public cancelBuildPlacement(): void {
+    if (this.selectedBuildKind === null) return;
+    this.selectedBuildKind = null;
+    this.cb.onSelectBuildKind(null);
+    this.syncBuildPlacementBar();
+    this.lastDrawerSig = '';
+    if (this.latestSnap && this.activeDrawer !== 'none') this.renderDrawer(this.latestSnap);
+  }
+
+  private syncBuildPlacementBar(): void {
+    if (!this.buildPlacementBarEl) return;
+    const kind = this.selectedBuildKind;
+    const snap = this.latestSnap;
+    if (!kind || !snap || snap.mode !== 'SHELTER') {
+      this.buildPlacementBarEl.style.display = 'none';
+      return;
+    }
+    const def = BUILDINGS[kind];
+    const missing = def.buildCosts
+      .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
+      .filter((e) => e.owned < e.c.qty);
+    const costTxt = def.buildCosts
+      .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
+      .join(' · ');
+    this.buildPlacementTitleEl.textContent = `🔨 选位建造：${def.name}`;
+    this.buildPlacementCostEl.textContent = `点击甲板绿色高亮处建造 · ${costTxt}${
+      missing.length ? ' · 材料不足' : ''
+    }${def.requiresEdgeWater ? ' · 需临海边缘' : ''}`;
+    this.buildPlacementCostEl.classList.toggle('warn', missing.length > 0);
+    this.buildPlacementBarEl.style.display = 'flex';
+  }
+
   private renderDrawer(snap: AuthoritativeWorldSnapshot): void {
     if (this.activeDrawer === 'none') {
       this.drawerEl.style.display = 'none';
       return;
     }
 
+    if (this.drawerInteracting) return;
     const sig = JSON.stringify({
       d: this.activeDrawer,
       mode: snap.mode,
@@ -1583,7 +1660,7 @@ export class ClientHud {
       st: snap.shelter.storage,
       tiles: snap.shelter.tiles.length,
       bld: snap.shelter.buildings.map(
-        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${Math.floor(x.progressSec)}`
+        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}`
       ),
       gear: snap.selfGear,
       unlock: snap.unlockedHookLv2,
@@ -1651,20 +1728,10 @@ export class ClientHud {
 
     if (this.activeDrawer === 'build') {
       let nextExpand: { gx: number; gz: number } | null = null;
-      let firstFreeBuild: { gx: number; gz: number } | null = null;
-      let firstEdgeFree: { gx: number; gz: number } | null = null;
       for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
         for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
           if (!nextExpand && isAdjacentToRaft(snap.shelter, gx, gz)) {
             nextExpand = { gx, gz };
-          }
-          const hasTile = snap.shelter.tiles.some((t) => t.gx === gx && t.gz === gz);
-          const occupied = snap.shelter.buildings.some((b) => b.gx === gx && b.gz === gz);
-          if (hasTile && !occupied) {
-            if (!firstFreeBuild) firstFreeBuild = { gx, gz };
-            if (!firstEdgeFree && isEdgeWaterTile(snap.shelter, gx, gz)) {
-              firstEdgeFree = { gx, gz };
-            }
           }
         }
       }
@@ -1682,7 +1749,6 @@ export class ClientHud {
 
       const buildingCards = BUILDING_ORDER.map((kind) => {
         const def = BUILDINGS[kind];
-        const slot = def.requiresEdgeWater ? firstEdgeFree : firstFreeBuild;
         const costTxt = def.buildCosts
           .map((c) => {
             const owned = countItemInStacks(snap.shelter.storage, c.itemId);
@@ -1703,8 +1769,7 @@ export class ClientHud {
             </div>
           </div>
           <div class="row-btns">
-            <button type="button" class="btn btn-sm ${this.selectedBuildKind === kind ? 'btn-warm' : ''}" data-act="select-build-kind" data-kind="${kind}">选位</button>
-            ${slot ? `<button type="button" class="btn btn-sm btn-primary" data-act="place-quick" data-kind="${kind}" data-gx="${slot.gx}" data-gz="${slot.gz}">建造</button>` : ''}
+            <button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">🔨 选位建造</button>
           </div>
         </div>`;
       }).join('');
@@ -1725,6 +1790,14 @@ export class ClientHud {
           ) {
             anyUpgradeAffordable = true;
           }
+          const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
+          const missingUpCosts = upCosts.filter(
+            (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty
+          );
+          const canUpgradeNow = Boolean(nextLv) && missingUpCosts.length === 0;
+          const statsLine = `${formatBuildingStats(b.kind, b.level)}${
+            nextLv ? ` <span class="stat-arrow">▸</span> ${formatBuildingStats(b.kind, nextLv)}` : ''
+          }`;
           const stars = `${'★'.repeat(b.level)}${'☆'.repeat(3 - b.level)}`;
           const evoBadge = `Lv${b.level}${nextLv ? ` ▸ Lv${nextLv}` : ' MAX'}`;
           const isPurifier = b.kind === 'water_purifier';
@@ -1749,13 +1822,21 @@ export class ClientHud {
               <div>
                 <b>${def.name} Lv.${b.level}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
                 <div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${evoBadge}</span></div>
+                <div class="dim stat-line">${statsLine}</div>
                 <div class="dim">升级: ${upCost}${prodTxt}</div>
+                ${
+                  missingUpCosts.length
+                    ? `<div class="dim warn">升级材料还差 ${missingUpCosts
+                        .map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(snap.shelter.storage, c.itemId)}`)
+                        .join('、')}</div>`
+                    : ''
+                }
               </div>
             </div>
             <div class="row-btns">
               ${isPurifier && runState === 'OFF' ? `<button type="button" class="btn btn-sm btn-ok" data-act="start-machine" data-uid="${b.uid}">按住启动</button>` : ''}
               ${isPurifier && (runState === 'RUNNING' || runState === 'OUTPUT_FULL') ? `<button type="button" class="btn btn-sm" data-act="stop-machine" data-uid="${b.uid}">停止</button>` : ''}
-              ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-building" data-uid="${b.uid}">⬆ 升级</button>` : ''}
+              ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-building" data-uid="${b.uid}" ${canUpgradeNow ? '' : 'disabled title="材料不足"'}>${canUpgradeNow ? '⬆ 升级' : '材料不足'}</button>` : ''}
               <button type="button" class="btn btn-sm btn-danger" data-act="demolish-building" data-uid="${b.uid}">拆除</button>
             </div>
           </div>`;
