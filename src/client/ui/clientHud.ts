@@ -1,5 +1,6 @@
 import { BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
+import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
@@ -29,6 +30,8 @@ import {
 } from './comicIcons.ts';
 
 export type DrawerKind = 'none' | 'bag' | 'build' | 'craft';
+/** What the build-placement mode is currently placing: a facility or an edge barricade. */
+export type BuildSelection = BuildingKind | 'barricade';
 
 export interface HudCallbacks {
   onConnectSolo: (name: string, avatar: AvatarStyleId, slot: string) => void;
@@ -46,7 +49,7 @@ export interface HudCallbacks {
   onCancelHookAction: () => void;
   onTriggerExtractAction: () => void;
   onFireWeaponAction: () => void;
-  onSelectBuildKind: (kind: BuildingKind | null) => void;
+  onSelectBuildKind: (kind: BuildSelection | null) => void;
   onDisconnect: () => void;
   onResumeFromPause: () => void;
   onExitToLobby: () => void;
@@ -72,7 +75,7 @@ export class ClientHud {
   public touchExtract = false;
   /** Set every frame by the input layer so the HUD knows whether R/touch is held. */
   public extractHoldInput = false;
-  public selectedBuildKind: BuildingKind | null = null;
+  public selectedBuildKind: BuildSelection | null = null;
   public demolishMode = false;
   /** True while the point-targeted salvage hook is selected. */
   public hookArmed = false;
@@ -122,6 +125,12 @@ export class ClientHud {
   private buildPlacementBarEl!: HTMLElement;
   private buildPlacementTitleEl!: HTMLElement;
   private buildPlacementCostEl!: HTMLElement;
+  private buildingMenuEl!: HTMLElement;
+  private upgradeTodoBtn!: HTMLButtonElement;
+  private upgradeTodoPanel!: HTMLElement;
+  private upgradeTodoBadge!: HTMLElement;
+  private upgradeTodoOpen = false;
+  private lastTodoSig = '';
   private drawerInteracting = false;
   private lastDefenseEventId = 0;
   private defenseEventInit = false;
@@ -322,7 +331,7 @@ export class ClientHud {
     this.demolishBannerEl = document.createElement('div');
     this.demolishBannerEl.className = 'storm-banner demolish-banner';
     this.demolishBannerEl.style.display = 'none';
-    this.demolishBannerEl.textContent = '🧹 拆除模式已开启：直接点击甲板上画红圈的设施即可拆除（100%返还建造/升级材料）';
+    this.demolishBannerEl.textContent = '🧹 拆除模式已开启：直接点击甲板上画红圈的设施即可拆除（90%返还建造/升级材料）';
 
     this.tutorialEl = document.createElement('div');
     this.tutorialEl.className = 'panel comic-panel tutorial-pill interactive';
@@ -363,6 +372,7 @@ export class ClientHud {
       </div>
       <div class="drawer-tabs interactive">
         <button type="button" id="btn-tab-bag" class="btn btn-sm comic-tab">${HUD_SVGS.backpack} 背包/仓库</button>
+        <button type="button" id="btn-upgrade-todo" class="btn btn-sm btn-warm" style="display:none">📋 升级待办 <span id="upgrade-todo-badge" class="todo-badge">0</span></button>
         <button type="button" id="btn-tab-build" class="btn btn-sm comic-tab">${HUD_SVGS.hammer} 扩建/建造</button>
         <button type="button" id="btn-demolish-mode" class="btn btn-sm btn-danger">🧹 拆除设施</button>
         <button type="button" id="btn-tab-craft" class="btn btn-sm comic-tab">${HUD_SVGS.wrench} 整备升级</button>
@@ -499,6 +509,56 @@ export class ClientHud {
       <button type="button" id="btn-cancel-build-placement" class="btn btn-sm btn-warm">取消 (Esc)</button>
     `;
     this.topHudEl.append(this.buildPlacementBarEl);
+
+    this.buildingMenuEl = document.createElement('div');
+    this.buildingMenuEl.className = 'building-context-menu';
+    this.buildingMenuEl.style.display = 'none';
+    this.root.appendChild(this.buildingMenuEl);
+    this.buildingMenuEl.addEventListener('click', (e) => {
+      const target = e.target instanceof Element ? e.target.closest('[data-menu-act]') : null;
+      if (!(target instanceof HTMLElement)) return;
+      const act = target.dataset.menuAct;
+      const uid = target.dataset.uid;
+      if (!uid) return;
+      this.audio.unlock();
+      this.audio.playBuild();
+      if (act === 'upgrade') {
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'UPGRADE',
+          gx: 0,
+          gz: 0,
+          uid
+        });
+      } else if (act === 'demolish') {
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'DEMOLISH',
+          gx: 0,
+          gz: 0,
+          uid
+        });
+      }
+      this.closeBuildingMenu();
+    });
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.buildingMenuEl || this.buildingMenuEl.style.display === 'none') return;
+        const target = e.target instanceof Node ? e.target : null;
+        if (target && this.buildingMenuEl.contains(target)) return;
+        this.closeBuildingMenu();
+      },
+      true
+    );
+
+    this.upgradeTodoPanel = document.createElement('div');
+    this.upgradeTodoPanel.className = 'panel comic-panel upgrade-todo-panel';
+    this.upgradeTodoPanel.style.display = 'none';
+    // Appended to body so position:fixed is viewport-relative even inside transformed HUD wrappers.
+    document.body.appendChild(this.upgradeTodoPanel);
     this.topHudEl.append(this.stormBannerEl, this.demolishBannerEl, this.tutorialEl, this.noticeEl);
     this.root.appendChild(this.hudWrap);
 
@@ -516,6 +576,31 @@ export class ClientHud {
     this.defStartBtn = this.topHudEl.querySelector('#btn-defense-start')!;
     this.buildPlacementTitleEl = this.topHudEl.querySelector('#build-placement-title')!;
     this.buildPlacementCostEl = this.topHudEl.querySelector('#build-placement-cost')!;
+    this.upgradeTodoBtn = this.controlsEl.querySelector('#btn-upgrade-todo')!;
+    this.upgradeTodoBadge = this.controlsEl.querySelector('#upgrade-todo-badge')!;
+    this.upgradeTodoBtn?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.upgradeTodoOpen = !this.upgradeTodoOpen;
+      this.renderUpgradeTodo();
+    });
+    this.upgradeTodoPanel?.addEventListener('click', (e) => {
+      const target = e.target instanceof Element ? e.target.closest('[data-todo-close]') : null;
+      if (!target) return;
+      this.upgradeTodoOpen = false;
+      this.renderUpgradeTodo();
+    });
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.upgradeTodoOpen) return;
+        const t = e.target instanceof Node ? e.target : null;
+        if (t && (this.upgradeTodoPanel.contains(t) || this.upgradeTodoBtn.contains(t))) return;
+        this.upgradeTodoOpen = false;
+        this.renderUpgradeTodo();
+      },
+      true
+    );
     this.topHudEl.querySelector('#btn-cancel-build-placement')?.addEventListener('click', () => {
       this.audio.unlock();
       this.cancelBuildPlacement();
@@ -904,6 +989,13 @@ export class ClientHud {
           fromStorage
         });
         this.audio.playEatDrink();
+      } else if (act === 'select-barricade') {
+        this.selectedBuildKind = 'barricade';
+        this.activeDrawer = 'none';
+        this.drawerEl.style.display = 'none';
+        this.cb.onSelectBuildKind('barricade');
+        this.syncBuildPlacementBar();
+        this.audio.playUiClick();
       } else if (act === 'select-build-kind') {
         const kind = btn.dataset.kind as BuildingKind;
         this.selectedBuildKind = kind;
@@ -1489,6 +1581,14 @@ export class ClientHud {
     }
 
     if (this.selectedBuildKind) this.syncBuildPlacementBar();
+    this.updateUpgradeTodo(snap);
+    if (
+      this.buildingMenuEl &&
+      this.buildingMenuEl.style.display !== 'none' &&
+      (snap.mode !== 'SHELTER' || !snap.shelter.buildings.some((b) => b.uid === this.buildingMenuEl.dataset.uid))
+    ) {
+      this.closeBuildingMenu();
+    }
 
     // ---- Post-apocalyptic tower-defense panel (fish waves + rogue swells) ----
     const def = !inRaid ? snap.shelter.defense : null;
@@ -1613,6 +1713,122 @@ export class ClientHud {
     }
   }
 
+  /** Right-click facility panel: inspect stats, upgrade or demolish in place. */
+  public openBuildingMenu(uid: string, screenX: number, screenY: number): void {
+    const snap = this.latestSnap;
+    if (!snap || snap.mode !== 'SHELTER') return;
+    const b = snap.shelter.buildings.find((x) => x.uid === uid);
+    if (!b) return;
+    const def = BUILDINGS[b.kind];
+    const nextLv = b.level < 3 ? ((b.level + 1) as 2 | 3) : null;
+    const ownedStacks = [...snap.shelter.storage, ...snap.selfInventory.backpack];
+    const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
+    const missing = upCosts.filter((c) => countItemInStacks(ownedStacks, c.itemId) < c.qty);
+    const canUpgrade = Boolean(nextLv) && missing.length === 0;
+    const costTxt = upCosts
+      .map((c) => `${ITEMS[c.itemId].name}${countItemInStacks(ownedStacks, c.itemId)}/${c.qty}`)
+      .join(' · ');
+    const stats = `${formatBuildingStats(b.kind, b.level)}${
+      nextLv ? ` <span class="stat-arrow">▸</span> ${formatBuildingStats(b.kind, nextLv)}` : ''
+    }`;
+    const hpPct = Math.max(0, Math.min(100, Math.round((b.hp / Math.max(1, b.maxHp)) * 100)));
+    this.buildingMenuEl.innerHTML = `
+      <div class="bcm-head"><b>${def.name} Lv.${b.level}</b><button type="button" class="bcm-close" data-menu-act="close">✕</button></div>
+      <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
+      <div class="bcm-stats">${stats}</div>
+      <div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>
+      ${missing.length ? `<div class="bcm-warn">还差 ${missing.map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(ownedStacks, c.itemId)}`).join('、')}</div>` : ''}
+      <div class="bcm-actions">
+        ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${canUpgrade ? '⬆ 升级' : '材料不足'}</button>` : ''}
+        <button type="button" class="btn btn-sm btn-danger" data-menu-act="demolish" data-uid="${b.uid}">拆除 (返90%)</button>
+      </div>
+      <div class="bcm-foot dim">右键选中建筑 · 拆除仅返还 90% 建造/升级材料</div>
+    `;
+    this.buildingMenuEl.dataset.uid = b.uid;
+    this.buildingMenuEl.style.display = 'block';
+    const w = this.buildingMenuEl.offsetWidth;
+    const h = this.buildingMenuEl.offsetHeight;
+    const left = Math.max(8, Math.min(screenX + 10, window.innerWidth - w - 8));
+    const top = Math.max(8, Math.min(screenY + 10, window.innerHeight - h - 8));
+    this.buildingMenuEl.style.left = `${left}px`;
+    this.buildingMenuEl.style.top = `${top}px`;
+  }
+
+  public closeBuildingMenu(): boolean {
+    if (!this.buildingMenuEl || this.buildingMenuEl.style.display === 'none') return false;
+    this.buildingMenuEl.style.display = 'none';
+    return true;
+  }
+
+  private updateUpgradeTodo(snap: AuthoritativeWorldSnapshot): void {
+    const inRaid = snap.mode === 'SEA_RAID' && snap.raid !== null;
+    if (!inRaid) {
+      this.upgradeTodoBtn.style.display = 'none';
+      this.upgradeTodoOpen = false;
+      this.upgradeTodoPanel.style.display = 'none';
+      return;
+    }
+    this.upgradeTodoBtn.style.display = '';
+    const ownedStacks = [...snap.shelter.storage, ...snap.selfInventory.backpack];
+    const need = new Map<string, number>();
+    let upgradeTargets = 0;
+    for (const b of snap.shelter.buildings) {
+      if (b.level >= 3) continue;
+      const def = BUILDINGS[b.kind];
+      const costs = def.levels[(b.level + 1) as 2 | 3].upgradeCosts;
+      upgradeTargets += 1;
+      for (const c of costs) need.set(c.itemId, (need.get(c.itemId) ?? 0) + c.qty);
+    }
+    const rows: Array<{ itemId: string; owned: number; needed: number }> = [];
+    for (const [itemId, needed] of need) {
+      const owned = countItemInStacks(ownedStacks, itemId as ItemId);
+      if (owned < needed) rows.push({ itemId, owned, needed });
+    }
+    this.upgradeTodoBadge.textContent = String(rows.length);
+    if (rows.length === 0) {
+      this.upgradeTodoBadge.classList.add('done');
+    } else {
+      this.upgradeTodoBadge.classList.remove('done');
+    }
+    if (!this.upgradeTodoOpen) {
+      this.upgradeTodoPanel.style.display = 'none';
+      this.lastTodoSig = '';
+      return;
+    }
+    const todoSig = `${rows.map((r) => `${r.itemId}:${r.owned}/${r.needed}`).join('|')}|${upgradeTargets}|${window.innerHeight}`;
+    if (todoSig === this.lastTodoSig && this.upgradeTodoPanel.style.display === 'block') return;
+    this.lastTodoSig = todoSig;
+    const rowsHtml = rows
+      .map((row) => {
+        const def = ITEMS[row.itemId as ItemId];
+        const pct = Math.max(0, Math.min(100, (row.owned / Math.max(1, row.needed)) * 100));
+        return `<div class="todo-row">
+          <span class="todo-item">${renderItemIconHtml(row.itemId as ItemId, 26)} ${def.name}</span>
+          <span class="todo-count">${row.owned}/${row.needed}</span>
+          <div class="bar-track todo-track"><div class="bar-fill bar-warm" style="width:${pct}%"></div></div>
+        </div>`;
+      })
+      .join('');
+    this.upgradeTodoPanel.style.position = 'fixed';
+    this.upgradeTodoPanel.style.left = '8px';
+    this.upgradeTodoPanel.style.right = 'auto';
+    this.upgradeTodoPanel.style.bottom = 'auto';
+    this.upgradeTodoPanel.style.top = `${Math.max(70, window.innerHeight - 440)}px`;
+    this.upgradeTodoPanel.style.transform = 'none';
+    this.upgradeTodoPanel.innerHTML = `
+      <div class="todo-head"><b>📋 出海升级待办</b><button type="button" class="btn btn-sm" data-todo-close>✕</button></div>
+      <div class="todo-sub">${upgradeTargets} 座设施可升级 · 材料按仓库+背包统计</div>
+      ${rows.length ? rowsHtml : '<div class="todo-done">✅ 升级材料已齐，回基地即可升级</div>'}
+      <div class="todo-foot dim">拆解/打捞对应物资即可补齐；红色进度为缺少部分。</div>
+    `;
+    this.upgradeTodoPanel.style.display = 'block';
+  }
+
+  private renderUpgradeTodo(): void {
+    if (!this.latestSnap) return;
+    this.updateUpgradeTodo(this.latestSnap);
+  }
+
   public cancelBuildPlacement(): void {
     if (this.selectedBuildKind === null) return;
     this.selectedBuildKind = null;
@@ -1628,6 +1844,21 @@ export class ClientHud {
     const snap = this.latestSnap;
     if (!kind || !snap || snap.mode !== 'SHELTER') {
       this.buildPlacementBarEl.style.display = 'none';
+      return;
+    }
+    if (kind === 'barricade') {
+      const missingW = BARRICADE_CONFIG.buildCosts.filter(
+        (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty
+      );
+      const costW = BARRICADE_CONFIG.buildCosts
+        .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
+        .join(' · ');
+      this.buildPlacementTitleEl.textContent = `🛡 选位装墙：${BARRICADE_CONFIG.name}`;
+      this.buildPlacementCostEl.textContent = `点击临水甲板边缘绿色高亮处装墙 · ${costW}${
+        missingW.length ? ' · 材料不足' : ''
+      } · 不占甲板`;
+      this.buildPlacementCostEl.classList.toggle('warn', missingW.length > 0);
+      this.buildPlacementBarEl.style.display = 'flex';
       return;
     }
     const def = BUILDINGS[kind];
@@ -1837,7 +2068,7 @@ export class ClientHud {
               ${isPurifier && runState === 'OFF' ? `<button type="button" class="btn btn-sm btn-ok" data-act="start-machine" data-uid="${b.uid}">按住启动</button>` : ''}
               ${isPurifier && (runState === 'RUNNING' || runState === 'OUTPUT_FULL') ? `<button type="button" class="btn btn-sm" data-act="stop-machine" data-uid="${b.uid}">停止</button>` : ''}
               ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-building" data-uid="${b.uid}" ${canUpgradeNow ? '' : 'disabled title="材料不足"'}>${canUpgradeNow ? '⬆ 升级' : '材料不足'}</button>` : ''}
-              <button type="button" class="btn btn-sm btn-danger" data-act="demolish-building" data-uid="${b.uid}">拆除</button>
+              <button type="button" class="btn btn-sm btn-danger" data-act="demolish-building" data-uid="${b.uid}">拆除(90%)</button>
             </div>
           </div>`;
         })
@@ -1858,8 +2089,25 @@ export class ClientHud {
           ${damagedTile ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-tile" data-gx="${damagedTile.gx}" data-gz="${damagedTile.gz}">修补甲板</button>` : ''}
         </div>
         ${anyUpgradeAffordable || tileUpgradeAffordable ? `<div class="upgrade-banner"><b>升级可用 / STAGE UP!</b><span>材料已就绪：点击下方 ⬆ 升级，设施与平台会切换成下一等级的重装形态</span></div>` : ''}
-        <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 拆除 100% 返还材料）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
+        <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 拆除返还 90% 材料）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
         <div class="drawer-sec"><b>建造新设施</b>${buildingCards}</div>
+        <div class="drawer-sec"><b>甲板边缘防护墙（不占甲板）</b>
+          <div class="drawer-row">
+            <div class="row-item-title">
+              ${renderItemIconHtml('scrap_alloy', 38)}
+              <div>
+                <b>🛡 ${BARRICADE_CONFIG.name}</b>
+                <div class="dim">耐久 ${BARRICADE_CONFIG.maxHp} · 优先承受攻击 · 不占甲板格</div>
+                <div class="dim">${BARRICADE_CONFIG.buildCosts
+                  .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
+                  .join(' · ')}</div>
+              </div>
+            </div>
+            <div class="row-btns">
+              <button type="button" class="btn btn-sm btn-primary" data-act="select-barricade">🛡 选位装墙</button>
+            </div>
+          </div>
+        </div>
       `;
       return;
     }

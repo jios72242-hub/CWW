@@ -1,4 +1,5 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import { BARRICADE_CONFIG, BARRICADE_SIDE_VECTORS, BARRICADE_SIDES } from '../config/barricades.ts';
 import {
   buildingBoxesOverlap,
   circleOverlapsBuildingBox,
@@ -22,6 +23,8 @@ import type {
   PlayerGear,
   PlayerVitals,
   RaftTile,
+  BarricadeSide,
+  RaftBarricadeState,
   ShelterState
 } from '../types.ts';
 import {
@@ -381,6 +384,65 @@ export function validateBuildingPlacement(
   return { ok: true };
 }
 
+export function isExposedBarricadeSide(shelter: ShelterState, gx: number, gz: number, side: BarricadeSide): boolean {
+  if (!hasTileAt(shelter, gx, gz)) return false;
+  const v = BARRICADE_SIDE_VECTORS[side];
+  return !hasTileAt(shelter, gx + v.dx, gz + v.dz);
+}
+
+export function validateBarricadePlacement(
+  shelter: ShelterState,
+  gx: number,
+  gz: number,
+  side: BarricadeSide,
+  opts?: { checkCosts?: boolean }
+): { ok: boolean; reason?: string } {
+  if (!hasTileAt(shelter, gx, gz)) return { ok: false, reason: '防护墙必须装在已有甲板边缘' };
+  if (!isExposedBarricadeSide(shelter, gx, gz, side)) {
+    return { ok: false, reason: '该侧不是临水甲板边缘，无法挂载防护墙' };
+  }
+  if (shelter.barricades.some((w) => w.gx === gx && w.gz === gz && w.side === side)) {
+    return { ok: false, reason: '该边缘已有防护墙' };
+  }
+  if (opts?.checkCosts !== false && !hasRequiredItems(shelter.storage, BARRICADE_CONFIG.buildCosts)) {
+    return { ok: false, reason: `建造 ${BARRICADE_CONFIG.name} 所需材料不足` };
+  }
+  return { ok: true };
+}
+
+export function placeBarricade(
+  shelter: ShelterState,
+  gx: number,
+  gz: number,
+  side: BarricadeSide
+): { ok: boolean; barricade?: RaftBarricadeState; reason?: string } {
+  const check = validateBarricadePlacement(shelter, gx, gz, side, { checkCosts: true });
+  if (!check.ok) return { ok: false, reason: check.reason };
+  if (!consumeRequiredItems(shelter.storage, BARRICADE_CONFIG.buildCosts)) {
+    return { ok: false, reason: `建造 ${BARRICADE_CONFIG.name} 所需材料不足` };
+  }
+  const created: RaftBarricadeState = {
+    uid: `wall_${shelter.nextUid++}`,
+    gx,
+    gz,
+    side,
+    hp: BARRICADE_CONFIG.maxHp,
+    maxHp: BARRICADE_CONFIG.maxHp
+  };
+  shelter.barricades.push(created);
+  return { ok: true, barricade: created };
+}
+
+export function exposedBarricadeSides(shelter: ShelterState): Array<{ gx: number; gz: number; side: BarricadeSide }> {
+  const out: Array<{ gx: number; gz: number; side: BarricadeSide }> = [];
+  for (const t of shelter.tiles) {
+    for (const side of BARRICADE_SIDES) {
+      if (isExposedBarricadeSide(shelter, t.gx, t.gz, side)) out.push({ gx: t.gx, gz: t.gz, side });
+    }
+  }
+  return out;
+}
+
 export function placeBuilding(
   shelter: ShelterState,
   kind: BuildingKind,
@@ -446,13 +508,16 @@ export function demolishBuilding(
   if (idx < 0) return { ok: false, reason: '未找到建筑' };
   const b = shelter.buildings[idx];
   const def = BUILDINGS[b.kind];
-  // Refund 100% of build costs and any upgrade costs invested
+  // Demolition returns 90% of the invested build + upgrade materials (whole items, at least 1).
+  const refundQty = (qty: number): number => (qty > 0 ? Math.max(1, Math.floor(qty * 0.9)) : 0);
   for (const c of def.buildCosts) {
-    if (c.qty > 0) addItemToUnlimitedStacks(shelter.storage, c.itemId, c.qty);
+    const qty = refundQty(c.qty);
+    if (qty > 0) addItemToUnlimitedStacks(shelter.storage, c.itemId, qty);
   }
   for (let lv = 2 as 2 | 3; lv <= b.level; lv = (lv + 1) as 2 | 3) {
     for (const c of def.levels[lv].upgradeCosts) {
-      if (c.qty > 0) addItemToUnlimitedStacks(shelter.storage, c.itemId, c.qty);
+      const qty = refundQty(c.qty);
+      if (qty > 0) addItemToUnlimitedStacks(shelter.storage, c.itemId, qty);
     }
   }
   shelter.buildings.splice(idx, 1);

@@ -1,4 +1,5 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import { BARRICADE_CONFIG, BARRICADE_SIDES } from '../config/barricades.ts';
 import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefense.ts';
 import type {
   PlacedBuilding,
@@ -48,6 +49,7 @@ export function createInitialShelterDefenseState(): ShelterDefenseState {
     kills: 0,
     wavesCleared: 0,
     integrity: 100,
+    tileHits: [],
     nextEventId: 1,
     nextShotId: 1,
     nextFishId: 1
@@ -77,6 +79,7 @@ export function normalizeShelterDefense(raw: unknown): ShelterDefenseState {
     surgeWarnSec: 0,
     kills: typeof r.kills === 'number' ? r.kills : 0,
     wavesCleared: typeof r.wavesCleared === 'number' ? r.wavesCleared : 0,
+    tileHits: [],
     nextEventId: typeof r.nextEventId === 'number' ? r.nextEventId : 1,
     nextShotId: typeof r.nextShotId === 'number' ? r.nextShotId : 1,
     nextFishId: typeof r.nextFishId === 'number' ? r.nextFishId : 1
@@ -143,16 +146,58 @@ function recalcIntegrity(shelter: ShelterState): void {
 }
 
 /** Applies bite/surge damage to a raft tile and the facility standing on it. */
+function pushTileHit(shelter: ShelterState, tile: RaftTile): void {
+  const def = shelter.defense;
+  if (!def) return;
+  const existing = def.tileHits.find((h) => h.gx === tile.gx && h.gz === tile.gz);
+  if (existing) {
+    existing.ageSec = 0;
+  } else {
+    def.tileHits.push({ gx: tile.gx, gz: tile.gz, ageSec: 0 });
+    if (def.tileHits.length > 20) def.tileHits.shift();
+  }
+}
+
+/** Damage flows: barricade on the struck edge -> deck tile (building on it grants extra protection). */
 function damageTileAndBuilding(
   shelter: ShelterState,
   tile: RaftTile,
   damage: number,
-  source: 'fish' | 'surge'
+  source: 'fish' | 'surge',
+  attacker?: { x: number; z: number }
 ): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
-  const dealt = damage * tierDamageMult(tile);
-  tile.hp = Math.max(cfg.tileFloorHp, tile.hp - dealt);
+  const def = shelter.defense;
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  let remaining = damage;
+
+  let side: (typeof BARRICADE_SIDES)[number] | null = null;
+  if (attacker) {
+    const dx = attacker.x - tile.gx * step;
+    const dz = attacker.z - tile.gz * step;
+    side = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : (dz > 0 ? 'S' : 'N');
+  }
+  const walls = shelter.barricades.filter((w) => w.gx === tile.gx && w.gz === tile.gz && (!side || w.side === side));
+  const wall = walls.find((w) => w.hp > 0) ?? (source === 'surge' ? shelter.barricades.find((w) => w.gx === tile.gx && w.gz === tile.gz && w.hp > 0) : undefined);
+  if (wall && wall.hp > 0) {
+    const absorbed = Math.min(wall.hp, remaining * BARRICADE_CONFIG.absorbMultiplier);
+    wall.hp = Math.max(0, wall.hp - absorbed);
+    remaining -= absorbed;
+    pushTileHit(shelter, tile);
+    if (wall.hp <= 0) {
+      const idx = shelter.barricades.indexOf(wall);
+      if (idx >= 0) shelter.barricades.splice(idx, 1);
+      pushDefenseEvent(def, 'danger', `一排 ${BARRICADE_CONFIG.name} 被摧毁了！`);
+    }
+    if (remaining <= 0.01) return;
+  }
+
   const b = buildingAt(shelter, tile.gx, tile.gz);
+  // A facility anchors the deck plate: incoming attacks deal only 60% to the tile.
+  const buildingProtection = b ? 0.6 : 1;
+  const dealt = remaining * tierDamageMult(tile) * buildingProtection;
+  tile.hp = Math.max(cfg.tileFloorHp, tile.hp - dealt);
+  pushTileHit(shelter, tile);
   if (!b || b.hp <= 0) return;
   b.hp = Math.max(0, b.hp - dealt * 1.15);
   if (b.hp <= 0) {
@@ -160,11 +205,25 @@ function damageTileAndBuilding(
     const idx = shelter.buildings.indexOf(b);
     if (idx >= 0) shelter.buildings.splice(idx, 1);
     pushDefenseEvent(
-      shelter.defense,
+      def,
       'danger',
       source === 'surge' ? `巨浪摧毁了 ${name}！` : `鱼群咬毁了 ${name}！`
     );
   }
+}
+
+/** Shared damage entry point (defense sim + deterministic tests/tools). */
+export function damageShelterTile(
+  shelter: ShelterState,
+  gx: number,
+  gz: number,
+  damage: number,
+  source: 'fish' | 'surge',
+  attacker?: { x: number; z: number }
+): void {
+  const tile = shelter.tiles.find((t) => t.gx === gx && t.gz === gz);
+  if (!tile) return;
+  damageTileAndBuilding(shelter, tile, damage, source, attacker);
 }
 
 function spawnFish(shelter: ShelterState, wave: number): void {
@@ -352,7 +411,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       fish.biteCooldownSec = cfg.fishBiteIntervalSec;
       fish.biteFlashSec = 0.32;
       const damage = cfg.fishBiteDamageBase + (def.wave - 1) * cfg.fishBiteDamagePerWave;
-      damageTileAndBuilding(shelter, tile, damage * (fish.kind === 'shark' ? 2.2 : fish.kind === 'armor' ? 1.3 : 1), 'fish');
+      damageTileAndBuilding(shelter, tile, damage * (fish.kind === 'shark' ? 2.2 : fish.kind === 'armor' ? 1.3 : 1), 'fish', { x: fish.x, z: fish.z });
     }
     survivors.push(fish);
   }
@@ -372,6 +431,8 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   def.events = def.events.filter((e) => e.ageSec < 12);
   for (const shot of def.shots) shot.ageSec += dt;
   def.shots = def.shots.filter((s) => s.ageSec < 0.28);
+  for (const hit of def.tileHits) hit.ageSec += dt;
+  def.tileHits = def.tileHits.filter((h) => h.ageSec < 6);
   recalcIntegrity(shelter);
 
   if (def.phase === 'LOCKED') {

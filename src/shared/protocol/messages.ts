@@ -70,11 +70,13 @@ export type ClientMessage =
         | 'DEMOLISH'
         | 'COLLECT_ALL'
         | 'START_MACHINE'
-        | 'STOP_MACHINE';
+        | 'STOP_MACHINE'
+        | 'PLACE_BARRICADE';
       gx: number;
       gz: number;
       kind?: BuildingKind;
       uid?: string;
+      side?: 'N' | 'E' | 'S' | 'W';
     }
   | {
       type: 'CRAFT_ACTION';
@@ -299,7 +301,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'DEMOLISH',
         'COLLECT_ALL',
         'START_MACHINE',
-        'STOP_MACHINE'
+        'STOP_MACHINE',
+        'PLACE_BARRICADE'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };
@@ -315,7 +318,11 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           gx,
           gz,
           kind: typeof raw.kind === 'string' ? (raw.kind as BuildingKind) : undefined,
-          uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined
+          uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined,
+          side:
+            raw.side === 'N' || raw.side === 'E' || raw.side === 'S' || raw.side === 'W'
+              ? raw.side
+              : undefined
         }
       };
     }

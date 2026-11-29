@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 
-export function createOceanShaderMaterial(): THREE.ShaderMaterial {
+export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -12,6 +12,7 @@ export function createOceanShaderMaterial(): THREE.ShaderMaterial {
       uStormFactor: { value: 0 },
       uDaylight: { value: 1 },
       uShowRaftFoam: { value: 1 },
+      uStyle: { value: style },
       uRaftBounds: { value: new THREE.Vector4(-5.5, -5.5, 3.3, 3.3) }
     },
     vertexShader: /* glsl */ `
@@ -48,9 +49,16 @@ export function createOceanShaderMaterial(): THREE.ShaderMaterial {
       uniform float uStormFactor;
       uniform float uDaylight;
       uniform float uShowRaftFoam;
+      uniform float uStyle;
       uniform vec4 uRaftBounds;
       varying vec3 vWorldPos;
       varying float vWaveHeight;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 345.45));
+        p += dot(p, p + 34.345);
+        return fract(p.x * p.y);
+      }
 
       float wavePattern(vec2 p, float t) {
         float w1 = sin(p.x * 0.42 + t * 1.25 + sin(p.y * 0.34 - t * 0.75));
@@ -77,6 +85,41 @@ export function createOceanShaderMaterial(): THREE.ShaderMaterial {
         float inkWave = 1.0 - smoothstep(0.0, 0.052, ribbon);
         float broken = smoothstep(0.05, 0.72, sin(uv.y * 0.63 - uv.x * 0.08 + uTime * 0.35));
         col = mix(col, vec3(0.86, 0.99, 1.0), inkWave * broken * 0.32 * uDaylight * (1.0 - uStormFactor * 0.45));
+
+        // Experimental anime+realism water styles (preview only: ?sea=anime / ?sea=cinematic).
+        if (uStyle > 0.5) {
+          float fine = sin(uv.x * 0.92 + uTime * 1.35) * 0.10 + cos(uv.y * 1.08 - uTime * 1.15) * 0.10;
+          float soft = clamp(0.5 + w1 * 0.30 + w2 * 0.20 + vWaveHeight * 1.05 + fine, 0.0, 1.0);
+          float baseT = smoothstep(0.12, 0.88, soft);
+          vec3 deepA = uStyle > 1.5 ? vec3(0.02, 0.19, 0.32) : vec3(0.03, 0.34, 0.48);
+          vec3 shallowA = uStyle > 1.5 ? vec3(0.30, 0.82, 0.82) : vec3(0.30, 0.88, 0.95);
+          vec3 a = mix(deepA, shallowA, baseT);
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          float fres = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.2);
+          a = mix(a, vec3(0.78, 0.97, 1.0), fres * (uStyle > 1.5 ? 0.22 : 0.14));
+          // Warm sun path and soft glitter.
+          float sunPath = pow(max(0.0, sin((uv.x - uv.y) * 0.09 + 0.6)), 6.0);
+          float shimmer = pow(max(0.0, sin(uv.x * 0.9 + uTime * 2.2) * cos(uv.y * 0.8 - uTime * 1.7)), 16.0);
+          a += vec3(1.0, 0.93, 0.72) * (sunPath * 0.07 + shimmer * 0.16) * uDaylight;
+          // Small, sparse anime glitter (not large patches).
+          vec2 gp = uv * 5.5 + vec2(uTime * 0.12, -uTime * 0.09);
+          vec2 cell = floor(gp);
+          vec2 f = fract(gp) - 0.5;
+          float rnd = hash21(cell);
+          float speck = smoothstep(0.075, 0.0, length(f)) * step(0.988, rnd) * (0.55 + 0.45 * sin(uTime * 4.0 + rnd * 30.0));
+          a += vec3(1.0, 1.0, 0.92) * speck * 0.55 * uDaylight;
+          // Hand-drawn white wave contours + crest foam.
+          float contour = 1.0 - smoothstep(0.0, 0.035, abs(sin(uv.y * 0.33 + sin(uv.x * 0.13 + uTime * 0.4) * 1.2 - uTime * 0.8)));
+          float crest = smoothstep(0.84, 0.99, soft);
+          float foam = contour * (uStyle > 1.5 ? 0.30 : 0.22) + crest * (uStyle > 1.5 ? 0.30 : 0.20);
+          a = mix(a, vec3(0.97, 1.0, 1.0), clamp(foam, 0.0, 0.52));
+          if (uStyle > 1.5) {
+            // Filmic anime depth: subtle cool trough tint + warm horizon rim.
+            a = mix(a, vec3(0.03, 0.23, 0.34), (1.0 - baseT) * 0.10);
+            a += vec3(1.0, 0.86, 0.66) * fres * 0.09;
+          }
+          col = mix(col, a, 0.92);
+        }
 
         // Clean cartoon shoreline foam ring outside the shelter raft perimeter only
         if (uShowRaftFoam > 0.5) {

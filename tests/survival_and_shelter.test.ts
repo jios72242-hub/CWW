@@ -129,15 +129,15 @@ describe('M2 Survival & Diving + M3 Shelter Grid Expansion & Production', () => 
     expect(collected.some((s) => s.itemId === 'sea_greens')).toBe(true);
     expect(collected.some((s) => s.itemId === 'sea_salt')).toBe(true);
 
-    // Demolish fishing net succeeds and refunds 100% of build cost, and starter buildings can also be demolished
+    // Demolish fishing net succeeds and refunds 90% of build cost, and starter buildings can also be demolished
     const woodBefore = countItemInStacks(shelter.storage, 'driftwood');
     expect(demolishBuilding(shelter, netRes.building!.uid).ok).toBe(true);
-    expect(countItemInStacks(shelter.storage, 'driftwood')).toBe(woodBefore + 3);
+    expect(countItemInStacks(shelter.storage, 'driftwood')).toBe(woodBefore + 2);
 
-    // Demolish upgraded Lv2 water purifier -> refunds 100% build + Lv2 upgrade costs
+    // Demolish upgraded Lv2 water purifier -> refunds 90% build + Lv2 upgrade costs
     const scrapBefore = countItemInStacks(shelter.storage, 'scrap_alloy');
     expect(demolishBuilding(shelter, wp.building!.uid).ok).toBe(true);
-    expect(countItemInStacks(shelter.storage, 'scrap_alloy')).toBe(scrapBefore + 3);
+    expect(countItemInStacks(shelter.storage, 'scrap_alloy')).toBe(scrapBefore + 2);
 
     // Starter storage chest is also demolishable now
     const starterChest = shelter.buildings.find((b) => b.kind === 'storage_chest');

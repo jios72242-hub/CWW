@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
-import { validateBuildingPlacement } from '../../shared/sim/shelterSim.ts';
+import { isExposedBarricadeSide, validateBarricadePlacement, validateBuildingPlacement } from '../../shared/sim/shelterSim.ts';
+import { BARRICADE_SIDES } from '../../shared/config/barricades.ts';
 import type { AuthoritativeWorldSnapshot, BuildingKind } from '../../shared/types.ts';
 import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import {
@@ -51,6 +52,8 @@ export class SceneRenderer {
   >();
   private lastSelfSample: { x: number; z: number } | null = null;
   private lastSurgeSeq = -1;
+  private tileHpLayer: HTMLElement | null = null;
+  private tileHpBars = new Map<string, HTMLElement>();
   private smoothedSelfSpeed = 0;
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
   private prevGrabFlash = new Map<string, number>();
@@ -108,6 +111,9 @@ export class SceneRenderer {
 
     this.kit = createMaterialKit();
     this.pools = new InstancedPools(this.kit);
+    this.tileHpLayer = document.createElement('div');
+    this.tileHpLayer.className = 'tile-hp-layer';
+    document.body.appendChild(this.tileHpLayer);
     this.shelterWorkshop = createShelterWorkshopModel(this.kit);
     this.shelterBoat = createMooredBoatModel(this.kit);
 
@@ -121,7 +127,9 @@ export class SceneRenderer {
     this.clouds = sky.clouds;
     this.scene.add(this.skyGroup);
 
-    this.oceanMat = createOceanShaderMaterial();
+    const seaStyleParam = new URLSearchParams(window.location.search).get('sea');
+    const seaStyle = seaStyleParam === 'anime' ? 1 : seaStyleParam === 'cinematic' ? 2 : 0;
+    this.oceanMat = createOceanShaderMaterial(seaStyle);
     this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 112, 112), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
     this.scene.add(this.oceanMesh);
@@ -140,6 +148,7 @@ export class SceneRenderer {
       this.pools.shelterAmbientGroup,
       this.pools.expandHintsMesh,
       this.pools.buildHintsMesh,
+      this.pools.barricadeMesh,
       this.shelterWorkshop,
       this.shelterBoat
     );
@@ -315,7 +324,7 @@ export class SceneRenderer {
     dt: number,
     showBuildHints: boolean,
     demolishMode = false,
-    buildPlacementKind: BuildingKind | null = null
+    buildPlacementKind: BuildingKind | 'barricade' | null = null
   ): void {
     this.animTime += dt;
     this.oceanMat.uniforms.uTime.value = this.animTime;
@@ -483,10 +492,93 @@ export class SceneRenderer {
     }
     this.camera.position.copy(this.cameraFollow);
     this.camera.lookAt(this.cameraLook.x, this.cameraLook.y, this.cameraLook.z);
+    this.updateTileDurabilityBars(snap, inRaid);
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
       this.lastDrawCalls = this.renderer.info.render.calls;
+    }
+  }
+
+  /** Floating durability bars over recently attacked edge tiles and damaged barricades. */
+  private updateTileDurabilityBars(snap: AuthoritativeWorldSnapshot | null, inRaid: boolean): void {
+    if (!this.tileHpLayer) return;
+    if (inRaid || !snap || snap.mode !== 'SHELTER') {
+      for (const el of this.tileHpBars.values()) el.style.display = 'none';
+      return;
+    }
+    const shelter = snap.shelter;
+    const def = shelter.defense;
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const entries: Array<{ key: string; x: number; y: number; z: number; label: string; pct: number; color: string }> = [];
+    const seen = new Set<string>();
+    if (def) {
+      for (const hit of def.tileHits) {
+        const tile = shelter.tiles.find((t) => t.gx === hit.gx && t.gz === hit.gz);
+        if (!tile) continue;
+        const key = `t:${tile.gx},${tile.gz}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const building = shelter.buildings.find((b) => b.gx === tile.gx && b.gz === tile.gz);
+        const pct = Math.max(0, Math.min(100, Math.round((tile.hp / Math.max(1, tile.maxHp)) * 100)));
+        entries.push({
+          key,
+          x: tile.gx * step,
+          y: 1.25,
+          z: tile.gz * step,
+          label: `${building ? '🛡甲板' : '甲板'} ${pct}%`,
+          pct,
+          color: pct > 60 ? '#22c55e' : pct > 30 ? '#f59e0b' : '#ef4444'
+        });
+      }
+      const showWalls = def.phase === 'WAVE' || def.surgeWarnSec > 0 || def.tileHits.length > 0;
+      if (showWalls) {
+        for (const w of shelter.barricades) {
+          if (w.hp >= w.maxHp) continue;
+          const dx = w.side === 'E' ? 1 : w.side === 'W' ? -1 : 0;
+          const dz = w.side === 'N' ? -1 : w.side === 'S' ? 1 : 0;
+          const pct = Math.max(0, Math.min(100, Math.round((w.hp / Math.max(1, w.maxHp)) * 100)));
+          entries.push({
+            key: `w:${w.uid}`,
+            x: w.gx * step + dx * (step * 0.5),
+            y: 1.45,
+            z: w.gz * step + dz * (step * 0.5),
+            label: `防护墙 ${pct}%`,
+            pct,
+            color: pct > 50 ? '#38bdf8' : '#f97316'
+          });
+        }
+      }
+    }
+    const activeKeys = new Set<string>();
+    for (const entry of entries.slice(0, 22)) {
+      activeKeys.add(entry.key);
+      let el = this.tileHpBars.get(entry.key);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tile-hp-bar';
+        el.innerHTML = '<span class="tile-hp-label"></span><div class="tile-hp-track"><i></i></div>';
+        this.tileHpLayer.appendChild(el);
+        this.tileHpBars.set(entry.key, el);
+      }
+      const screen = this.worldToScreen(entry.x, entry.y, entry.z);
+      if (!screen || screen.x < -80 || screen.x > window.innerWidth + 80 || screen.y < 0 || screen.y > window.innerHeight + 40) {
+        el.style.display = 'none';
+        continue;
+      }
+      el.style.display = 'block';
+      el.style.left = `${screen.x}px`;
+      el.style.top = `${screen.y}px`;
+      const label = el.querySelector('.tile-hp-label') as HTMLElement;
+      const fill = el.querySelector('.tile-hp-track i') as HTMLElement;
+      if (label) label.textContent = entry.label;
+      if (fill) {
+        fill.style.width = `${entry.pct}%`;
+        fill.style.background = entry.color;
+      }
+    }
+    for (const [key, el] of this.tileHpBars) {
+      if (!activeKeys.has(key)) el.style.display = 'none';
     }
   }
 
@@ -523,13 +615,25 @@ export class SceneRenderer {
     selfPos: { x: number; y: number; z: number; facingAngle: number },
     showBuildHints: boolean,
     demolishMode: boolean,
-    buildPlacementKind: BuildingKind | null
+    buildPlacementKind: BuildingKind | 'barricade' | null
   ): void {
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
     this.salvageReticle.visible = false;
     this.pools.syncShelterTiles(snap.shelter.tiles, showBuildHints, snap.shelter.buildings);
-    if (buildPlacementKind) {
+    this.pools.syncBarricades(snap.shelter.barricades ?? []);
+    if (buildPlacementKind === 'barricade') {
+      const spots: Array<{ gx: number; gz: number }> = [];
+      for (const t of snap.shelter.tiles) {
+        const okSide = BARRICADE_SIDES.some(
+          (side) =>
+            isExposedBarricadeSide(snap.shelter, t.gx, t.gz, side) &&
+            validateBarricadePlacement(snap.shelter, t.gx, t.gz, side, { checkCosts: false }).ok
+        );
+        if (okSide) spots.push({ gx: t.gx, gz: t.gz });
+      }
+      this.pools.syncBuildHints(spots);
+    } else if (buildPlacementKind) {
       const spots: Array<{ gx: number; gz: number }> = [];
       for (const t of snap.shelter.tiles) {
         const check = validateBuildingPlacement(snap.shelter, buildPlacementKind, t.gx, t.gz, {

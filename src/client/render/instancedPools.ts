@@ -8,6 +8,7 @@ import type {
   RaftTile,
   ShelterDefenseState,
   ShelterFishKind,
+  RaftBarricadeState,
   WorldLootNode
 } from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
@@ -94,6 +95,7 @@ export class InstancedPools {
   public readonly projectileTrailMesh: THREE.InstancedMesh;
   public readonly ringMesh: THREE.InstancedMesh;
   public readonly buildHintsMesh: THREE.InstancedMesh;
+  public readonly barricadeMesh: THREE.InstancedMesh;
   public readonly shelterFishMesh: THREE.InstancedMesh;
   public readonly shelterTracerMesh: THREE.InstancedMesh;
   private fishRender = new Map<string, { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind }>();
@@ -214,6 +216,36 @@ export class InstancedPools {
     this.buildHintsMesh = new THREE.InstancedMesh(buildHintGeo, buildHintMat, 256);
     this.buildHintsMesh.count = 0;
     this.buildHintsMesh.frustumCulled = false;
+
+    // Edge barricades: scrap-wood wall with steel plates, spikes and a hazard stripe.
+    const wallParts: Array<[THREE.BufferGeometry, number]> = [];
+    for (const sx of [-0.92, 0.92]) {
+      const post = new THREE.BoxGeometry(0.14, 0.92, 0.16);
+      post.translate(sx, 0.46, 0);
+      wallParts.push([post, 0x6b4a2b]);
+    }
+    for (const [y, tint] of [[0.26, 0x9a6b3f], [0.46, 0x855a34], [0.66, 0x9a6b3f]] as const) {
+      const plank = new THREE.BoxGeometry(1.9, 0.17, 0.13);
+      plank.translate(0, y, 0);
+      wallParts.push([plank, tint]);
+    }
+    const plate = new THREE.BoxGeometry(0.58, 0.5, 0.08);
+    plate.translate(0, 0.45, 0.09);
+    wallParts.push([plate, 0x7a8794]);
+    const hazard = new THREE.BoxGeometry(1.72, 0.09, 0.03);
+    hazard.translate(0, 0.76, 0.08);
+    wallParts.push([hazard, 0xfacc15]);
+    for (const sx of [-0.62, 0, 0.62]) {
+      const spike = new THREE.ConeGeometry(0.09, 0.34, 4);
+      spike.translate(sx, 1.03, 0);
+      wallParts.push([spike, 0xb7c2cc]);
+    }
+    const wallGeo = mergedColored(wallParts)!;
+    const wallMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient });
+    this.barricadeMesh = new THREE.InstancedMesh(wallGeo, wallMat, 64);
+    this.barricadeMesh.count = 0;
+    this.barricadeMesh.frustumCulled = false;
+    this.shelterAmbientGroup.add(this.barricadeMesh);
 
     // 4. Sea loot collectibles (toon shaded beveled boxes/octahedra)
     const lootGeo = new THREE.BoxGeometry(1.05, 0.78, 1.05);
@@ -713,6 +745,28 @@ export class InstancedPools {
         this.expandHintsMesh.computeBoundingSphere();
       }
     }
+  }
+
+  /** Edge barricades (do not occupy deck tiles; absorbed hits damage them first). */
+  public syncBarricades(barricades: readonly RaftBarricadeState[]): void {
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const count = Math.min(barricades.length, 64);
+    for (let i = 0; i < count; i++) {
+      const w = barricades[i];
+      const dx = w.side === 'E' ? 1 : w.side === 'W' ? -1 : 0;
+      const dz = w.side === 'N' ? -1 : w.side === 'S' ? 1 : 0;
+      this.dummy.position.set(w.gx * step + dx * (step * 0.5 - 0.08), 0.55, w.gz * step + dz * (step * 0.5 - 0.08));
+      this.dummy.rotation.set(0, w.side === 'E' || w.side === 'W' ? Math.PI / 2 : 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      this.barricadeMesh.setMatrixAt(i, this.dummy.matrix);
+      const hpRatio = Math.max(0.25, w.hp / Math.max(1, w.maxHp));
+      this.tmpColor.setRGB(1, 0.55 + hpRatio * 0.45, 0.55 + hpRatio * 0.45);
+      this.barricadeMesh.setColorAt(i, this.tmpColor);
+    }
+    this.barricadeMesh.count = count;
+    this.barricadeMesh.instanceMatrix.needsUpdate = true;
+    if (this.barricadeMesh.instanceColor) this.barricadeMesh.instanceColor.needsUpdate = true;
   }
 
   /** Renders green placement pads on every valid deck tile for the selected facility. */

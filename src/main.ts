@@ -12,7 +12,7 @@ import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
-import { isAdjacentToRaft } from './shared/sim/shelterSim.ts';
+import { isAdjacentToRaft, isExposedBarricadeSide } from './shared/sim/shelterSim.ts';
 import { selectSmartSalvageTarget } from './shared/sim/smartSalvage.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -353,6 +353,7 @@ window.addEventListener('keydown', (e) => {
       setPaused(false);
       return;
     }
+    if (hud.closeBuildingMenu()) return;
     if (hud.selectedBuildKind) {
       hud.cancelBuildPlacement();
       return;
@@ -479,6 +480,31 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
 }
 
 window.addEventListener('contextmenu', (e) => {
+  if (latestSnap?.mode === 'SHELTER' && e.target === canvas && !hud.isOverlayOpen() && renderer) {
+    e.preventDefault();
+    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
+    const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    let target: string | null = null;
+    let best = 1.9;
+    for (const h of [hitBody, hitDeck]) {
+      if (!h) continue;
+      for (const b of latestSnap.shelter.buildings) {
+        const d = Math.hypot(h.x - b.gx * step, h.z - b.gz * step);
+        if (d < best) {
+          best = d;
+          target = b.uid;
+        }
+      }
+    }
+    if (target) {
+      audio.playUiClick();
+      hud.openBuildingMenu(target, e.clientX, e.clientY);
+    } else {
+      hud.closeBuildingMenu();
+    }
+    return;
+  }
   if (hookArmed && latestSnap?.mode === 'SEA_RAID') {
     e.preventDefault();
     disarmHook(true);
@@ -593,14 +619,31 @@ canvas.addEventListener('pointerdown', (e) => {
       const hasDeck = latestSnap.shelter.tiles.some((t) => t.gx === gx && t.gz === gz);
       if (hasDeck) {
         audio.playBuild();
-        transport.send({
-          type: 'BUILD_ACTION',
-          protocolVersion: PROTOCOL_VERSION,
-          action: 'PLACE',
-          gx,
-          gz,
-          kind: hud.selectedBuildKind
-        });
+        if (hud.selectedBuildKind === 'barricade') {
+          const step = RAFT_GRID_CONFIG.tileSizeMeters;
+          const dx = hit.x - gx * step;
+          const dz = hit.z - gz * step;
+          const preferred = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : (dz > 0 ? 'S' : 'N');
+          const sides = [preferred, 'N', 'E', 'S', 'W'] as const;
+          const side = sides.find((side) => isExposedBarricadeSide(latestSnap!.shelter, gx, gz, side)) ?? 'N';
+          transport.send({
+            type: 'BUILD_ACTION',
+            protocolVersion: PROTOCOL_VERSION,
+            action: 'PLACE_BARRICADE',
+            gx,
+            gz,
+            side
+          });
+        } else {
+          transport.send({
+            type: 'BUILD_ACTION',
+            protocolVersion: PROTOCOL_VERSION,
+            action: 'PLACE',
+            gx,
+            gz,
+            kind: hud.selectedBuildKind
+          });
+        }
         hud.cancelBuildPlacement();
       }
     }

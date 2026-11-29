@@ -148,6 +148,8 @@ export interface ShelterState {
   tutorial: TutorialState;
   totalRaidsCompleted: number;
   totalExtractedValue: number;
+  /** Edge barricades that do not occupy deck tiles. */
+  barricades: RaftBarricadeState[];
   /** Post-apocalyptic tower-defense wave state (fish raids + rogue waves). */
   defense: ShelterDefenseState;
 }
@@ -191,6 +193,23 @@ export interface ShelterDefenseEvent {
   ageSec: number;
 }
 
+export type BarricadeSide = 'N' | 'E' | 'S' | 'W';
+
+export interface RaftBarricadeState {
+  uid: string;
+  gx: number;
+  gz: number;
+  side: BarricadeSide;
+  hp: number;
+  maxHp: number;
+}
+
+export interface ShelterTileHit {
+  gx: number;
+  gz: number;
+  ageSec: number;
+}
+
 export interface ShelterDefenseState {
   phase: ShelterDefensePhase;
   /** Current/next wave number: 0 during the first prep. */
@@ -207,6 +226,8 @@ export interface ShelterDefenseState {
   wavesCleared: number;
   /** 0-100 average raft deck integrity shown on the HUD. */
   integrity: number;
+  /** Recently attacked deck tiles (for the floating durability bars). */
+  tileHits: ShelterTileHit[];
   nextEventId: number;
   nextShotId: number;
   nextFishId: number;

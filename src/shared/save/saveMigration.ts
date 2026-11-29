@@ -11,6 +11,7 @@ import type {
   PlayerInventory,
   PlayerVitals,
   RaftTile,
+  RaftBarricadeState,
   ShelterState,
   TutorialState,
   TutorialStep
@@ -106,6 +107,7 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     tutorial: createFreshTutorialState(),
     totalRaidsCompleted: 0,
     totalExtractedValue: 0,
+    barricades: [],
     defense: createInitialShelterDefenseState()
   };
 }
@@ -307,6 +309,21 @@ function normalizeProfiles(raw: unknown): Record<string, PlayerProfileSave> {
   return profiles;
 }
 
+function normalizeBarricades(raw: unknown): RaftBarricadeState[] {
+  if (!Array.isArray(raw)) return [];
+  const validSides = new Set(['N', 'E', 'S', 'W']);
+  return raw
+    .filter((b): b is Record<string, unknown> => typeof b === 'object' && b !== null)
+    .map((b) => ({
+      uid: typeof b.uid === 'string' ? b.uid : `wall_${Math.random().toString(36).slice(2, 8)}`,
+      gx: Number.isFinite(Number(b.gx)) ? Math.round(Number(b.gx)) : 0,
+      gz: Number.isFinite(Number(b.gz)) ? Math.round(Number(b.gz)) : 0,
+      side: (typeof b.side === 'string' && validSides.has(b.side) ? b.side : 'N') as RaftBarricadeState['side'],
+      hp: Number.isFinite(Number(b.hp)) ? Math.max(0, Number(b.hp)) : 180,
+      maxHp: Number.isFinite(Number(b.maxHp)) ? Math.max(1, Number(b.maxHp)) : 180
+    }));
+}
+
 function normalizeShelter(
   roomCode: string,
   raw: Record<string, unknown>,
@@ -321,6 +338,7 @@ function normalizeShelter(
     buildings: normalizeBuildings(raw.buildings),
     storage: Array.isArray(raw.storage) ? (raw.storage as ItemStack[]) : [],
     tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles(),
+    barricades: normalizeBarricades(raw.barricades),
     defense: normalizeShelterDefense(raw.defense)
   } as ShelterState & Record<string, unknown>;
   // Drop the legacy numeric tutorial fields so saves only carry the explicit machine.

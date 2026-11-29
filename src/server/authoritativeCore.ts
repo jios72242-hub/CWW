@@ -44,6 +44,7 @@ import {
   upgradeBuilding,
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
+import { placeBarricade } from '../shared/sim/shelterSim.ts';
 import { startShelterDefenseWaveNow } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
 import type {
@@ -605,6 +606,10 @@ export class AuthoritativeServerCore {
               this.sendRoomNotice(room, 'success', text);
             }
           }
+        } else if (msg.action === 'PLACE_BARRICADE') {
+          const r = placeBarricade(sh, msg.gx, msg.gz, msg.side ?? 'N');
+          ok = r.ok;
+          resultMsg = r.ok ? '防护墙已挂载到甲板边缘' : (r.reason ?? '防护墙建造失败');
         } else if (msg.action === 'START_MACHINE' && msg.uid) {
           const r = startBuilding(sh, msg.uid);
           ok = r.ok;
@@ -631,7 +636,7 @@ export class AuthoritativeServerCore {
         } else if (msg.action === 'DEMOLISH' && msg.uid) {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;
-          resultMsg = r.ok ? '已拆除并返还部分材料' : (r.reason ?? '拆除失败');
+          resultMsg = r.ok ? '已拆除并返还 90% 材料' : (r.reason ?? '拆除失败');
         } else if (msg.action === 'COLLECT_ALL') {
           const picks = collectShelterProductionDetailed(sh);
           ok = picks.length > 0;
