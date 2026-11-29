@@ -982,8 +982,10 @@ export function stepSeaRaidTick(
       player.boatFacing = player.facingAngle;
     }
 
-    // Auto-scoop nearby loot nodes within 2.6m for effortless sailing & diving pickup
-    if (!player.isBot) {
+    // Auto-scoop nearby loot nodes within 2.6m for effortless sailing & diving pickup.
+    // Never while the hook is in flight: otherwise auto-scoop could steal the very node the
+    // player just hooked, making the claw arrive at an empty spot (the moving-salvage bug).
+    if (!player.isBot && !player.hook.active) {
       for (const node of s.lootNodes) {
         if (node.collected) continue;
         if (Math.hypot(node.x - player.x, node.y - player.y, node.z - player.z) <= 2.6) {
