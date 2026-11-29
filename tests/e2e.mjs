@@ -157,10 +157,10 @@ async function main() {
       const me = window.__GAME__.predictedSelf;
       return { x: me.x, z: me.z };
     });
-    // Tile size 2.2m, chest half-depth 0.84m + diver radius 0.36m: z must stay above ~1.1m.
+    // Chest half-depth 0.84m + diver radius 0.36m: z must stay above ~1.1m.
     assert.ok(collisionEnd.z < collisionStart.me.z, 'COLLISION-01: forward movement should move north');
     assert.ok(
-      collisionEnd.z > collisionStart.chest.gz * 2.2 + 1.05,
+      collisionEnd.z > collisionStart.chest.gz * 2.6 + 1.05,
       `COLLISION-01: diver clipped into the storage chest (z=${collisionEnd.z.toFixed(2)})`
     );
     step('COLLISION-01 building volume blocks diver', {
@@ -477,7 +477,7 @@ async function main() {
     const placementTarget = await page.evaluate(() => {
       const g = window.__GAME__;
       const sh = g.shelter;
-      const step = 2.2;
+      const step = window.__GAME__.tileSize ?? 2.6;
       const occupied = new Set(sh.buildings.map((b) => `${b.gx},${b.gz}`));
       for (const t of sh.tiles) {
         if (occupied.has(`${t.gx},${t.gz}`)) continue;

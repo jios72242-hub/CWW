@@ -62,6 +62,15 @@ export class SceneRenderer {
   private cameraFollowReady = false;
   private aimReticleMesh: THREE.Mesh;
   private aimMarkerGroup: THREE.Group;
+  private hookCastClaw!: THREE.Group;
+  private hookCastLine!: THREE.Line;
+  private hookCastState = {
+    active: false,
+    t: 0,
+    hit: false,
+    from: new THREE.Vector3(),
+    to: new THREE.Vector3()
+  };
   private salvageReticle!: THREE.Group;
   private salvageRingMat!: THREE.MeshBasicMaterial;
   private salvageFillMat!: THREE.MeshBasicMaterial;
@@ -127,8 +136,10 @@ export class SceneRenderer {
     this.clouds = sky.clouds;
     this.scene.add(this.skyGroup);
 
+    // Refined "anime-realism" ocean is now the default; ?sea=current restores the old water,
+    // ?sea=anime remains available as the brighter comparison style.
     const seaStyleParam = new URLSearchParams(window.location.search).get('sea');
-    const seaStyle = seaStyleParam === 'anime' ? 1 : seaStyleParam === 'cinematic' ? 2 : 0;
+    const seaStyle = seaStyleParam === 'current' ? 0 : seaStyleParam === 'anime' ? 1 : 2;
     this.oceanMat = createOceanShaderMaterial(seaStyle);
     this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 112, 112), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
@@ -206,6 +217,19 @@ export class SceneRenderer {
     this.salvageReticle.userData.noOutline = true;
     this.raidGroup.add(this.salvageReticle);
 
+    this.hookCastClaw = createGrapplingClawModel(this.kit);
+    this.hookCastClaw.scale.setScalar(0.8);
+    this.hookCastClaw.visible = false;
+    const hookLineGeo = new THREE.BufferGeometry().setFromPoints(
+      Array.from({ length: 14 }, () => new THREE.Vector3())
+    );
+    this.hookCastLine = new THREE.Line(
+      hookLineGeo,
+      new THREE.LineBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.92 })
+    );
+    this.hookCastLine.visible = false;
+    this.raidGroup.add(this.hookCastClaw, this.hookCastLine);
+
     this.raidGroup.add(
       this.pools.lootNodesMesh,
       this.pools.projectilesMesh,
@@ -266,12 +290,13 @@ export class SceneRenderer {
     weaponLevel: 1 | 2 | 3
   ): void {
     const color = weaponLevel >= 3 ? 0xc084fc : weaponLevel === 2 ? 0xffe95a : 0x7fe7ff;
-    const fx = x + Math.sin(facingAngle) * 1.2;
-    const fz = z + Math.cos(facingAngle) * 1.2;
-    this.pools.spawnBurst(fx, y + 0.9, fz, color, 18);
-    this.pools.spawnBurst(fx, y + 0.9, fz, 0xffffff, 6);
+    // The muzzle is bound to the boat's geometric centre; no hand/forward offset.
+    const fx = x;
+    const fz = z;
+    this.pools.spawnBurst(fx, y + 1.0, fz, color, 18);
+    this.pools.spawnBurst(fx, y + 1.0, fz, 0xffffff, 6);
     this.pools.spawnRing(fx, 0.18, fz, color, weaponLevel === 3 ? 3.6 : 2.4, 0.5);
-    this.pools.spawnRing(fx, y + 0.72, fz, 0xffffff, 1.35, 0.3);
+    this.pools.spawnRing(fx, y + 0.82, fz, 0xffffff, 1.35, 0.3);
     if (weaponLevel === 2) {
       this.pools.spawnRing(fx, 0.3, fz, 0xfff7b0, 1.7, 0.34);
     }
@@ -327,6 +352,7 @@ export class SceneRenderer {
     buildPlacementKind: BuildingKind | 'barricade' | null = null
   ): void {
     this.animTime += dt;
+    this.updateSalvageHookCast(dt);
     this.oceanMat.uniforms.uTime.value = this.animTime;
 
     for (const c of this.clouds) {
@@ -498,6 +524,72 @@ export class SceneRenderer {
       this.renderer.render(this.scene, this.camera);
       this.lastDrawCalls = this.renderer.info.render.calls;
     }
+  }
+
+  /** Local fishing-hook flight + line animation when the player casts a salvage hook. */
+  public playSalvageHookCast(
+    fromX: number,
+    fromY: number,
+    fromZ: number,
+    toX: number,
+    toY: number,
+    toZ: number
+  ): void {
+    this.hookCastState.active = true;
+    this.hookCastState.t = 0;
+    this.hookCastState.hit = false;
+    this.hookCastState.from.set(fromX, fromY + 1.0, fromZ);
+    this.hookCastState.to.set(toX, Math.max(toY, -0.4), toZ);
+    this.hookCastClaw.visible = true;
+    this.hookCastClaw.position.copy(this.hookCastState.from);
+    this.hookCastLine.visible = true;
+  }
+
+  private updateSalvageHookCast(dt: number): void {
+    const state = this.hookCastState;
+    if (!state.active) {
+      this.hookCastClaw.visible = false;
+      this.hookCastLine.visible = false;
+      return;
+    }
+    const outDur = 0.46;
+    const backDur = 0.36;
+    state.t += dt;
+    const hookPos = new THREE.Vector3();
+    if (state.t <= outDur) {
+      const p = Math.min(1, state.t / outDur);
+      hookPos.lerpVectors(state.from, state.to, p);
+      hookPos.y += Math.sin(p * Math.PI) * 1.35;
+      if (!state.hit && p >= 0.98) {
+        state.hit = true;
+        this.pools.spawnBurst(state.to.x, state.to.y + 0.18, state.to.z, 0x7dd3fc, 9);
+        this.pools.spawnRing(state.to.x, Math.max(0.16, state.to.y), state.to.z, 0x7dd3fc, 2.2, 0.5);
+      }
+    } else if (state.t <= outDur + backDur) {
+      const p = (state.t - outDur) / backDur;
+      hookPos.lerpVectors(state.to, state.from, p);
+      hookPos.y += Math.sin(p * Math.PI) * 0.7;
+    } else {
+      state.active = false;
+      this.hookCastClaw.visible = false;
+      this.hookCastLine.visible = false;
+      return;
+    }
+    this.hookCastClaw.position.copy(hookPos);
+    this.hookCastClaw.rotation.set(0.3, this.animTime * 5.5, 0.2);
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < 14; i++) {
+      const u = i / 13;
+      pts.push(
+        new THREE.Vector3(
+          state.from.x + (hookPos.x - state.from.x) * u,
+          state.from.y + (hookPos.y - state.from.y) * u - Math.sin(u * Math.PI) * 0.32,
+          state.from.z + (hookPos.z - state.from.z) * u
+        )
+      );
+    }
+    this.hookCastLine.geometry.setFromPoints(pts);
+    (this.hookCastLine.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   /** Floating durability bars over recently attacked edge tiles and damaged barricades. */

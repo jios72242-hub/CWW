@@ -88,8 +88,11 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
 
         // Experimental anime+realism water styles (preview only: ?sea=anime / ?sea=cinematic).
         if (uStyle > 0.5) {
-          float fine = sin(uv.x * 0.92 + uTime * 1.35) * 0.10 + cos(uv.y * 1.08 - uTime * 1.15) * 0.10;
-          float soft = clamp(0.5 + w1 * 0.30 + w2 * 0.20 + vWaveHeight * 1.05 + fine, 0.0, 1.0);
+          float turb = sin(uv.x * 0.52 + uTime * 1.25) * 0.50
+                     + cos(uv.y * 0.58 - uTime * 1.05) * 0.35
+                     + sin((uv.x + uv.y) * 0.27 + uTime * 0.55) * 0.25;
+          float fine = sin(uv.x * 1.42 - uTime * 1.7) * 0.07 + cos(uv.y * 1.58 + uTime * 1.4) * 0.07;
+          float soft = clamp(0.5 + turb * 0.13 + vWaveHeight * 1.25 + fine, 0.0, 1.0);
           float baseT = smoothstep(0.12, 0.88, soft);
           vec3 deepA = uStyle > 1.5 ? vec3(0.02, 0.19, 0.32) : vec3(0.03, 0.34, 0.48);
           vec3 shallowA = uStyle > 1.5 ? vec3(0.30, 0.82, 0.82) : vec3(0.30, 0.88, 0.95);

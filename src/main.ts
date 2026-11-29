@@ -436,6 +436,7 @@ function castSmartSalvage(): boolean {
     valid: true
   });
   renderer?.spawnBurstEffect(target.x, target.y + 0.25, target.z, 0xfde047);
+  renderer?.playSalvageHookCast(p.x, p.y, p.z, target.x, target.y, target.z);
   transport.send({ type: 'FIRE_HOOK', protocolVersion: PROTOCOL_VERSION, aimX: target.x, aimY: target.y, aimZ: target.z });
   hud.pushToast(`已瞄准 ${target.distanceMeters.toFixed(0)}m 外物资${target.clusterCount > 1 ? `，覆盖 ${target.clusterCount} 处` : ''}`, 'success');
   return true;
@@ -461,6 +462,7 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
   if (valid) {
     audio.playHookFire();
     renderer.spawnBurstEffect(hit.x, aimPlaneY + 0.25, hit.z, 0x38bdf8);
+    renderer.playSalvageHookCast(p.x, p.y, p.z, hit.x, aimPlaneY, hit.z);
   }
   renderer.setSalvageTarget({
     x: hit.x,
@@ -868,6 +870,9 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
   },
   get selectedBuildKind() {
     return hud.selectedBuildKind;
+  },
+  get tileSize() {
+    return RAFT_GRID_CONFIG.tileSizeMeters;
   },
   get cameraTarget() {
     return interpolator.getInterpolatedSelfPos();

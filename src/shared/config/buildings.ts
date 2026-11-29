@@ -3,7 +3,7 @@ import type { BuildingKind, ItemId, ItemStack } from '../types.ts';
 export const RAFT_GRID_CONFIG = {
   minCoord: -7,
   maxCoord: 6,
-  tileSizeMeters: 2.2,
+  tileSizeMeters: 2.6,
   initialMin: -2,
   initialMax: 1,
   tileMaxHpLv1: 100,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RAFT_GRID_CONFIG } from '../src/shared/config/buildings.ts';
 import { countItemInStacks } from '../src/shared/sim/inventory.ts';
 import {
   clampToNearestShelterDeckPos,
@@ -149,7 +150,10 @@ describe('M2 Survival & Diving + M3 Shelter Grid Expansion & Production', () => 
     const shelter = createInitialShelterState('DECK01');
     shelter.storage.push({ itemId: 'driftwood', qty: 10 }, { itemId: 'polymer_scrap', qty: 10 });
 
-    // Initial raft tiles cover gx in [-2..1], gz in [-2..1]; tile size = 2.2 => outer edges at [-5.5, +3.3]
+    const TILE = RAFT_GRID_CONFIG.tileSizeMeters;
+    const maxDeckEdge = 1.5 * TILE;
+    const minDeckEdge = -2.5 * TILE;
+    // Initial raft tiles cover gx in [-2..1], gz in [-2..1]; outer edges depend on tile size.
     let px = 0;
     let pz = 2.0;
 
@@ -160,8 +164,8 @@ describe('M2 Survival & Diving + M3 Shelter Grid Expansion & Production', () => 
       pz = moved.z;
       expect(isWalkableOnShelterDeck(shelter, px, pz)).toBe(true);
     }
-    expect(px).toBeLessThanOrEqual(3.3);
-    expect(pz).toBeLessThanOrEqual(3.3);
+    expect(px).toBeLessThanOrEqual(maxDeckEdge);
+    expect(pz).toBeLessThanOrEqual(maxDeckEdge);
 
     // Push hard West (-X) and North (-Z) — must stay inside [-5.5, +3.3]
     for (let i = 0; i < 120; i++) {
@@ -170,8 +174,8 @@ describe('M2 Survival & Diving + M3 Shelter Grid Expansion & Production', () => 
       pz = moved.z;
       expect(isWalkableOnShelterDeck(shelter, px, pz)).toBe(true);
     }
-    expect(px).toBeGreaterThanOrEqual(-5.5);
-    expect(pz).toBeGreaterThanOrEqual(-5.5);
+    expect(px).toBeGreaterThanOrEqual(minDeckEdge);
+    expect(pz).toBeGreaterThanOrEqual(minDeckEdge);
 
     // Out-of-bounds legacy coordinate (12, 12) is clamped back onto walkable deck
     const recovered = clampToNearestShelterDeckPos(shelter, 12, 12);
@@ -179,18 +183,18 @@ describe('M2 Survival & Diving + M3 Shelter Grid Expansion & Production', () => 
 
     // Expand an L-shaped tile at (2, 0) (center x=4.4, z=0) -> now walkable onto (2, 0), blocked toward ocean (2, 1)
     expect(expandRaftTile(shelter, 2, 0).ok).toBe(true);
-    let lx = 2.2;
+    let lx: number = TILE;
     let lz = 0;
     for (let i = 0; i < 30; i++) {
       const m = resolveShelterDeckMove(shelter, lx, lz, lx + 0.4, lz);
       lx = m.x;
       lz = m.z;
     }
-    expect(lx).toBeGreaterThan(3.6);
+    expect(lx).toBeGreaterThan(TILE + 1.2);
     expect(isWalkableOnShelterDeck(shelter, lx, lz)).toBe(true);
     // Push South from (2, 0) into unbuilt ocean (2, 1) -> remains strictly on (2, 0)
     const blockSouth = resolveShelterDeckMove(shelter, lx, lz, lx, lz + 3.0);
-    expect(blockSouth.z).toBeLessThanOrEqual(1.1);
+    expect(blockSouth.z).toBeLessThanOrEqual(TILE / 2 + 0.05);
     expect(isWalkableOnShelterDeck(shelter, blockSouth.x, blockSouth.z)).toBe(true);
   });
 

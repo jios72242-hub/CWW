@@ -447,8 +447,10 @@ export function firePlayerWeapon(
 
   const spec = GEAR_CONFIG.weaponByLevel[player.gear.weaponLevel];
   const durabilityFactor = player.gear.durability <= 0 ? 0.7 : 1;
+  // Fire from the boat's geometric centre (the diver's local origin is the boat centre).
+  const muzzleY = player.y + 0.9;
   const dx = aimX - player.x;
-  const dy = aimY - (player.y + 0.6);
+  const dy = aimY - muzzleY;
   const dz = aimZ - player.z;
   const len = Math.hypot(dx, dy, dz) || 1;
 
@@ -458,7 +460,7 @@ export function firePlayerWeapon(
     teamId: player.teamId,
     isPirate: false,
     x: player.x,
-    y: player.y + 0.6,
+    y: muzzleY,
     z: player.z,
     vx: (dx / len) * spec.speed,
     vy: (dy / len) * spec.speed,

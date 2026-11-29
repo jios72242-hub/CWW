@@ -108,6 +108,28 @@ describe('Building collision volumes (no clipping through facilities)', () => {
     expect(isWalkableOnShelterDeck(shelter, gx * TILE, gz * TILE)).toBe(false);
   });
 
+  it('increased deck spacing lets the diver walk between adjacent facilities', () => {
+    const shelter = shelterWithMaterials();
+    shelter.buildings = [];
+    const chest = (uid: string, gx: number): PlacedBuilding => ({
+      uid, kind: 'storage_chest', gx, gz: 0, level: 1, rotation: 0, progressSec: 0, readyQty: 0,
+      hp: 140, maxHp: 140
+    });
+    shelter.buildings.push(chest('left', 0), chest('right', 1));
+    const corridorX = TILE / 2;
+    let x = corridorX;
+    let z = 2.2;
+    expect(isWalkableOnShelterDeck(shelter, x, z)).toBe(true);
+    for (let i = 0; i < 40; i++) {
+      const moved = resolveShelterDeckMove(shelter, x, z, x, z - 0.16);
+      x = moved.x;
+      z = moved.z;
+      expect(isWalkableOnShelterDeck(shelter, x, z)).toBe(true);
+    }
+    expect(z).toBeLessThan(-1.6);
+    expect(x).toBeCloseTo(corridorX, 1);
+  });
+
   it('legacy saves with overlapping facilities cannot be walked through', () => {
     const shelter = shelterWithMaterials();
     const overlap: PlacedBuilding = {
