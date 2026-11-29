@@ -1,0 +1,95 @@
+import type { BuildingKind } from '../types.ts';
+
+/**
+ * Solid collision volumes for shelter facilities, measured from the actual cel-shaded 3D model
+ * bounds (half extents on X/Z, meters) so the diver cannot walk through walls, arms or pipes.
+ * Values are deliberately the visual footprint, not a sloppy centre circle.
+ */
+export interface BuildingCollisionBox {
+  halfX: number;
+  halfZ: number;
+}
+
+const DEFAULT_BOX: Record<1 | 2 | 3, BuildingCollisionBox> = {
+  1: { halfX: 0.81, halfZ: 0.84 },
+  2: { halfX: 0.81, halfZ: 0.84 },
+  3: { halfX: 0.81, halfZ: 0.84 }
+};
+
+export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, BuildingCollisionBox>> = {
+  water_purifier: {
+    1: { halfX: 0.81, halfZ: 0.84 },
+    2: { halfX: 0.82, halfZ: 0.84 },
+    3: { halfX: 0.82, halfZ: 0.84 }
+  },
+  fishing_net: {
+    1: { halfX: 0.81, halfZ: 0.84 },
+    2: { halfX: 0.81, halfZ: 0.84 },
+    3: { halfX: 0.82, halfZ: 0.84 }
+  },
+  crop_planter: DEFAULT_BOX,
+  salt_rack: DEFAULT_BOX,
+  storage_chest: DEFAULT_BOX,
+  gear_bench: DEFAULT_BOX,
+  respawn_beacon: DEFAULT_BOX,
+  /** The catapult's rotating arm / Lv3 belt drive makes the turret notably wider than 1 tile. */
+  defense_turret: {
+    1: { halfX: 0.92, halfZ: 0.86 },
+    2: { halfX: 0.98, halfZ: 0.85 },
+    3: { halfX: 1.0, halfZ: 0.96 }
+  }
+};
+
+export function getBuildingCollisionBox(kind: BuildingKind, level: 1 | 2 | 3): BuildingCollisionBox {
+  const boxes = BUILDING_COLLISION_BOXES[kind];
+  return boxes?.[level] ?? DEFAULT_BOX[level];
+}
+
+/** True when two axis-aligned facility volumes would interpenetrate at their tile centres. */
+export function buildingBoxesOverlap(
+  aX: number,
+  aZ: number,
+  a: BuildingCollisionBox,
+  bX: number,
+  bZ: number,
+  b: BuildingCollisionBox,
+  padding = 0.02
+): boolean {
+  return (
+    Math.abs(aX - bX) < a.halfX + b.halfX + padding &&
+    Math.abs(aZ - bZ) < a.halfZ + b.halfZ + padding
+  );
+}
+
+/**
+ * Circle (diver) vs axis-aligned facility box test. This is the authoritative walkability rule,
+ * shared by server movement and client prediction so the character stops exactly at the model.
+ */
+export function circleOverlapsBuildingBox(
+  x: number,
+  z: number,
+  radius: number,
+  boxX: number,
+  boxZ: number,
+  box: BuildingCollisionBox,
+  skin = 0.02
+): boolean {
+  const nearestX = Math.max(boxX - box.halfX, Math.min(boxX + box.halfX, x));
+  const nearestZ = Math.max(boxZ - box.halfZ, Math.min(boxZ + box.halfZ, z));
+  const dx = x - nearestX;
+  const dz = z - nearestZ;
+  const rr = radius + skin;
+  return dx * dx + dz * dz < rr * rr;
+}
+
+/** Build-safe expanded box for placing a facility without trapping nearby players. */
+export function pointIntersectsFacilityBox(
+  pointX: number,
+  pointZ: number,
+  pointRadius: number,
+  boxX: number,
+  boxZ: number,
+  box: BuildingCollisionBox
+): boolean {
+  return circleOverlapsBuildingBox(pointX, pointZ, pointRadius, boxX, boxZ, box);
+}

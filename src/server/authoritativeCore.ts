@@ -579,7 +579,14 @@ export class AuthoritativeServerCore {
           ok = r.ok;
           resultMsg = r.ok ? '修补木筏成功' : (r.reason ?? '修补失败');
         } else if (msg.action === 'PLACE' && msg.kind) {
-          const r = placeBuilding(sh, msg.kind, msg.gx, msg.gz);
+          const playerPoints: Array<{ x: number; z: number }> = [];
+          for (const pid of room.memberIds) {
+            const ms = this.sessionsByPlayerId.get(pid);
+            if (ms && ms.online && ms.mode === 'SHELTER') {
+              playerPoints.push({ x: ms.shelterPos.x, z: ms.shelterPos.z });
+            }
+          }
+          const r = placeBuilding(sh, msg.kind, msg.gx, msg.gz, { avoidPoints: playerPoints });
           ok = r.ok;
           resultMsg = r.ok ? '设施建造完成' : (r.reason ?? '建造失败');
           if (r.ok) {
@@ -610,6 +617,17 @@ export class AuthoritativeServerCore {
           const r = upgradeBuilding(sh, msg.uid);
           ok = r.ok;
           resultMsg = r.ok ? '设施升级成功' : (r.reason ?? '升级失败');
+          if (r.ok) {
+            // The upgraded model may have a bigger footprint; push anyone standing in it out.
+            for (const pid of room.memberIds) {
+              const ms = this.sessionsByPlayerId.get(pid);
+              if (ms && ms.online && ms.mode === 'SHELTER') {
+                const clamped = clampToNearestShelterDeckPos(sh, ms.shelterPos.x, ms.shelterPos.z);
+                ms.shelterPos.x = clamped.x;
+                ms.shelterPos.z = clamped.z;
+              }
+            }
+          }
         } else if (msg.action === 'DEMOLISH' && msg.uid) {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;

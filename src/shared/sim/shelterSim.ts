@@ -1,4 +1,10 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import {
+  buildingBoxesOverlap,
+  circleOverlapsBuildingBox,
+  getBuildingCollisionBox,
+  pointIntersectsFacilityBox
+} from '../config/buildingCollision.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES } from '../config/items.ts';
 import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
 import { stepShelterDefense } from './shelterDefense.ts';
@@ -25,7 +31,6 @@ import {
 } from './inventory.ts';
 
 export const SHELTER_PLAYER_RADIUS = 0.36;
-export const SHELTER_BUILDING_COLLISION_RADIUS = 0.52;
 
 function tileKey(gx: number, gz: number): string {
   return `${gx},${gz}`;
@@ -78,11 +83,9 @@ export function isWalkableOnShelterDeck(
 
   if (!ignoreBuildings) {
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    const minSep = SHELTER_BUILDING_COLLISION_RADIUS;
     for (const b of shelter.buildings) {
-      const bx = b.gx * step;
-      const bz = b.gz * step;
-      if (Math.hypot(x - bx, z - bz) < minSep) {
+      const box = getBuildingCollisionBox(b.kind, b.level);
+      if (circleOverlapsBuildingBox(x, z, radius, b.gx * step, b.gz * step, box)) {
         return false;
       }
     }
@@ -339,7 +342,8 @@ export function placeBuilding(
   shelter: ShelterState,
   kind: BuildingKind,
   gx: number,
-  gz: number
+  gz: number,
+  opts?: { avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }> }
 ): { ok: boolean; building?: PlacedBuilding; reason?: string } {
   const def = BUILDINGS[kind];
   if (!def) return { ok: false, reason: '未知建筑类型' };
@@ -349,6 +353,20 @@ export function placeBuilding(
   }
   if (def.requiresEdgeWater && !isEdgeWaterTile(shelter, gx, gz)) {
     return { ok: false, reason: `${def.name}必须建在临海边缘甲板上` };
+  }
+  // Solid facility volumes must never interpenetrate or entomb a player.
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const newBox = getBuildingCollisionBox(kind, 1);
+  for (const other of shelter.buildings) {
+    const otherBox = getBuildingCollisionBox(other.kind, other.level);
+    if (buildingBoxesOverlap(gx * step, gz * step, newBox, other.gx * step, other.gz * step, otherBox)) {
+      return { ok: false, reason: '与相邻设施碰撞体积重叠，请留出一点空隙' };
+    }
+  }
+  for (const p of opts?.avoidPoints ?? []) {
+    if (pointIntersectsFacilityBox(p.x, p.z, p.radius ?? SHELTER_PLAYER_RADIUS, gx * step, gz * step, newBox)) {
+      return { ok: false, reason: '有玩家站在该位置，无法建造（会卡进建筑）' };
+    }
   }
   if (!consumeRequiredItems(shelter.storage, def.buildCosts)) {
     return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
@@ -383,6 +401,16 @@ export function upgradeBuilding(
   const nextLv = (b.level + 1) as 2 | 3;
   const def = BUILDINGS[b.kind];
   const spec = def.levels[nextLv];
+  // Growing models need room: refuse an upgrade that would sink the new collision volume into a neighbour.
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const nextBox = getBuildingCollisionBox(b.kind, nextLv);
+  for (const other of shelter.buildings) {
+    if (other.uid === b.uid) continue;
+    const otherBox = getBuildingCollisionBox(other.kind, other.level);
+    if (buildingBoxesOverlap(b.gx * step, b.gz * step, nextBox, other.gx * step, other.gz * step, otherBox)) {
+      return { ok: false, reason: '升级后体积会与相邻设施碰撞，请先调整布局' };
+    }
+  }
   if (!consumeRequiredItems(shelter.storage, spec.upgradeCosts)) {
     return { ok: false, reason: `升级 ${def.name} Lv${nextLv} 材料不足` };
   }

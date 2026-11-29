@@ -142,6 +142,34 @@ async function main() {
     assert.equal(polymer0, 2, `LOOP-01: new save must have 2 polymer bundles, got ${polymer0}`);
     step('LOOP-01 new save', { polymer0 });
 
+    // COLLISION-01: facilities have solid volumes - walking forward into the starter storage
+    // chest must stop at the model wall instead of clipping through it.
+    const collisionStart = await page.evaluate(() => {
+      const chest = window.__GAME__.shelter.buildings.find((b) => b.kind === 'storage_chest');
+      const me = window.__GAME__.predictedSelf;
+      return { me: { x: me.x, z: me.z }, chest: { gx: chest.gx, gz: chest.gz } };
+    });
+    await page.keyboard.down('KeyW');
+    await sleep(1400);
+    await page.keyboard.up('KeyW');
+    await sleep(200);
+    const collisionEnd = await page.evaluate(() => {
+      const me = window.__GAME__.predictedSelf;
+      return { x: me.x, z: me.z };
+    });
+    // Tile size 2.2m, chest half-depth 0.84m + diver radius 0.36m: z must stay above ~1.1m.
+    assert.ok(collisionEnd.z < collisionStart.me.z, 'COLLISION-01: forward movement should move north');
+    assert.ok(
+      collisionEnd.z > collisionStart.chest.gz * 2.2 + 1.05,
+      `COLLISION-01: diver clipped into the storage chest (z=${collisionEnd.z.toFixed(2)})`
+    );
+    step('COLLISION-01 building volume blocks diver', {
+      start: collisionStart.me,
+      end: collisionEnd,
+      chest: collisionStart.chest
+    });
+    await page.screenshot({ path: path.join(SHOTS, '10-building-collision.png') });
+
     // P0-5: Esc pauses the local authoritative simulation; Esc again resumes it.
     const tickBeforePause = (await snapshot(page)).tick;
     await page.keyboard.press('Escape');
