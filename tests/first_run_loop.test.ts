@@ -226,6 +226,9 @@ describe('P0-1 · Active extraction (EXT)', () => {
     applyDamageToPlayer(core.getActiveRaid(core.getSession(pid)!.activeRaidId!)!, sim, 1, 'pirate', '测试受击', notices as never, completions as never);
     expect(sim.extractionProgressSec).toBe(0);
     expect(notices.some((n) => n.text.includes('读条被打断'))).toBe(true);
+    // Hull durability shares incoming damage while aboard (shown by the floating boat bar).
+    expect(sim.boatMaxHp ?? 0).toBeGreaterThan(0);
+    expect(sim.boatHp ?? sim.boatMaxHp!).toBeLessThan(sim.boatMaxHp!);
   });
 
   it('EXT-08 empty-handed active return ends safely but does not advance the tutorial', () => {

@@ -339,6 +339,9 @@ export interface PlayerSimState {
   boatX?: number;
   boatZ?: number;
   boatFacing?: number;
+  /** Salvage boat hull durability (float bar over every boat). */
+  boatHp?: number;
+  boatMaxHp?: number;
   x: number;
   y: number;
   z: number;

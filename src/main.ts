@@ -268,11 +268,6 @@ const hud = new ClientHud(
         p.facingAngle,
         snap.selfGear.weaponLevel
       );
-      // Short screen-space muzzle glow; sibling effect to the 3D flash, never a camera shake.
-      document.body.classList.remove('weapon-flash');
-      void document.body.offsetWidth;
-      document.body.classList.add('weapon-flash');
-      window.setTimeout(() => document.body.classList.remove('weapon-flash'), 220);
     },
     onSelectBuildKind: () => undefined,
     onDisconnect: () => {

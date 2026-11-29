@@ -971,6 +971,55 @@ export class ClientHud {
       };
       joyBase.addEventListener('pointerup', resetStick);
       joyBase.addEventListener('pointercancel', resetStick);
+      // Fallback for mobile browsers that lose pointer capture when the camera goes
+      // underwater or the finger slides off the ring: keep tracking the same pointer
+      // globally and always release it, so the joystick can never get stuck/blocked.
+      window.addEventListener('pointermove', (e) => {
+        if (e.pointerId === activePid) updateStick(e.clientX, e.clientY);
+      }, { passive: true });
+      window.addEventListener('pointerup', resetStick);
+      window.addEventListener('pointercancel', resetStick);
+
+      // Touch-event fallback for mobile browsers that drop pointer capture on multi-touch
+      // (hold DIVING + move joystick). The joystick keeps working even if the pointer stream
+      // is interrupted when the camera crosses the water surface.
+      let touchActive = false;
+      let touchId = -1;
+      const updateTouch = (t: Touch) => {
+        updateStick(t.clientX, t.clientY);
+      };
+      joyBase.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        if (!t) return;
+        touchActive = true;
+        touchId = t.identifier;
+        updateTouch(t);
+      }, { passive: false });
+      window.addEventListener('touchmove', (e) => {
+        if (!touchActive) return;
+        for (const t of Array.from(e.changedTouches)) {
+          if (t.identifier === touchId) {
+            e.preventDefault();
+            updateTouch(t);
+            break;
+          }
+        }
+      }, { passive: false });
+      const endTouch = (e: TouchEvent) => {
+        if (!touchActive) return;
+        for (const t of Array.from(e.changedTouches)) {
+          if (t.identifier !== touchId) continue;
+          touchActive = false;
+          touchId = -1;
+          this.touchMoveX = 0;
+          this.touchMoveZ = 0;
+          this.joyKnob.style.transform = 'translate(0px, 0px)';
+          break;
+        }
+      };
+      window.addEventListener('touchend', endTouch);
+      window.addEventListener('touchcancel', endTouch);
     }
 
     this.drawerEl.addEventListener('click', (e) => {

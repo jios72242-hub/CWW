@@ -24,6 +24,8 @@ import {
 } from './oceanShader.ts';
 import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 
+const BOAT_DANGER_PCT = 35;
+
 export class SceneRenderer {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
@@ -54,10 +56,13 @@ export class SceneRenderer {
   private lastSurgeSeq = -1;
   private tileHpLayer: HTMLElement | null = null;
   private tileHpBars = new Map<string, HTMLElement>();
+  private shipHpLayer: HTMLElement | null = null;
+  private shipHpBars = new Map<string, HTMLElement>();
   private smoothedSelfSpeed = 0;
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
   private hookSmoothPos = new Map<string, { x: number; y: number; z: number }>();
   private lastRenderDt = 1 / 60;
+  private warmupDone = false;
   private targetPixelRatio = 1.5;
   private frameTimeEma = 1 / 60;
   private qualityCooldownSec = 0;
@@ -116,7 +121,7 @@ export class SceneRenderer {
         powerPreference: 'high-performance'
       });
       const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.3 : 1.5);
+      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.25 : 1.4);
       this.renderer.setPixelRatio(this.targetPixelRatio);
       this.renderer.setSize(w, h, false);
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -130,6 +135,9 @@ export class SceneRenderer {
     this.tileHpLayer = document.createElement('div');
     this.tileHpLayer.className = 'tile-hp-layer';
     document.body.appendChild(this.tileHpLayer);
+    this.shipHpLayer = document.createElement('div');
+    this.shipHpLayer.className = 'ship-hp-layer';
+    document.body.appendChild(this.shipHpLayer);
     this.shelterWorkshop = createShelterWorkshopModel(this.kit);
     this.shelterBoat = createMooredBoatModel(this.kit);
 
@@ -260,7 +268,7 @@ export class SceneRenderer {
     this.camera.updateProjectionMatrix();
     if (this.renderer) {
       const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.3 : 1.5);
+      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.25 : 1.4);
       const pr = Math.min(this.targetPixelRatio, this.renderer.getPixelRatio());
       this.renderer.setPixelRatio(pr);
       this.renderer.setSize(w, h, false);
@@ -304,8 +312,8 @@ export class SceneRenderer {
     // The muzzle is bound to the boat's geometric centre; no hand/forward offset.
     const fx = x;
     const fz = z;
-    this.pools.spawnBurst(fx, y + 1.0, fz, color, 18);
-    this.pools.spawnBurst(fx, y + 1.0, fz, 0xffffff, 6);
+    this.pools.spawnBurst(fx, y + 1.0, fz, color, 10);
+    this.pools.spawnBurst(fx, y + 1.0, fz, 0xffffff, 4);
     this.pools.spawnRing(fx, 0.18, fz, color, weaponLevel === 3 ? 3.6 : 2.4, 0.5);
     this.pools.spawnRing(fx, y + 0.82, fz, 0xffffff, 1.35, 0.3);
     if (weaponLevel === 2) {
@@ -365,21 +373,15 @@ export class SceneRenderer {
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
     this.updateSalvageHookCast(dt);
-
-    // Adaptive resolution: on slower phones drop render scale instead of stuttering. The
-    // target stays capped at 1.5x (1.3x on coarse pointers), never below 1x.
-    this.frameTimeEma = this.frameTimeEma * 0.92 + this.lastRenderDt * 0.08;
-    this.qualityCooldownSec = Math.max(0, this.qualityCooldownSec - dt);
-    if (this.renderer && this.qualityCooldownSec <= 0) {
-      const pr = this.renderer.getPixelRatio();
-      if (this.frameTimeEma > 0.027 && pr > 1.005) {
-        this.renderer.setPixelRatio(Math.max(1, pr - 0.15));
-        this.qualityCooldownSec = 1.6;
-      } else if (this.frameTimeEma < 0.0165 && pr < this.targetPixelRatio - 0.005) {
-        this.renderer.setPixelRatio(Math.min(this.targetPixelRatio, pr + 0.05));
-        this.qualityCooldownSec = 3.5;
-      }
+    if (!this.warmupDone) {
+      this.warmupDone = true;
+      // Compile the projectile/burst/ring shaders once, after the first visible frame, so the
+      // first cannon shot does not hitch while pipelines are compiled mid-combat.
+      requestAnimationFrame(() => {
+        try { this.renderer?.compile(this.scene, this.camera); } catch { /* best effort */ }
+      });
     }
+
     this.oceanMat.uniforms.uTime.value = this.animTime;
 
     for (const c of this.clouds) {
@@ -539,6 +541,7 @@ export class SceneRenderer {
     this.camera.position.copy(this.cameraFollow);
     this.camera.lookAt(this.cameraLook.x, this.cameraLook.y, this.cameraLook.z);
     this.updateTileDurabilityBars(snap, inRaid);
+    this.updateShipHealthBars(snap, inRaid);
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -613,6 +616,64 @@ export class SceneRenderer {
   }
 
   /** Floating durability bars over recently attacked edge tiles and damaged barricades. */
+  /**
+   * Floating hull-durability bars for the player boat and every pirate boat, projected from
+   * world space each frame. Values come from the authoritative boatHp/boatMaxHp fields.
+   */
+  private updateShipHealthBars(snap: AuthoritativeWorldSnapshot | null, inRaid: boolean): void {
+    if (!this.shipHpLayer) return;
+    if (!inRaid || !snap || snap.mode !== 'SEA_RAID' || !snap.raid) {
+      for (const el of this.shipHpBars.values()) el.style.display = 'none';
+      return;
+    }
+    const active = new Set<string>();
+    for (const pl of snap.raid.players) {
+      if (!pl.alive || pl.extracted) continue;
+      const maxHp = pl.boatMaxHp ?? 0;
+      const hp = pl.boatHp ?? maxHp;
+      if (maxHp <= 0) continue;
+      const isSelf = pl.playerId === snap.youPlayerId;
+      const key = pl.playerId;
+      active.add(key);
+      let el = this.shipHpBars.get(key);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'ship-hp-bar';
+        el.innerHTML = '<span class="ship-hp-label"></span><div class="ship-hp-track"><i></i></div><span class="ship-hp-value"></span>';
+        this.shipHpLayer.appendChild(el);
+        this.shipHpBars.set(key, el);
+      }
+      const aboard = pl.aboardBoat !== false;
+      const bx = aboard ? pl.x : (pl.boatX ?? pl.x);
+      const bz = aboard ? pl.z : (pl.boatZ ?? pl.z);
+      const screen = this.worldToScreen(bx, 2.9, bz);
+      if (!screen || screen.x < -100 || screen.x > window.innerWidth + 100 || screen.y < -30 || screen.y > window.innerHeight + 60) {
+        el.style.display = 'none';
+        continue;
+      }
+      const pct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
+      el.style.display = 'block';
+      el.style.transform = `translate3d(${Math.round(screen.x)}px, ${Math.round(screen.y)}px, 0) translate(-50%, -100%)`;
+      el.classList.toggle('self', isSelf);
+      el.classList.toggle('enemy', !isSelf);
+      el.classList.toggle('low', pct <= BOAT_DANGER_PCT);
+      const label = el.querySelector('.ship-hp-label') as HTMLElement;
+      const fill = el.querySelector('.ship-hp-track i') as HTMLElement;
+      const value = el.querySelector('.ship-hp-value') as HTMLElement;
+      if (label) label.textContent = isSelf ? '我方船' : (pl.isBot ? '敌船' : pl.name);
+      if (value) value.textContent = `${Math.ceil(pct)}%`;
+      if (fill) {
+        fill.style.width = `${pct}%`;
+        fill.style.background = isSelf
+          ? pct > 55 ? '#22c55e' : pct > 25 ? '#f59e0b' : '#ef4444'
+          : pct > 55 ? '#f97316' : pct > 25 ? '#ef4444' : '#991b1b';
+      }
+    }
+    for (const [key, el] of this.shipHpBars) {
+      if (!active.has(key)) el.style.display = 'none';
+    }
+  }
+
   private updateTileDurabilityBars(snap: AuthoritativeWorldSnapshot | null, inRaid: boolean): void {
     if (!this.tileHpLayer) return;
     if (inRaid || !snap || snap.mode !== 'SHELTER') {

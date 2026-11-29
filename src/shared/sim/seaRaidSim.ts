@@ -5,6 +5,7 @@ import {
   STORM_CONFIG
 } from '../config/threatsAndWeather.ts';
 import {
+  BOAT_CONFIG,
   DIVING_CONFIG,
   FIRST_RUN_CONFIG,
   GEAR_CONFIG,
@@ -325,6 +326,8 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
   player.aboardBoat = true;
   player.boatX = player.x;
   player.boatZ = player.z;
+  player.boatHp = BOAT_CONFIG.maxHullHp;
+  player.boatMaxHp = BOAT_CONFIG.maxHullHp;
   // Boat faces away from the beacon so the first salvage is straight ahead.
   player.facingAngle = runtime.snapshot.teaching ? Math.PI : Math.atan2(dir.x, dir.z);
   player.boatFacing = player.facingAngle;
@@ -684,6 +687,24 @@ export function applyDamageToPlayer(
   completions: RaidCompletionEvent[]
 ): void {
   if (!target.alive || target.extracted || target.spawnProtectionSec > 0) return;
+  // Hull durability soaks part of the hit while the boat is still afloat. The bar over
+  // every boat mirrors this value in real time.
+  const hullMax = target.boatMaxHp ?? BOAT_CONFIG.maxHullHp;
+  let hullHp = target.boatHp ?? hullMax;
+  if (target.aboardBoat !== false && hullHp > 0) {
+    const absorbed = Math.min(hullHp, amount * BOAT_CONFIG.hullDamageShare);
+    hullHp = Math.max(0, hullHp - absorbed);
+    target.boatHp = hullHp;
+    target.boatMaxHp = hullMax;
+    amount = Math.max(0.5, amount - absorbed);
+    if (hullHp <= 0) {
+      notices.push({
+        playerId: target.playerId,
+        level: 'danger',
+        text: '船体耐久告急！船身已经严重受损。'
+      });
+    }
+  }
   target.vitals.hp = Math.max(0, target.vitals.hp - amount);
   target.lastDamagerId = attackerId;
 

@@ -15,6 +15,7 @@ import {
   type RoomSaveDataV2
 } from '../shared/save/saveMigration.ts';
 import { addItemToUnlimitedStacks, calcStacksValue, moveItemBetweenContainers } from '../shared/sim/inventory.ts';
+import { BOAT_CONFIG } from '../shared/config/timeAndSurvival.ts';
 import {
   createSeaRaidRuntime,
   firePlayerHook,
@@ -820,6 +821,8 @@ export class AuthoritativeServerCore {
             boatX: 0,
             boatZ: 0,
             boatFacing: 0,
+            boatHp: BOAT_CONFIG.maxHullHp,
+            boatMaxHp: BOAT_CONFIG.maxHullHp,
             x: 0,
             y: 0,
             z: 0,
@@ -883,6 +886,8 @@ export class AuthoritativeServerCore {
       boatX: 0,
       boatZ: 0,
       boatFacing: 0,
+      boatHp: BOAT_CONFIG.maxHullHp,
+      boatMaxHp: BOAT_CONFIG.maxHullHp,
       x: 0,
       y: 0,
       z: 0,

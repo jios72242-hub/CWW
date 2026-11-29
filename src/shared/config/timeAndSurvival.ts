@@ -101,6 +101,14 @@ export const SALVAGE_CONFIG = {
   flashSec: 0.35
 } as const;
 
+/** Salvage boat hull durability. Part of incoming damage while aboard is soaked by the hull. */
+export const BOAT_CONFIG = {
+  maxHullHp: 140,
+  hullDamageShare: 0.55,
+  /** Below this hull ratio the boat bar switches to the danger skin. */
+  dangerRatio: 0.35
+} as const;
+
 /** First-run / teaching-raid tuning (see the first-run optimization brief). */
 export const FIRST_RUN_CONFIG = {
   /** Every raid spawn is this far from the team beacon (outside the 10m interaction radius). */
