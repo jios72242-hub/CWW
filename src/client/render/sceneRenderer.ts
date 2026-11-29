@@ -65,6 +65,7 @@ export class SceneRenderer {
   private lastRenderDt = 1 / 60;
   private warmupDone = false;
   private targetPixelRatio = 1.5;
+  private qualityMode: 'hd' | 'smooth' = 'hd';
   private frameTimeEma = 1 / 60;
   private qualityCooldownSec = 0;
   private prevGrabFlash = new Map<string, number>();
@@ -121,10 +122,7 @@ export class SceneRenderer {
         preserveDrawingBuffer: false,
         powerPreference: 'high-performance'
       });
-      const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.25 : 1.4);
-      this.renderer.setPixelRatio(this.targetPixelRatio);
-      this.renderer.setSize(w, h, false);
+      this.applyRenderPixelRatio();
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.NoToneMapping;
     } catch {
@@ -261,19 +259,38 @@ export class SceneRenderer {
     this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
   }
 
+  /** Switches render resolution between crisp (hd) and battery-friendly (smooth). */
+  public setQuality(mode: 'hd' | 'smooth'): void {
+    this.qualityMode = mode === 'smooth' ? 'smooth' : 'hd';
+    this.applyRenderPixelRatio();
+  }
+
+  public getQuality(): 'hd' | 'smooth' {
+    return this.qualityMode;
+  }
+
+  private applyRenderPixelRatio(): void {
+    if (!this.renderer) return;
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    // HD gives phones a visibly sharper canvas (cap 1.75 instead of the old 1.25); the
+    // in-lobby quality toggle can drop to 1.0 for weak devices.
+    const cap = this.qualityMode === 'smooth'
+      ? (coarsePointer ? 1.0 : 1.15)
+      : (coarsePointer ? 1.75 : 1.5);
+    this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, cap);
+    this.renderer.setPixelRatio(this.targetPixelRatio);
+    const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
+    const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    this.renderer.setSize(w, h, false);
+  }
+
   public resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 52 : 46;
     this.camera.updateProjectionMatrix();
-    if (this.renderer) {
-      const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.25 : 1.4);
-      const pr = Math.min(this.targetPixelRatio, this.renderer.getPixelRatio());
-      this.renderer.setPixelRatio(pr);
-      this.renderer.setSize(w, h, false);
-    }
+    if (this.renderer) this.applyRenderPixelRatio();
   }
 
   public screenToSeaPoint(clientX: number, clientY: number, planeY: number): THREE.Vector3 | null {

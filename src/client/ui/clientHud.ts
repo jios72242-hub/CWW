@@ -53,6 +53,7 @@ export interface HudCallbacks {
   onDisconnect: () => void;
   onResumeFromPause: () => void;
   onExitToLobby: () => void;
+  onQualityChange?: (mode: 'hd' | 'smooth') => void;
 }
 
 function compassArrow(dx: number, dz: number): string {
@@ -233,6 +234,14 @@ export class ClientHud {
             <button type="button" class="btn btn-sm slot-btn" data-slot="1">档位 1</button>
             <button type="button" class="btn btn-sm slot-btn" data-slot="2">档位 2</button>
             <button type="button" class="btn btn-sm slot-btn" data-slot="3">档位 3</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label>画面清晰度（手机发烫/掉帧时选流畅）</label>
+          <div class="quality-row">
+            <button type="button" id="btn-quality-hd" class="btn btn-sm quality-btn" data-quality="hd">高清</button>
+            <button type="button" id="btn-quality-smooth" class="btn btn-sm quality-btn" data-quality="smooth">流畅</button>
           </div>
         </div>
 
@@ -681,6 +690,30 @@ export class ClientHud {
       (this.lobbyEl.querySelector('#input-ws-url') as HTMLInputElement).value.trim() || this.wsUrlDefault;
     const readCode = () =>
       (this.lobbyEl.querySelector('#input-room-code') as HTMLInputElement).value.trim().toUpperCase();
+
+    const qualityButtons = [
+      this.lobbyEl.querySelector('#btn-quality-hd') as HTMLButtonElement | null,
+      this.lobbyEl.querySelector('#btn-quality-smooth') as HTMLButtonElement | null
+    ];
+    const applyQualityUi = (mode: 'hd' | 'smooth') => {
+      qualityButtons.forEach((b) => b?.classList.toggle('btn-warm', b?.dataset.quality === mode));
+    };
+    const setQuality = (mode: 'hd' | 'smooth') => {
+      localStorage.setItem('cww.quality', mode);
+      applyQualityUi(mode);
+      this.cb.onQualityChange?.(mode);
+    };
+    const initialQuality = localStorage.getItem('cww.quality') === 'smooth' ? 'smooth' : 'hd';
+    applyQualityUi(initialQuality);
+    this.cb.onQualityChange?.(initialQuality);
+    qualityButtons.forEach((b) => b?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.audio.unlock();
+      this.audio.playUiClick();
+      const mode = b.dataset.quality === 'smooth' ? 'smooth' : 'hd';
+      setQuality(mode);
+    }));
 
     this.lobbyEl.querySelector('#btn-play-solo')?.addEventListener('click', () => {
       this.audio.unlock();

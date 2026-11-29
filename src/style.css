@@ -1993,3 +1993,18 @@ body.hook-aiming .toast { opacity: 1 !important; }
   .lobby-card .text-input { min-height: 30px; padding: 3px 7px; font-size: 11px; }
   .lobby-card .join-group { gap: 5px; }
 }
+
+
+/* ---- round 26: phone render-resolution selector ---- */
+.quality-row {
+  display: flex;
+  gap: 6px;
+}
+.quality-row .quality-btn {
+  flex: 1 1 0;
+  min-height: 34px;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .lobby-card .quality-row { gap: 4px; }
+  .lobby-card .quality-row .quality-btn { min-height: 28px; padding: 2px 8px; font-size: 10px; }
+}

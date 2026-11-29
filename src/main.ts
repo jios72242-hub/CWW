@@ -280,6 +280,9 @@ const hud = new ClientHud(
       hud.setPaused(false);
     },
     onResumeFromPause: () => setPaused(false),
+    onQualityChange: (mode) => {
+      renderer?.setQuality(mode);
+    },
     onExitToLobby: () => {
       hud.returnToLobby();
     }
