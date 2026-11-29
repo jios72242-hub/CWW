@@ -1875,3 +1875,27 @@ body.hook-aiming .toast { opacity: 1 !important; }
   .dive-depth-track { height: 108px; }
   .dive-depth-title { font-size: 9px; }
 }
+
+
+/* ---- round 23: exploration prompts live under the top-left HUD, not over the boat ---- */
+.hud-top .notice-stack,
+.notice-stack {
+  position: fixed;
+  top: 160px;
+  left: max(8px, env(safe-area-inset-left));
+  right: auto;
+  bottom: auto;
+  transform: none;
+  width: min(86vw, 360px);
+  margin: 0;
+  align-items: stretch;
+  z-index: 25;
+  pointer-events: none;
+}
+.notice-stack .toast,
+.toast.toast-salvage {
+  text-align: left;
+}
+@media (max-height: 520px) {
+  .notice-stack { width: min(68vw, 300px); }
+}

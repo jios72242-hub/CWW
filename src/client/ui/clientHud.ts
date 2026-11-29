@@ -113,6 +113,8 @@ export class ClientHud {
   private diveGaugeEl!: HTMLElement;
   private diveFillEl!: HTMLElement;
   private diveTextEl!: HTMLElement;
+  private lastNoticeTop = -1;
+  private lastNoticeLeft = -1;
   private stormBannerEl!: HTMLElement;
   private defensePanelEl!: HTMLElement;
   private defWaveEl!: HTMLElement;
@@ -1721,6 +1723,20 @@ export class ClientHud {
       this.diveFillEl.style.height = `${Math.min(100, (diveDepth / maxDepth) * 100).toFixed(1)}%`;
       this.diveTextEl.textContent = `${diveDepth.toFixed(1)}m`;
       this.diveGaugeEl.classList.toggle('deep', diveDepth >= 18);
+    }
+
+    // Keep exploration prompts directly under the top-left status stack instead of letting
+    // them float down over the boat/centre of the screen.
+    const topRect = this.topHudEl.getBoundingClientRect();
+    const noticeTop = Math.round(topRect.bottom + 6);
+    const noticeLeft = Math.round(topRect.left);
+    if (noticeTop !== this.lastNoticeTop) {
+      this.noticeEl.style.top = `${noticeTop}px`;
+      this.lastNoticeTop = noticeTop;
+    }
+    if (noticeLeft !== this.lastNoticeLeft) {
+      this.noticeEl.style.left = `${noticeLeft}px`;
+      this.lastNoticeLeft = noticeLeft;
     }
 
     const now = performance.now();

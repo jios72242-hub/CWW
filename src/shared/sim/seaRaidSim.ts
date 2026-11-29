@@ -922,11 +922,10 @@ export function stepSeaRaidTick(
       }
 
       const distToBoat = Math.hypot(player.x - player.boatX, player.z - player.boatZ);
-      if (
-        distToBoat <= 4.2 &&
-        player.y >= -2.0 &&
-        (input.diveDelta > 0.05 || player.y >= -0.9)
-      ) {
+      // Only re-board when the player actively surfaces. The old "auto board whenever
+      // shallow near the boat" rule silently cancelled horizontal swimming right after a
+      // dive (the view had already switched underwater), which read as "can't move sideways".
+      if (distToBoat <= 4.2 && player.y >= -2.0 && input.diveDelta > 0.05) {
         player.aboardBoat = true;
         player.y = 0;
         player.x = player.boatX;

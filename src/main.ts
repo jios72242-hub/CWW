@@ -436,7 +436,9 @@ function castSmartSalvage(): boolean {
     valid: true
   });
   transport.send({ type: 'FIRE_HOOK', protocolVersion: PROTOCOL_VERSION, aimX: target.x, aimY: target.y, aimZ: target.z });
-  hud.pushToast(`已瞄准 ${target.distanceMeters.toFixed(0)}m 外物资${target.clusterCount > 1 ? `，覆盖 ${target.clusterCount} 处` : ''}`, 'success');
+  // Throw once, then leave aiming mode: keeping the tool armed made the next click throw
+  // another hook and left the bottom aim bar covering the action buttons ("sticky" hook).
+  disarmHook(false);
   return true;
 }
 
@@ -476,13 +478,24 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
   }
   const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
   const valid = Math.hypot(hit.x - p.x, hit.z - p.z) <= range;
-  if (valid) audio.playHookFire();
+  if (!valid) {
+    renderer.setSalvageTarget({
+      x: hit.x,
+      y: hit.y,
+      z: hit.z,
+      radius: SALVAGE_CONFIG.castRadiusMeters,
+      valid: false
+    });
+    hud.pushToast(`落点 ${Math.hypot(hit.x - p.x, hit.z - p.z).toFixed(0)}m，超出当前钩爪射程 ${Math.round(range)}m`, 'warn');
+    return false;
+  }
+  audio.playHookFire();
   renderer.setSalvageTarget({
     x: hit.x,
     y: hit.y,
     z: hit.z,
     radius: SALVAGE_CONFIG.castRadiusMeters,
-    valid
+    valid: true
   });
   transport?.send({
     type: 'FIRE_HOOK',
@@ -491,6 +504,8 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
     aimY: hit.y,
     aimZ: hit.z
   });
+  // One click = one cast; immediately hand the controls back.
+  disarmHook(false);
   return true;
 }
 

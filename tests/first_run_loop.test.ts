@@ -309,6 +309,24 @@ describe('P1-1 (revised) · Point-targeted salvage hook (SALVAGE)', () => {
     expect(notices.some((n) => n.text.includes('打捞成功'))).toBe(true);
   });
 
+  it('DIVE-MOVE-01 shallow underwater swimming is not cancelled by auto re-boarding', () => {
+    const { raid, p } = makeRaid();
+    // Dive from the boat, then release dive and swim horizontally at ~0.85m depth.
+    stepSeaRaidTick(raid, 0.05, () => ({
+      seq: 1, moveX: 0, moveZ: -1, diveDelta: -1, sprint: false, extractHold: false
+    }));
+    expect(p.aboardBoat).toBe(false);
+    const startX = p.x;
+    const startZ = p.z;
+    for (let i = 0; i < 20; i++) {
+      stepSeaRaidTick(raid, 0.05, () => ({
+        seq: 2 + i, moveX: 0, moveZ: -1, diveDelta: 0, sprint: false, extractHold: false
+      }));
+    }
+    expect(p.aboardBoat).toBe(false);
+    expect(Math.hypot(p.x - startX, p.z - startZ)).toBeGreaterThan(3);
+  });
+
   it('SALVAGE-02 refuses a cast beyond the hook range without consuming loot or cooldown', () => {
     const { raid, p } = makeRaid();
     const range = GEAR_CONFIG.hookByLevel[p.gear.hookLevel].range;
