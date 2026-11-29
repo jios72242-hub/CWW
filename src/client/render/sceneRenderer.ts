@@ -58,6 +58,9 @@ export class SceneRenderer {
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
   private hookSmoothPos = new Map<string, { x: number; y: number; z: number }>();
   private lastRenderDt = 1 / 60;
+  private targetPixelRatio = 1.5;
+  private frameTimeEma = 1 / 60;
+  private qualityCooldownSec = 0;
   private prevGrabFlash = new Map<string, number>();
   private cameraFollow = new THREE.Vector3();
   private cameraLook = new THREE.Vector3();
@@ -109,10 +112,12 @@ export class SceneRenderer {
       this.renderer = new THREE.WebGLRenderer({
         canvas,
         antialias: true,
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         powerPreference: 'high-performance'
       });
-      this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.3 : 1.5);
+      this.renderer.setPixelRatio(this.targetPixelRatio);
       this.renderer.setSize(w, h, false);
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.NoToneMapping;
@@ -254,7 +259,10 @@ export class SceneRenderer {
     this.camera.fov = w < h ? 52 : 46;
     this.camera.updateProjectionMatrix();
     if (this.renderer) {
-      this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.3 : 1.5);
+      const pr = Math.min(this.targetPixelRatio, this.renderer.getPixelRatio());
+      this.renderer.setPixelRatio(pr);
       this.renderer.setSize(w, h, false);
     }
   }
@@ -357,6 +365,21 @@ export class SceneRenderer {
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
     this.updateSalvageHookCast(dt);
+
+    // Adaptive resolution: on slower phones drop render scale instead of stuttering. The
+    // target stays capped at 1.5x (1.3x on coarse pointers), never below 1x.
+    this.frameTimeEma = this.frameTimeEma * 0.92 + this.lastRenderDt * 0.08;
+    this.qualityCooldownSec = Math.max(0, this.qualityCooldownSec - dt);
+    if (this.renderer && this.qualityCooldownSec <= 0) {
+      const pr = this.renderer.getPixelRatio();
+      if (this.frameTimeEma > 0.027 && pr > 1.005) {
+        this.renderer.setPixelRatio(Math.max(1, pr - 0.15));
+        this.qualityCooldownSec = 1.6;
+      } else if (this.frameTimeEma < 0.0165 && pr < this.targetPixelRatio - 0.005) {
+        this.renderer.setPixelRatio(Math.min(this.targetPixelRatio, pr + 0.05));
+        this.qualityCooldownSec = 3.5;
+      }
+    }
     this.oceanMat.uniforms.uTime.value = this.animTime;
 
     for (const c of this.clouds) {
@@ -399,10 +422,11 @@ export class SceneRenderer {
 
     const selfPos = interpolator.getPredictedSelfPos();
     this.skyGroup.position.set(selfPos.x, 0, selfPos.z);
-    const snapSeaX = Math.round(selfPos.x / 16) * 16;
-    const snapSeaZ = Math.round(selfPos.z / 16) * 16;
-    this.oceanMesh.position.set(snapSeaX, 0, snapSeaZ);
-    this.seabedMesh.position.set(snapSeaX, -40, snapSeaZ);
+    // Follow continuously. Snapping the ocean/seabed to a 16m grid made the whole water
+    // pattern jump every ~1.5s while sailing (read as visual stutter), even though the boat
+    // and camera themselves were smooth.
+    this.oceanMesh.position.set(selfPos.x, 0, selfPos.z);
+    this.seabedMesh.position.set(selfPos.x, -40, selfPos.z);
     if (this.lastSelfSample && dt > 0.0005) {
       const instSpeed = Math.hypot(selfPos.x - this.lastSelfSample.x, selfPos.z - this.lastSelfSample.z) / dt;
       const netSpeed = Math.hypot(snap.selfPos.vx, snap.selfPos.vz);
@@ -456,25 +480,26 @@ export class SceneRenderer {
     this.pools.stepEffects(dt, selfPos.x, selfPos.z, storm);
 
     const isPortrait = this.camera.aspect < 0.95;
+    // Blend the camera rig continuously by actual depth instead of switching rigs at y=-0.6.
+    // The old hard switch made the camera height/distance jump while diving or surfacing.
+    const diveT = inRaid
+      ? THREE.MathUtils.smoothstep(-selfPos.y, 0.15, 3.2)
+      : 0;
     const baseHeight = inRaid
-      ? submerged
-        ? isPortrait
-          ? 15.0
-          : 12.5
-        : isPortrait
-          ? 23.5
-          : 19.5
+      ? THREE.MathUtils.lerp(
+          isPortrait ? 23.5 : 19.5,
+          isPortrait ? 15.0 : 12.5,
+          diveT
+        )
       : isPortrait
         ? 17.2
         : 15.5;
     const baseDistZ = inRaid
-      ? submerged
-        ? isPortrait
-          ? 12.5
-          : 10.5
-        : isPortrait
-          ? 19.5
-          : 16.0
+      ? THREE.MathUtils.lerp(
+          isPortrait ? 19.5 : 16.0,
+          isPortrait ? 12.5 : 10.5,
+          diveT
+        )
       : isPortrait
         ? 18.5
         : 16.5;

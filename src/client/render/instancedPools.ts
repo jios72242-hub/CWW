@@ -71,7 +71,8 @@ export class InstancedPools {
   public readonly expandHintsMesh: THREE.InstancedMesh;
   public readonly lootNodesMesh: THREE.InstancedMesh;
   public readonly lootIconGroup = new THREE.Group();
-  private lootIconMeshes = new Map<string, { mesh: THREE.InstancedMesh; texture: THREE.Texture }>();
+  private lootIconMeshes = new Map<string, { mesh: THREE.InstancedMesh }>();
+  private lootIconTextures = new Map<string, THREE.Texture>();
   public readonly projectilesMesh: THREE.InstancedMesh;
   public readonly rainMesh: THREE.InstancedMesh;
   public readonly burstMesh: THREE.InstancedMesh;
@@ -787,9 +788,22 @@ export class InstancedPools {
     this.buildHintsMesh.instanceMatrix.needsUpdate = true;
   }
 
+  private lootIconTexture(itemId: string): THREE.Texture {
+    let texture = this.lootIconTextures.get(itemId);
+    if (!texture) {
+      const url = getItemIconTextureUrl(itemId as Parameters<typeof getItemIconTextureUrl>[0]);
+      texture = new THREE.TextureLoader().load(url);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      this.lootIconTextures.set(itemId, texture);
+    }
+    return texture;
+  }
+
   /**
-   * Floating loot is drawn as billboards using the exact inventory icon art, for every item
-   * (shared PNG for the core salvage loot, generated comic SVG for consumables).
+   * Floating loot is drawn as billboards using the exact inventory icon art. Surface items are
+   * bigger and fully opaque; submerged items are smaller and paler so deep water reads as deep.
    */
   public syncLootNodes(
     nodes: readonly WorldLootNode[],
@@ -798,45 +812,50 @@ export class InstancedPools {
     cameraQuat?: THREE.Quaternion
   ): void {
     this.lootNodesMesh.count = 0;
-    const groups = new Map<string, WorldLootNode[]>();
+    const groups = new Map<string, { itemId: string; underwater: boolean; list: WorldLootNode[] }>();
     for (const n of nodes) {
       if (n.collected) continue;
-      const list = groups.get(n.itemId) ?? [];
-      if (list.length >= 64) continue;
-      list.push(n);
-      groups.set(n.itemId, list);
+      const underwater = n.y < -0.6;
+      const key = `${n.itemId}|${underwater ? 'u' : 's'}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { itemId: n.itemId, underwater, list: [] };
+        groups.set(key, group);
+      }
+      if (group.list.length < 64) group.list.push(n);
     }
-    for (const [itemId, list] of groups) {
-      let entry = this.lootIconMeshes.get(itemId);
+    for (const [key, group] of groups) {
+      let entry = this.lootIconMeshes.get(key);
       if (!entry) {
-        const url = getItemIconTextureUrl(itemId as Parameters<typeof getItemIconTextureUrl>[0]);
-        const texture = new THREE.TextureLoader().load(url);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
         const geo = new THREE.PlaneGeometry(1.45, 1.45);
         const mat = new THREE.MeshBasicMaterial({
-          map: texture,
+          map: this.lootIconTexture(group.itemId),
           transparent: true,
-          alphaTest: 0.03,
+          alphaTest: group.underwater ? 0.02 : 0.03,
           depthWrite: false,
           side: THREE.DoubleSide,
-          toneMapped: false
+          toneMapped: false,
+          color: group.underwater ? 0xd9f6ff : 0xffffff,
+          opacity: group.underwater ? 0.72 : 1
         });
         const mesh = new THREE.InstancedMesh(geo, mat, 64);
         mesh.frustumCulled = false;
         mesh.count = 0;
         this.lootIconGroup.add(mesh);
-        entry = { mesh, texture };
-        this.lootIconMeshes.set(itemId, entry);
+        entry = { mesh };
+        this.lootIconMeshes.set(key, entry);
       }
       let idx = 0;
-      for (const n of list) {
+      for (const n of group.list) {
         const isLatched = latchedUids?.has(n.uid) ?? false;
-        const bob = isLatched ? Math.sin(animTime * 18) * 0.12 : Math.sin(animTime * 2.4 + n.x * 0.4 + n.z * 0.3) * 0.16;
-        const baseSc = n.rarity === 'epic' ? 1.45 : n.rarity === 'rare' ? 1.22 : n.y > -1 ? 1.08 : 1.0;
-        const sc = isLatched ? baseSc * (1.18 + Math.sin(animTime * 22) * 0.1) : baseSc;
-        this.dummy.position.set(n.x, n.y + bob + 0.55, n.z);
+        const bob = isLatched
+          ? Math.sin(animTime * 18) * 0.12
+          : Math.sin(animTime * 2.4 + n.x * 0.4 + n.z * 0.3) * (group.underwater ? 0.1 : 0.17);
+        const baseSc = group.underwater
+          ? n.rarity === 'epic' ? 1.02 : n.rarity === 'rare' ? 0.9 : 0.8
+          : n.rarity === 'epic' ? 1.9 : n.rarity === 'rare' ? 1.68 : 1.45;
+        const sc = isLatched ? baseSc * (1.15 + Math.sin(animTime * 22) * 0.08) : baseSc;
+        this.dummy.position.set(n.x, n.y + bob + (group.underwater ? 0.25 : 0.8), n.z);
         this.dummy.quaternion.copy(cameraQuat ?? new THREE.Quaternion());
         this.dummy.scale.setScalar(sc);
         this.dummy.updateMatrix();
@@ -845,8 +864,8 @@ export class InstancedPools {
       entry.mesh.count = idx;
       entry.mesh.instanceMatrix.needsUpdate = true;
     }
-    for (const [itemId, entry] of this.lootIconMeshes) {
-      if (!groups.has(itemId)) entry.mesh.count = 0;
+    for (const [key, entry] of this.lootIconMeshes) {
+      if (!groups.has(key)) entry.mesh.count = 0;
     }
   }
 

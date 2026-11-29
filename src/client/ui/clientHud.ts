@@ -110,6 +110,9 @@ export class ClientHud {
   private topHudEl!: HTMLElement;
   private resStripEl!: HTMLElement;
   private noticeEl!: HTMLElement;
+  private diveGaugeEl!: HTMLElement;
+  private diveFillEl!: HTMLElement;
+  private diveTextEl!: HTMLElement;
   private stormBannerEl!: HTMLElement;
   private defensePanelEl!: HTMLElement;
   private defWaveEl!: HTMLElement;
@@ -339,6 +342,18 @@ export class ClientHud {
 
     this.noticeEl = document.createElement('div');
     this.noticeEl.className = 'notice-stack';
+
+    this.diveGaugeEl = document.createElement('div');
+    this.diveGaugeEl.className = 'dive-depth-gauge';
+    this.diveGaugeEl.style.display = 'none';
+    this.diveGaugeEl.innerHTML = `
+      <div class="dive-depth-title">水深</div>
+      <div class="dive-depth-track"><div id="dive-depth-fill" class="dive-depth-fill"></div></div>
+      <div id="dive-depth-text" class="dive-depth-value">0.0m</div>
+    `;
+    document.body.appendChild(this.diveGaugeEl);
+    this.diveFillEl = this.diveGaugeEl.querySelector('#dive-depth-fill') as HTMLElement;
+    this.diveTextEl = this.diveGaugeEl.querySelector('#dive-depth-text') as HTMLElement;
 
     this.drawerEl = document.createElement('div');
     this.drawerEl.className = 'panel comic-panel drawer-panel interactive';
@@ -1698,13 +1713,26 @@ export class ClientHud {
       this.tutorialEl.style.display = 'none';
     }
 
+    const diveDepth = snap.mode === 'SEA_RAID' ? Math.max(0, -snap.selfPos.y) : 0;
+    const showDive = snap.mode === 'SEA_RAID' && diveDepth > 0.6 && (snap.selfVitals?.hp ?? 1) > 0;
+    this.diveGaugeEl.style.display = showDive ? 'flex' : 'none';
+    if (showDive) {
+      const maxDepth = 40;
+      this.diveFillEl.style.height = `${Math.min(100, (diveDepth / maxDepth) * 100).toFixed(1)}%`;
+      this.diveTextEl.textContent = `${diveDepth.toFixed(1)}m`;
+      this.diveGaugeEl.classList.toggle('deep', diveDepth >= 18);
+    }
+
     const now = performance.now();
     this.toasts = this.toasts.filter((t) => t.expiresAt > now);
     const noticeSig = this.toasts.map((t) => `${t.level}:${t.text}`).join('|');
     if (noticeSig !== this.lastNoticeSig) {
       this.lastNoticeSig = noticeSig;
       this.noticeEl.innerHTML = this.toasts
-        .map((t) => `<div class="toast toast-${t.level}">${t.text}</div>`)
+        .map((t) => {
+          const salvage = /打捞|钩爪|抛钩|物资/.test(t.text);
+          return `<div class="toast toast-${t.level}${salvage ? ' toast-salvage' : ''}">${t.text}</div>`;
+        })
         .join('');
     }
 
