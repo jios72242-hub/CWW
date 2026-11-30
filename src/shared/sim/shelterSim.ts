@@ -565,7 +565,34 @@ export function wallPlacementSides(
       return hasTileAt(shelter, gx + v.dx, gz + v.dz);
     });
   }
+  if (!hasTileAt(shelter, gx, gz)) {
+    // An empty water cell next to the raft can receive a deck automatically for a solid wall.
+    if (!isAdjacentToRaft(shelter, gx, gz)) return [];
+    if ((shelter.walls ?? []).some((w) => w.gx === gx && w.gz === gz)) return [];
+    return BARRICADE_SIDES.filter((side) => {
+      const v = WALL_SIDE_VECTORS[side];
+      if (hasTileAt(shelter, gx + v.dx, gz + v.dz)) return false;
+      return BARRICADE_SIDES.some((other) => {
+        const ov = WALL_SIDE_VECTORS[other];
+        return hasTileAt(shelter, gx + ov.dx, gz + ov.dz);
+      });
+    });
+  }
   return BARRICADE_SIDES.filter((side) => isExposedBarricadeSide(shelter, gx, gz, side));
+}
+
+/** Solid (non-water-obstacle) walls placed on open water auto-lay one deck plate. */
+export function wallNeedsAutoDeck(
+  shelter: ShelterState,
+  kind: WallKind,
+  gx: number,
+  gz: number
+): boolean {
+  return (
+    WALL_DEFS[kind]?.footprint !== 'water_cell' &&
+    !hasTileAt(shelter, gx, gz) &&
+    isAdjacentToRaft(shelter, gx, gz)
+  );
 }
 
 /** True when the wall solid volume would trap a player standing at one of these points. */
@@ -624,7 +651,31 @@ export function validateWallPlacement(
     return { ok: true };
   }
 
-  if (!hasTileAt(shelter, gx, gz)) return { ok: false, reason: `${def.name}必须建在木筏甲板上` };
+  if (!hasTileAt(shelter, gx, gz)) {
+    if (!wallNeedsAutoDeck(shelter, kind, gx, gz)) {
+      return { ok: false, reason: `${def.name}必须建在木筏甲板或紧邻甲板的水面上` };
+    }
+    if (side) {
+      const v = WALL_SIDE_VECTORS[side];
+      if (hasTileAt(shelter, gx + v.dx, gz + v.dz)) {
+        return { ok: false, reason: '围墙必须朝向外面的大海，不能朝回甲板' };
+      }
+    }
+    if ((shelter.walls ?? []).some((w) => w.gx === gx && w.gz === gz)) {
+      return { ok: false, reason: '该水格已有一座围墙' };
+    }
+    if (opts?.avoidPoints && wallTrapsPlayer(kind, side, gx, gz, opts.avoidPoints)) {
+      return { ok: false, reason: '有玩家站在围墙位置，无法建造（会卡进围墙）' };
+    }
+    if (
+      opts?.checkCosts !== false &&
+      (!hasRequiredItems(shelter.storage, def.buildCosts) ||
+        !hasRequiredItems(shelter.storage, RAFT_GRID_CONFIG.expandCost))
+    ) {
+      return { ok: false, reason: `自动铺板 + ${def.name} 需要两种材料，当前不足` };
+    }
+    return { ok: true };
+  }
   if (!isExposedBarricadeSide(shelter, gx, gz, side)) {
     return { ok: false, reason: '该侧不是临水甲板边缘，围墙必须朝向外面的大海' };
   }
@@ -657,8 +708,21 @@ export function placeWall(
   });
   if (!check.ok) return { ok: false, reason: check.reason };
   const def = WALL_DEFS[kind];
+  const autoDeck = wallNeedsAutoDeck(shelter, kind, gx, gz);
+  if (autoDeck && !consumeRequiredItems(shelter.storage, RAFT_GRID_CONFIG.expandCost)) {
+    return { ok: false, reason: '自动铺板材料不足' };
+  }
   if (!consumeRequiredItems(shelter.storage, def.buildCosts)) {
     return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
+  }
+  if (autoDeck) {
+    shelter.tiles.push({
+      gx,
+      gz,
+      tier: 1,
+      hp: RAFT_GRID_CONFIG.tileMaxHpLv1,
+      maxHp: RAFT_GRID_CONFIG.tileMaxHpLv1
+    });
   }
   const spec = getWallSpec(kind, 1);
   const created: RaftWallState = {

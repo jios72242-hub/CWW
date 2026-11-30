@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = 'f096ff1';
+const BASE_LOCAL = 'd489b1b';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,11 +171,13 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: slow level-scaled lone spawns and physical projectiles\n\n' +
-        '- one random fish per timer instead of schools/batches\n' +
-        '- spawn interval shortens gradually with captain level\n' +
-        '- broken-deck fish retarget the nearest remaining deck edge\n' +
-        '- turrets fire arrows; special fish throw stones instead of beams',
+        'feat: direct deck build, continuous expansion and cracked decks\n\n' +
+        '- right-click deck quick-builds while normal menu keeps select-placement\n' +
+        '- deck expansion stays active for multiple taps until cancelled\n' +
+        '- solid walls on water auto-lay a deck and consume both materials\n' +
+        '- floating water obstacles remain deck-free\n' +
+        '- Minecraft-style crack overlays replace deck durability bars\n' +
+        '- turrets throw grey stones instead of arrows or beams',
       tree: newTree.sha,
       parents: [headSha]
     })

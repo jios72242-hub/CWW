@@ -625,7 +625,7 @@ window.addEventListener('contextmenu', (e) => {
         const cell = renderer.worldToRaftGrid(deckHit.x, deckHit.z);
         if (latestSnap.shelter.tiles.some((t) => t.gx === cell.gx && t.gz === cell.gz)) {
           audio.playUiClick();
-          hud.openBuildFromDeck();
+          hud.openBuildFromDeck(cell.gx, cell.gz);
           return;
         }
       }
@@ -918,21 +918,23 @@ canvas.addEventListener('pointerdown', (e) => {
       gx,
       gz
     });
-    hud.cancelBuildPlacement();
+    // Stay in deck placement mode: keep tapping green cells until the player cancels.
   } else if (latestSnap.mode === 'SHELTER' && hud.selectedBuildKind) {
     const selection = hud.selectedBuildKind;
     // Modular walls: click the rim (or an adjacent water cell) and the facing side auto-picks.
     if (isWallKind(selection)) {
       const water = WALL_DEFS[selection].footprint === 'water_cell';
-      // Water cells sit lower than the deck, so the pick ray must use the sea plane.
-      const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, water ? 0.12 : 0.51);
+      // Use a plane just above the water for both cases: solid walls may auto-lay a deck.
+      const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.24);
       if (!hit) return;
       const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
       const side = pickWallSide(selection, gx, gz, hit.x, hit.z, latestSnap.shelter);
       if (!side) {
         audio.playUiClick();
         hud.pushToast(
-          water ? '水面拒马必须紧贴甲板外缘的水面部署' : '围墙只能建在临水甲板边缘，请点击外圈甲板',
+          water
+            ? '水面拒马必须紧贴甲板外缘的水面部署'
+            : '请点临水甲板边缘或相邻水面；建在水面会自动铺板并消耗两种材料',
           'warn'
         );
         return;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RAFT_GRID_CONFIG, BUILDINGS } from '../src/shared/config/buildings.ts';
+import { WALL_DEFS } from '../src/shared/config/walls.ts';
 import { BARRICADE_CONFIG } from '../src/shared/config/barricades.ts';
 import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
 import {
@@ -8,6 +9,7 @@ import {
   isExposedBarricadeSide,
   placeBarricade,
   placeBuilding,
+  placeWall,
   validateBarricadePlacement
 } from '../src/shared/sim/shelterSim.ts';
 import { damageShelterTile } from '../src/shared/sim/shelterDefense.ts';
@@ -129,6 +131,29 @@ describe('Edge barricades + edge-deck durability', () => {
     const blocked = expandRaftTile(shelter, 2, 0);
     expect(blocked.ok).toBe(false);
     expect(blocked.reason).toContain('水上');
+  });
+
+  it('auto-lays a deck under a solid wall placed on adjacent water and charges both', () => {
+    const shelter = makeShelter();
+    const woodBefore = countItemInStacks(shelter.storage, 'driftwood');
+    const polymerBefore = countItemInStacks(shelter.storage, 'polymer_scrap');
+    const wallKind = 'scrap_seawall';
+    const placed = placeWall(shelter, wallKind, 2, 0, 'E');
+    expect(placed.ok).toBe(true);
+    expect(shelter.tiles.some((t) => t.gx === 2 && t.gz === 0)).toBe(true);
+    expect(countItemInStacks(shelter.storage, 'driftwood')).toBeLessThanOrEqual(
+      woodBefore - (WALL_DEFS[wallKind].buildCosts.find((c) => c.itemId === 'driftwood')?.qty ?? 0)
+    );
+    expect(countItemInStacks(shelter.storage, 'polymer_scrap')).toBeLessThanOrEqual(
+      polymerBefore - (RAFT_GRID_CONFIG.expandCost.find((c) => c.itemId === 'polymer_scrap')?.qty ?? 0)
+    );
+  });
+
+  it('floating water obstacles do not auto-lay a deck', () => {
+    const shelter = makeShelter();
+    const res = placeWall(shelter, 'water_boom', 2, 0, 'W');
+    expect(res.ok).toBe(true);
+    expect(shelter.tiles.some((t) => t.gx === 2 && t.gz === 0)).toBe(false);
   });
 
   it('barricade config survives save normalization shape', () => {

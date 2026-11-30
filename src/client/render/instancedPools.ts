@@ -67,6 +67,42 @@ function mergedColored(parts: Array<[THREE.BufferGeometry, number]>): THREE.Buff
  * - Upper wood/rust deck tiles + Wooden perimeter guardrails + Underneath tied plastic barrels
  * - Floating sea loot collectibles + Projectile effects + Storm rain + Splash bursts
  */
+/** Procedural Minecraft-style crack overlays for damaged deck plates. */
+function makeDeckCrackTexture(stage: 1 | 2 | 3): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(28, 22, 16, 0.82)';
+  ctx.lineCap = 'round';
+  const branches = stage === 1 ? 2 : stage === 2 ? 4 : 6;
+  let seed = 17 + stage * 31;
+  const rand = () => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+  for (let i = 0; i < branches; i++) {
+    let x = rand() * size;
+    let y = rand() * size;
+    ctx.lineWidth = stage === 1 ? 2 : 2.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const segments = 2 + stage * 2;
+    for (let s = 0; s < segments; s++) {
+      x += (rand() - 0.5) * (18 + stage * 9);
+      y += (rand() - 0.5) * (18 + stage * 9);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class InstancedPools {
   public readonly shelterTilesMesh: THREE.InstancedMesh;
   public readonly shelterRailsMesh: THREE.InstancedMesh;
@@ -101,6 +137,7 @@ export class InstancedPools {
   private tierBumperMesh: THREE.InstancedMesh;
   private ironPatchMesh: THREE.InstancedMesh;
   private woodPatchMesh: THREE.InstancedMesh;
+  private deckCrackMeshes: THREE.InstancedMesh[] = [];
   public readonly projectileTrailMesh: THREE.InstancedMesh;
   public readonly ringMesh: THREE.InstancedMesh;
   public readonly buildHintsMesh: THREE.InstancedMesh;
@@ -588,6 +625,26 @@ export class InstancedPools {
       this.ironPatchMesh,
       this.woodPatchMesh
     );
+
+    const crackGeo = new THREE.PlaneGeometry(tileSize * 0.98, tileSize * 0.98);
+    crackGeo.rotateX(-Math.PI / 2);
+    for (const stage of [1, 2, 3] as const) {
+      const mesh = new THREE.InstancedMesh(
+        crackGeo,
+        new THREE.MeshBasicMaterial({
+          map: makeDeckCrackTexture(stage),
+          transparent: true,
+          depthWrite: false,
+          opacity: 0.9,
+          side: THREE.DoubleSide
+        }),
+        256
+      );
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.deckCrackMeshes.push(mesh);
+      this.shelterAmbientGroup.add(mesh);
+    }
   }
 
   public syncShelterTiles(
@@ -656,6 +713,25 @@ export class InstancedPools {
     if (this.shelterTilesMesh.instanceColor) this.shelterTilesMesh.instanceColor.needsUpdate = true;
     this.shelterBarrelsMesh.instanceMatrix.needsUpdate = true;
     if (this.shelterBarrelsMesh.instanceColor) this.shelterBarrelsMesh.instanceColor.needsUpdate = true;
+
+    // Damage is communicated as Minecraft-like expanding cracks, never a durability bar.
+    const crackCounts = [0, 0, 0];
+    for (const t of tiles) {
+      const ratio = t.hp / Math.max(1, t.maxHp);
+      if (ratio >= 0.985) continue;
+      const stage = ratio < 0.35 ? 3 : ratio < 0.7 ? 2 : 1;
+      const idx = crackCounts[stage - 1]++;
+      if (idx >= 256) continue;
+      this.dummy.position.set(t.gx * step, 0.565, t.gz * step);
+      this.dummy.rotation.set(0, (Math.abs(t.gx * 13 + t.gz * 7) % 4) * (Math.PI / 2), 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      this.deckCrackMeshes[stage - 1].setMatrixAt(idx, this.dummy.matrix);
+    }
+    for (let i = 0; i < 3; i++) {
+      this.deckCrackMeshes[i].count = crackCounts[i];
+      this.deckCrackMeshes[i].instanceMatrix.needsUpdate = true;
+    }
 
     // Build perimeter guardrails along every open-ocean edge (leaving fishing nets clear)
     let railCount = 0;
@@ -1179,48 +1255,30 @@ export class InstancedPools {
     this.shelterFishMesh.instanceMatrix.needsUpdate = true;
     if (this.shelterFishMesh.instanceColor) this.shelterFishMesh.instanceColor.needsUpdate = true;
 
-    let tracerIdx = 0;
     let stoneIdx = 0;
-    const up = new THREE.Vector3(0, 1, 0);
     const dir = new THREE.Vector3();
     const quat = new THREE.Quaternion();
     for (const shot of def.shots) {
       dir.set(shot.toX - shot.fromX, shot.toY - shot.fromY, shot.toZ - shot.fromZ);
       const len = dir.length();
       if (len < 0.01) continue;
-      dir.multiplyScalar(1 / len);
       const t = Math.max(0, Math.min(1, shot.ageSec / 0.4));
       const px = shot.fromX + (shot.toX - shot.fromX) * t;
       const py = shot.fromY + (shot.toY - shot.fromY) * t + Math.sin(t * Math.PI) * 0.35;
       const pz = shot.fromZ + (shot.toZ - shot.fromZ) * t;
-      const fade = Math.min(1, Math.max(0.2, (1 - t) * 3));
-      if (shot.hostile) {
-        if (stoneIdx >= 32) continue;
-        quat.setFromEuler(new THREE.Euler(t * 9, t * 7, t * 5));
-        this.dummy.position.set(px, py, pz);
-        this.dummy.quaternion.copy(quat);
-        this.dummy.scale.setScalar(fade);
-        this.dummy.updateMatrix();
-        this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
-        this.tmpColor.setHex(shot.color ?? 0xf87171);
-        this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
-        stoneIdx++;
-      } else {
-        if (tracerIdx >= 32) continue;
-        quat.setFromUnitVectors(up, dir);
-        this.dummy.position.set(px, py, pz);
-        this.dummy.quaternion.copy(quat);
-        this.dummy.scale.set(1.25, 1.25, 1.25);
-        this.dummy.updateMatrix();
-        this.shelterTracerMesh.setMatrixAt(tracerIdx, this.dummy.matrix);
-        this.tmpColor.setHex(shot.color ?? 0xffffff);
-        this.shelterTracerMesh.setColorAt(tracerIdx, this.tmpColor);
-        tracerIdx++;
-      }
+      if (stoneIdx >= 32) continue;
+      quat.setFromEuler(new THREE.Euler(t * 9, t * 7, t * 5));
+      this.dummy.position.set(px, py, pz);
+      this.dummy.quaternion.copy(quat);
+      this.dummy.scale.setScalar(shot.hostile ? 1 : 0.85);
+      this.dummy.updateMatrix();
+      this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
+      // Turrets throw plain grey stones; hostile specials keep their elemental stone tint.
+      this.tmpColor.setHex(shot.color ?? (shot.hostile ? 0xf87171 : 0x9ca3af));
+      this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
+      stoneIdx++;
     }
-    this.shelterTracerMesh.count = tracerIdx;
-    this.shelterTracerMesh.instanceMatrix.needsUpdate = true;
-    if (this.shelterTracerMesh.instanceColor) this.shelterTracerMesh.instanceColor.needsUpdate = true;
+    this.shelterTracerMesh.count = 0;
     this.shelterStoneMesh.count = stoneIdx;
     this.shelterStoneMesh.instanceMatrix.needsUpdate = true;
     if (this.shelterStoneMesh.instanceColor) this.shelterStoneMesh.instanceColor.needsUpdate = true;

@@ -125,6 +125,7 @@ export class ClientHud {
 
   private activeDrawer: DrawerKind = 'none';
   public deckPlacementMode = false;
+  private quickBuildAnchor: { gx: number; gz: number } | null = null;
   private buildCategory: 'deck' | 'attack' | 'defense' | 'development' | 'built' = 'development';
   private inLobby = true;
   private chosenAvatar: AvatarStyleId = 'orange_diver';
@@ -996,6 +997,10 @@ export class ClientHud {
     const toggleDrawer = (d: DrawerKind) => {
       this.audio.unlock();
       this.audio.playUiClick();
+      if (d === 'build') {
+        this.quickBuildAnchor = null;
+        this.deckPlacementMode = false;
+      }
       if (this.hookArmed) this.cb.onCancelHookAction();
       this.demolishMode = false;
       this.syncDemolishUi();
@@ -1396,6 +1401,7 @@ export class ClientHud {
         this.audio.playEatDrink();
       } else if (act === 'select-barricade') {
         this.selectedBuildKind = 'barricade';
+        this.deckPlacementMode = false;
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
         this.cb.onSelectBuildKind('barricade');
@@ -1404,6 +1410,7 @@ export class ClientHud {
       } else if (act === 'select-wall-kind') {
         const kind = btn.dataset.kind as WallKind;
         this.selectedBuildKind = kind;
+        this.deckPlacementMode = false;
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
         this.cb.onSelectBuildKind(kind);
@@ -1463,9 +1470,26 @@ export class ClientHud {
           gz: 0,
           uid: btn.dataset.uid
         });
+      } else if (act === 'quick-build') {
+        const kind = btn.dataset.kind as BuildingKind;
+        const anchor = this.quickBuildAnchor;
+        if (!anchor) return;
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'PLACE',
+          gx: anchor.gx,
+          gz: anchor.gz,
+          kind
+        });
+        this.quickBuildAnchor = null;
+        this.activeDrawer = 'none';
+        this.drawerEl.style.display = 'none';
       } else if (act === 'select-build-kind') {
         const kind = btn.dataset.kind as BuildingKind;
         this.selectedBuildKind = kind;
+        this.deckPlacementMode = false;
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
         this.cb.onSelectBuildKind(this.selectedBuildKind);
@@ -2476,10 +2500,11 @@ export class ClientHud {
   }
 
   /** Right-clicked empty deck: open the construction catalogue on the development tab. */
-  public openBuildFromDeck(): void {
+  public openBuildFromDeck(gx: number, gz: number): void {
     this.closeBuildingMenu();
     this.activeDrawer = 'build';
     this.buildCategory = 'development';
+    this.quickBuildAnchor = { gx, gz };
     this.lastDrawerSig = '';
     this.selectedBuildKind = null;
     this.deckPlacementMode = false;
@@ -2636,12 +2661,18 @@ export class ClientHud {
             : '部署在水面 · 不占甲板';
       const where =
         wallDef.footprint === 'water_cell'
-          ? '点甲板外侧水面高亮 · 自动朝海'
-          : '点临水边缘高亮 · 自动朝海';
+          ? '点甲板外侧水面高亮 · 自动朝海 · 直接浮在水上，不铺甲板'
+          : '点甲板边缘或相邻水面高亮 · 自动朝海 · 水面格会自动铺一块甲板';
+      const deckCost =
+        wallDef.footprint === 'water_cell'
+          ? ''
+          : ` · 自动铺板另耗 ${RAFT_GRID_CONFIG.expandCost
+              .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
+              .join('+')}`;
       this.buildPlacementTitleEl.textContent = `🧱 选位建造：${wallDef.name}`;
       this.buildPlacementCostEl.textContent = `${where} · ${space} · 耐久 ${spec.maxHp} · 反伤 ${Math.round(
         spec.reflectRatio * 100
-      )}%+${spec.reflectFlat} · ${costW}${missingW.length ? ' · 材料不足' : ''}`;
+      )}%+${spec.reflectFlat} · ${costW}${deckCost}${missingW.length ? ' · 材料不足' : ''}`;
       this.buildPlacementCostEl.classList.toggle('warn', missingW.length > 0);
       this.buildPlacementBarEl.style.display = 'flex';
       return;
@@ -2802,7 +2833,9 @@ export class ClientHud {
           <div class="row-btns">
             ${
               unlocked
-                ? `<button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">🔨 选位建造</button>`
+                ? this.quickBuildAnchor
+                  ? `<button type="button" class="btn btn-sm btn-primary" data-act="quick-build" data-kind="${kind}">⚡ 直接建造</button>`
+                  : `<button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">🔨 选位建造</button>`
                 : `<button type="button" class="btn btn-sm" disabled>🔒 未解锁</button>`
             }
           </div>
@@ -2991,6 +3024,11 @@ export class ClientHud {
           <button type="button" class="btn btn-sm ${this.buildCategory === 'development' ? 'btn-warm' : ''}" data-act="build-category" data-cat="development">🏗 发展</button>
           <button type="button" class="btn btn-sm ${this.buildCategory === 'built' ? 'btn-warm' : ''}" data-act="build-category" data-cat="built">📋 已建设施 (${snap.shelter.buildings.length + (snap.shelter.walls ?? []).length})</button>
         </div>
+        ${
+          this.quickBuildAnchor
+            ? `<div class="build-cat-hint">🖱 已选中甲板格 (${this.quickBuildAnchor.gx},${this.quickBuildAnchor.gz})：点「⚡ 直接建造」会直接落在这里；从建造按钮打开的菜单仍是选位模式。</div>`
+            : ''
+        }
         ${
           this.buildCategory === 'deck'
             ? `<div class="row-btns" style="margin-bottom:8px">

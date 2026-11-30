@@ -1828,11 +1828,13 @@ export class SceneRenderer {
           }
         }
       } else {
-        for (const t of snap.shelter.tiles) {
-          const sides = wallPlacementSides(snap.shelter, kind, t.gx, t.gz);
-          if (sides.length === 0) continue;
-          if (!validateWallPlacement(snap.shelter, kind, t.gx, t.gz, sides[0], { checkCosts: false }).ok) continue;
-          spots.push({ gx: t.gx, gz: t.gz });
+        for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
+          for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
+            const sides = wallPlacementSides(snap.shelter, kind, gx, gz);
+            if (sides.length === 0) continue;
+            if (!validateWallPlacement(snap.shelter, kind, gx, gz, sides[0], { checkCosts: false }).ok) continue;
+            spots.push({ gx, gz });
+          }
         }
       }
       this.pools.syncBuildHints(spots);
