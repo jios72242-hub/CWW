@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = '6fc467c';
+const BASE_LOCAL = '3fa88f7';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,13 +171,13 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: combat feedback, camera and ocean art pass\n\n' +
-        '- hook mode persists and no longer fires from HUD clicks\n' +
-        '- fish/deck collision, weather elites, attack animations and shatter FX\n' +
-        '- compact double-click durability inspector, boat bars under HUD\n' +
-        '- outer-half wall collision, draft-aware prediction and camera smoothing\n' +
-        '- reference-inspired 3/4 camera, bright hand-drawn sea and teal deck\n' +
-        '- basic loot on the surface, advanced salvage underwater',
+        'feat: fish 2.0 species, hostile AI and micro-weather\n\n' +
+        '- eight-species fish catalog, codex, farm mutation and species drops\n' +
+        '- golden koi / neon angler / volt eel adjacency and storm mutations\n' +
+        '- six hostile fish with distinct 3D models and AI state machine\n' +
+        '- chainsaw, mine, acid, thundercloud, waterspout and frost abilities\n' +
+        '- lightning rod, megaphone interrupt and wok radar counters\n' +
+        '- boss alert banner, boss HP labels and fish codex UI',
       tree: newTree.sha,
       parents: [headSha]
     })

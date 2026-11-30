@@ -4,6 +4,7 @@ import { getWallSpec, isWallKind } from '../config/walls.ts';
 import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
 import { createInitialPowerState, normalizePowerState } from '../sim/powerSystem.ts';
 import { createInitialNpcState, normalizeNpcState } from '../sim/npcEvents.ts';
+import { createEmptyFishCaught, FISH_SPECIES_ORDER } from '../config/fishCatalog.ts';
 import { DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
@@ -117,6 +118,7 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     power: createInitialPowerState(),
     captives: [],
     npcEvents: createInitialNpcState(),
+    fishCaught: createEmptyFishCaught(),
     defense: createInitialShelterDefenseState()
   };
 }
@@ -399,6 +401,18 @@ function normalizeCaptives(raw: unknown): CaptiveState[] {
   return out;
 }
 
+function normalizeFishCaught(raw: unknown): Record<string, number> {
+  const out = createEmptyFishCaught();
+  if (typeof raw !== 'object' || raw === null) return out;
+  for (const id of FISH_SPECIES_ORDER) {
+    const value = (raw as Record<string, unknown>)[id];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      out[id] = Math.max(0, Math.floor(value));
+    }
+  }
+  return out;
+}
+
 function normalizeShelter(
   roomCode: string,
   raw: Record<string, unknown>,
@@ -418,6 +432,7 @@ function normalizeShelter(
     power: normalizePowerState(raw.power),
     captives: normalizeCaptives(raw.captives),
     npcEvents: normalizeNpcState(raw.npcEvents),
+    fishCaught: normalizeFishCaught(raw.fishCaught),
     defense: normalizeShelterDefense(raw.defense)
   } as ShelterState & Record<string, unknown>;
   // Drop the legacy numeric tutorial fields so saves only carry the explicit machine.

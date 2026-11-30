@@ -34,6 +34,8 @@ import {
 } from '../config/timeAndSurvival.ts';
 import type {
   BuildingKind,
+  FishSpeciesId,
+  ItemId,
   ItemStack,
   PlacedBuilding,
   PlayerGear,
@@ -45,6 +47,7 @@ import type {
   ShelterState,
   WallKind
 } from '../types.ts';
+import { createEmptyFishCaught, fishDropsFor, rollFishSpecies } from '../config/fishCatalog.ts';
 import {
   addItemToUnlimitedStacks,
   consumeRequiredItems,
@@ -830,6 +833,9 @@ export interface ShelterProductionPickup {
   buildingKind: BuildingKind;
   itemId: ItemStack['itemId'];
   qty: number;
+  /** Set for fish-farm harvests so the HUD can show the species/mutation. */
+  fishSpecies?: FishSpeciesId;
+  fishMutation?: 'oxygen' | 'golden' | 'storm' | null;
 }
 
 /** Starts a machine (only the water purifier has a manual start state in this milestone). */
@@ -861,37 +867,45 @@ export function stopBuilding(
 }
 
 /** Harvests every building with stored output, reporting which building produced what. */
-export function collectShelterProductionDetailed(shelter: ShelterState): ShelterProductionPickup[] {
+export function collectShelterProductionDetailed(
+  shelter: ShelterState,
+  rng: () => number = Math.random
+): ShelterProductionPickup[] {
   const collected: ShelterProductionPickup[] = [];
   const adjacency = computeAdjacency(shelter.buildings);
+  if (!shelter.fishCaught) shelter.fishCaught = { ...createEmptyFishCaught() };
   for (const b of shelter.buildings) {
     if (b.readyQty <= 0) continue;
     const def = BUILDINGS[b.kind];
     if (!def.producesItemId) continue;
-    // 变异富氧: each harvested fish has a chance to come out as a glowing mutant fish.
     if (b.kind === 'fish_farm') {
-      const chance = adjacency.glowChance.get(b.uid) ?? 0;
-      let glowQty = 0;
+      const buffs = {
+        storm: shelter.weatherPhase === 'STORM_ACTIVE',
+        oxygen: (adjacency.glowChance.get(b.uid) ?? 0) > 0,
+        golden: (adjacency.koiChance.get(b.uid) ?? 0) > 0
+      };
+      const totals = new Map<ItemId, number>();
+      let lastSpecies: FishSpeciesId | null = null;
+      let lastMutation: 'oxygen' | 'golden' | 'storm' | null = null;
       for (let i = 0; i < b.readyQty; i++) {
-        if (chance > 0 && Math.random() < chance) glowQty++;
+        const roll = rollFishSpecies(buffs, rng);
+        lastSpecies = roll.species;
+        lastMutation = roll.mutation;
+        shelter.fishCaught[roll.species] = (shelter.fishCaught[roll.species] ?? 0) + 1;
+        for (const drop of fishDropsFor(roll.species)) {
+          totals.set(drop.itemId, (totals.get(drop.itemId) ?? 0) + drop.qty);
+        }
       }
-      const rawQty = b.readyQty - glowQty;
-      if (rawQty > 0) {
-        addItemToUnlimitedStacks(shelter.storage, 'raw_fish', rawQty);
+      for (const [itemId, qty] of totals) {
+        if (qty <= 0) continue;
+        addItemToUnlimitedStacks(shelter.storage, itemId, qty);
         collected.push({
           buildingUid: b.uid,
           buildingKind: b.kind,
-          itemId: 'raw_fish',
-          qty: rawQty
-        });
-      }
-      if (glowQty > 0) {
-        addItemToUnlimitedStacks(shelter.storage, 'glow_fish', glowQty);
-        collected.push({
-          buildingUid: b.uid,
-          buildingKind: b.kind,
-          itemId: 'glow_fish',
-          qty: glowQty
+          itemId,
+          qty,
+          fishSpecies: lastSpecies ?? undefined,
+          fishMutation: lastMutation
         });
       }
       b.readyQty = 0;
@@ -986,11 +1000,13 @@ export function stepShelterTick(
     if (b.kind === 'water_purifier') {
       if (b.runState === 'OUTPUT_FULL') continue;
       if (b.runState !== 'RUNNING') continue;
+      if ((b.frozenSec ?? 0) > 0) continue;
     }
 
     let rateMult = def.daylightBoost ? 0.6 + daylight * 0.85 : 1.0;
     if (b.kind === 'crop_planter') rateMult *= adjacency.cropGrowthMult.get(b.uid) ?? 1;
     if (b.kind === 'salt_rack') rateMult *= adjacency.saltSpeedMult.get(b.uid) ?? 1;
+    if (b.kind === 'fish_farm') rateMult *= adjacency.fishGrowthMult.get(b.uid) ?? 1;
     if (b.kind === 'water_purifier') {
       const worker = (shelter.captives ?? []).find(
         (c) => c.assignmentUid === b.uid && c.workKind === 'water_purifier'

@@ -8,9 +8,11 @@ import {
   wallCollisionCenter
 } from '../config/walls.ts';
 import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefense.ts';
+import { HOSTILE_FISH, isHostileFishKind } from '../config/hostileFish.ts';
 import { POWER_CONFIG } from '../config/power.ts';
 import type {
   BarricadeSide,
+  MicroWeatherZone,
   PlacedBuilding,
   RaftTile,
   RaftWallState,
@@ -36,7 +38,13 @@ const FISH_KINDS: ShelterFishKind[] = [
   'armor',
   'shark',
   'storm_eel',
-  'fog_angler'
+  'fog_angler',
+  'chainsaw_sawfish',
+  'mine_puffer',
+  'acid_archerfish',
+  'storm_manta',
+  'vortex_swordfish',
+  'frost_hail_whale'
 ];
 
 function normalizeFishKind(kind: ShelterFishKind): ShelterFishKind {
@@ -79,7 +87,9 @@ export function createInitialShelterDefenseState(): ShelterDefenseState {
     nextShotId: 1,
     nextFishId: 1,
     shatters: [],
-    nextShatterId: 1
+    nextShatterId: 1,
+    microWeather: [],
+    nextMicroWeatherId: 1
   };
 }
 
@@ -112,7 +122,11 @@ export function normalizeShelterDefense(raw: unknown): ShelterDefenseState {
                   ? (f as ShelterFishState).collisionRadius
                   : stats.collisionRadius,
               attackKind: (f as ShelterFishState).attackKind ?? stats.attackKind,
-              attackAnimSec: 0
+              attackAnimSec: 0,
+              aiState: 'APPROACH',
+              stateTimerSec: 0,
+              chargeSec: 0,
+              targetUid: null
             };
           })
       : [],
@@ -132,6 +146,11 @@ export function normalizeShelterDefense(raw: unknown): ShelterDefenseState {
     nextShatterId:
       typeof r.nextShatterId === 'number' && Number.isFinite(r.nextShatterId)
         ? Math.max(1, Math.floor(r.nextShatterId))
+        : 1,
+    microWeather: [],
+    nextMicroWeatherId:
+      typeof r.nextMicroWeatherId === 'number' && Number.isFinite(r.nextMicroWeatherId)
+        ? Math.max(1, Math.floor(r.nextMicroWeatherId))
         : 1
   };
 }
@@ -399,17 +418,35 @@ function spawnFish(shelter: ShelterState, wave: number): void {
     cfg.maxFishAlive,
     Math.round(cfg.fishBaseCount + (wave - 1) * cfg.fishCountPerWave)
   );
-  const normalKinds: ShelterFishKind[] = ['darter', 'mutant', 'mutant', 'puffer'];
+  const normalKinds: ShelterFishKind[] = ['chainsaw_sawfish', 'chainsaw_sawfish', 'mine_puffer'];
   const storm = shelter.weatherPhase === 'STORM_ACTIVE';
-  const fog = shelter.weatherPhase === 'STORM_WARNING';
+  const warning = shelter.weatherPhase === 'STORM_WARNING';
   for (let i = 0; i < count; i++) {
     let kind: ShelterFishKind = normalKinds[i % normalKinds.length];
-    if (wave >= 6 && i === 0) kind = 'shark';
-    else if (wave >= 4 && i % 5 === 2) kind = 'armor';
-    // Weather mutants ride in with the storm/fog and are visibly bigger/harder.
-    if (storm && i === 1) kind = 'storm_eel';
-    else if (fog && i === 1) kind = 'fog_angler';
-    const stats = shelterFishStats(kind, wave);
+    if (
+      wave >= HOSTILE_FISH.storm_manta.minWave &&
+      storm &&
+      i === 3
+    ) {
+      kind = 'storm_manta';
+    } else if (
+      wave >= HOSTILE_FISH.vortex_swordfish.minWave &&
+      (warning || storm) &&
+      i === 4
+    ) {
+      kind = 'vortex_swordfish';
+    } else if (
+      wave >= HOSTILE_FISH.frost_hail_whale.minWave &&
+      storm &&
+      i === 5
+    ) {
+      kind = 'frost_hail_whale';
+    } else if (wave >= HOSTILE_FISH.acid_archerfish.minWave && i % 4 === 2) {
+      kind = 'acid_archerfish';
+    } else if (wave >= HOSTILE_FISH.mine_puffer.minWave && i % 5 === 1) {
+      kind = 'mine_puffer';
+    }
+    const stats = shelterFishStats(kind, wave, shelter.weatherPhase);
     const angle = (i / count) * Math.PI * 2 + hash01(wave, i) * 0.55;
     const r = radius + cfg.spawnRadiusPadding + hash01(wave, i, 2) * 4;
     const target = edges[Math.floor(hash01(wave, i, 3) * edges.length)];
@@ -430,8 +467,22 @@ function spawnFish(shelter: ShelterState, wave: number): void {
       collisionRadius: stats.collisionRadius,
       attackKind: stats.attackKind,
       attackAnimSec: 0,
+      aiState: 'APPROACH',
+      stateTimerSec: 0,
+      chargeSec: 0,
+      targetUid: null,
       scale: stats.scale
     });
+  }
+  const boss = def.fish.find((f) => f.kind === 'frost_hail_whale');
+  if (boss) {
+    pushDefenseEvent(
+      def,
+      'danger',
+      '⚠ 霜雾冰雹鲸来袭！锅盖雷达可破雾，优先集火这只气象 Boss！'
+    );
+  } else if (def.fish.some((f) => f.kind === 'storm_manta' || f.kind === 'vortex_swordfish')) {
+    pushDefenseEvent(def, 'warn', '⚠ 气象精英鱼出现：注意雷云 / 水龙卷预警圈！');
   }
 }
 
@@ -527,9 +578,16 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     const overloaded = Boolean(
       power?.overload && power.charge >= POWER_CONFIG.overloadChargePerShot
     );
-    const cooldown = cfg.turretCooldownSec / (overloaded ? POWER_CONFIG.overloadTurretRateMult : 1);
+    const cooldown =
+      (cfg.turretCooldownSec *
+        ((b.rustedSec ?? 0) > 0 ? 2 : 1)) /
+      (overloaded ? POWER_CONFIG.overloadTurretRateMult : 1);
     if (b.progressSec < cooldown) continue;
-    const range = cfg.turretRangeBase + (b.level - 1) * cfg.turretRangePerLevel;
+    const radar = shelter.buildings.some((it) => it.kind === 'wok_radar' && it.hp > 0);
+    const frostPenalty = !radar && (def.microWeather ?? []).some((z) => z.type === 'frost_fog_hail');
+    const range =
+      (cfg.turretRangeBase + (b.level - 1) * cfg.turretRangePerLevel) *
+      (frostPenalty ? 0.4 : 1);
     const tx = b.gx * step;
     const tz = b.gz * step;
     let best: ShelterFishState | null = null;
@@ -553,6 +611,12 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
     }
     best.hp -= damage;
+    if (best.kind === 'vortex_swordfish' && best.aiState === 'TELEGRAPH') {
+      best.aiState = 'STUNNED';
+      best.stateTimerSec = 4;
+      best.chargeSec = 0;
+      pushDefenseEvent(def, 'success', '💥 声波/电击打断了龙卷剑鱼的蓄力，它眩晕 4 秒！');
+    }
     def.shots.push({
       id: def.nextShotId++,
       fromX: tx,
@@ -578,18 +642,79 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       def.kills += 1;
       continue;
     }
-    const stats = shelterFishStats(normalizeFishKind(fish.kind), def.wave);
+    const hostile = isHostileFishKind(fish.kind) ? HOSTILE_FISH[fish.kind] : null;
+    const stats = shelterFishStats(normalizeFishKind(fish.kind), def.wave, shelter.weatherPhase);
     const attackKind = fish.attackKind ?? stats.attackKind;
     const collisionRadius = fish.collisionRadius ?? stats.collisionRadius;
     fish.attackKind = attackKind;
     fish.collisionRadius = collisionRadius;
+    if (!fish.aiState) fish.aiState = 'APPROACH';
+    if (fish.stateTimerSec === undefined) fish.stateTimerSec = 0;
+    if (fish.chargeSec === undefined) fish.chargeSec = 0;
     const tile = shelter.tiles.find((t) => t.gx === fish.targetGx && t.gz === fish.targetGz);
     const tx = fish.targetGx * step;
     const tz = fish.targetGz * step;
     const dx = tx - fish.x;
     const dz = tz - fish.z;
     const dist = Math.hypot(dx, dz);
-
+    if (fish.aiState === 'STUNNED') {
+      fish.stateTimerSec = Math.max(0, (fish.stateTimerSec ?? 0) - dt);
+      if (fish.stateTimerSec <= 0) fish.aiState = 'APPROACH';
+      survivors.push(fish);
+      continue;
+    }
+    // Mine puffer: stop and run a visible 3s fuse before detonating.
+    if (attackKind === 'explode' && (fish.chargeSec ?? 0) > 0) {
+      fish.chargeSec = Math.max(0, (fish.chargeSec ?? 0) - dt);
+      fish.attackAnimSec = 0.3;
+      fish.aiState = 'TELEGRAPH';
+      if (fish.chargeSec <= 0) {
+        const cx = fish.x;
+        const cz = fish.z;
+        const blast = hostile?.damage ?? 120;
+        for (const t of shelter.tiles) {
+          if (t.hp <= 0) continue;
+          const d = Math.hypot(t.gx * step - cx, t.gz * step - cz);
+          if (d <= 2.8) {
+            damageTileAndBuilding(
+              shelter,
+              t,
+              d < 1.2 ? blast : blast * 0.5,
+              'fish',
+              { x: cx, z: cz },
+              fish
+            );
+          }
+        }
+        pushDefenseEvent(def, 'danger', '💥 水雷河豚引爆！甲板被炸出一个缺口。');
+        pushShatter(shelter, cx, cz, 'tile', '#ef4444');
+        def.kills += 1;
+        continue;
+      }
+      survivors.push(fish);
+      continue;
+    }
+    // Vortex swordfish: 5s telegraph before spawning the waterspout.
+    if (fish.aiState === 'TELEGRAPH' && attackKind === 'waterspout') {
+      if (shelter.buildings.some((b) => b.kind === 'megaphone' && b.hp > 0)) {
+        fish.aiState = 'STUNNED';
+        fish.stateTimerSec = 4;
+        fish.chargeSec = 0;
+        pushDefenseEvent(def, 'success', '📢 广场舞大喇叭的声波震晕了龙卷剑鱼，蓄力被打断！');
+        survivors.push(fish);
+        continue;
+      }
+      fish.chargeSec = Math.max(0, (fish.chargeSec ?? 0) - dt);
+      fish.attackAnimSec = 0.4;
+      if (fish.chargeSec <= 0) {
+        spawnMicroWeather(shelter, 'waterspout', tx, tz, 3.2, 8, Math.cos(fish.angle) * 2.4, Math.sin(fish.angle) * 2.4);
+        pushDefenseEvent(def, 'danger', '🌪 龙卷剑鱼完成蓄力，水龙卷正在基地上移动！');
+        fish.aiState = 'APPROACH';
+        fish.biteCooldownSec = stats.attackCooldownSec * 2;
+      }
+      survivors.push(fish);
+      continue;
+    }
     // Floating spiked obstacles snag and shred anything swimming through their cell.
     let speedMult = 1;
     for (const w of shelter.walls ?? []) {
@@ -628,11 +753,19 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       continue;
     }
     const desiredDist =
-      attackKind === 'ranged'
-        ? Math.max(deckEdge + 0.4, stats.attackRange)
-        : attackKind === 'lunge'
-          ? deckEdge + 1.0
-          : deckEdge;
+      attackKind === 'saw'
+        ? deckEdge
+        : attackKind === 'explode'
+          ? deckEdge + 0.4
+          : attackKind === 'ranged' ||
+              attackKind === 'acid' ||
+              attackKind === 'lightning' ||
+              attackKind === 'frost' ||
+              attackKind === 'waterspout'
+            ? Math.max(deckEdge + 0.5, stats.attackRange)
+            : attackKind === 'lunge'
+              ? deckEdge + 1.0
+              : deckEdge;
     const damage = (cfg.fishBiteDamageBase + (def.wave - 1) * cfg.fishBiteDamagePerWave) * stats.damageMult;
 
     if (!tile || dist > desiredDist + 0.05) {
@@ -648,6 +781,20 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     }
 
     fish.angle = Math.atan2(dx, dz);
+    if (attackKind === 'saw') {
+      fish.attackAnimSec = 0.2;
+      fish.aiState = 'ATTACK';
+      damageTileAndBuilding(
+        shelter,
+        tile,
+        damage * dt,
+        'fish',
+        { x: fish.x, z: fish.z },
+        fish
+      );
+      survivors.push(fish);
+      continue;
+    }
     fish.biteCooldownSec -= dt;
     if (fish.biteCooldownSec > 0) {
       survivors.push(fish);
@@ -655,8 +802,74 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     }
     fish.biteCooldownSec = stats.attackCooldownSec;
     fish.biteFlashSec = 0.32;
-    fish.attackAnimSec = attackKind === 'ranged' ? 0.5 : 0.42;
+    fish.attackAnimSec = attackKind === 'ranged' || attackKind === 'acid' ? 0.5 : 0.42;
 
+    if (attackKind === 'explode') {
+      fish.chargeSec = 3;
+      fish.aiState = 'TELEGRAPH';
+      survivors.push(fish);
+      continue;
+    }
+    if (attackKind === 'waterspout') {
+      fish.chargeSec = 5;
+      fish.aiState = 'TELEGRAPH';
+      pushDefenseEvent(def, 'warn', '🌪 龙卷剑鱼开始绕圈蓄力，5 秒后召唤水龙卷！');
+      survivors.push(fish);
+      continue;
+    }
+    if (attackKind === 'lightning') {
+      const center = raftCenter(shelter);
+      spawnMicroWeather(shelter, 'local_thundercloud', center.x, center.z, 4.2, 10, 0, 0);
+      fish.biteCooldownSec = 12;
+      pushDefenseEvent(def, 'danger', '⛈ 雷云风暴鳐在基地上空召来 3×3 雷云！');
+      survivors.push(fish);
+      continue;
+    }
+    if (attackKind === 'frost') {
+      const center = raftCenter(shelter);
+      spawnMicroWeather(shelter, 'frost_fog_hail', center.x, center.z, 5.2, 10, 0, 0);
+      fish.biteCooldownSec = 12;
+      const purifier = shelter.buildings.find((b) => b.kind === 'water_purifier' && b.hp > 0);
+      if (purifier) purifier.frozenSec = 8;
+      pushDefenseEvent(def, 'danger', '❄ 霜雾冰雹鲸喷出浓雾与冰雹，净水器管路被冻结！');
+      survivors.push(fish);
+      continue;
+    }
+    if (attackKind === 'acid') {
+      const targets = shelter.buildings.filter((b) => b.hp > 0);
+      const target =
+        targets.find((b) => b.kind === 'defense_turret') ??
+        targets[Math.floor(hash01(def.wave, def.nextEventId, 7) * Math.max(1, targets.length))];
+      const targetTile = target
+        ? shelter.tiles.find((t) => t.gx === target.gx && t.gz === target.gz)
+        : tile;
+      if (target) target.rustedSec = 6;
+      if (targetTile) {
+        damageTileAndBuilding(
+          shelter,
+          targetTile,
+          damage,
+          'fish',
+          { x: fish.x, z: fish.z },
+          fish
+        );
+      }
+      def.shots.push({
+        id: def.nextShotId++,
+        fromX: fish.x,
+        fromY: 0.75,
+        fromZ: fish.z,
+        toX: target ? target.gx * step : tx,
+        toY: 0.8,
+        toZ: target ? target.gz * step : tz,
+        ageSec: 0,
+        hostile: true
+      });
+      if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
+      pushDefenseEvent(def, 'warn', '🧪 酸液射水鱼命中炮台：攻速 -50%，持续 6 秒！');
+      survivors.push(fish);
+      continue;
+    }
     if (attackKind === 'ranged') {
       const targets = shelter.buildings.filter((b) => b.hp > 0);
       const target =
@@ -702,6 +915,106 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
   def.fish = survivors;
 }
 
+/** Queues a temporary local weather hazard (thundercloud / waterspout / frost fog). */
+function spawnMicroWeather(
+  shelter: ShelterState,
+  type: MicroWeatherZone['type'],
+  x: number,
+  z: number,
+  radius: number,
+  durationSec: number,
+  vx = 0,
+  vz = 0
+): void {
+  const def = shelter.defense;
+  if (!def) return;
+  if (!Array.isArray(def.microWeather)) def.microWeather = [];
+  def.microWeather.push({
+    id: `mw_${def.nextMicroWeatherId++}`,
+    type,
+    x,
+    z,
+    radius,
+    remainingSec: durationSec,
+    tickTimerSec: type === 'local_thundercloud' ? 4 : 3,
+    vx,
+    vz
+  });
+  if (def.microWeather.length > 6) def.microWeather.shift();
+}
+
+function igniteOrShatterBuilding(shelter: ShelterState, b: PlacedBuilding, damage: number): void {
+  const def = shelter.defense;
+  if (!def) return;
+  b.hp = Math.max(0, b.hp - damage);
+  if (b.hp <= 0) {
+    const idx = shelter.buildings.indexOf(b);
+    if (idx >= 0) shelter.buildings.splice(idx, 1);
+    pushShatter(
+      shelter,
+      b.gx * RAFT_GRID_CONFIG.tileSizeMeters,
+      b.gz * RAFT_GRID_CONFIG.tileSizeMeters,
+      'building',
+      BUILDINGS[b.kind]?.color ?? '#ef4444'
+    );
+    pushDefenseEvent(def, 'danger', `${BUILDINGS[b.kind]?.name ?? '设施'} 被气象攻击摧毁！`);
+    return;
+  }
+  if (!shelter.power.fires.some((f) => f.uid === b.uid)) {
+    shelter.power.fires.push({ uid: b.uid, ageSec: 0 });
+  }
+}
+
+function stepMicroWeather(shelter: ShelterState, dt: number): void {
+  const def = shelter.defense;
+  if (!def) return;
+  if (!Array.isArray(def.microWeather)) def.microWeather = [];
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  for (const zone of def.microWeather) {
+    zone.remainingSec -= dt;
+    zone.tickTimerSec -= dt;
+    if (zone.type === 'local_thundercloud') {
+      zone.x += zone.vx * dt;
+      zone.z += zone.vz * dt;
+      if (zone.tickTimerSec <= 0) {
+        zone.tickTimerSec = 4;
+        const rod = shelter.buildings.find((b) => b.kind === 'lightning_rod' && b.hp > 0);
+        if (rod) {
+          shelter.power.charge = Math.min(100, shelter.power.charge + 60);
+          pushDefenseEvent(def, 'success', '⚡ 避雷针接引风暴鳐的雷云，电池 +60%！');
+        } else {
+          const targets = shelter.buildings.filter((b) => b.hp > 0);
+          const target = targets[Math.floor(Math.random() * Math.max(1, targets.length))];
+          if (target) igniteOrShatterBuilding(shelter, target, 45);
+          pushDefenseEvent(def, 'danger', '⚡ 雷云风暴鳐劈落天雷！快补铜丝避雷针白嫖电力。');
+        }
+      }
+    } else if (zone.type === 'waterspout') {
+      zone.x += zone.vx * dt;
+      zone.z += zone.vz * dt;
+      if (zone.tickTimerSec <= 0) {
+        zone.tickTimerSec = 0.6;
+        const tile = shelter.tiles.find(
+          (t) =>
+            t.hp > 0 &&
+            Math.hypot(t.gx * step - zone.x, t.gz * step - zone.z) <= zone.radius
+        );
+        if (tile) damageTileAndBuilding(shelter, tile, 8, 'surge', { x: zone.x, z: zone.z });
+      }
+    } else if (zone.tickTimerSec <= 0) {
+      zone.tickTimerSec = 3;
+      const purifier = shelter.buildings.find((b) => b.kind === 'water_purifier' && b.hp > 0);
+      if (purifier) purifier.frozenSec = Math.max(purifier.frozenSec ?? 0, 8);
+      if (shelter.buildings.some((b) => b.kind === 'wok_radar' && b.hp > 0)) {
+        pushDefenseEvent(def, 'info', '📡 锅盖雷达穿透冰雾：炮台索敌不受影响。');
+      } else {
+        pushDefenseEvent(def, 'warn', '❄ 冰雹冻住了净水器管路，8 秒内无法产水！');
+      }
+    }
+  }
+  def.microWeather = def.microWeather.filter((z) => z.remainingSec > 0);
+}
+
 /**
  * Steps the shelter tower-defense cycle. Only runs while at least one player is present in the
  * shelter (core passes `defense: true`), so waves never advance while the base is unattended.
@@ -723,6 +1036,11 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   if (!Array.isArray(def.wallHits)) def.wallHits = [];
   for (const hit of def.wallHits) hit.ageSec += dt;
   def.wallHits = def.wallHits.filter((h) => h.ageSec < 6 && (shelter.walls ?? []).some((w) => w.uid === h.uid));
+  stepMicroWeather(shelter, dt);
+  for (const b of shelter.buildings) {
+    if ((b.rustedSec ?? 0) > 0) b.rustedSec = Math.max(0, (b.rustedSec ?? 0) - dt);
+    if ((b.frozenSec ?? 0) > 0) b.frozenSec = Math.max(0, (b.frozenSec ?? 0) - dt);
+  }
   recalcIntegrity(shelter);
 
   if (def.phase === 'LOCKED') {

@@ -87,23 +87,30 @@ describe('Combat feedback · fish collision and weather elites', () => {
     expect(eel.attackRange).toBeGreaterThan(normal.attackRange);
   });
 
-  it('plays a hostile ranged attack animation for the storm eel', () => {
+  it('summons a local thundercloud for the storm manta', () => {
     const sh = makeShelter();
-    const eel = addFish(sh, 'storm_eel', 7.0, 0);
+    sh.weatherPhase = 'STORM_ACTIVE';
+    sh.defense.wave = 4;
+    const manta = addFish(sh, 'storm_manta', 6.0, 0);
+    expect(manta.attackKind).toBe('lightning');
+    expect(sh.tiles.some((t) => t.gx === 0 && t.gz === 0)).toBe(true);
     stepShelterDefense(sh, 0.2);
-    expect(sh.defense.shots.some((s) => s.hostile)).toBe(true);
-    expect(eel.attackAnimSec).toBeGreaterThan(0);
+    expect(manta.x).toBeCloseTo(6, 1);
+    expect(manta.attackAnimSec).toBeGreaterThan(0);
+    expect(sh.defense.microWeather.some((z) => z.type === 'local_thundercloud')).toBe(true);
   });
 
-  it('spawns a storm eel when a wave begins during a storm', () => {
+  it('spawns a storm manta when a wave begins during a storm', () => {
     const sh = makeShelter();
     sh.defense.phase = 'PREP';
     sh.defense.prepSec = 10;
+    sh.defense.wave = 3;
+    sh.weatherPhase = 'STORM_ACTIVE';
     const res = startShelterDefenseWaveNow(sh);
     expect(res.ok).toBe(true);
     const kinds = sh.defense.fish.map((f) => f.kind);
-    expect(kinds).toContain('storm_eel');
-    expect(kinds).toContain('darter');
+    expect(kinds).toContain('storm_manta');
+    expect(kinds).toContain('chainsaw_sawfish');
   });
 
   it('queues a wall shatter burst when a barrier absorbs its last hit', () => {

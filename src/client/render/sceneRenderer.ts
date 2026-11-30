@@ -41,6 +41,9 @@ import {
 import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 import { calcBoatLoad } from '../../shared/sim/inventory.ts';
 import { createNpcModel } from './npcModels.ts';
+import { createHostileFishModel } from './fishModels.ts';
+import { isHostileFishKind, HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
+import { previewFarmFishSpecies } from '../../shared/config/fishCatalog.ts';
 import { NPC_DEFS, findNpcEvent } from '../../shared/config/npcEvents.ts';
 
 const BOAT_DANGER_PCT = 35;
@@ -106,6 +109,8 @@ export class SceneRenderer {
   private sharkActors = new Map<string, THREE.Group>();
   private prevSharkState = new Map<string, string>();
   private npcActors = new Map<NpcId, THREE.Group>();
+  private hostileFishActors = new Map<string, { group: THREE.Group; kind: string }>();
+  private microWeatherActors = new Map<string, THREE.Group>();
   private lastShatterId = -1;
   private shatterDebris: Array<{
     mesh: THREE.Mesh;
@@ -607,6 +612,8 @@ export class SceneRenderer {
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
+        this.syncHostileFishModels(def);
+        this.syncMicroWeather(def);
         if (this.lastSurgeSeq === -1) {
           this.lastSurgeSeq = def.surgeSeq;
         } else if (def.surgeSeq !== this.lastSurgeSeq) {
@@ -977,7 +984,9 @@ export class SceneRenderer {
       case 'crop_growth':
         return `菜圃生长 +${pct}%`;
       case 'glow_fish':
-        return `鱼获 ${pct}% 变异`;
+        return `鱼获 ${pct}% 霓虹变异`;
+      case 'koi_mutation':
+        return `鱼获 ${pct}% 锦鲤变异`;
       case 'salt_speed':
         return `晒盐 +${pct}%`;
       case 'power':
@@ -1041,6 +1050,41 @@ export class SceneRenderer {
           z: p.z,
           cls: 'floating-npc'
         });
+      }
+      for (const fish of snap.shelter.defense?.fish ?? []) {
+        if (!isHostileFishKind(fish.kind)) continue;
+        const def = HOSTILE_FISH[fish.kind];
+        if (!def.boss) continue;
+        entries.push({
+          key: `hostile:${fish.uid}`,
+          text: `⚠ ${def.name} ${Math.max(0, Math.ceil((fish.hp / Math.max(1, fish.maxHp)) * 100))}%`,
+          x: fish.x,
+          y: 2.35,
+          z: fish.z,
+          cls: 'floating-boss'
+        });
+      }
+      for (const fish of snap.shelter.defense?.fish ?? []) {
+        if ((fish.chargeSec ?? 0) <= 0) continue;
+        if (fish.kind === 'mine_puffer') {
+          entries.push({
+            key: `fuse:${fish.uid}`,
+            text: `💣 水雷引爆 ${Math.ceil(fish.chargeSec ?? 0)}s`,
+            x: fish.x,
+            y: 1.7,
+            z: fish.z,
+            cls: 'floating-fire'
+          });
+        } else if (fish.kind === 'vortex_swordfish') {
+          entries.push({
+            key: `vortex:${fish.uid}`,
+            text: `🌪 龙卷蓄力 ${Math.ceil(fish.chargeSec ?? 0)}s`,
+            x: fish.x,
+            y: 1.7,
+            z: fish.z,
+            cls: 'floating-fire'
+          });
+        }
       }
     }
 
@@ -1276,6 +1320,135 @@ export class SceneRenderer {
     return actor;
   }
 
+  private syncHostileFishModels(def: ShelterState['defense']): void {
+    const seen = new Set<string>();
+    for (const fish of def.fish) {
+      if (!isHostileFishKind(fish.kind)) continue;
+      seen.add(fish.uid);
+      let actor = this.hostileFishActors.get(fish.uid);
+      if (!actor || actor.kind !== fish.kind) {
+        if (actor) this.shelterGroup.remove(actor.group);
+        const group = createHostileFishModel(this.kit, fish.kind);
+        this.shelterGroup.add(group);
+        actor = { group, kind: fish.kind };
+        this.hostileFishActors.set(fish.uid, actor);
+      }
+      const bob = Math.sin(this.animTime * 2.6 + fish.x * 0.13) * 0.06;
+      const telegraph = (fish.chargeSec ?? 0) > 0;
+      const pulse = telegraph ? 1 + Math.sin(this.animTime * 10) * 0.08 : 1;
+      const attackT = Math.max(0, Math.min(1, (fish.attackAnimSec ?? 0) / 0.5));
+      const attackPulse = 1 + Math.sin(attackT * Math.PI) * 0.12;
+      const lunge = fish.attackKind === 'saw' || fish.attackKind === 'explode'
+        ? Math.sin((1 - attackT) * Math.PI) * 0.35
+        : 0;
+      actor.group.visible = true;
+      actor.group.position.set(
+        fish.x + Math.sin(fish.angle) * lunge,
+        0.42 + bob,
+        fish.z + Math.cos(fish.angle) * lunge
+      );
+      actor.group.rotation.y = fish.angle;
+      actor.group.rotation.z = fish.kind === 'vortex_swordfish' && telegraph
+        ? Math.sin(this.animTime * 12) * 0.08
+        : 0;
+      actor.group.scale.setScalar(fish.scale * 0.45 * pulse * attackPulse);
+    }
+    for (const [uid, actor] of this.hostileFishActors) {
+      if (!seen.has(uid)) {
+        this.shelterGroup.remove(actor.group);
+        this.hostileFishActors.delete(uid);
+      }
+    }
+  }
+
+  private syncMicroWeather(def: ShelterState['defense']): void {
+    const seen = new Set<string>();
+    for (const zone of def.microWeather ?? []) {
+      seen.add(zone.id);
+      let group = this.microWeatherActors.get(zone.id);
+      if (!group) {
+        group = new THREE.Group();
+        if (zone.type === 'local_thundercloud') {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0x312e81,
+            transparent: true,
+            opacity: 0.5
+          });
+          for (let i = 0; i < 5; i++) {
+            const puff = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), mat);
+            puff.position.set((i - 2) * 0.36, Math.sin(i * 1.7) * 0.1, (i % 2) * 0.24);
+            puff.scale.set(1.5, 0.8, 1.1);
+            group.add(puff);
+          }
+          const bolt = new THREE.Mesh(
+            new THREE.ConeGeometry(0.14, 1.2, 4),
+            new THREE.MeshBasicMaterial({ color: 0xfde047 })
+          );
+          bolt.position.set(0, -0.72, 0);
+          group.add(bolt);
+          group.position.set(zone.x, 5.7, zone.z);
+        } else if (zone.type === 'waterspout') {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0x7dd3fc,
+            transparent: true,
+            opacity: 0.34,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          });
+          const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.25, 4.4, 10, 1, true), mat);
+          funnel.position.y = 2.2;
+          group.add(funnel);
+          for (let i = 0; i < 4; i++) {
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36 + i * 0.22, 0.045, 4, 16), mat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.55 + i * 1.0;
+            group.add(ring);
+          }
+          group.position.set(zone.x, 0, zone.z);
+          group.scale.setScalar(0.62);
+        } else {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0xe0f2fe,
+            transparent: true,
+            opacity: 0.14,
+            depthWrite: false
+          });
+          const fog = new THREE.Mesh(new THREE.SphereGeometry(zone.radius * 0.72, 10, 8), mat);
+          fog.scale.set(1, 0.4, 1);
+          fog.position.y = 0.8;
+          group.add(fog);
+          const iceMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2;
+            const shard = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 4), iceMat);
+            shard.position.set(Math.cos(a) * zone.radius * 0.8, 0.8, Math.sin(a) * zone.radius * 0.8);
+            group.add(shard);
+          }
+          group.position.set(zone.x, 0, zone.z);
+        }
+        this.shelterGroup.add(group);
+        this.microWeatherActors.set(zone.id, group);
+      }
+      if (zone.type === 'local_thundercloud') {
+        group.position.x = zone.x;
+        group.position.z = zone.z;
+        group.rotation.y = this.animTime * 0.25;
+      } else if (zone.type === 'waterspout') {
+        group.position.x = zone.x;
+        group.position.z = zone.z;
+        group.rotation.y = this.animTime * 3.2;
+      } else {
+        group.rotation.y = this.animTime * 0.15;
+      }
+    }
+    for (const [id, group] of this.microWeatherActors) {
+      if (!seen.has(id)) {
+        this.shelterGroup.remove(group);
+        this.microWeatherActors.delete(id);
+      }
+    }
+  }
+
   private syncNpcActors(activeEventId: string | null): void {
     const activeNpc = findNpcEvent(activeEventId)?.npc ?? null;
     for (const id of Object.keys(NPC_POS) as NpcId[]) {
@@ -1306,6 +1479,7 @@ export class SceneRenderer {
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null
   ): void {
     this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null);
+    const buildingAdjacency = computeAdjacency(snap.shelter.buildings);
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
     this.salvageReticle.visible = false;
@@ -1394,12 +1568,21 @@ export class SceneRenderer {
         (snap.shelter.captives ?? []).some(
           (c) => c.assignmentUid === b.uid && c.workKind === 'pedal_generator'
         );
-      const sig = `${b.kind}:${b.level}:${worker ? 'worker' : 'idle'}`;
+      const fishSpecies =
+        b.kind === 'fish_farm'
+          ? previewFarmFishSpecies({
+              storm: snap.shelter.weatherPhase === 'STORM_ACTIVE',
+              oxygen: (buildingAdjacency.glowChance.get(b.uid) ?? 0) > 0,
+              golden: (buildingAdjacency.koiChance.get(b.uid) ?? 0) > 0
+            })
+          : undefined;
+      const sig = `${b.kind}:${b.level}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
       const existing = this.buildingMeshes.get(b.uid);
       if (!existing || existing.sig !== sig) {
         if (existing) this.shelterGroup.remove(existing.mesh);
         const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, b.level, {
-          worker
+          worker,
+          fishSpecies
         });
         const demolishRing = new THREE.Mesh(
           new THREE.RingGeometry(0.72, 1.02, 20),

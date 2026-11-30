@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
+import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
 
 interface BurstParticle {
   x: number;
@@ -967,6 +968,8 @@ export class InstancedPools {
     const k = 1 - Math.exp(-Math.max(0.001, dt) * 12);
     for (const fish of def.fish) {
       if (fishIdx >= 36) break;
+      // Hostile elites/bosses use distinct merged 3D models, not the shared fish blob.
+      if (isHostileFishKind(fish.kind)) continue;
       seen.add(fish.uid);
       let render = this.fishRender.get(fish.uid);
       if (!render) {
@@ -999,7 +1002,13 @@ export class InstancedPools {
         armor: 0xf59e0b,
         shark: 0xdc2626,
         storm_eel: 0x60a5fa,
-        fog_angler: 0xa78bfa
+        fog_angler: 0xa78bfa,
+        chainsaw_sawfish: 0x64748b,
+        mine_puffer: 0xef4444,
+        acid_archerfish: 0x84cc16,
+        storm_manta: 0x7c3aed,
+        vortex_swordfish: 0x22d3ee,
+        frost_hail_whale: 0xbae6fd
       };
       this.tmpColor.setHex(colors[fish.kind] ?? 0x34d399);
       this.shelterFishMesh.setColorAt(fishIdx, this.tmpColor);

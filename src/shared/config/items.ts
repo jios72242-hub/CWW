@@ -273,6 +273,18 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     color: '#38bdf8',
     securePodAllowed: true,
     description: '沉船净水器里拆出的高压滤芯，表面还挂着海藻；带回工坊冲洗后可以换出大量净水。'
+  },
+  industrial_core: {
+    id: 'industrial_core',
+    name: '工业核心',
+    category: 'relic',
+    rarity: 'epic',
+    weightKg: 4.5,
+    maxStack: 1,
+    value: 260,
+    color: '#f59e0b',
+    securePodAllowed: false,
+    description: '土豪金锦鲤王腹中的旧时代工业核心，黑市与陶婶都会为它开出高价。'
   }
 };
 

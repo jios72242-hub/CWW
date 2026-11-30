@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { BuildingKind } from '../../shared/types.ts';
+import type { BuildingKind, FishSpeciesId } from '../../shared/types.ts';
+import { FISH_CATALOG } from '../../shared/config/fishCatalog.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 
 /**
@@ -802,9 +803,15 @@ function buildPufferOxygen(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3
 /* ------------------------------------------------------------------ */
 /* 浮筏养鱼区（变异富氧目标）                                          */
 /* ------------------------------------------------------------------ */
-function buildFishFarm(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const fishBody = toonColor(kit, 0xf59e0b);
-  const fishTail = toonColor(kit, 0xfb923c);
+function buildFishFarm(
+  root: THREE.Group,
+  kit: MaterialKit,
+  level: 1 | 2 | 3,
+  species: FishSpeciesId = 'striped_bream'
+): void {
+  const fishColor = new THREE.Color(FISH_CATALOG[species]?.color ?? '#7dd3fc').getHex();
+  const fishBody = toonColor(kit, fishColor);
+  const fishTail = toonColor(kit, fishColor);
   const tankBottom = toonColor(kit, 0x0b4a63);
   // Open tank: dark water bottom, corner posts and top rails keep the fish readable from the
   // 2.5D camera instead of hiding them behind an opaque water box.
@@ -840,17 +847,65 @@ function buildFishFarm(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
     fish.name = 'swim';
     fish.position.set(fx, 0.66, fz);
     fish.userData.phase = i * 1.7;
-    const body = new THREE.Mesh(sphere(0.17, 9, 7), fishBody);
-    body.scale.set(1.35, 0.72, 0.62);
+    const puffer = species === 'bottle_cap_puffer';
+    const eel = species === 'volt_eel';
+    const koi = species === 'golden_koi_king';
+    const body = new THREE.Mesh(sphere(puffer ? 0.2 : 0.17, 9, 7), fishBody);
+    if (puffer) body.scale.set(1, 0.95, 0.95);
+    else if (eel) body.scale.set(2.2, 0.5, 0.48);
+    else if (koi) body.scale.set(1.5, 0.8, 0.7);
+    else body.scale.set(1.35, 0.72, 0.62);
     fish.add(body);
-    const tail = new THREE.Mesh(cone(0.12, 0.2, 5), fishTail);
+    const tail = new THREE.Mesh(cone(puffer ? 0.1 : 0.12, puffer ? 0.14 : 0.2, 5), fishTail);
     tail.rotation.z = -Math.PI / 2;
-    tail.position.x = -0.22;
+    tail.position.x = eel ? -0.42 : -0.22;
     fish.add(tail);
+    if (puffer) {
+      for (let s = 0; s < 6; s++) {
+        const a = (s / 6) * Math.PI * 2;
+        const spike = new THREE.Mesh(cone(0.035, 0.1, 4), fishTail);
+        spike.position.set(Math.cos(a) * 0.18, Math.sin(a) * 0.16, 0);
+        spike.rotation.z = -a;
+        fish.add(spike);
+      }
+      add(fish, cyl(0.07, 0.07, 0.03, 8), kit.portBlue, 0.05, 0.2, 0);
+    }
+    if (species === 'striped_bream') {
+      for (const sx of [-0.09, 0.03, 0.15]) {
+        add(fish, box(0.025, 0.22, 0.24), toonColor(kit, 0xe0f2fe), sx, 0, 0, 0, 0, 0, {
+          noOutline: true
+        });
+      }
+    }
+    if (species === 'kelp_oil_belly' || species === 'scrap_shark') {
+      for (let s = 0; s < 3; s++) {
+        add(fish, cone(0.04, 0.16, 4), toonColor(kit, 0x166534), -0.08 + s * 0.08, 0.13, -0.04, 0, 0, 0.35);
+      }
+    }
+    if (koi) {
+      add(fish, cone(0.13, 0.22, 5), fishTail, -0.24, 0, 0, 0, 0, Math.PI);
+      add(fish, cone(0.08, 0.18, 4), fishTail, 0, 0.12, 0, 0, 0, 0);
+    }
+    if (species === 'tin_can_tuna') {
+      add(fish, torus(0.14, 0.035, 5, 10), kit.rustIron, 0, 0, 0, 0, 0, Math.PI / 2);
+    }
+    if (species === 'bulb_angler') {
+      add(fish, cyl(0.012, 0.012, 0.28, 4), kit.darkSteel, 0.08, 0.2, 0.02, 0, 0, 0.5);
+      add(fish, sphere(0.055, 8, 6), kit.glowCyan, 0.18, 0.34, 0.02, 0, 0, 0, { noOutline: true });
+    }
+    if (koi) {
+      add(fish, sphere(0.07, 6, 5), toonColor(kit, 0xef4444), 0.02, 0.02, 0.08, 0, 0, 0, {
+        noOutline: true
+      });
+    }
     const eye = new THREE.Mesh(sphere(0.032, 6, 5), kit.darkSteel);
     eye.position.set(0.14, 0.05, 0.08);
     fish.add(eye);
     root.add(fish);
+  }
+  if (species === 'golden_koi_king' || species === 'bulb_angler' || species === 'volt_eel') {
+    add(root, torus(0.55, 0.025, 5, 20), toonColor(kit, fishColor), 0, 0.92, 0, Math.PI / 2);
+    add(root, sphere(0.07, 8, 6), kit.glowCyan, 0.45, 1.0, 0.45, 0, 0, 0, { noOutline: true });
   }
   // Aerator + feed chute
   add(root, cyl(0.05, 0.05, 0.55, 6), kit.steel, -0.5, 1.15, 0.5);
@@ -1166,7 +1221,7 @@ export function createShelterBuildingModel(
   kit: MaterialKit,
   kind: BuildingKind,
   level: 1 | 2 | 3,
-  opts?: { worker?: boolean }
+  opts?: { worker?: boolean; fishSpecies?: FishSpeciesId }
 ): THREE.Group {
   const root = new THREE.Group();
   addBase(root, kit);
@@ -1202,7 +1257,7 @@ export function createShelterBuildingModel(
       buildPufferOxygen(root, kit, level);
       break;
     case 'fish_farm':
-      buildFishFarm(root, kit, level);
+      buildFishFarm(root, kit, level, opts?.fishSpecies);
       break;
     case 'megaphone':
       buildMegaphone(root, kit, level);

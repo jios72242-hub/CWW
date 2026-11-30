@@ -52,31 +52,58 @@ export const SHELTER_DEFENSE_CONFIG = {
   rewardBlueprintEveryWaves: 3
 } as const;
 
-/** Fish stat scaling for a wave. */
+/**
+ * Fish stat scaling for a wave. Hostile fish use their design-table base stats; legacy
+ * basic fish keep the lightweight wave-scaled curve.
+ */
+import type { ShelterFishKind, WeatherPhase } from '../types.ts';
+import {
+  HOSTILE_FISH,
+  hostileFishStats,
+  isHostileFishKind
+} from './hostileFish.ts';
+
 export function shelterFishStats(
-  kind:
-    | 'darter'
-    | 'mutant'
-    | 'puffer'
-    | 'armor'
-    | 'shark'
-    | 'storm_eel'
-    | 'fog_angler',
-  wave: number
+  kind: ShelterFishKind,
+  wave: number,
+  weather: WeatherPhase = 'CLEAR'
 ): {
   hp: number;
   speed: number;
   scale: number;
   collisionRadius: number;
   damageMult: number;
-  attackKind: 'bite' | 'ranged' | 'lunge';
+  attackKind:
+    | 'bite'
+    | 'ranged'
+    | 'lunge'
+    | 'saw'
+    | 'explode'
+    | 'acid'
+    | 'lightning'
+    | 'waterspout'
+    | 'frost';
   attackRange: number;
   attackCooldownSec: number;
 } {
+  if (isHostileFishKind(kind)) {
+    const def = HOSTILE_FISH[kind];
+    const h = hostileFishStats(kind, wave, weather);
+    return {
+      hp: h.hp,
+      speed: h.speed,
+      scale: def.scale,
+      collisionRadius: def.collisionRadius,
+      damageMult: h.damage / Math.max(1, SHELTER_DEFENSE_CONFIG.fishBiteDamageBase),
+      attackKind: def.attack,
+      attackRange: def.range,
+      attackCooldownSec: def.cooldownSec
+    };
+  }
   const cfg = SHELTER_DEFENSE_CONFIG;
   const baseHp = cfg.fishHpBase + (wave - 1) * cfg.fishHpPerWave;
   const meta: Record<
-    typeof kind,
+    Exclude<ShelterFishKind, 'chainsaw_sawfish' | 'mine_puffer' | 'acid_archerfish' | 'storm_manta' | 'vortex_swordfish' | 'frost_hail_whale'>,
     {
       hp: number;
       speedAdd: number;

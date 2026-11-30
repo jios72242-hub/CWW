@@ -4,7 +4,7 @@ import type { BuildingKind, PlacedBuilding } from '../types.ts';
  * 1x1 absurd-adjacency combos. Every rule is a 4-neighbour pair, matching the build-grid loop:
  * planning where a facility stands is now part of the strategy instead of "just place it anywhere".
  */
-export type AdjacencyEffect = 'crop_growth' | 'glow_fish' | 'salt_speed' | 'power';
+export type AdjacencyEffect = 'crop_growth' | 'glow_fish' | 'koi_mutation' | 'salt_speed' | 'power';
 
 export interface AdjacencyRule {
   id: string;
@@ -34,12 +34,22 @@ export const ADJACENCY_RULES: AdjacencyRule[] = [
   {
     id: 'mutant_oxygen',
     name: '变异富氧',
-    description: '河豚造氧机的富氧海水灌进养鱼区：收鱼时 35% 变异为发光变异鱼。',
+    description: '河豚造氧机的富氧海水灌进养鱼区：生长 +30%，收鱼时 35% 变异为废灯泡霓虹灯笼鱼。',
     a: 'puffer_oxygen',
     b: 'fish_farm',
     effect: 'glow_fish',
     bonus: 0.35,
     color: '#22d3ee'
+  },
+  {
+    id: 'golden_koi',
+    name: '黄金锦鲤',
+    description: '黄金马桶的“富贵水”流进养鱼区：收鱼时有 5% 概率养出土豪金锦鲤王。',
+    a: 'golden_toilet',
+    b: 'fish_farm',
+    effect: 'koi_mutation',
+    bonus: 0.05,
+    color: '#f59e0b'
   },
   {
     id: 'wind_dry',
@@ -83,6 +93,10 @@ export interface AdjacencySnapshot {
   powerMult: Map<string, number>;
   /** target fish-farm uid -> chance for a collected fish to become a glow fish. */
   glowChance: Map<string, number>;
+  /** Golden toilet -> fish farm: 5% golden koi chance. */
+  koiChance: Map<string, number>;
+  /** Puffer oxygen -> fish farm: +30% growth. */
+  fishGrowthMult: Map<string, number>;
   /** True when a working megaphone exists anywhere (passive captive morale aura). */
   hasMegaphone: boolean;
   /** True when a golden toilet exists (small captive hygiene/morale aura). */
@@ -110,6 +124,8 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
   const saltSpeedMult = new Map<string, number>();
   const powerMult = new Map<string, number>();
   const glowChance = new Map<string, number>();
+  const koiChance = new Map<string, number>();
+  const fishGrowthMult = new Map<string, number>();
   const byCell = new Map<string, PlacedBuilding>();
   for (const b of buildings) {
     if (b.hp <= 0) continue;
@@ -163,6 +179,10 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
             break;
           case 'glow_fish':
             glowChance.set(target.uid, Math.min(0.7, (glowChance.get(target.uid) ?? 0) + rule.bonus));
+            if (target.kind === 'fish_farm') addMultiplier(fishGrowthMult, target.uid, 0.3);
+            break;
+          case 'koi_mutation':
+            koiChance.set(target.uid, Math.min(0.25, (koiChance.get(target.uid) ?? 0) + rule.bonus));
             break;
         }
       }
@@ -175,6 +195,8 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
     saltSpeedMult,
     powerMult,
     glowChance,
+    koiChance,
+    fishGrowthMult,
     hasMegaphone: [...byCell.values()].some((b) => b.kind === 'megaphone'),
     hasGoldenToilet: [...byCell.values()].some((b) => b.kind === 'golden_toilet')
   };

@@ -3,6 +3,12 @@ import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { ADJACENCY_RULES } from '../../shared/config/adjacency.ts';
 import { NPC_DEFS } from '../../shared/config/npcEvents.ts';
+import { HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
+import {
+  FISH_CATALOG,
+  FISH_SPECIES_ORDER,
+  fishRarityColor
+} from '../../shared/config/fishCatalog.ts';
 import { activeNpcEvent, npcOptionAffordable } from '../../shared/sim/npcEvents.ts';
 import { WALL_DEFS, WALL_ORDER, isWallKind } from '../../shared/config/walls.ts';
 import { captiveCapacity, captiveEfficiency } from '../../shared/sim/powerSystem.ts';
@@ -124,6 +130,7 @@ export class ClientHud {
   private lastNoticeTop = -1;
   private lastNoticeLeft = -1;
   private stormBannerEl!: HTMLElement;
+  private weatherBossAlertEl!: HTMLElement;
   private defensePanelEl!: HTMLElement;
   private defWaveEl!: HTMLElement;
   private defPhaseEl!: HTMLElement;
@@ -409,6 +416,11 @@ export class ClientHud {
     this.stormBannerEl.className = 'storm-banner';
     this.stormBannerEl.style.display = 'none';
 
+    this.weatherBossAlertEl = document.createElement('div');
+    this.weatherBossAlertEl.className = 'weather-boss-alert';
+    this.weatherBossAlertEl.dataset.testid = 'weather-boss-alert';
+    this.weatherBossAlertEl.style.display = 'none';
+
     this.demolishBannerEl = document.createElement('div');
     this.demolishBannerEl.className = 'storm-banner demolish-banner';
     this.demolishBannerEl.style.display = 'none';
@@ -653,7 +665,13 @@ export class ClientHud {
     this.upgradeTodoPanel.style.display = 'none';
     // Appended to body so position:fixed is viewport-relative even inside transformed HUD wrappers.
     document.body.appendChild(this.upgradeTodoPanel);
-    this.topHudEl.append(this.stormBannerEl, this.demolishBannerEl, this.tutorialEl, this.noticeEl);
+    this.topHudEl.append(
+      this.stormBannerEl,
+      this.weatherBossAlertEl,
+      this.demolishBannerEl,
+      this.tutorialEl,
+      this.noticeEl
+    );
     this.root.appendChild(this.hudWrap);
 
     this.resStripEl = this.topHudEl.querySelector('#hud-res-strip')!;
@@ -1947,6 +1965,26 @@ export class ClientHud {
       this.stormBannerEl.textContent += ` · 🌊 垃圾潮 ${Math.ceil(snap.raid.trashTideSec)}s`;
     }
 
+    const hostile = !inRaid
+      ? (snap.shelter.defense?.fish.find((f) => f.kind === 'frost_hail_whale') ??
+        snap.shelter.defense?.fish.find(
+          (f) => f.kind === 'storm_manta' || f.kind === 'vortex_swordfish'
+        ))
+      : undefined;
+    if (hostile) {
+      const name = HOSTILE_FISH[hostile.kind as keyof typeof HOSTILE_FISH]?.name ?? '气象海怪';
+      const hint =
+        hostile.kind === 'frost_hail_whale'
+          ? '锅盖雷达破雾，集火 Boss！'
+          : hostile.kind === 'storm_manta'
+            ? '快插铜丝避雷针白嫖电力！'
+            : '用炮台打断它的龙卷蓄力！';
+      this.weatherBossAlertEl.style.display = 'block';
+      this.weatherBossAlertEl.textContent = `⚠ ${name}来袭！${hint}`;
+    } else {
+      this.weatherBossAlertEl.style.display = 'none';
+    }
+
     if (this.selectedBuildKind) this.syncBuildPlacementBar();
     const npcEvent = !inRaid ? activeNpcEvent(snap.shelter) : undefined;
     const npcState = snap.shelter.npcEvents;
@@ -2802,6 +2840,26 @@ export class ClientHud {
 
     const g = snap.selfGear;
     const crateQty = countItemInStacks(snap.shelter.storage, 'sealed_crate');
+    const fishCaught = snap.shelter.fishCaught ?? {};
+    const fishCodexRows = FISH_SPECIES_ORDER.map((id) => {
+      const fish = FISH_CATALOG[id];
+      const count = fishCaught[id] ?? 0;
+      const hint =
+        id === 'bulb_angler'
+          ? '河豚造氧机相邻 35%'
+          : id === 'golden_koi_king'
+            ? '黄金马桶相邻 5%'
+            : id === 'volt_eel'
+              ? '雷暴 25%'
+              : id === 'scrap_shark'
+                ? '外海威胁'
+                : '养鱼区常规';
+      return `<div class="fish-codex-item ${count > 0 ? 'caught' : ''}">
+        <span class="fish-codex-dot" style="background:${fishRarityColor(fish.rarity)}"></span>
+        <div><b>${fish.name}</b><div class="dim">${hint} · 已收获 ${count}</div></div>
+        <span class="fish-codex-price">${fish.basePrice}</span>
+      </div>`;
+    }).join('');
     const gearRows = GEAR_UPGRADE_RECIPES.map((r) => {
       const costTxt = r.costs.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
       const iconUrl =
@@ -2870,6 +2928,10 @@ export class ClientHud {
           <div class="row-item-title">${renderItemIconHtml('sealed_crate', 34)}<div><b>未鉴定密封箱 ×${crateQty}</b><div class="dim">60% 稀有材料 · 25% 意外惊喜 · 15% 红螃蟹夹人整蛊</div></div></div>
           <button type="button" class="btn btn-sm btn-warm" data-act="open-crate" data-testid="btn-open-crate" ${crateQty > 0 ? '' : 'disabled'}>拆箱</button>
         </div>
+      </div>
+      <div class="drawer-sec">
+        <b>🐟 鱼类图鉴（${FISH_SPECIES_ORDER.filter((id) => (fishCaught[id] ?? 0) > 0).length}/8）</b>
+        <div class="fish-codex">${fishCodexRows}</div>
       </div>
       <div class="drawer-sec"><b>DIY 武器与潜航装备升级</b>${gearRows}</div>
       <div class="drawer-sec"><b>补给加工</b>${craftRows}</div>

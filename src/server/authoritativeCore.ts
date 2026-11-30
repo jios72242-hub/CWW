@@ -16,6 +16,7 @@ import {
 } from '../shared/save/saveMigration.ts';
 import { addItemToUnlimitedStacks, calcStacksValue, moveItemBetweenContainers } from '../shared/sim/inventory.ts';
 import { ITEMS } from '../shared/config/items.ts';
+import { FISH_CATALOG } from '../shared/config/fishCatalog.ts';
 import {
   assignCaptive,
   extinguishFire,
@@ -724,7 +725,20 @@ export class AuthoritativeServerCore {
         } else if (msg.action === 'COLLECT_ALL') {
           const picks = collectShelterProductionDetailed(sh);
           ok = picks.length > 0;
-          resultMsg = ok ? '已将所有设施产出收入仓库' : '暂无可收取的产出';
+          const fishNames = [
+            ...new Set(
+              picks
+                .map((p) => p.fishSpecies)
+                .filter((id): id is NonNullable<typeof id> => Boolean(id))
+                .map((id) => FISH_CATALOG[id]?.name)
+                .filter(Boolean)
+            )
+          ];
+          resultMsg = ok
+            ? fishNames.length > 0
+              ? `收鱼：${fishNames.join('、')}！其余设施产出已入库`
+              : '已将所有设施产出收入仓库'
+            : '暂无可收取的产出';
           if (ok) {
             for (const pick of picks) {
               for (const text of this.advanceTutorial(room, {

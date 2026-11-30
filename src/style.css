@@ -1836,6 +1836,106 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   background: #dc2626;
   animation: defense-alert 0.6s ease-in-out infinite;
 }
+/* Weather elite / boss alert banner (hostile fish docs). */
+.weather-boss-alert {
+  align-self: center;
+  width: fit-content;
+  max-width: min(92vw, 720px);
+  margin-top: 4px;
+  padding: 4px 14px;
+  border: 3px solid #7f1d1d;
+  border-radius: 10px;
+  background:
+    repeating-linear-gradient(135deg, rgba(127, 29, 29, 0.95) 0 10px, rgba(69, 10, 10, 0.95) 10px 20px);
+  color: #fee2e2;
+  font-size: 12px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+  box-shadow: 0 2px 0 #1c1917, 0 0 18px rgba(239, 68, 68, 0.55);
+  animation: weather-boss-pulse 0.8s ease-in-out infinite alternate;
+}
+@keyframes weather-boss-pulse {
+  from { box-shadow: 0 2px 0 #1c1917, 0 0 10px rgba(239, 68, 68, 0.35); }
+  to { box-shadow: 0 2px 0 #1c1917, 0 0 22px rgba(239, 68, 68, 0.8); }
+}
+
+.floating-boss {
+  color: #fee2e2;
+  background: rgba(127, 29, 29, 0.92);
+  border: 2px solid #fca5a5;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+  z-index: 13;
+}
+
+/* Fish codex in the workbench drawer. */
+.fish-codex {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 6px;
+}
+.fish-codex-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 5px;
+  border: 1px solid rgba(15, 23, 42, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.5);
+  font-size: 9px;
+  opacity: 0.72;
+}
+.fish-codex-item.caught {
+  opacity: 1;
+  background: rgba(254, 243, 199, 0.85);
+}
+.fish-codex-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #1c1917;
+  border-radius: 50%;
+}
+.fish-codex-item b {
+  display: block;
+  font-size: 9.5px;
+}
+.fish-codex-item .dim {
+  font-size: 8px;
+}
+.fish-codex-price {
+  margin-left: auto;
+  font-weight: 900;
+  color: #b45309;
+}
+@media (max-width: 540px) {
+  .fish-codex {
+    grid-template-columns: 1fr 1fr;
+  }
+  .fish-codex-item {
+    padding: 2px 3px;
+  }
+  .fish-codex-item b {
+    font-size: 8.5px;
+  }
+  .fish-codex-item .dim {
+    font-size: 7px;
+  }
+  /* The HUD already announces boss/telegraph; world labels would pile onto it on phones. */
+  .floating-boss,
+  .floating-fire {
+    display: none !important;
+  }
+}
+@media (min-width: 900px) {
+  .fish-codex {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 /* ==== Rotating NPC encounter card ==== */
 .comic-panel.npc-event-panel {
   position: fixed;

@@ -154,10 +154,11 @@ function makeSimPlayer(id: string): PlayerSimState {
 }
 
 describe('Module 1 · absurd 1x1 adjacency combos', () => {
-  it('declares the four sheet combos', () => {
+  it('declares the five sheet combos', () => {
     expect(ADJACENCY_RULES.map((r) => r.id)).toEqual([
       'organic_fertilizer',
       'mutant_oxygen',
+      'golden_koi',
       'wind_dry',
       'disco_bike'
     ]);
@@ -178,7 +179,7 @@ describe('Module 1 · absurd 1x1 adjacency combos', () => {
     expect(a.progressSec).toBeGreaterThan(0);
   });
 
-  it('turns part of the fish-farm harvest into glowing mutant fish', () => {
+  it('mutates the fish-farm harvest into neon anglerfish', () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const shelter = makeShelter();
     const farm = addBuilding(shelter, 'fish_farm', 0, 0);
@@ -188,7 +189,9 @@ describe('Module 1 · absurd 1x1 adjacency combos', () => {
     const glow = picks.find((p) => p.itemId === 'glow_fish');
     const raw = picks.find((p) => p.itemId === 'raw_fish');
     expect(glow?.qty).toBe(10);
-    expect(raw).toBeUndefined();
+    expect(raw?.qty).toBe(10);
+    expect(picks.some((p) => p.fishSpecies === 'bulb_angler')).toBe(true);
+    expect(shelter.fishCaught.bulb_angler).toBe(10);
     expect(countItemInStacks(shelter.storage, 'glow_fish')).toBe(10);
 
     random.mockReturnValue(0.99);
@@ -197,7 +200,7 @@ describe('Module 1 · absurd 1x1 adjacency combos', () => {
     plainFarm.readyQty = 5;
     const plainPicks = collectShelterProductionDetailed(plain);
     expect(plainPicks.find((p) => p.itemId === 'glow_fish')).toBeUndefined();
-    expect(plainPicks.find((p) => p.itemId === 'raw_fish')?.qty).toBe(5);
+    expect(plainPicks.find((p) => p.itemId === 'raw_fish')?.qty).toBe(10);
     random.mockRestore();
   });
 

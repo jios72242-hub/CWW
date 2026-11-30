@@ -18,7 +18,8 @@ export type ItemId =
   | 'oxygen_canister'
   | 'glow_fish'
   | 'sealed_crate'
-  | 'filter_core';
+  | 'filter_core'
+  | 'industrial_core';
 
 export type ItemCategory = 'material' | 'food' | 'drink' | 'medical' | 'oxygen' | 'relic';
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic';
@@ -132,6 +133,10 @@ export interface PlacedBuilding {
   maxHp: number;
   /** Water purifier only: OFF -> STARTING -> RUNNING -> OUTPUT_FULL loop. */
   runState?: MachineRunState;
+  /** Acid archer rust: turret cooldown penalty while >0. */
+  rustedSec?: number;
+  /** Frost whale freeze: production/server effects while >0. */
+  frozenSec?: number;
 }
 
 /** Explicit first-run tutorial state machine (authoritative, persisted per room). */
@@ -160,6 +165,31 @@ export interface TutorialState {
   seenRadio: boolean;
 }
 
+export type FishSpeciesId =
+  | 'striped_bream'
+  | 'bottle_cap_puffer'
+  | 'tin_can_tuna'
+  | 'kelp_oil_belly'
+  | 'volt_eel'
+  | 'bulb_angler'
+  | 'scrap_shark'
+  | 'golden_koi_king';
+
+export type FishRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'threat';
+
+export interface FishSpeciesConfig {
+  id: FishSpeciesId;
+  name: string;
+  rarity: FishRarity;
+  basePrice: number;
+  meatYield: number;
+  extraDrops: Array<{ itemId: ItemId; qty: number }>;
+  /** Base farm draw weight (0 = not farmable). */
+  weight: number;
+  description: string;
+  color: string;
+}
+
 export interface ShelterState {
   roomCode: string;
   worldTimeSec: number;
@@ -182,6 +212,8 @@ export interface ShelterState {
   captives: CaptiveState[];
   /** Rotating NPC encounters: one active offer at a time. */
   npcEvents: ShelterNpcState;
+  /** Lifetime fish-farm harvest counts for the fish codex. */
+  fishCaught: Record<FishSpeciesId, number>;
   /** Post-apocalyptic tower-defense wave state (fish raids + rogue waves). */
   defense: ShelterDefenseState;
 }
@@ -205,7 +237,38 @@ export type ShelterFishKind =
   | 'armor'
   | 'shark'
   | 'storm_eel'
-  | 'fog_angler';
+  | 'fog_angler'
+  | HostileFishId;
+
+export type HostileFishId =
+  | 'chainsaw_sawfish'
+  | 'mine_puffer'
+  | 'acid_archerfish'
+  | 'storm_manta'
+  | 'vortex_swordfish'
+  | 'frost_hail_whale';
+
+export type FishAIState =
+  | 'PATROL'
+  | 'APPROACH'
+  | 'TELEGRAPH'
+  | 'ATTACK'
+  | 'STUNNED'
+  | 'DEAD';
+
+export type MicroWeatherType = 'local_thundercloud' | 'waterspout' | 'frost_fog_hail';
+
+export interface MicroWeatherZone {
+  id: string;
+  type: MicroWeatherType;
+  x: number;
+  z: number;
+  radius: number;
+  remainingSec: number;
+  tickTimerSec: number;
+  vx: number;
+  vz: number;
+}
 
 export interface ShelterFishState {
   uid: string;
@@ -224,9 +287,25 @@ export interface ShelterFishState {
   biteFlashSec: number;
   /** Physical body radius used to keep the fish outside the deck volume. */
   collisionRadius: number;
-  attackKind: 'bite' | 'ranged' | 'lunge';
+  attackKind:
+    | 'bite'
+    | 'ranged'
+    | 'lunge'
+    | 'saw'
+    | 'explode'
+    | 'acid'
+    | 'lightning'
+    | 'waterspout'
+    | 'frost';
   /** >0 while the attack animation plays. */
   attackAnimSec: number;
+  /** Hostile fish AI state machine. */
+  aiState?: FishAIState;
+  stateTimerSec?: number;
+  /** Mine fuse / swordfish telegraph timer. */
+  chargeSec?: number;
+  /** Target building for acid/lightning, when applicable. */
+  targetUid?: string | null;
   scale: number;
 }
 
@@ -357,6 +436,9 @@ export interface ShelterDefenseState {
   /** Recent zero-durability shatter bursts (world position + age). */
   shatters: ShelterShatterFx[];
   nextShatterId: number;
+  /** Boss-local weather zones: thundercloud, waterspout, frost fog. */
+  microWeather: MicroWeatherZone[];
+  nextMicroWeatherId: number;
 }
 
 export interface ShelterShatterFx {
