@@ -122,6 +122,7 @@ export function createInitialShelterState(roomCode: string, includeStarterBuildi
     totalExtractedValue: 0,
     barricades: [],
     walls: [],
+    links: [],
     power: createInitialPowerState(),
     captives: [],
     npcEvents: createInitialNpcState(),
@@ -539,6 +540,17 @@ function normalizeShelter(
     tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles(),
     barricades: normalizeBarricades(raw.barricades),
     walls: normalizeWalls(raw.walls),
+    links: Array.isArray(raw.links)
+      ? raw.links.filter(
+          (l): l is NonNullable<ShelterState['links']>[number] =>
+            typeof l === 'object' &&
+            l !== null &&
+            typeof (l as { id?: unknown }).id === 'string' &&
+            ((l as { kind?: unknown }).kind === 'power' || (l as { kind?: unknown }).kind === 'water') &&
+            typeof (l as { fromUid?: unknown }).fromUid === 'string' &&
+            typeof (l as { toUid?: unknown }).toUid === 'string'
+        )
+      : [],
     power: normalizePowerState(raw.power),
     captives: normalizeCaptives(raw.captives),
     npcEvents: normalizeNpcState(raw.npcEvents),

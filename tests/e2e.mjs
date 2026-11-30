@@ -710,6 +710,229 @@ async function main() {
     step('RESPONSIVE-LANDSCAPE-01 844x390 & 667x375 & rotation', { drawerBox, landCanvasSize, portCanvasSize });
     await landCtx.close();
 
+    // ========== MOBILE-UPGRADE-01: 390x844 touch preview, wiring, base Lv0->Lv3 ==========
+    const mobCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true
+    });
+    const mobPage = await mobCtx.newPage();
+    const mobErrors = [];
+    mobPage.on('console', (m) => {
+      if (m.type() === 'error') mobErrors.push(m.text());
+    });
+    mobPage.on('pageerror', (e) => mobErrors.push(`pageerror: ${String(e)}`));
+
+    await mobPage.goto(PREVIEW_URL, { waitUntil: 'networkidle', timeout: 90000 });
+    await mobPage.evaluate(() => localStorage.clear());
+    await mobPage.reload({ waitUntil: 'networkidle' });
+    await mobPage.click('#btn-play-solo');
+    await mobPage.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 20000 });
+    await sleep(300);
+
+    // Seed local save with ample upgrade resources + pedal_generator + defense_turret (no camp_core yet -> stage 0)
+    await mobPage.evaluate(() => {
+      const raw = localStorage.getItem('sea_comeback_save_v2');
+      const save = JSON.parse(raw);
+      save.shelter.progression.level = 25;
+      save.shelter.progression.campLevel = 1;
+      const extra = [
+        { itemId: 'driftwood', qty: 300 },
+        { itemId: 'polymer_scrap', qty: 120 },
+        { itemId: 'scrap_alloy', qty: 200 },
+        { itemId: 'copper_coil', qty: 100 },
+        { itemId: 'blueprint_chip', qty: 20 }
+      ];
+      for (const item of extra) {
+        const cur = save.shelter.storage.find((s) => s.itemId === item.itemId);
+        if (cur) cur.qty = Math.max(cur.qty, item.qty);
+        else save.shelter.storage.push(item);
+      }
+      const ensureTile = (gx, gz) => {
+        if (!save.shelter.tiles.some((t) => t.gx === gx && t.gz === gz)) {
+          save.shelter.tiles.push({ gx, gz, hp: 100, maxHp: 100, tier: 1 });
+        }
+      };
+      [
+        [0, 0],
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, -1]
+      ].forEach(([gx, gz]) => ensureTile(gx, gz));
+      save.shelter.buildings = [
+        {
+          uid: 'e2e_gen_1',
+          kind: 'pedal_generator',
+          gx: 1,
+          gz: 0,
+          level: 1,
+          rotation: 0,
+          progressSec: 0,
+          readyQty: 0,
+          hp: 100,
+          maxHp: 100
+        },
+        {
+          uid: 'e2e_turret_1',
+          kind: 'defense_turret',
+          gx: -1,
+          gz: 0,
+          level: 1,
+          rotation: 0,
+          progressSec: 0,
+          readyQty: 0,
+          hp: 100,
+          maxHp: 100
+        }
+      ];
+      save.shelter.links = [];
+      localStorage.setItem('sea_comeback_save_v2', JSON.stringify(save));
+    });
+    await mobPage.reload({ waitUntil: 'networkidle' });
+    await mobPage.click('#btn-load-save');
+    await mobPage.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 20000 });
+    await sleep(450);
+
+    const mobStage0 = await mobPage.evaluate(() => ({
+      stage: window.__GAME__?.diagnostics?.shelterBaseStage,
+      avgFrameMs: window.__GAME__?.diagnostics?.avgFrameMs
+    }));
+    assert.equal(mobStage0.stage, 0, `MOBILE-UPGRADE-01: expected base stage 0 without camp_core, got ${JSON.stringify(mobStage0)}`);
+    assert.ok(mobStage0.avgFrameMs > 0, `MOBILE-UPGRADE-01: avgFrameMs should be recorded, got ${mobStage0.avgFrameMs}`);
+
+    // Touch 1x1 preview -> rotate -> confirm to build camp_core (stage 0 -> 1)
+    await mobPage.click('#btn-tab-build');
+    await sleep(250);
+    await mobPage.evaluate(() => {
+      const btn = document.querySelector('[data-act="select-build-kind"][data-kind="camp_core"]');
+      btn?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await sleep(250);
+
+    const mobPlacePt = await mobPage.evaluate(() => {
+      const g = window.__GAME__;
+      const sh = g.shelter;
+      const step = g.tileSize ?? 3.0;
+      const me = g.pos ?? { x: 0, z: 0 };
+      const occupied = new Set(sh.buildings.map((b) => `${b.gx},${b.gz}`));
+      for (const t of sh.tiles) {
+        if (occupied.has(`${t.gx},${t.gz}`)) continue;
+        if (Math.hypot(t.gx * step - me.x, t.gz * step - me.z) < 1.9) continue;
+        const p = g.project(t.gx * step, 0.5, t.gz * step);
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (p.x < 30 || p.x > window.innerWidth - 30 || p.y < 140 || p.y > window.innerHeight - 170) continue;
+        const hit = document.elementFromPoint(p.x, p.y);
+        if (hit && hit.id === 'game-canvas') return { gx: t.gx, gz: t.gz, x: p.x, y: p.y };
+      }
+      return null;
+    });
+    assert.ok(mobPlacePt, 'MOBILE-UPGRADE-01: no unobstructed free tile for touch camp_core preview');
+
+    await mobPage.evaluate(({ x, y }) => {
+      const canvas = document.getElementById('game-canvas');
+      canvas.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          pointerId: 11,
+          pointerType: 'touch',
+          clientX: x,
+          clientY: y,
+          button: 0,
+          bubbles: true,
+          cancelable: true
+        })
+      );
+    }, mobPlacePt);
+    await mobPage.waitForSelector('#placement-confirm-bar', { state: 'visible', timeout: 5000 });
+    const infoBeforeRot = await mobPage.textContent('#placement-confirm-info');
+    await mobPage.click('#btn-placement-rotate');
+    await sleep(120);
+    const infoAfterRot = await mobPage.textContent('#placement-confirm-info');
+    assert.notEqual(infoAfterRot, infoBeforeRot, 'MOBILE-UPGRADE-01: rotate button should update preview angle');
+    await mobPage.click('#btn-placement-confirm');
+    await mobPage.waitForFunction(
+      () =>
+        window.__GAME__.shelter.buildings.some((b) => b.kind === 'camp_core') &&
+        window.__GAME__?.diagnostics?.shelterBaseStage === 1,
+      null,
+      { timeout: 6000 }
+    );
+    await sleep(250);
+    const confirmHidden = await mobPage.evaluate(
+      () => document.getElementById('placement-confirm-bar')?.style.display === 'none'
+    );
+    assert.equal(confirmHidden, true, 'MOBILE-UPGRADE-01: confirm bar must close after confirmation');
+    await mobPage.screenshot({ path: path.join(SHOTS, '05-base-lv1.png') });
+
+    // Upgrade camp Lv1 -> Lv2 -> Lv3 and capture screenshots
+    await mobPage.click('#btn-upgrade-camp');
+    await mobPage.waitForFunction(() => window.__GAME__?.diagnostics?.shelterBaseStage === 2, null, {
+      timeout: 5000
+    });
+    await sleep(250);
+    await mobPage.screenshot({ path: path.join(SHOTS, '06-base-lv2.png') });
+
+    await mobPage.click('#btn-upgrade-camp');
+    await mobPage.waitForFunction(() => window.__GAME__?.diagnostics?.shelterBaseStage === 3, null, {
+      timeout: 5000
+    });
+    await sleep(250);
+    await mobPage.screenshot({ path: path.join(SHOTS, '07-base-lv3.png') });
+
+    // Wire mode tap-to-connect pedal_generator <-> defense_turret
+    await mobPage.click('#btn-wire-mode');
+    await mobPage.waitForSelector('#wire-mode-banner', { state: 'visible', timeout: 5000 });
+    const wireTargets = await mobPage.evaluate(() => {
+      const g = window.__GAME__;
+      const step = g.tileSize ?? 3.0;
+      const gen = g.shelter.buildings.find((b) => b.kind === 'pedal_generator');
+      const tur = g.shelter.buildings.find((b) => b.kind === 'defense_turret');
+      if (!gen || !tur) return null;
+      return {
+        gen: g.project(gen.gx * step, 0.7, gen.gz * step),
+        tur: g.project(tur.gx * step, 0.7, tur.gz * step)
+      };
+    });
+    assert.ok(wireTargets?.gen && wireTargets?.tur, 'MOBILE-UPGRADE-01: generator & turret screen coords missing');
+    await mobPage.evaluate(({ gen, tur }) => {
+      const canvas = document.getElementById('game-canvas');
+      canvas.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          pointerId: 12,
+          pointerType: 'touch',
+          clientX: gen.x,
+          clientY: gen.y,
+          button: 0,
+          bubbles: true,
+          cancelable: true
+        })
+      );
+      canvas.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          pointerId: 13,
+          pointerType: 'touch',
+          clientX: tur.x,
+          clientY: tur.y,
+          button: 0,
+          bubbles: true,
+          cancelable: true
+        })
+      );
+    }, wireTargets);
+    await mobPage.waitForFunction(
+      () => (window.__GAME__?.diagnostics?.wireLinkCount ?? 0) >= 1 && (window.__GAME__?.shelter?.links?.length ?? 0) >= 1,
+      null,
+      { timeout: 5000 }
+    );
+    await mobPage.screenshot({ path: path.join(SHOTS, '08-mobile-wiring.png') });
+    assert.deepEqual(mobErrors, [], `MOBILE-UPGRADE-01 console errors: ${mobErrors.join('; ')}`);
+    step('MOBILE-UPGRADE-01 touch preview, base Lv0->Lv3, wiring', {
+      mobPlacePt,
+      wireLinkCount: await mobPage.evaluate(() => window.__GAME__?.diagnostics?.wireLinkCount)
+    });
+    await mobCtx.close();
+
     // ======================= RENDER-01: forced WebGL failure =======================
     const failCtx = await browser.newContext({ viewport: { width: 900, height: 700 } });
     const failPage = await failCtx.newPage();

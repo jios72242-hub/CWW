@@ -228,8 +228,11 @@ export function createMaterialKit(): MaterialKit {
     side: THREE.BackSide
   });
 
-  const toon = (opts: THREE.MeshToonMaterialParameters) =>
-    new THREE.MeshToonMaterial({ ...opts, gradientMap: toonGradient });
+  const toon = (opts: THREE.MeshToonMaterialParameters) => {
+    const m = new THREE.MeshToonMaterial({ ...opts, gradientMap: toonGradient });
+    m.userData.sharedMat = true;
+    return m;
+  };
 
   const woodDeck = toon({ map: woodTex, color: 0xffffff });
   const woodTrim = toon({ color: 0x9b5a25 });
@@ -255,6 +258,39 @@ export function createMaterialKit(): MaterialKit {
   const portYellow = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
   const textures: THREE.Texture[] = [toonGradient, woodTex, rustTex, hazTex, seabedTex];
+
+  // Asynchronously upgrade procedural materials with generated bright comic WebP textures
+  // stored in `public/assets/textures/` when running in a browser context.
+  if (typeof Image !== 'undefined') {
+    const baseUrl =
+      (typeof import.meta !== 'undefined' && (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+      './';
+    const prefix = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    const swapMap = (
+      file: string,
+      mat: THREE.MeshToonMaterial,
+      repeatX: number,
+      repeatY: number
+    ) => {
+      const img = new Image();
+      img.onload = () => {
+        const tex = new THREE.Texture(img);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        textures.push(tex);
+        mat.map = tex;
+        mat.needsUpdate = true;
+      };
+      img.src = `${prefix}assets/textures/${file}`;
+    };
+    swapMap('wood_deck.webp', woodDeck, 1, 1);
+    swapMap('rust_iron.webp', rustIron, 1, 1);
+    swapMap('hazard_steel.webp', hazard, 2, 1);
+    swapMap('sea_ripple.webp', seabed, 18, 18);
+  }
   const materials: THREE.Material[] = [
     outlineMat,
     woodDeck,
@@ -279,6 +315,7 @@ export function createMaterialKit(): MaterialKit {
     portBlue,
     portYellow
   ];
+  for (const m of materials) m.userData.sharedMat = true;
 
   return {
     textures,

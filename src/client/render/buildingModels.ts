@@ -34,6 +34,7 @@ function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferG
   const hit = geometryCache.get(key);
   if (hit) return hit;
   const geo = make();
+  geo.userData.sharedGeo = true;
   geometryCache.set(key, geo);
   return geo;
 }
@@ -62,6 +63,7 @@ export function toonColor(kit: MaterialKit, color: number): THREE.MeshToonMateri
   const hit = byColor.get(color);
   if (hit) return hit;
   const mat = new THREE.MeshToonMaterial({ color, gradientMap: kit.toonGradient });
+  mat.userData.sharedMat = true;
   byColor.set(color, mat);
   return mat;
 }

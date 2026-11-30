@@ -1,3 +1,4 @@
+import { HOSTILE_FISH_BALANCE } from '../../data/balanceConfig.ts';
 import type { HostileFishId, WeatherPhase } from '../types.ts';
 
 export interface HostileFishDef {
@@ -20,106 +21,7 @@ export interface HostileFishDef {
   color: string;
 }
 
-export const HOSTILE_FISH: Record<HostileFishId, HostileFishDef> = {
-  chainsaw_sawfish: {
-    id: 'chainsaw_sawfish',
-    name: '电锯鼻锯鳐',
-    role: '拆家近战',
-    hp: 120,
-    speed: 3.2,
-    damage: 18,
-    attack: 'saw',
-    range: 2.1,
-    cooldownSec: 0,
-    collisionRadius: 1.65,
-    scale: 2.4,
-    boss: false,
-    minWave: 1,
-    color: '#64748b'
-  },  mine_puffer: {
-    id: 'mine_puffer',
-    name: '水雷爆破河豚',
-    role: '自爆突击',
-    hp: 80,
-    speed: 2.6,
-    damage: 120,
-    attack: 'explode',
-    range: 2.0,
-    cooldownSec: 3,
-    collisionRadius: 1.0,
-    scale: 2.0,
-    boss: false,
-    minWave: 2,
-    color: '#ef4444'
-  },
-  acid_archerfish: {
-    id: 'acid_archerfish',
-    name: '锈蚀酸液射水鱼',
-    role: '远程骚扰',
-    hp: 90,
-    speed: 2.4,
-    damage: 22,
-    attack: 'acid',
-    range: 8,
-    cooldownSec: 2.6,
-    collisionRadius: 1.1,
-    scale: 2.0,
-    boss: false,
-    minWave: 3,
-    color: '#84cc16'
-  },
-  storm_manta: {
-    id: 'storm_manta',
-    name: '雷云风暴鳐',
-    role: '气象精英',
-    hp: 260,
-    speed: 3.5,
-    damage: 45,
-    attack: 'lightning',
-    range: 6,
-    cooldownSec: 4,
-    collisionRadius: 1.45,
-    scale: 3.2,
-    boss: false,
-    minWave: 4,
-    weather: 'STORM_ACTIVE',
-    color: '#7c3aed'
-  },
-  vortex_swordfish: {
-    id: 'vortex_swordfish',
-    name: '涡流龙卷剑鱼',
-    role: '气象精英',
-    hp: 240,
-    speed: 4.5,
-    damage: 58,
-    attack: 'waterspout',
-    range: 5.2,
-    cooldownSec: 5,
-    collisionRadius: 1.2,
-    scale: 2.8,
-    boss: false,
-    minWave: 5,
-    weather: 'STORM_WARNING',
-    color: '#22d3ee'
-  },
-  frost_hail_whale: {
-    id: 'frost_hail_whale',
-    name: '霜雾冰雹鲸',
-    role: '气象 Boss',
-    hp: 600,
-    speed: 1.8,
-    damage: 38,
-    attack: 'frost',
-    range: 7,
-    cooldownSec: 3,
-    collisionRadius: 2.1,
-    scale: 4.2,
-    boss: true,
-    minWave: 7,
-    weather: 'STORM_ACTIVE',
-    color: '#bae6fd'
-  }
-};
+export const HOSTILE_FISH: Record<HostileFishId, HostileFishDef> = HOSTILE_FISH_BALANCE;
 
 export const HOSTILE_FISH_ORDER: HostileFishId[] = [
   'chainsaw_sawfish',

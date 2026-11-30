@@ -79,12 +79,17 @@ export type ClientMessage =
         | 'REPAIR_WALL'
         | 'DEMOLISH_WALL'
         | 'TOGGLE_OVERLOAD'
-        | 'EXTINGUISH_FIRE';
+        | 'EXTINGUISH_FIRE'
+        | 'TOGGLE_LINK'
+        | 'SHELTER_STRIKE';
       gx: number;
       gz: number;
       kind?: BuildingKind;
       wallKind?: WallKind;
       uid?: string;
+      targetUid?: string;
+      linkKind?: 'power' | 'water';
+      rotation?: 0 | 90 | 180 | 270;
       side?: 'N' | 'E' | 'S' | 'W';
     }
   | {
@@ -331,13 +336,16 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'REPAIR_WALL',
         'DEMOLISH_WALL',
         'TOGGLE_OVERLOAD',
-        'EXTINGUISH_FIRE'
+        'EXTINGUISH_FIRE',
+        'TOGGLE_LINK',
+        'SHELTER_STRIKE'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };
       }
       const gx = isFiniteNum(raw.gx) ? Math.round(raw.gx) : 0;
       const gz = isFiniteNum(raw.gz) ? Math.round(raw.gz) : 0;
+      const rot = raw.rotation === 90 || raw.rotation === 180 || raw.rotation === 270 ? raw.rotation : 0;
       return {
         ok: true,
         msg: {
@@ -349,6 +357,9 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           kind: typeof raw.kind === 'string' ? (raw.kind as BuildingKind) : undefined,
           wallKind: typeof raw.wallKind === 'string' ? (raw.wallKind as WallKind) : undefined,
           uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined,
+          targetUid: typeof raw.targetUid === 'string' ? raw.targetUid.slice(0, 48) : undefined,
+          linkKind: raw.linkKind === 'power' || raw.linkKind === 'water' ? raw.linkKind : undefined,
+          rotation: rot,
           side:
             raw.side === 'N' || raw.side === 'E' || raw.side === 'S' || raw.side === 'W'
               ? raw.side

@@ -7,8 +7,15 @@ import {
   getWallSpec,
   wallCollisionCenter
 } from '../config/walls.ts';
+import {
+  COUNTER_MULTIPLIERS,
+  SHELTER_STAGE_BALANCE,
+  getFishKillLoot,
+  getShelterStage
+} from '../../data/balanceConfig.ts';
 import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefense.ts';
 import { HOSTILE_FISH, isHostileFishKind } from '../config/hostileFish.ts';
+import { GEAR_CONFIG } from '../config/timeAndSurvival.ts';
 import { enemyPowerMultiplier } from '../config/progression.ts';
 import { POWER_CONFIG } from '../config/power.ts';
 import type {
@@ -251,8 +258,19 @@ function buildingAt(shelter: ShelterState, gx: number, gz: number): PlacedBuildi
   return shelter.buildings.find((b) => b.gx === gx && b.gz === gz);
 }
 
-function tierDamageMult(tile: RaftTile): number {
-  return tile.tier >= 3 ? 0.3 : tile.tier === 2 ? 0.55 : 1.0;
+function tierDamageMult(tile: RaftTile, attackerFish?: ShelterFishState): number {
+  const base = tile.tier >= 3 ? 0.3 : tile.tier === 2 ? 0.55 : 1.0;
+  if (attackerFish?.kind === 'chainsaw_sawfish' && tile.tier >= 2) {
+    return base * COUNTER_MULTIPLIERS.ironDeckVsSawfishMult;
+  }
+  return base;
+}
+
+function grantFishKillLoot(shelter: ShelterState, kind: ShelterFishKind): void {
+  const loot = getFishKillLoot(kind);
+  for (const item of loot) {
+    addItemToUnlimitedStacks(shelter.storage, item.itemId, item.qty);
+  }
 }
 
 function turretCount(shelter: ShelterState): number {
@@ -412,7 +430,7 @@ function damageTileAndBuilding(
   const b = buildingAt(shelter, tile.gx, tile.gz);
   // A facility anchors the deck plate: incoming attacks deal only 60% to the tile.
   const buildingProtection = b ? 0.6 : 1;
-  const dealt = remaining * tierDamageMult(tile) * buildingProtection;
+  const dealt = remaining * tierDamageMult(tile, attackerFish) * buildingProtection;
   const hadHp = tile.hp > 0;
   tile.hp = Math.max(0, tile.hp - dealt);
   if (hadHp && tile.hp <= 0) {
@@ -443,6 +461,9 @@ function damageTileAndBuilding(
     const name = BUILDINGS[b.kind]?.name ?? '设施';
     const idx = shelter.buildings.indexOf(b);
     if (idx >= 0) shelter.buildings.splice(idx, 1);
+    if (Array.isArray(shelter.links)) {
+      shelter.links = shelter.links.filter((l) => l.fromUid !== b.uid && l.toUid !== b.uid);
+    }
     pushShatter(shelter, tile.gx * step, tile.gz * step, 'building', BUILDINGS[b.kind]?.color ?? '#f59e0b');
     pushDefenseEvent(
       def,
@@ -553,31 +574,39 @@ function spawnSingleFish(shelter: ShelterState): ShelterFishState | null {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const edges = edgeTiles(shelter);
   if (edges.length === 0) return null;
+  const stage = getShelterStage(shelter);
+  const stageRule = SHELTER_STAGE_BALANCE[stage];
+  if (def.fish.length >= stageRule.maxConcurrentFish) return null;
   const { x: cx, z: cz, radius } = raftCenter(shelter);
   const lvl = shelter.progression?.level ?? 1;
   const storm = shelter.weatherPhase === 'STORM_ACTIVE';
   const warning = shelter.weatherPhase === 'STORM_WARNING';
   const roll = Math.random();
   let kind: ShelterFishKind = 'darter';
-  if (storm && lvl >= 30 && roll < 0.06) kind = 'frost_hail_whale';
-  else if ((storm || warning) && lvl >= 20 && roll < 0.12) kind = 'vortex_swordfish';
-  else if (storm && lvl >= 12 && roll < 0.2) kind = 'storm_manta';
-  else if (lvl >= 7 && roll < 0.32) kind = 'acid_archerfish';
-  else if (lvl >= 4 && roll < 0.4) kind = 'mine_puffer';
+  if (stage >= 3 && storm && lvl >= 30 && roll < 0.06) kind = 'frost_hail_whale';
+  else if (stage >= 3 && (storm || warning) && lvl >= 20 && roll < 0.12) kind = 'vortex_swordfish';
+  else if (stage >= 3 && storm && lvl >= 12 && roll < 0.2) kind = 'storm_manta';
+  else if (stage >= 2 && lvl >= 7 && roll < 0.32) kind = 'acid_archerfish';
+  else if (stage >= 2 && lvl >= 4 && roll < 0.4) kind = 'mine_puffer';
+  else if (stage >= 0 && roll < 0.52) kind = 'chainsaw_sawfish';
   else {
     const basic: ShelterFishKind[] =
-      lvl >= 18
+      stage >= 2 && lvl >= 18
         ? ['shark', 'armor', 'mutant', 'puffer', 'darter']
-        : lvl >= 10
+        : stage >= 1 && lvl >= 10
           ? ['armor', 'mutant', 'puffer', 'darter']
-          : lvl >= 5
+          : stage >= 1
             ? ['puffer', 'mutant', 'darter']
             : ['mutant', 'darter', 'darter'];
     kind = basic[Math.floor(Math.random() * basic.length)];
   }
+  if (!stageRule.allowedKinds.includes(kind)) {
+    kind = stageRule.allowedKinds[Math.floor(Math.random() * stageRule.allowedKinds.length)];
+  }
   const threat = Math.max(1, Math.floor(lvl / 3));
   def.wave = Math.max(def.wave, threat);
   const stats = shelterFishStats(kind, def.wave, shelter.weatherPhase, enemyPowerMultiplier(shelter));
+  const stageHp = Math.max(1, Math.round(stats.hp * stageRule.enemyHpMult));
   const angle = Math.random() * Math.PI * 2;
   const r = radius + cfg.spawnRadiusPadding + Math.random() * 4;
   const target = edges[Math.floor(Math.random() * edges.length)];
@@ -588,8 +617,8 @@ function spawnSingleFish(shelter: ShelterState): ShelterFishState | null {
     y: 0.2,
     z: cz + Math.sin(angle) * r,
     angle: Math.atan2(cx - (cx + Math.cos(angle) * r), cz - (cz + Math.sin(angle) * r)),
-    hp: stats.hp,
-    maxHp: stats.hp,
+    hp: stageHp,
+    maxHp: stageHp,
     speed: stats.speed,
     targetGx: target.gx,
     targetGz: target.gz,
@@ -601,6 +630,7 @@ function spawnSingleFish(shelter: ShelterState): ShelterFishState | null {
     aiState: 'APPROACH',
     stateTimerSec: 0,
     chargeSec: 0,
+    wetSec: storm ? COUNTER_MULTIPLIERS.wetDurationSec : 0,
     targetUid: null,
     scale: stats.scale
   };
@@ -700,6 +730,16 @@ function stepSurge(shelter: ShelterState, dt: number): void {
   }
 }
 
+function hasActivePowerLink(shelter: ShelterState, uid: string): boolean {
+  const links = shelter.links ?? [];
+  if (links.length === 0) return false;
+  return links.some((l) => {
+    if (l.kind !== 'power' || (l.fromUid !== uid && l.toUid !== uid)) return false;
+    const otherUid = l.fromUid === uid ? l.toUid : l.fromUid;
+    return shelter.buildings.some((b) => b.uid === otherUid && b.hp > 0);
+  });
+}
+
 function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: number): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
@@ -711,10 +751,12 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     const overloaded = Boolean(
       power?.overload && power.charge >= POWER_CONFIG.overloadChargePerShot
     );
+    const linkedPower = hasActivePowerLink(shelter, b.uid);
+    const rateMult =
+      (overloaded ? POWER_CONFIG.overloadTurretRateMult : 1) *
+      (linkedPower ? 1 + COUNTER_MULTIPLIERS.powerLinkTurretRateBonus : 1);
     const cooldown =
-      (cfg.turretCooldownSec *
-        ((b.rustedSec ?? 0) > 0 ? 2 : 1)) /
-      (overloaded ? POWER_CONFIG.overloadTurretRateMult : 1);
+      (cfg.turretCooldownSec * ((b.rustedSec ?? 0) > 0 ? 2 : 1)) / rateMult;
     if (b.progressSec < cooldown) continue;
     const radar = shelter.buildings.some((it) => it.kind === 'wok_radar' && it.hp > 0);
     const frostPenalty = !radar && (def.microWeather ?? []).some((z) => z.type === 'frost_fog_hail');
@@ -737,16 +779,36 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       continue;
     }
     b.progressSec = 0;
-    const damage =
+    let damage =
       (cfg.turretDamageBase + (b.level - 1) * cfg.turretDamagePerLevel) *
       (overloaded ? POWER_CONFIG.overloadTurretDamageMult : 1);
     if (overloaded && power) {
       power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
     }
+    // Electric counter: wet targets (storm or salt spray) take 2x electric damage from overloaded/linked turrets.
+    const isElectricShot = overloaded || linkedPower;
+    const isWet = (best.wetSec ?? 0) > 0 || shelter.weatherPhase === 'STORM_ACTIVE';
+    if (isElectricShot && isWet) {
+      damage *= COUNTER_MULTIPLIERS.wetElectricMult;
+    }
+    // Thermal counter: overloaded or Lv3 turrets deal 2x thermal damage to frost_hail_whale.
+    const isThermalShot = overloaded || b.level >= 3;
+    if (isThermalShot && best.kind === 'frost_hail_whale') {
+      damage *= COUNTER_MULTIPLIERS.thermalVsFrostWhaleMult;
+      for (const fac of shelter.buildings) {
+        if ((fac.frozenSec ?? 0) > 0) {
+          fac.frozenSec = Math.max(0, (fac.frozenSec ?? 0) - COUNTER_MULTIPLIERS.thermalThawSec);
+        }
+      }
+    }
+    // Lv1 salt-water shots soak the target for follow-up electric combos.
+    if (b.level === 1 && !overloaded) {
+      best.wetSec = Math.max(best.wetSec ?? 0, COUNTER_MULTIPLIERS.wetDurationSec);
+    }
     best.hp -= damage;
     if (best.kind === 'vortex_swordfish' && best.aiState === 'TELEGRAPH') {
       best.aiState = 'STUNNED';
-      best.stateTimerSec = 4;
+      best.stateTimerSec = COUNTER_MULTIPLIERS.megaphoneInterruptStunSec;
       best.chargeSec = 0;
       pushDefenseEvent(def, 'success', '💥 声波/电击打断了龙卷剑鱼的蓄力，它眩晕 4 秒！');
     }
@@ -758,7 +820,8 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       toX: best.x,
       toY: best.y,
       toZ: best.z,
-      ageSec: 0
+      ageSec: 0,
+      color: isElectricShot ? 0x38bdf8 : isThermalShot ? 0xfb923c : undefined
     });
     if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
   }
@@ -767,12 +830,20 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
 function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const stageRule = SHELTER_STAGE_BALANCE[getShelterStage(shelter)];
   const survivors: ShelterFishState[] = [];
   for (const fish of def.fish) {
     fish.biteFlashSec = Math.max(0, fish.biteFlashSec - dt);
     fish.attackAnimSec = Math.max(0, (fish.attackAnimSec ?? 0) - dt);
+    if ((fish.wetSec ?? 0) > 0) {
+      fish.wetSec = Math.max(0, (fish.wetSec ?? 0) - dt);
+    }
+    if (shelter.weatherPhase === 'STORM_ACTIVE') {
+      fish.wetSec = Math.max(fish.wetSec ?? 0, COUNTER_MULTIPLIERS.wetDurationSec * 0.5);
+    }
     if (fish.hp <= 0) {
       def.kills += 1;
+      grantFishKillLoot(shelter, normalizeFishKind(fish.kind));
       continue;
     }
     const hostile = isHostileFishKind(fish.kind) ? HOSTILE_FISH[fish.kind] : null;
@@ -891,6 +962,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     }
     if (fish.hp <= 0) {
       def.kills += 1;
+      grantFishKillLoot(shelter, normalizeFishKind(fish.kind));
       continue;
     }
 
@@ -928,7 +1000,10 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
             : attackKind === 'lunge'
               ? deckEdge + 1.0
               : deckEdge;
-    const damage = (cfg.fishBiteDamageBase + (def.wave - 1) * cfg.fishBiteDamagePerWave) * stats.damageMult;
+    const damage =
+      (cfg.fishBiteDamageBase + (def.wave - 1) * cfg.fishBiteDamagePerWave) *
+      stats.damageMult *
+      stageRule.enemyDamageMult;
 
     if (!tile || dist > desiredDist + 0.05) {
       const move = Math.min(Math.max(0, dist - desiredDist), fish.speed * speedMult * dt);
@@ -1249,7 +1324,7 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
     if (shelter.tutorial.completed) {
       def.phase = 'WAVE';
       def.wave = Math.max(1, def.wave);
-      def.prepSec = 14 + Math.random() * 9;
+      def.prepSec = 9 + Math.random() * 5;
       pushDefenseEvent(def, 'info', '基地防御系统上线：鱼群会按船长等级逐步提高刷新频率，每次只来一条，不再分批次。');
     }
     return;
@@ -1278,8 +1353,81 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
         pushDefenseEvent(def, 'danger', `🌊 一条${isHostileFishKind(spawned.kind) ? HOSTILE_FISH[spawned.kind]?.name : '鱼'}正在靠近（威胁 ${def.wave}）`);
       }
     }
-    const base = Math.max(16, 40 - lvl * 0.36 - (camp - 1) * 1.2);
-    def.prepSec = base * (0.85 + Math.random() * 0.3);
+    const stageRule = SHELTER_STAGE_BALANCE[getShelterStage(shelter)];
+    const [minGap, maxGap] = stageRule.spawnIntervalSec;
+    const base = Math.max(15, minGap + Math.random() * Math.max(1, maxGap - minGap));
+    def.prepSec = Math.max(15, base - lvl * 0.08 - (camp - 1) * 0.5);
   }
   recalcIntegrity(shelter);
+}
+
+/**
+ * Player manual auto-lock melee / handheld weapon strike against nearby hostile fish in the shelter.
+ * Applies the same wet+electric and thermal counter multipliers as automated defense.
+ */
+export function strikeShelterFish(
+  shelter: ShelterState,
+  playerX: number,
+  playerZ: number,
+  weaponLevel: 1 | 2 | 3
+): { ok: boolean; killed?: boolean; damage?: number; targetKind?: ShelterFishKind; reason?: string } {
+  const def = shelter.defense;
+  if (!def || def.fish.length === 0) {
+    return { ok: false, reason: '附近没有来袭敌鱼' };
+  }
+  const maxRange = 16;
+  let best: ShelterFishState | null = null;
+  let bestD = maxRange;
+  for (const f of def.fish) {
+    if (f.hp <= 0) continue;
+    const d = Math.hypot(f.x - playerX, f.z - playerZ);
+    if (d <= bestD) {
+      bestD = d;
+      best = f;
+    }
+  }
+  if (!best) {
+    return { ok: false, reason: `射程 ${maxRange}m 内没有敌鱼` };
+  }
+
+  let damage = GEAR_CONFIG.weaponByLevel[weaponLevel].damage * 1.15;
+  if (weaponLevel === 1) {
+    best.wetSec = Math.max(best.wetSec ?? 0, COUNTER_MULTIPLIERS.wetDurationSec);
+  }
+  const isElectric = weaponLevel >= 2;
+  const isWet = (best.wetSec ?? 0) > 0 || shelter.weatherPhase === 'STORM_ACTIVE';
+  if (isElectric && isWet) {
+    damage *= COUNTER_MULTIPLIERS.wetElectricMult;
+  }
+  if (weaponLevel >= 3 && best.kind === 'frost_hail_whale') {
+    damage *= COUNTER_MULTIPLIERS.thermalVsFrostWhaleMult;
+  }
+  best.hp -= damage;
+  best.biteFlashSec = 0.32;
+  if (best.kind === 'vortex_swordfish' && best.aiState === 'TELEGRAPH') {
+    best.aiState = 'STUNNED';
+    best.stateTimerSec = COUNTER_MULTIPLIERS.megaphoneInterruptStunSec;
+    best.chargeSec = 0;
+  }
+  def.shots.push({
+    id: def.nextShotId++,
+    fromX: playerX,
+    fromY: 1.0,
+    fromZ: playerZ,
+    toX: best.x,
+    toY: best.y,
+    toZ: best.z,
+    ageSec: 0,
+    color: weaponLevel >= 3 ? 0xfb923c : weaponLevel === 2 ? 0x38bdf8 : 0x7fe7ff
+  });
+  if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
+
+  let killed = false;
+  if (best.hp <= 0) {
+    killed = true;
+    def.kills += 1;
+    grantFishKillLoot(shelter, normalizeFishKind(best.kind));
+    def.fish = def.fish.filter((f) => f.uid !== best!.uid);
+  }
+  return { ok: true, killed, damage: Math.round(damage), targetKind: best.kind };
 }

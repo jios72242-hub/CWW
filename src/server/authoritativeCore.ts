@@ -68,12 +68,13 @@ import {
   startBuilding,
   stepShelterTick,
   stopBuilding,
+  toggleFacilityLink,
   upgradeBuilding,
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
 import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
 import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
-import { startShelterDefenseWaveNow } from '../shared/sim/shelterDefense.ts';
+import { startShelterDefenseWaveNow, strikeShelterFish } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -646,7 +647,10 @@ export class AuthoritativeServerCore {
             }
           }
           const r = isBuildingUnlocked(msg.kind, sh.progression)
-            ? placeBuilding(sh, msg.kind, msg.gx, msg.gz, { avoidPoints: playerPoints })
+            ? placeBuilding(sh, msg.kind, msg.gx, msg.gz, {
+                avoidPoints: playerPoints,
+                rotation: msg.rotation
+              })
             : { ok: false, reason: `尚未解锁：${buildingUnlockText(msg.kind)}` };
           ok = r.ok;
           resultMsg = r.ok ? '设施建造完成' : (r.reason ?? '建造失败');
@@ -780,6 +784,33 @@ export class AuthoritativeServerCore {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;
           resultMsg = r.ok ? '已拆除并返还 90% 材料' : (r.reason ?? '拆除失败');
+        } else if (msg.action === 'TOGGLE_LINK' && msg.uid && msg.targetUid) {
+          const r = toggleFacilityLink(sh, msg.uid, msg.targetUid, msg.linkKind);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? r.action === 'connected'
+              ? `${r.kind === 'power' ? '⚡ 已自动接线' : '💧 已自动接水管'}`
+              : `${r.kind === 'power' ? '⚡ 已断开电缆' : '💧 已断开水管'}`
+            : (r.reason ?? '连线失败');
+        } else if (msg.action === 'SHELTER_STRIKE') {
+          const r = strikeShelterFish(
+            sh,
+            session.shelterPos.x,
+            session.shelterPos.z,
+            session.profile.gear.weaponLevel
+          );
+          ok = r.ok;
+          if (r.ok && r.killed) {
+            const xpRes = awardShelterXp(sh, XP_REWARD.fishKill);
+            if (xpRes.levelsGained > 0) {
+              this.sendRoomNotice(room, 'success', `✨ 船长升至 Lv.${xpRes.levelAfter}！`);
+            }
+          }
+          resultMsg = r.ok
+            ? r.killed
+              ? `🎯 击退敌鱼（造成 ${r.damage} 伤害，战利品已入库）`
+              : `⚡ 命中敌鱼（造成 ${r.damage} 伤害）`
+            : (r.reason ?? '附近没有可攻击目标');
         } else if (msg.action === 'UPGRADE_CAMP') {
           const r = sh.buildings.some((b) => b.kind === 'camp_core')
             ? campUpgrade(sh)

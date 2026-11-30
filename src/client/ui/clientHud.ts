@@ -42,6 +42,7 @@ import type {
   WallKind
 } from '../../shared/types.ts';
 import type { AudioSystem } from '../audio/audioSystem.ts';
+import { SHELTER_BASE_STAGE_META, type ShelterBaseStage } from '../render/shelterBaseModel.ts';
 import {
   AVATAR_PORTRAIT_URLS,
   HERO_SCENE_URL,
@@ -85,6 +86,13 @@ export interface HudCallbacks {
   onCreateTestAccount?: (name: string, avatar: AvatarStyleId, slot: string) => void;
   onBuildingInspect?: (kind: string, level: number, gx: number, gz: number) => void;
   onBuildingInspectEnd?: () => void;
+  onToggleWireMode?: (active: boolean) => void;
+  onRotatePlacement?: () => void;
+  onConfirmPlacement?: () => void;
+  onCancelPlacement?: () => void;
+  onShelterStrikeAction?: () => void;
+  onHookDragAim?: (dx: number, dz: number) => void;
+  onHookDragCast?: (dx: number, dz: number) => void;
 }
 
 function compassArrow(dx: number, dz: number): string {
@@ -205,6 +213,17 @@ export class ClientHud {
   private lastDefenseEventId = 0;
   private defenseEventInit = false;
   private demolishBannerEl!: HTMLElement;
+  private wireBannerEl!: HTMLElement;
+  private baseUpgradeBannerEl!: HTMLElement;
+  private baseUpgradeBannerTimer: number | null = null;
+  private placementConfirmBarEl!: HTMLElement;
+  private placementConfirmInfoEl!: HTMLElement;
+  private dynamicJoyEl!: HTMLElement;
+  private dynamicJoyKnobEl!: HTMLElement;
+  private shelterStrikeBtn!: HTMLButtonElement;
+  public wireMode = false;
+  public wireSourceUid: string | null = null;
+  private suppressHookClick = false;
   private tutorialEl!: HTMLElement;
   private drawerEl!: HTMLElement;
   private controlsEl!: HTMLElement;
@@ -542,6 +561,7 @@ export class ClientHud {
         <button type="button" id="btn-upgrade-todo" class="btn btn-sm btn-warm" style="display:none">📋 升级待办 <span id="upgrade-todo-badge" class="todo-badge">0</span></button>
         <button type="button" id="btn-tab-build" class="btn btn-sm comic-tab">${HUD_SVGS.hammer} 扩建/建造</button>
         <button type="button" id="btn-demolish-mode" class="btn btn-sm btn-danger">🧹 拆除设施</button>
+        <button type="button" id="btn-wire-mode" class="btn btn-sm comic-tab">🔌 水电连线</button>
         <button type="button" id="btn-tab-craft" class="btn btn-sm comic-tab">${HUD_SVGS.wrench} 整备升级</button>
         <button type="button" id="btn-tab-captives" class="btn btn-sm comic-tab" data-testid="tab-captives">⛓ 俘虏 <span id="captive-badge" class="todo-badge" style="display:none">0</span></button>
       </div>
@@ -555,6 +575,9 @@ export class ClientHud {
         </div>
 
         <div id="shelter-actions" class="action-cluster interactive">
+          <button type="button" id="btn-shelter-strike" class="btn btn-danger porthole-btn" style="display:none">
+            <span>⚔ 驱鱼</span>
+          </button>
           <button type="button" id="btn-quick-drink" class="btn porthole-btn">
             ${HUD_SVGS.thirst}<span>喝水</span>
           </button>
@@ -732,10 +755,44 @@ export class ClientHud {
     this.upgradeTodoPanel.style.display = 'none';
     // Appended to body so position:fixed is viewport-relative even inside transformed HUD wrappers.
     document.body.appendChild(this.upgradeTodoPanel);
+    this.baseUpgradeBannerEl = document.createElement('div');
+    this.baseUpgradeBannerEl.id = 'base-upgrade-banner';
+    this.baseUpgradeBannerEl.className = 'base-upgrade-banner';
+    this.baseUpgradeBannerEl.style.display = 'none';
+    document.body.appendChild(this.baseUpgradeBannerEl);
+
+    this.wireBannerEl = document.createElement('div');
+    this.wireBannerEl.id = 'wire-mode-banner';
+    this.wireBannerEl.className = 'storm-banner wire-mode-banner';
+    this.wireBannerEl.style.display = 'none';
+    this.wireBannerEl.textContent = '🔌 水电连线：点击第1座设施作为起点，再点第2座同属性(⚡供电 / 💧供水)设施连接/断开';
+
+    this.placementConfirmBarEl = document.createElement('div');
+    this.placementConfirmBarEl.id = 'placement-confirm-bar';
+    this.placementConfirmBarEl.className = 'placement-confirm-bar interactive';
+    this.placementConfirmBarEl.style.display = 'none';
+    this.placementConfirmBarEl.innerHTML = `
+      <span id="placement-confirm-info" class="placement-confirm-info">📍 预览选位</span>
+      <div class="placement-confirm-actions">
+        <button type="button" id="btn-placement-rotate" class="btn btn-sm">↻ 旋转</button>
+        <button type="button" id="btn-placement-confirm" class="btn btn-sm btn-ok">✓ 确认</button>
+        <button type="button" id="btn-placement-cancel" class="btn btn-sm btn-danger">✕ 取消</button>
+      </div>
+    `;
+
+    this.dynamicJoyEl = document.createElement('div');
+    this.dynamicJoyEl.id = 'dynamic-joystick';
+    this.dynamicJoyEl.className = 'dynamic-joy-base';
+    this.dynamicJoyEl.style.display = 'none';
+    this.dynamicJoyEl.innerHTML = `<div id="dynamic-joy-knob" class="dynamic-joy-knob"></div>`;
+    this.hudWrap.append(this.dynamicJoyEl);
+
     this.topHudEl.append(
       this.stormBannerEl,
       this.weatherBossAlertEl,
       this.demolishBannerEl,
+      this.wireBannerEl,
+      this.placementConfirmBarEl,
       this.tutorialEl,
       this.noticeEl
     );
@@ -837,6 +894,9 @@ export class ClientHud {
     this.raidControlGroup = this.controlsEl.querySelector('#raid-actions')!;
     this.returnHoldBtn = this.controlsEl.querySelector('#btn-return-hold')!;
     this.weaponBtnImg = this.controlsEl.querySelector('#weapon-btn-img')!;
+    this.shelterStrikeBtn = this.controlsEl.querySelector('#btn-shelter-strike')!;
+    this.placementConfirmInfoEl = this.placementConfirmBarEl.querySelector('#placement-confirm-info')!;
+    this.dynamicJoyKnobEl = this.dynamicJoyEl.querySelector('#dynamic-joy-knob')!;
 
     this.bindStaticEvents();
     this.highlightSelectedSlot();
@@ -1004,6 +1064,7 @@ export class ClientHud {
       if (this.hookArmed) this.cb.onCancelHookAction();
       this.demolishMode = false;
       this.syncDemolishUi();
+      if (this.wireMode) this.setWireMode(false);
       this.activeDrawer = this.activeDrawer === d ? 'none' : d;
       this.lastDrawerSig = '';
       if (this.activeDrawer !== 'build') {
@@ -1072,6 +1133,7 @@ export class ClientHud {
       this.audio.playUiClick();
       this.demolishMode = !this.demolishMode;
       if (this.demolishMode) {
+        if (this.wireMode) this.setWireMode(false);
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
         this.selectedBuildKind = null;
@@ -1157,6 +1219,8 @@ export class ClientHud {
       this.audio.playUiClick();
       this.demolishMode = false;
       this.syncDemolishUi();
+      this.setWireMode(false);
+      this.showPlacementConfirmBar(false);
       this.activeDrawer = 'none';
       this.drawerEl.style.display = 'none';
       // Starting a raid must not remember a selected building kind, otherwise the player
@@ -1169,6 +1233,40 @@ export class ClientHud {
         action: 'START_RAID',
         withBots: true
       });
+    });
+
+    this.controlsEl.querySelector('#btn-wire-mode')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.setWireMode(!this.wireMode);
+    });
+
+    this.shelterStrikeBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.cb.onShelterStrikeAction?.();
+    });
+
+    this.placementConfirmBarEl.querySelector('#btn-placement-rotate')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.cb.onRotatePlacement?.();
+    });
+
+    this.placementConfirmBarEl.querySelector('#btn-placement-confirm')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.cb.onConfirmPlacement?.();
+    });
+
+    this.placementConfirmBarEl.querySelector('#btn-placement-cancel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.showPlacementConfirmBar(false);
+      this.cb.onCancelPlacement?.();
     });
 
     this.controlsEl.querySelector('#btn-smart-salvage')?.addEventListener('click', (e) => {
@@ -1184,10 +1282,72 @@ export class ClientHud {
       this.cb.onCancelHookAction();
     });
 
-    this.controlsEl.querySelector('#btn-fire-hook')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.cb.onToggleHookAction();
-    });
+    const fireHookBtn = this.controlsEl.querySelector('#btn-fire-hook') as HTMLButtonElement | null;
+    if (fireHookBtn) {
+      let hookDragPid: number | null = null;
+      let hookDragStartX = 0;
+      let hookDragStartY = 0;
+      let hookDragging = false;
+      fireHookBtn.addEventListener('pointerdown', (e) => {
+        hookDragPid = e.pointerId;
+        hookDragStartX = e.clientX;
+        hookDragStartY = e.clientY;
+        hookDragging = false;
+        this.suppressHookClick = false;
+        try {
+          fireHookBtn.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore capture failure in synthetic tests
+        }
+      });
+      fireHookBtn.addEventListener('pointermove', (e) => {
+        if (hookDragPid !== e.pointerId) return;
+        const dx = e.clientX - hookDragStartX;
+        const dy = e.clientY - hookDragStartY;
+        const dist = Math.hypot(dx, dy);
+        if (!hookDragging && dist > 22) {
+          hookDragging = true;
+          this.suppressHookClick = true;
+        }
+        if (hookDragging && dist > 1) {
+          this.cb.onHookDragAim?.(dx / dist, dy / dist);
+        }
+      });
+      const finishHookDrag = (e: PointerEvent, cast: boolean) => {
+        if (hookDragPid !== e.pointerId) return;
+        const dx = e.clientX - hookDragStartX;
+        const dy = e.clientY - hookDragStartY;
+        const dist = Math.hypot(dx, dy);
+        const wasDragging = hookDragging;
+        hookDragPid = null;
+        hookDragging = false;
+        try {
+          if (fireHookBtn.hasPointerCapture(e.pointerId)) {
+            fireHookBtn.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // ignore
+        }
+        if (wasDragging) {
+          if (cast && dist > 22) {
+            this.cb.onHookDragCast?.(dx / dist, dy / dist);
+          }
+          window.setTimeout(() => {
+            this.suppressHookClick = false;
+          }, 80);
+        }
+      };
+      fireHookBtn.addEventListener('pointerup', (e) => finishHookDrag(e, true));
+      fireHookBtn.addEventListener('pointercancel', (e) => finishHookDrag(e, false));
+      fireHookBtn.addEventListener('click', () => {
+        if (this.suppressHookClick) {
+          this.suppressHookClick = false;
+          return;
+        }
+        this.audio.unlock();
+        this.cb.onToggleHookAction();
+      });
+    }
 
     this.controlsEl.querySelector('#btn-fire-weapon')?.addEventListener('click', () => {
       this.audio.unlock();
@@ -1692,6 +1852,66 @@ export class ClientHud {
   }
 
   /** Returns to the title/lobby screen while keeping the local save (used by pause menu). */
+  public setWireMode(active: boolean): void {
+    const next = active && this.latestSnap?.mode !== 'SEA_RAID';
+    if (next) {
+      this.activeDrawer = 'none';
+      this.drawerEl.style.display = 'none';
+      this.demolishMode = false;
+      this.syncDemolishUi();
+      this.cancelBuildPlacement();
+    }
+    this.wireMode = next;
+    this.wireSourceUid = null;
+    const btn = this.controlsEl?.querySelector('#btn-wire-mode');
+    btn?.classList.toggle('wire-active', next);
+    btn?.classList.toggle('btn-warm', next);
+    if (this.wireBannerEl) {
+      this.wireBannerEl.style.display = next && this.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
+      this.wireBannerEl.textContent =
+        '🔌 水电连线：点击第1座设施作为起点，再点第2座同属性(⚡供电 / 💧供水)设施连接/断开';
+    }
+    this.cb.onToggleWireMode?.(next);
+  }
+
+  public setWireSource(uid: string | null, label?: string): void {
+    this.wireSourceUid = uid;
+    if (!this.wireBannerEl) return;
+    if (uid) {
+      this.wireBannerEl.textContent = `🔌 已选起点【${label ?? '设施'}】 · 请点击目标设施完成连线（再次点击起点可取消）`;
+    } else {
+      this.wireBannerEl.textContent =
+        '🔌 水电连线：点击第1座设施作为起点，再点第2座同属性(⚡供电 / 💧供水)设施连接/断开';
+    }
+  }
+
+  public showPlacementConfirmBar(show: boolean, infoText?: string): void {
+    if (!this.placementConfirmBarEl) return;
+    this.placementConfirmBarEl.style.display = show ? 'flex' : 'none';
+    if (infoText && this.placementConfirmInfoEl) {
+      this.placementConfirmInfoEl.textContent = infoText;
+    }
+  }
+
+  public setDynamicJoystickState(
+    visible: boolean,
+    cx = 0,
+    cy = 0,
+    kx = 0,
+    ky = 0
+  ): void {
+    if (!this.dynamicJoyEl || !this.dynamicJoyKnobEl) return;
+    if (!visible) {
+      this.dynamicJoyEl.style.display = 'none';
+      this.dynamicJoyKnobEl.style.transform = 'translate(0px, 0px)';
+      return;
+    }
+    this.dynamicJoyEl.style.display = 'block';
+    this.dynamicJoyEl.style.left = `${cx}px`;
+    this.dynamicJoyEl.style.top = `${cy}px`;
+    this.dynamicJoyKnobEl.style.transform = `translate(${kx}px, ${ky}px)`;
+  }
+
   public returnToLobby(): void {
     this.setPaused(false);
     this.inLobby = true;
@@ -1702,6 +1922,8 @@ export class ClientHud {
     this.cb.onSelectBuildKind(null);
     this.demolishMode = false;
     this.syncDemolishUi();
+    this.setWireMode(false);
+    this.showPlacementConfirmBar(false);
     this.closeHelp();
     this.cb.onDisconnect();
     this.lobbyEl.style.display = 'flex';
@@ -1792,6 +2014,7 @@ export class ClientHud {
     this.touchSprint = false;
     this.touchExtract = false;
     this.extractHoldInput = false;
+    this.setDynamicJoystickState(false);
     if (this.joyKnob) this.joyKnob.style.transform = 'translate(0px, 0px)';
     this.returnHoldBtn?.classList.remove('btn-warm');
     this.controlsEl
@@ -1816,6 +2039,27 @@ export class ClientHud {
     }
     const label = this.controlsEl?.querySelector('#fire-hook-label') as HTMLElement | null;
     if (label) label.textContent = armed ? '取消打捞' : '打捞钩';
+  }
+
+  public showBaseUpgradeBanner(stage: ShelterBaseStage): void {
+    const meta = SHELTER_BASE_STAGE_META[stage];
+    if (!meta || !this.baseUpgradeBannerEl) return;
+    this.baseUpgradeBannerEl.innerHTML = `
+      <div class="base-upgrade-badge">${meta.badge}</div>
+      <div class="base-upgrade-title">⚓ 大本营外观升级 · ${meta.name}</div>
+      <div class="base-upgrade-sub">${meta.subtitle}</div>
+    `;
+    this.baseUpgradeBannerEl.style.display = 'flex';
+    this.baseUpgradeBannerEl.classList.remove('pop');
+    void this.baseUpgradeBannerEl.offsetWidth;
+    this.baseUpgradeBannerEl.classList.add('pop');
+    if (this.baseUpgradeBannerTimer !== null) {
+      window.clearTimeout(this.baseUpgradeBannerTimer);
+    }
+    this.baseUpgradeBannerTimer = window.setTimeout(() => {
+      if (this.baseUpgradeBannerEl) this.baseUpgradeBannerEl.style.display = 'none';
+      this.baseUpgradeBannerTimer = null;
+    }, 3800);
   }
 
   public pushToast(text: string, level = 'info'): void {
@@ -2326,6 +2570,9 @@ export class ClientHud {
         this.defStartBtn.style.display = 'none';
         this.defensePanelEl.classList.toggle('wave-active', def.phase === 'WAVE');
         this.defensePanelEl.classList.toggle('surge-warning', def.surgeWarnSec > 0);
+        if (this.shelterStrikeBtn) {
+          this.shelterStrikeBtn.style.display = def.fish.length > 0 ? '' : 'none';
+        }
         if (def.phase === 'LOCKED') {
           this.defPhaseEl.textContent = '随机袭击待激活';
           this.defTimerEl.textContent = '完成教学';
@@ -2366,12 +2613,16 @@ export class ClientHud {
       this.raidControlGroup.style.display = inRaid ? 'grid' : 'none';
       const tabBuild = this.controlsEl.querySelector('#btn-tab-build') as HTMLElement | null;
       const tabDemolish = this.controlsEl.querySelector('#btn-demolish-mode') as HTMLElement | null;
+      const tabWire = this.controlsEl.querySelector('#btn-wire-mode') as HTMLElement | null;
       const tabCraft = this.controlsEl.querySelector('#btn-tab-craft') as HTMLElement | null;
       const tabCaptives = this.controlsEl.querySelector('#btn-tab-captives') as HTMLElement | null;
       if (tabBuild) tabBuild.style.display = inRaid ? 'none' : '';
       if (tabDemolish) tabDemolish.style.display = inRaid ? 'none' : '';
+      if (tabWire) tabWire.style.display = inRaid ? 'none' : '';
       if (tabCraft) tabCraft.style.display = inRaid ? 'none' : '';
       if (tabCaptives) tabCaptives.style.display = inRaid ? 'none' : '';
+      this.setWireMode(false);
+      this.showPlacementConfirmBar(false);
       if (inRaid) {
         this.demolishMode = false;
         this.demolishBannerEl.style.display = 'none';
@@ -2590,6 +2841,8 @@ export class ClientHud {
   }
 
   public cancelBuildPlacement(): void {
+    this.showPlacementConfirmBar(false);
+    this.cb.onCancelPlacement?.();
     if (this.selectedBuildKind === null && !this.deckPlacementMode) return;
     this.selectedBuildKind = null;
     this.deckPlacementMode = false;

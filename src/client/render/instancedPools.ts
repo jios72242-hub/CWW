@@ -29,6 +29,25 @@ interface BurstParticle {
   color: number;
 }
 
+interface ShatterPiece {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
+  scale: number;
+  life: number;
+  maxLife: number;
+  color: number;
+}
+
 interface JunkPiece {
   mesh: THREE.InstancedMesh;
   index: number;
@@ -120,8 +139,15 @@ export class InstancedPools {
 
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
+  private tmpVecUp = new THREE.Vector3(0, 1, 0);
+  private tmpVecDir = new THREE.Vector3();
+  private tmpQuat = new THREE.Quaternion();
+  private tmpEuler = new THREE.Euler();
   private lastTileTopologyKey = '';
+  private lastSyncTileKey = '';
   private particles: BurstParticle[] = [];
+  private shatterPieces: ShatterPiece[] = [];
+  public readonly shatterMesh: THREE.InstancedMesh;
   private rainDrops: Array<{ x: number; y: number; z: number; spd: number; size: number }> = [];
   private ambientTime = 0;
   private barrelBases: Array<{ x: number; z: number; phase: number }> = [];
@@ -438,6 +464,36 @@ export class InstancedPools {
       });
     }
 
+    // 7b. Instanced shatter debris pool (replaces per-shatter BoxGeometry allocations)
+    const shatterGeo = new THREE.BoxGeometry(0.2, 0.11, 0.16);
+    const shatterMat = new THREE.MeshToonMaterial({
+      color: 0xffffff,
+      gradientMap: kit.toonGradient
+    });
+    this.shatterMesh = new THREE.InstancedMesh(shatterGeo, shatterMat, 128);
+    this.shatterMesh.count = 0;
+    this.shatterMesh.frustumCulled = false;
+    for (let i = 0; i < 128; i++) {
+      this.shatterPieces.push({
+        x: 0,
+        y: -50,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        spinX: 0,
+        spinY: 0,
+        spinZ: 0,
+        scale: 1,
+        life: 0,
+        maxLife: 1.5,
+        color: 0xb45309
+      });
+    }
+
     // 8. Wasteland dressing: corner rope bollards, rust patches and floating scrap around the raft.
     const bollardParts: Array<[THREE.BufferGeometry, number]> = [];
     const bollardPost = new THREE.CylinderGeometry(0.07, 0.09, 0.52, 7);
@@ -653,6 +709,30 @@ export class InstancedPools {
     buildings: readonly PlacedBuilding[] = [],
     walls: readonly RaftWallState[] = []
   ): void {
+    // Fast dirty-check: avoid rebuilding 13 InstancedMeshes and uploading GPU buffers at 60fps
+    // when raft tiles, HP buckets, fishing nets, walls, and expansion hint toggle are unchanged.
+    let tileSig = `${showExpandHints ? 1 : 0}|`;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const ratio = t.hp / Math.max(1, t.maxHp);
+      const crackStage = ratio >= 0.985 ? 0 : ratio < 0.35 ? 3 : ratio < 0.7 ? 2 : 1;
+      const hpBucket = Math.round(ratio * 20);
+      tileSig += `${t.gx},${t.gz},${t.tier},${hpBucket},${crackStage};`;
+    }
+    tileSig += '|';
+    for (let i = 0; i < buildings.length; i++) {
+      if (buildings[i].kind === 'fishing_net') tileSig += `${buildings[i].gx},${buildings[i].gz};`;
+    }
+    tileSig += '|';
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i];
+      if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') {
+        tileSig += `${w.gx},${w.gz},${w.side},${w.kind};`;
+      }
+    }
+    if (tileSig === this.lastSyncTileKey) return;
+    this.lastSyncTileKey = tileSig;
+
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
     const count = Math.min(tiles.length, 256);
     this.shelterTilesMesh.count = count;
@@ -1102,7 +1182,8 @@ export class InstancedPools {
           : n.rarity === 'epic' ? 1.9 : n.rarity === 'rare' ? 1.68 : 1.45;
         const sc = isLatched ? baseSc * (1.15 + Math.sin(animTime * 22) * 0.08) : baseSc;
         this.dummy.position.set(n.x, n.y + bob + (group.underwater ? 0.25 : 0.8), n.z);
-        this.dummy.quaternion.copy(cameraQuat ?? new THREE.Quaternion());
+        if (cameraQuat) this.dummy.quaternion.copy(cameraQuat);
+        else this.dummy.quaternion.identity();
         this.dummy.scale.setScalar(sc);
         this.dummy.updateMatrix();
         entry.mesh.setMatrixAt(idx++, this.dummy.matrix);
@@ -1121,9 +1202,9 @@ export class InstancedPools {
   ): void {
     const levelColor = localWeaponLevel >= 3 ? 0xc084fc : localWeaponLevel === 2 ? 0xffe95a : 0x7fe7ff;
     const seen = new Set<string>();
-    const up = new THREE.Vector3(0, 1, 0);
-    const dir = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
+    const up = this.tmpVecUp.set(0, 1, 0);
+    const dir = this.tmpVecDir;
+    const quat = this.tmpQuat;
     let idx = 0;
     let trailIdx = 0;
     for (const p of projs) {
@@ -1256,8 +1337,8 @@ export class InstancedPools {
     if (this.shelterFishMesh.instanceColor) this.shelterFishMesh.instanceColor.needsUpdate = true;
 
     let stoneIdx = 0;
-    const dir = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
+    const dir = this.tmpVecDir;
+    const quat = this.tmpQuat;
     for (const shot of def.shots) {
       dir.set(shot.toX - shot.fromX, shot.toY - shot.fromY, shot.toZ - shot.fromZ);
       const len = dir.length();
@@ -1267,7 +1348,8 @@ export class InstancedPools {
       const py = shot.fromY + (shot.toY - shot.fromY) * t + Math.sin(t * Math.PI) * 0.35;
       const pz = shot.fromZ + (shot.toZ - shot.fromZ) * t;
       if (stoneIdx >= 32) continue;
-      quat.setFromEuler(new THREE.Euler(t * 9, t * 7, t * 5));
+      this.tmpEuler.set(t * 9, t * 7, t * 5);
+      quat.setFromEuler(this.tmpEuler);
       this.dummy.position.set(px, py, pz);
       this.dummy.quaternion.copy(quat);
       this.dummy.scale.setScalar(shot.hostile ? 1 : 0.85);
@@ -1304,6 +1386,31 @@ export class InstancedPools {
       p.maxLife = 0.5;
       p.life = p.maxLife;
       p.color = colorHex;
+      spawned++;
+      if (spawned >= count) break;
+    }
+  }
+
+  public spawnShatterDebris(x: number, z: number, colorHex: number, count = 10): void {
+    let spawned = 0;
+    for (const d of this.shatterPieces) {
+      if (d.life > 0) continue;
+      d.x = x + (Math.random() - 0.5) * 0.9;
+      d.y = 0.55;
+      d.z = z + (Math.random() - 0.5) * 0.9;
+      d.vx = (Math.random() - 0.5) * 5;
+      d.vy = 2.4 + Math.random() * 3.2;
+      d.vz = (Math.random() - 0.5) * 5;
+      d.rx = Math.random() * 3;
+      d.ry = Math.random() * 3;
+      d.rz = Math.random() * 3;
+      d.spinX = (Math.random() - 0.5) * 12;
+      d.spinY = (Math.random() - 0.5) * 12;
+      d.spinZ = (Math.random() - 0.5) * 12;
+      d.scale = 0.65 + Math.random() * 0.95;
+      d.maxLife = 1.45;
+      d.life = 1.15 + Math.random() * 0.35;
+      d.color = colorHex;
       spawned++;
       if (spawned >= count) break;
     }
@@ -1420,6 +1527,34 @@ export class InstancedPools {
     this.burstMesh.instanceMatrix.needsUpdate = true;
     if (this.burstMesh.instanceColor) {
       this.burstMesh.instanceColor.needsUpdate = true;
+    }
+
+    let activeShatter = 0;
+    for (const d of this.shatterPieces) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) continue;
+      d.vy -= 10 * dt;
+      d.x += d.vx * dt;
+      d.y = Math.max(0.15, d.y + d.vy * dt);
+      d.z += d.vz * dt;
+      d.rx += d.spinX * dt;
+      d.ry += d.spinY * dt;
+      d.rz += d.spinZ * dt;
+      const shrink = Math.min(1, d.life / 0.35);
+      this.dummy.position.set(d.x, d.y, d.z);
+      this.dummy.rotation.set(d.rx, d.ry, d.rz);
+      this.dummy.scale.setScalar(d.scale * shrink);
+      this.dummy.updateMatrix();
+      this.shatterMesh.setMatrixAt(activeShatter, this.dummy.matrix);
+      this.tmpColor.setHex(d.color);
+      this.shatterMesh.setColorAt(activeShatter, this.tmpColor);
+      activeShatter++;
+    }
+    this.shatterMesh.count = activeShatter;
+    this.shatterMesh.instanceMatrix.needsUpdate = true;
+    if (this.shatterMesh.instanceColor) {
+      this.shatterMesh.instanceColor.needsUpdate = true;
     }
   }
 }
