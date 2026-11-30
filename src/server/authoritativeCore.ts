@@ -1374,10 +1374,15 @@ export class AuthoritativeServerCore {
       for (const n of res.notices) {
         if (n.playerId) {
           this.sendNotice(n.playerId, n.level, n.text);
-          if (n.text.includes('击沉')) {
+          if (n.text.includes('击沉') || n.text.includes('击退了一条深海鲨鱼')) {
             const sess = this.sessionsByPlayerId.get(n.playerId);
             const room = sess ? this.rooms.get(sess.roomCode) : undefined;
-            if (room) this.awardRoomXp(room, XP_REWARD.pirateKillBase * 2);
+            if (room) {
+              this.awardRoomXp(
+                room,
+                n.text.includes('鲨鱼') ? XP_REWARD.fishKill * 3 : XP_REWARD.pirateKillBase * 2
+              );
+            }
           }
         } else if (n.teamId) {
           const room = this.rooms.get(n.teamId);

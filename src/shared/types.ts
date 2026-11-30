@@ -680,6 +680,8 @@ export interface SeaSharkState {
   feedZ: number;
   feedSec: number;
   biteCooldownSec: number;
+  hp: number;
+  maxHp: number;
   vx: number;
   vz: number;
 }

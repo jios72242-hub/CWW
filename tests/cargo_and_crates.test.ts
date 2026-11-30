@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ITEMS } from '../src/shared/config/items.ts';
 import { LOOT_BANDS } from '../src/shared/config/lootTables.ts';
+import { SHARK_CONFIG } from '../src/shared/config/threatsAndWeather.ts';
 import { PROTOCOL_VERSION, parseClientMessage } from '../src/shared/protocol/messages.ts';
 import { createDefaultPlayerProfile } from '../src/shared/save/saveMigration.ts';
 import {
@@ -140,6 +141,8 @@ describe('Module 3 · draft, jettison and sharks', () => {
       feedZ: 0,
       feedSec: 0,
       biteCooldownSec: 1,
+      hp: 180,
+      maxHp: 180,
       vx: 0,
       vz: 0
     });
@@ -169,6 +172,8 @@ describe('Module 3 · draft, jettison and sharks', () => {
       feedZ: 0,
       feedSec: 0,
       biteCooldownSec: 0,
+      hp: 180,
+      maxHp: 180,
       vx: 0,
       vz: 0
     });
@@ -176,6 +181,45 @@ describe('Module 3 · draft, jettison and sharks', () => {
     stepSeaRaidTick(runtime, 0.05, () => undefined);
     expect(player.boatHp).toBeLessThan(hullBefore);
     expect(player.vitals.hp).toBeLessThan(100);
+  });
+
+  it('lets the player gun kill a shark and leaves salvage behind', () => {
+    const player = makePlayer();
+    const runtime = makeRaid(player);
+    runtime.snapshot.sharks.push({
+      uid: 'shark_target',
+      x: 4,
+      z: 0,
+      angle: 0,
+      state: 'PATROL',
+      targetPlayerId: null,
+      feedX: 4,
+      feedZ: 0,
+      feedSec: 0,
+      biteCooldownSec: 2,
+      hp: 10,
+      maxHp: 180,
+      vx: 0,
+      vz: 0
+    });
+    runtime.snapshot.projectiles.push({
+      uid: 'shot_shark',
+      ownerId: player.playerId,
+      teamId: player.teamId,
+      isPirate: false,
+      x: 4,
+      y: 0.2,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      damage: 40,
+      ttlSec: 1
+    });
+    stepSeaRaidTick(runtime, 0.05, () => undefined);
+    expect(runtime.snapshot.sharks.some((s) => s.uid === 'shark_target')).toBe(false);
+    expect(runtime.snapshot.lootBags.some((b) => b.ownerName.includes('鲨鱼'))).toBe(true);
+    expect(SHARK_CONFIG.biteDamage).toBeLessThan(10);
   });
 
   it('accepts the jettison raid action and rejects unknown raid actions', () => {

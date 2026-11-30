@@ -43,6 +43,7 @@ import { calcBoatLoad } from '../../shared/sim/inventory.ts';
 import { createNpcModel } from './npcModels.ts';
 import { createHostileFishModel } from './fishModels.ts';
 import { createFloodDebris } from './floodDebris.ts';
+import { createUnderwaterRuins } from './underwaterRuins.ts';
 import { isHostileFishKind, HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
 import { previewFarmFishSpecies } from '../../shared/config/fishCatalog.ts';
 import { PIRATE_FACTIONS } from '../../shared/config/threatsAndWeather.ts';
@@ -108,6 +109,7 @@ export class SceneRenderer {
   private shelterGroup = new THREE.Group();
   private raidGroup = new THREE.Group();
   private floodDebris: THREE.Group | null = null;
+  private underwaterRuins: THREE.Group | null = null;
   private shelterWorkshop: THREE.Group;
   private shelterBoat: THREE.Group;
 
@@ -117,6 +119,7 @@ export class SceneRenderer {
   >();
   private sharkActors = new Map<string, THREE.Group>();
   private prevSharkState = new Map<string, string>();
+  private prevSharkHp = new Map<string, number>();
   private npcActors = new Map<NpcId, THREE.Group>();
   private hostileFishActors = new Map<string, { group: THREE.Group; kind: string }>();
   private hostileFishFxAt = new Map<string, number>();
@@ -141,6 +144,7 @@ export class SceneRenderer {
   private underwaterOverlay: HTMLElement | null = null;
   private skyRainEl: HTMLElement | null = null;
   private marineSnow: THREE.Points | null = null;
+  private rainSplashTimer = 0;
   private lightningLife = 0;
   private lastLightningSeq = -1;
   private lastSelfSample: { x: number; z: number } | null = null;
@@ -440,6 +444,8 @@ export class SceneRenderer {
     // Bursts are used in both modes (salvage splashes at sea, facility drips in the shelter).
     this.floodDebris = createFloodDebris(this.kit);
     this.shelterGroup.add(this.floodDebris);
+    this.underwaterRuins = createUnderwaterRuins(this.kit);
+    this.scene.add(this.underwaterRuins);
     this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
   }
 
@@ -671,6 +677,15 @@ export class SceneRenderer {
         this.marineSnow.rotation.y += dt * 0.035;
       }
     }
+    if (this.underwaterRuins) {
+      this.underwaterRuins.visible = inRaid && submerged;
+      if (submerged) {
+        // Ruins follow horizontally with the diver; this keeps the merged asset field
+        // dense around the camera without tiling the whole raid map.
+        this.underwaterRuins.position.set(selfPos.x, 0, selfPos.z);
+        this.underwaterRuins.rotation.y = Math.sin(this.animTime * 0.03) * 0.04;
+      }
+    }
     if (this.underwaterOverlay) {
       const depthFactor = inRaid
         ? THREE.MathUtils.smoothstep(-selfPos.y, 0.2, 6)
@@ -680,7 +695,23 @@ export class SceneRenderer {
     if (this.skyRainEl) {
       this.skyRainEl.style.opacity = submerged
         ? '0'
-        : (0.36 + Math.min(0.2, storm * 0.2)).toFixed(3);
+        : (0.2 + Math.min(0.1, storm * 0.1)).toFixed(3);
+    }
+    if (!submerged) {
+      this.rainSplashTimer -= dt;
+      if (this.rainSplashTimer <= 0) {
+        this.rainSplashTimer = 0.09 + Math.random() * 0.08;
+        const ang = Math.random() * Math.PI * 2;
+        const r = 3 + Math.random() * 14;
+        this.pools.spawnRing(
+          selfPos.x + Math.cos(ang) * r,
+          0.035,
+          selfPos.z + Math.sin(ang) * r,
+          0x9fbfbd,
+          0.25 + Math.random() * 0.22,
+          0.22 + Math.random() * 0.12
+        );
+      }
     }
 
     this.sunLight.intensity = 0.72 + daylight * 0.66 * (1 - storm * 0.4);
@@ -719,7 +750,7 @@ export class SceneRenderer {
       }
     }
 
-    this.pools.stepEffects(dt, selfPos.x, selfPos.z, inRaid ? Math.max(storm, 0.3) : Math.max(storm, 0.72));
+    this.pools.stepEffects(dt, selfPos.x, selfPos.z, inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8));
 
     const isPortrait = this.camera.aspect < 0.95;
     // Blend the camera rig continuously by actual depth instead of switching rigs at y=-0.6.
@@ -1104,6 +1135,17 @@ export class SceneRenderer {
     const entries: Array<{ key: string; text: string; x: number; y: number; z: number; cls: string }> = [];
 
     if (inRaid && snap.raid) {
+      for (const shark of snap.raid.sharks ?? []) {
+        if (shark.hp >= shark.maxHp) continue;
+        entries.push({
+          key: `shark:${shark.uid}`,
+          text: `🦈 鲨鱼 ${Math.max(0, Math.ceil((shark.hp / Math.max(1, shark.maxHp)) * 100))}% · 可炮击`,
+          x: shark.x,
+          y: 1.8,
+          z: shark.z,
+          cls: 'floating-shark'
+        });
+      }
       for (const pirate of snap.raid.pirates) {
         if (pirate.aiState !== 'STUNNED') {
           const d = Math.hypot(pirate.x - snap.selfPos.x, pirate.z - snap.selfPos.z);
@@ -2156,6 +2198,13 @@ export class SceneRenderer {
         this.pools.spawnBurst(shark.feedX, 0.1, shark.feedZ, 0xef4444, 16);
         this.pools.spawnBurst(shark.feedX, 0.1, shark.feedZ, 0x991b1b, 10);
       }
+      const prevHp = this.prevSharkHp.get(shark.uid);
+      if (prevHp !== undefined && shark.hp < prevHp) {
+        this.pools.spawnBurst(shark.x, 0.2, shark.z, 0xef4444, 12);
+        this.pools.spawnBurst(shark.x, 0.2, shark.z, 0xffffff, 4);
+        this.pools.spawnRing(shark.x, 0.08, shark.z, 0xef4444, 2.6, 0.45);
+      }
+      this.prevSharkHp.set(shark.uid, shark.hp);
       this.prevSharkState.set(shark.uid, shark.state);
     }
     for (const [uid, actor] of this.sharkActors) {

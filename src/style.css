@@ -2299,6 +2299,17 @@ body.hook-aiming .notice-stack { bottom: 266px; }
 .bar-warm { background: linear-gradient(90deg, #f59e0b, #ef4444); }
 
 /* Screen flash paired with the 3D lightning bolt. */
+.floating-shark {
+  color: #fee2e2;
+  border: 1px solid #7f1d1d;
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: rgba(69, 10, 10, 0.88);
+  font-size: 8px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+}
+
 .floating-faction {
   color: #f8fafc;
   border: 1px solid #0f172a;
@@ -2322,23 +2333,23 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   z-index: 3;
   pointer-events: none;
   overflow: hidden;
-  opacity: 0.42;
+  opacity: 0.16;
 }
 #sky-rain span {
   position: absolute;
   inset: -20%;
   display: block;
   background-image:
-    repeating-linear-gradient(104deg, transparent 0 34px, rgba(230, 246, 246, 0.4) 35px 36px, transparent 37px 78px),
-    repeating-linear-gradient(104deg, transparent 0 57px, rgba(205, 231, 234, 0.28) 58px 59px, transparent 60px 121px);
-  background-size: 170px 170px, 270px 270px;
-  animation: sky-rain-fall 0.72s linear infinite;
+    repeating-linear-gradient(104deg, transparent 0 58px, rgba(230, 246, 246, 0.38) 59px 60px, transparent 61px 126px),
+    repeating-linear-gradient(104deg, transparent 0 91px, rgba(205, 231, 234, 0.22) 92px 93px, transparent 94px 196px);
+  background-size: 250px 250px, 390px 390px;
+  animation: sky-rain-fall 0.9s linear infinite;
   will-change: transform;
 }
 #sky-rain span:nth-child(2) {
-  opacity: 0.6;
-  animation-duration: 1.05s;
-  animation-delay: -0.3s;
+  opacity: 0.45;
+  animation-duration: 1.3s;
+  animation-delay: -0.4s;
 }
 @keyframes sky-rain-fall {
   from { transform: translate3d(0, 0, 0); }

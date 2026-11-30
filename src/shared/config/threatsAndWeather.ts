@@ -125,11 +125,12 @@ export const PIRATE_CAPTURE_CONFIG = {
 export const SHARK_CONFIG = {
   /** Total sharks maintained per raid (non-teaching). */
   maxSharks: 2,
+  maxHp: 180,
   speed: 7.2,
   detectRadius: 72,
   biteRange: 5.4,
-  biteCooldownSec: 2.8,
-  biteDamage: 13,
+  biteCooldownSec: 4.0,
+  biteDamage: 5,
   feedSec: 5,
   feedingRadius: 4,
   minBeaconDist: 70,

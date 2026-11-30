@@ -329,11 +329,11 @@ export class InstancedPools {
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh);
 
     // 6. Storm rain streaks
-    const rainGeo = new THREE.BoxGeometry(0.05, 1.8, 0.05);
+    const rainGeo = new THREE.BoxGeometry(0.06, 2.0, 0.06);
     const rainMat = new THREE.MeshBasicMaterial({
       color: 0xd5e6e4,
       transparent: true,
-      opacity: 0.52
+      opacity: 0.6
     });
     this.rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, 160);
     this.rainMesh.count = 0;

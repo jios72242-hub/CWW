@@ -290,7 +290,8 @@ export function spawnTeachingStarterLoot(runtime: SeaRaidRuntime): void {
 function spawnSharkInSea(
   rng: SeededRng,
   uid: string,
-  beacons: readonly ReturnBeaconState[]
+  beacons: readonly ReturnBeaconState[],
+  powerMult = 1
 ): SeaSharkState | null {
   const half = SEA_MAP_CONFIG.halfSize - 30;
   for (let attempt = 0; attempt < 24; attempt++) {
@@ -309,6 +310,8 @@ function spawnSharkInSea(
       feedZ: z,
       feedSec: 0,
       biteCooldownSec: rng.range(0.6, 2.4),
+      hp: Math.round(SHARK_CONFIG.maxHp * powerMult),
+      maxHp: Math.round(SHARK_CONFIG.maxHp * powerMult),
       vx: 0,
       vz: 0
     };
@@ -402,7 +405,7 @@ export function createSeaRaidRuntime(params: {  raidId: string;
       if (pirate) snapshot.pirates.push(pirate);
     }
     for (let i = 0; i < SHARK_CONFIG.maxSharks; i++) {
-      const shark = spawnSharkInSea(rng, allocUid(runtime, 'shark'), beacons);
+      const shark = spawnSharkInSea(rng, allocUid(runtime, 'shark'), beacons, enemyPowerMult);
       if (shark) snapshot.sharks.push(shark);
     }
   }
@@ -1186,7 +1189,7 @@ export function stepSeaRaidTick(
   if (runtime.sharkRespawnTimerSec <= 0) {
     runtime.sharkRespawnTimerSec = SHARK_CONFIG.respawnIntervalSec;
     if (!s.teaching && s.sharks.length < SHARK_CONFIG.maxSharks) {
-      const shark = spawnSharkInSea(runtime.rng, allocUid(runtime, 'shark'), s.beacons);
+      const shark = spawnSharkInSea(runtime.rng, allocUid(runtime, 'shark'), s.beacons, runtime.enemyPowerMult);
       if (shark) s.sharks.push(shark);
     }
   }
@@ -1479,6 +1482,36 @@ export function stepSeaRaidTick(
           notices.push({
             level: 'success',
             text: `${attacker?.name ?? '敌对船队'} 击沉了 ${pir.name}，残骸物资漂在海面`
+          });
+        }
+        break;
+      }
+    }
+
+    if (!consumed && !proj.isPirate) {
+      for (let si = s.sharks.length - 1; si >= 0; si--) {
+        const shark = s.sharks[si];
+        if (Math.hypot(shark.x - proj.x, 0.15 - proj.y, shark.z - proj.z) > 2.8) continue;
+        shark.hp -= proj.damage;
+        consumed = true;
+        if (shark.hp <= 0) {
+          s.lootBags.push({
+            uid: allocUid(runtime, 'sharkbag'),
+            ownerName: '鲨鱼残骸',
+            x: shark.x,
+            y: 0,
+            z: shark.z,
+            items: [
+              { itemId: 'raw_fish', qty: 6 },
+              { itemId: 'scrap_alloy', qty: 3 }
+            ],
+            ttlSec: SEA_MAP_CONFIG.lootBagTtlSec
+          });
+          s.sharks.splice(si, 1);
+          notices.push({
+            playerId: proj.ownerId,
+            level: 'success',
+            text: '🦈 你击退了一条深海鲨鱼！残骸里有鱼肉和废铁'
           });
         }
         break;
