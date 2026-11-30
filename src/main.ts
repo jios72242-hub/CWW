@@ -177,6 +177,10 @@ function connectTransport(
 
   unsubscribeMsg = nextTransport.onMessage((msg) => {
     if (msg.type === 'WORLD_SNAPSHOT') {
+      // While paused, deliberately keep the last visible snapshot. This prevents a late
+      // queued snapshot from making the HUD tick/simulation appear to advance behind the
+      // pause overlay. Resuming accepts the next snapshot normally.
+      if (paused) return;
       latestSnap = msg.snapshot;
       interpolator.pushSnapshot(msg.snapshot);
       if (msg.snapshot.mode !== 'SEA_RAID') {
@@ -1120,6 +1124,9 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
   },
   get vitals() {
     return latestSnap ? { ...latestSnap.selfVitals } : null;
+  },
+  get gear() {
+    return latestSnap ? { ...latestSnap.selfGear } : null;
   },
   get shelter() {
     return latestSnap?.shelter ?? null;

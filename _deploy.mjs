@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = '1373eff';
+const BASE_LOCAL = '5e451e2';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,15 +171,14 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: fish chase polish, save management, factions and dive\n\n' +
-        '- detailed outlined fish models with banked multi-angle pursuit\n' +
-        '- per-species attack bursts, sparks, acid tracers and weather FX\n' +
-        '- manual save / delete-save controls with confirmation\n' +
-        '- underwater camera, caustic overlay and marine snow\n' +
-        '- salt crew vs rust fleet pirate factions that fight each other\n' +
-        '- fewer pirates, softer early lightning and lower pirate damage\n' +
-        '- durability bars toggle open/closed on double click\n' +
-        '- mixed wood/iron repair patch deck with irregular transitions',
+        'feat: captain levels, camp tiers, rain and building unlocks\n\n' +
+        '- captain XP from exploration, salvage, harvest and enemy kills\n' +
+        '- level 10/20/30/40 camp upgrade qualifications and material costs\n' +
+        '- camp upgrades raise gear durability and enemy strength\n' +
+        '- progressive building and gear unlock gates\n' +
+        '- Lv1-3 building silhouettes with industrial upgrade dressing\n' +
+        '- ambient sky rain layered with 3D rain streaks\n' +
+        '- robust pause snapshot handling and stable landscape HUD',
       tree: newTree.sha,
       parents: [headSha]
     })

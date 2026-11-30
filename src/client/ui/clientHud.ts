@@ -9,6 +9,18 @@ import {
   FISH_SPECIES_ORDER,
   fishRarityColor
 } from '../../shared/config/fishCatalog.ts';
+import {
+  buildingUnlockText,
+  buildingUpgradeRequirementText,
+  canUpgradeBuildingLevel,
+  canUpgradeCamp,
+  canUpgradeGear,
+  gearUnlockText,
+  campUpgradeCost,
+  campUpgradeRequirement,
+  isBuildingUnlocked,
+  xpToNextLevel
+} from '../../shared/config/progression.ts';
 import { activeNpcEvent, npcOptionAffordable } from '../../shared/sim/npcEvents.ts';
 import { WALL_DEFS, WALL_ORDER, isWallKind } from '../../shared/config/walls.ts';
 import { captiveCapacity, captiveEfficiency } from '../../shared/sim/powerSystem.ts';
@@ -133,6 +145,12 @@ export class ClientHud {
   private lastNoticeLeft = -1;
   private stormBannerEl!: HTMLElement;
   private weatherBossAlertEl!: HTMLElement;
+  private captainLevelEl!: HTMLElement;
+  private captainHeaderEl!: HTMLElement;
+  private captainXpFillEl!: HTMLElement;
+  private captainXpTextEl!: HTMLElement;
+  private campLevelEl!: HTMLElement;
+  private campUpgradeBtn!: HTMLButtonElement;
   private defensePanelEl!: HTMLElement;
   private defWaveEl!: HTMLElement;
   private defPhaseEl!: HTMLElement;
@@ -318,6 +336,7 @@ export class ClientHud {
       <div class="wood-res-strip interactive" id="hud-res-strip"></div>
       <div class="panel comic-panel vitals-panel interactive">
         <div class="vitals-header">
+          <span id="captain-header" class="chip chip-level" style="display:none">Lv.1</span>
           <span id="hud-room-chip" class="chip chip-gold">房间: SOLO01</span>
           <span id="hud-timer-badge" class="timer-plaque" style="display:none">480s</span>
           <div class="header-mini-btns">
@@ -348,6 +367,13 @@ export class ClientHud {
             <span class="vbar-lbl">${HUD_SVGS.o2} <span>氧气 <b id="o2-text">100</b> <i id="o2-eta" class="dim"></i></span></span>
             <div class="bar-track"><div id="o2-fill" class="bar-fill bar-o2"></div></div>
           </div>
+        </div>
+        <div class="captain-progress">
+          <span id="captain-level" class="captain-badge">Lv.1</span>
+          <div class="xp-track"><div id="captain-xp-fill" class="xp-fill"></div></div>
+          <span id="captain-xp" class="xp-text">0/89</span>
+          <span id="camp-level" class="camp-badge">大本营 Lv.1</span>
+          <button type="button" id="btn-upgrade-camp" class="btn btn-xs camp-upgrade-btn" data-testid="btn-upgrade-camp">升级大本营</button>
         </div>
       </div>
       <div class="panel comic-panel prep-panel interactive" id="prep-panel" style="display:none"></div>
@@ -680,6 +706,12 @@ export class ClientHud {
 
     this.resStripEl = this.topHudEl.querySelector('#hud-res-strip')!;
     this.defensePanelEl = this.topHudEl.querySelector('#defense-panel')!;
+    this.captainLevelEl = this.topHudEl.querySelector('#captain-level')!;
+    this.captainHeaderEl = this.topHudEl.querySelector('#captain-header')!;
+    this.captainXpFillEl = this.topHudEl.querySelector('#captain-xp-fill')!;
+    this.captainXpTextEl = this.topHudEl.querySelector('#captain-xp')!;
+    this.campLevelEl = this.topHudEl.querySelector('#camp-level')!;
+    this.campUpgradeBtn = this.topHudEl.querySelector('#btn-upgrade-camp')!;
     this.defWaveEl = this.topHudEl.querySelector('#def-wave')!;
     this.defPhaseEl = this.topHudEl.querySelector('#def-phase')!;
     this.defTimerEl = this.topHudEl.querySelector('#def-timer')!;
@@ -867,6 +899,17 @@ export class ClientHud {
       this.audio.playUiClick();
       if (!window.confirm('确定删除本地存档并重新开始吗？此操作不可撤销。')) return;
       this.cb.onDeleteSave?.();
+    });
+
+    this.campUpgradeBtn?.addEventListener('click', () => {
+      this.audio.playUiClick();
+      this.cb.onSend({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'UPGRADE_CAMP',
+        gx: 0,
+        gz: 0
+      });
     });
 
     this.topHudEl.querySelector('#btn-leave-lobby')?.addEventListener('click', () => {
@@ -1733,6 +1776,38 @@ export class ClientHud {
     this.thirstText.textContent = `${Math.round(v.thirst)}`;
     this.staminaFill.style.width = `${Math.round((v.stamina / Math.max(1, v.maxStamina)) * 100)}%`;
 
+    // Captain level / XP / big-camp upgrade eligibility.
+    const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
+    const nextXp = xpToNextLevel(progression.level);
+    this.captainLevelEl.textContent = `Lv.${progression.level}`;
+    this.captainHeaderEl.textContent = `Lv.${progression.level} · 营地${progression.campLevel}`;
+    this.captainXpTextEl.textContent =
+      nextXp > 0 ? `${progression.xp}/${nextXp}` : 'MAX';
+    this.captainXpFillEl.style.width = `${nextXp > 0 ? Math.min(100, (progression.xp / nextXp) * 100) : 100}%`;
+    this.campLevelEl.textContent = `大本营 Lv.${progression.campLevel}`;
+    const campReq = campUpgradeRequirement(progression.campLevel);
+    const campReady = canUpgradeCamp(progression);
+    const campCosts = campUpgradeCost(progression.campLevel);
+    const campAffordable = campCosts.every(
+      (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
+    );
+    if (progression.campLevel >= 5) {
+      this.campUpgradeBtn.textContent = '大本营已满级';
+      this.campUpgradeBtn.disabled = true;
+      this.campUpgradeBtn.title = '大本营已经升到最高等级';
+    } else if (!campReady) {
+      this.campUpgradeBtn.textContent = `Lv.${campReq} 解锁`;
+      this.campUpgradeBtn.disabled = true;
+      this.campUpgradeBtn.title = `船长等级达到 ${campReq} 后才能升级大本营`;
+    } else {
+      this.campUpgradeBtn.textContent = campAffordable ? '升级大本营' : '材料不足';
+      this.campUpgradeBtn.disabled = !campAffordable;
+      this.campUpgradeBtn.title = campCosts
+        .map((c) => `${ITEMS[c.itemId].name} ${c.qty}`)
+        .join(' · ');
+      this.campUpgradeBtn.classList.toggle('ready', campAffordable);
+    }
+
     // One-shot low-thirst / low-hunger warnings pointing at the real buttons (P1-5).
     if (v.thirst > 50) this.lowThirstWarnStage = 0;
     if (v.thirst < 30 && v.thirst >= 10 && this.lowThirstWarnStage < 1) {
@@ -2235,7 +2310,9 @@ export class ClientHud {
     const ownedStacks = [...snap.shelter.storage, ...snap.selfInventory.backpack];
     const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
     const missing = upCosts.filter((c) => countItemInStacks(ownedStacks, c.itemId) < c.qty);
-    const canUpgrade = Boolean(nextLv) && missing.length === 0;
+    const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
+    const levelUnlocked = !nextLv || canUpgradeBuildingLevel(progression, nextLv);
+    const canUpgrade = Boolean(nextLv) && missing.length === 0 && levelUnlocked;
     const costTxt = upCosts
       .map((c) => `${ITEMS[c.itemId].name}${countItemInStacks(ownedStacks, c.itemId)}/${c.qty}`)
       .join(' · ');
@@ -2248,9 +2325,10 @@ export class ClientHud {
       <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
       <div class="bcm-stats">${stats}</div>
       <div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>
+      ${!levelUnlocked && nextLv ? `<div class="bcm-warn">🔒 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}
       ${missing.length ? `<div class="bcm-warn">还差 ${missing.map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(ownedStacks, c.itemId)}`).join('、')}</div>` : ''}
       <div class="bcm-actions">
-        ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${canUpgrade ? '⬆ 升级' : '材料不足'}</button>` : ''}
+        ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${!levelUnlocked ? `Lv.${buildingUpgradeRequirementText(nextLv)}` : canUpgrade ? '⬆ 升级' : '材料不足'}</button>` : ''}
         <button type="button" class="btn btn-sm btn-danger" data-menu-act="demolish" data-uid="${b.uid}">拆除 (返90%)</button>
       </div>
       <div class="bcm-foot dim">右键选中建筑 · 拆除仅返还 90% 建造/升级材料</div>
@@ -2525,6 +2603,8 @@ export class ClientHud {
 
       const buildingCards = BUILDING_ORDER.map((kind) => {
         const def = BUILDINGS[kind];
+        const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
+        const unlocked = isBuildingUnlocked(kind, progression);
         const costTxt = def.buildCosts
           .map((c) => {
             const owned = countItemInStacks(snap.shelter.storage, c.itemId);
@@ -2535,18 +2615,23 @@ export class ClientHud {
           .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
           .filter((entry) => entry.owned < entry.c.qty)
           .map((entry) => `${ITEMS[entry.c.itemId].name}还差 ${entry.c.qty - entry.owned}`);
-        return `<div class="drawer-row">
+        return `<div class="drawer-row ${unlocked ? '' : 'drawer-row-locked'}">
           <div class="row-item-title">
             ${renderBuildingIconHtml(kind, 1, 40)}
             <div>
               <b>${def.name}</b> ${def.requiresEdgeWater ? '<span class="chip">需临海</span>' : ''}
+              ${unlocked ? '' : `<span class="chip chip-locked">🔒 ${buildingUnlockText(kind)}</span>`}
               ${def.comboHint ? `<div class="dim combo-hint">🔗 ${def.comboHint}</div>` : ''}
               <div class="dim">${costTxt}</div>
-              ${missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
+              ${unlocked && missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
             </div>
           </div>
           <div class="row-btns">
-            <button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">🔨 选位建造</button>
+            ${
+              unlocked
+                ? `<button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">🔨 选位建造</button>`
+                : `<button type="button" class="btn btn-sm" disabled>🔒 未解锁</button>`
+            }
           </div>
         </div>`;
       }).join('');
@@ -2876,6 +2961,8 @@ export class ClientHud {
       </div>`;
     }).join('');
     const gearRows = GEAR_UPGRADE_RECIPES.map((r) => {
+      const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
+      const levelLocked = !canUpgradeGear(progression, r.kind, r.targetLevel);
       const costTxt = r.costs.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
       const iconUrl =
         r.kind === 'weapon'
@@ -2899,21 +2986,25 @@ export class ClientHud {
               : Math.max(1, g.securePodSlots);
       const alreadyOwned = currentLv >= r.targetLevel;
       const needsPrevTier = r.kind !== 'securePod' && r.targetLevel === 3 && currentLv < 2;
-      const disabled = hookLocked || alreadyOwned || needsPrevTier;
-      const btnText = alreadyOwned
-        ? '✓ 已升级'
-        : hookLocked
-          ? '未解锁'
-          : needsPrevTier
-            ? '需先 Lv2'
-            : '⬆ 升级';
+      const disabled = hookLocked || alreadyOwned || needsPrevTier || levelLocked;
+      const btnText = levelLocked
+        ? `🔒 ${gearUnlockText(r.kind, r.targetLevel)}`
+        : alreadyOwned
+          ? '✓ 已升级'
+          : hookLocked
+            ? '未解锁'
+            : needsPrevTier
+              ? '需先 Lv2'
+              : '⬆ 升级';
       const gearLevel = r.targetLevel - 1;
       const gearStars = `${'★'.repeat(gearLevel)}${'☆'.repeat(3 - gearLevel)}`;
       return `<div class="drawer-row">
         <div class="row-item-title">${iconHtml}<div><b>${r.title}</b><div class="evo-line"><span class="level-stars">${gearStars}</span><span class="evo-badge">Lv${gearLevel} ▸ Lv${r.targetLevel}</span></div><div class="dim">${costTxt}</div>${
           hookLocked
             ? '<div class="dim warn">🔒 需要先让净水器产出并收取一份淡水</div>'
-            : ''
+            : levelLocked
+              ? `<div class="dim warn">🔒 船长 ${gearUnlockText(r.kind, r.targetLevel)}</div>`
+              : ''
         }</div></div>
         <button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}" ${disabled ? 'disabled' : ''}>${btnText}</button>
       </div>`;

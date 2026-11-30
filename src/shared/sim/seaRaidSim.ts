@@ -97,6 +97,8 @@ export interface SeaRaidRuntime {
   stormStarted: boolean;
   /** Remaining first-run pirate protection (seconds); 0 for normal raids. */
   teachingProtectSec: number;
+  /** Big-camp difficulty multiplier used for respawned pirates. */
+  enemyPowerMult: number;
   /** Captures produced this tick, drained by the authoritative core into shelter captives. */
   capturedPirates: RaidCaptureEvent[];
 }
@@ -321,9 +323,12 @@ export function createSeaRaidRuntime(params: {  raidId: string;
   teamExtractionSpeedMult?: Record<string, number>;
   /** First-run teaching raid: fixed starter loot and early pirate protection. */
   teaching?: boolean;
+  /** Big-camp / captain-level enemy scaling. */
+  enemyPowerMult?: number;
 }): SeaRaidRuntime {
   const rng = new SeededRng(params.seed);
   const teaching = Boolean(params.teaching);
+  const enemyPowerMult = Math.max(1, params.enemyPowerMult ?? 1);
   const beacons: ReturnBeaconState[] = params.teamIds.map((teamId, idx) => {
     const angle = (idx / Math.max(1, params.teamIds.length)) * Math.PI * 2 + 0.35;
     const r = SEA_MAP_CONFIG.beaconRingRadius;
@@ -377,6 +382,7 @@ export function createSeaRaidRuntime(params: {  raidId: string;
     stormWarned: false,
     stormStarted: false,
     teachingProtectSec: teaching ? FIRST_RUN_CONFIG.teachingPirateSafeSec : 0,
+    enemyPowerMult,
     capturedPirates: []
   };
 
@@ -390,7 +396,8 @@ export function createSeaRaidRuntime(params: {  raidId: string;
         rng,
         allocUid(runtime, 'pirate'),
         beacons,
-        i % 2 === 0 ? 'salt_crew' : 'rust_fleet'
+        i % 2 === 0 ? 'salt_crew' : 'rust_fleet',
+        enemyPowerMult
       );
       if (pirate) snapshot.pirates.push(pirate);
     }
@@ -1167,7 +1174,8 @@ export function stepSeaRaidTick(
         runtime.rng,
         allocUid(runtime, 'pirate'),
         s.beacons,
-        runtime.rng.range(0, 1) < 0.5 ? 'salt_crew' : 'rust_fleet'
+        runtime.rng.range(0, 1) < 0.5 ? 'salt_crew' : 'rust_fleet',
+        runtime.enemyPowerMult
       );
       if (p) s.pirates.push(p);
     }

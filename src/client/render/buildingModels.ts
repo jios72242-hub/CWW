@@ -1097,6 +1097,21 @@ function addLevelDressing(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3)
   // Patchwork armor strip across the base edge.
   add(root, box(1.1, 0.08, 0.1), kit.rustIron, 0, 0.44, -0.7);
   add(root, box(0.5, 0.07, 0.1), kit.hazard, 0.38, 0.44, 0.7);
+  // Lv2 standards: exposed yellow power socket + blue water port + a short cable run.
+  add(root, box(0.18, 0.16, 0.1), kit.darkSteel, 0.5, 0.52, -0.7);
+  add(root, box(0.12, 0.1, 0.04), kit.portYellow, 0.5, 0.53, -0.64, 0, 0, 0, {
+    noOutline: true
+  });
+  add(root, cyl(0.055, 0.055, 0.2, 6), kit.portBlue, -0.48, 0.55, -0.68);
+  add(root, torus(0.09, 0.025, 5, 10), kit.portBlue, -0.48, 0.55, -0.63, Math.PI / 2);
+  add(root, cyl(0.018, 0.018, 0.38, 5), kit.copper, 0.36, 0.52, -0.66, 0, 0, 0.65);
+  // A visibly larger side tank + exposed plumbing makes Lv2 read from the gameplay camera.
+  add(root, cyl(0.2, 0.22, 0.62, 9), kit.rustIron, 0.62, 0.74, -0.52);
+  add(root, torus(0.21, 0.026, 5, 12), kit.copper, 0.62, 0.88, -0.52, Math.PI / 2);
+  add(root, sphere(0.2, 9, 7), kit.steel, 0.62, 1.06, -0.52);
+  add(root, cyl(0.07, 0.07, 0.62, 8), kit.steel, -0.62, 0.76, -0.48);
+  add(root, torus(0.1, 0.025, 5, 10), kit.portBlue, -0.62, 1.02, -0.48, Math.PI / 2);
+  add(root, box(0.42, 0.2, 0.12), kit.darkSteel, 0.5, 0.58, -0.72);
   if (level >= 3) {
     // Heavy reinforced rim, junction box, cable and a small warning lamp.
     add(root, box(1.5, 0.06, 0.1), kit.steel, 0, 0.3, 0.72);
@@ -1110,6 +1125,28 @@ function addLevelDressing(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3)
     add(root, cyl(0.022, 0.022, 0.5, 5), kit.darkSteel, -0.35, 0.55, -0.6, 0, 0, 0.5);
     add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.62, 0.6, -0.6, 0, 0, 0, { noOutline: true });
     add(root, torus(0.1, 0.025, 5, 10), kit.copper, 0.5, 0.52, 0.6, Math.PI / 2);
+    // Lv3 industrial core + hazard strip.
+    for (let i = 0; i < 5; i++) {
+      add(root, box(0.14, 0.12, 0.04), i % 2 === 0 ? kit.hazard : kit.darkSteel, -0.56 + i * 0.14, 0.6, 0.7);
+    }
+    add(root, cyl(0.12, 0.14, 0.22, 8), kit.darkSteel, 0.55, 0.62, 0.58);
+    add(root, torus(0.11, 0.03, 5, 12), kit.glowCyan, 0.55, 0.73, 0.58, Math.PI / 2, 0, 0, {
+      noOutline: true
+    });
+    add(root, box(0.4, 0.04, 0.22), kit.steel, -0.2, 0.3, 0.7);
+    // Lv3 industrial core stack: tall silhouette, glowing rings and a hazard chimney.
+    add(root, cyl(0.16, 0.18, 1.0, 10), kit.darkSteel, -0.58, 1.18, -0.52);
+    add(root, torus(0.19, 0.035, 5, 12), kit.glowCyan, -0.58, 1.3, -0.52, Math.PI / 2, 0, 0, {
+      noOutline: true
+    });
+    add(root, torus(0.19, 0.035, 5, 12), kit.glowCyan, -0.58, 1.58, -0.52, Math.PI / 2, 0, 0, {
+      noOutline: true
+    });
+    add(root, sphere(0.12, 8, 6), kit.glowCyan, -0.58, 1.76, -0.52, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.09, 0.12, 0.72, 8), kit.rustIron, 0.2, 1.25, -0.6);
+    add(root, cyl(0.13, 0.13, 0.08, 8), kit.hazard, 0.2, 1.64, -0.6);
+    add(root, box(1.28, 0.08, 0.1), kit.hazard, 0, 0.8, -0.72);
+    add(root, torus(0.7, 0.025, 5, 20), kit.steel, 0, 0.37, 0, Math.PI / 2);
   }
 }
 

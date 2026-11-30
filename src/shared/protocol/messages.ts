@@ -68,6 +68,7 @@ export type ClientMessage =
         | 'REPAIR_TILE'
         | 'PLACE'
         | 'UPGRADE'
+        | 'UPGRADE_CAMP'
         | 'DEMOLISH'
         | 'COLLECT_ALL'
         | 'START_MACHINE'
@@ -319,6 +320,7 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'REPAIR_TILE',
         'PLACE',
         'UPGRADE',
+        'UPGRADE_CAMP',
         'DEMOLISH',
         'COLLECT_ALL',
         'START_MACHINE',

@@ -5,6 +5,11 @@ import { createInitialShelterDefenseState, normalizeShelterDefense } from '../si
 import { createInitialPowerState, normalizePowerState } from '../sim/powerSystem.ts';
 import { createInitialNpcState, normalizeNpcState } from '../sim/npcEvents.ts';
 import { createEmptyFishCaught, FISH_SPECIES_ORDER } from '../config/fishCatalog.ts';
+import {
+  createInitialProgression,
+  PROGRESSION_CONFIG,
+  xpToNextLevel
+} from '../config/progression.ts';
 import { DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
@@ -18,6 +23,7 @@ import type {
   RaftTile,
   RaftBarricadeState,
   RaftWallState,
+  ShelterProgression,
   ShelterState,
   TutorialState,
   TutorialStep
@@ -119,6 +125,7 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     captives: [],
     npcEvents: createInitialNpcState(),
     fishCaught: createEmptyFishCaught(),
+    progression: createInitialProgression(),
     defense: createInitialShelterDefenseState()
   };
 }
@@ -413,6 +420,26 @@ function normalizeFishCaught(raw: unknown): Record<string, number> {
   return out;
 }
 
+function normalizeProgression(raw: unknown): ShelterProgression {
+  const base = createInitialProgression();
+  if (typeof raw !== 'object' || raw === null) return base;
+  const r = raw as Record<string, unknown>;
+  const level = typeof r.level === 'number' && Number.isFinite(r.level)
+    ? Math.max(1, Math.min(PROGRESSION_CONFIG.maxLevel, Math.floor(r.level)))
+    : 1;
+  const campLevel = typeof r.campLevel === 'number' && Number.isFinite(r.campLevel)
+    ? Math.max(1, Math.min(PROGRESSION_CONFIG.maxCampLevel, Math.floor(r.campLevel)))
+    : 1;
+  const totalXp = typeof r.totalXp === 'number' && Number.isFinite(r.totalXp)
+    ? Math.max(0, Math.floor(r.totalXp))
+    : 0;
+  const next = xpToNextLevel(level);
+  const xp = typeof r.xp === 'number' && Number.isFinite(r.xp)
+    ? Math.max(0, Math.min(next > 0 ? next - 1 : 0, Math.floor(r.xp)))
+    : 0;
+  return { level, xp, totalXp, campLevel };
+}
+
 function normalizeShelter(
   roomCode: string,
   raw: Record<string, unknown>,
@@ -433,6 +460,7 @@ function normalizeShelter(
     captives: normalizeCaptives(raw.captives),
     npcEvents: normalizeNpcState(raw.npcEvents),
     fishCaught: normalizeFishCaught(raw.fishCaught),
+    progression: normalizeProgression(raw.progression),
     defense: normalizeShelterDefense(raw.defense)
   } as ShelterState & Record<string, unknown>;
   // Drop the legacy numeric tutorial fields so saves only carry the explicit machine.

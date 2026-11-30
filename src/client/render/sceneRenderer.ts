@@ -139,6 +139,7 @@ export class SceneRenderer {
   private lightningPillar: THREE.Mesh;
   private lightningFlashEl: HTMLDivElement;
   private underwaterOverlay: HTMLElement | null = null;
+  private skyRainEl: HTMLElement | null = null;
   private marineSnow: THREE.Points | null = null;
   private lightningLife = 0;
   private lastLightningSeq = -1;
@@ -288,6 +289,12 @@ export class SceneRenderer {
     this.underwaterOverlay.innerHTML =
       '<div class="underwater-caustic caustic-a"></div><div class="underwater-caustic caustic-b"></div><div class="underwater-vignette"></div>';
     document.body.appendChild(this.underwaterOverlay);
+
+    const skyRain = document.createElement('div');
+    skyRain.id = 'sky-rain';
+    skyRain.innerHTML = '<span></span><span></span>';
+    document.body.appendChild(skyRain);
+    this.skyRainEl = skyRain;
 
     const snowGeo = new THREE.BufferGeometry();
     const snowPositions = new Float32Array(260 * 3);
@@ -670,6 +677,11 @@ export class SceneRenderer {
         : 0;
       this.underwaterOverlay.style.opacity = depthFactor.toFixed(3);
     }
+    if (this.skyRainEl) {
+      this.skyRainEl.style.opacity = submerged
+        ? '0'
+        : (0.36 + Math.min(0.2, storm * 0.2)).toFixed(3);
+    }
 
     this.sunLight.intensity = 0.72 + daylight * 0.66 * (1 - storm * 0.4);
     this.hemiLight.intensity = 0.62 + daylight * 0.36;
@@ -707,7 +719,7 @@ export class SceneRenderer {
       }
     }
 
-    this.pools.stepEffects(dt, selfPos.x, selfPos.z, storm);
+    this.pools.stepEffects(dt, selfPos.x, selfPos.z, inRaid ? Math.max(storm, 0.3) : Math.max(storm, 0.72));
 
     const isPortrait = this.camera.aspect < 0.95;
     // Blend the camera rig continuously by actual depth instead of switching rigs at y=-0.6.

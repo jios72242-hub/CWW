@@ -190,6 +190,17 @@ export interface FishSpeciesConfig {
   color: string;
 }
 
+export interface ShelterProgression {
+  /** Account/shelter-wide captain level. */
+  level: number;
+  /** XP inside the current level. */
+  xp: number;
+  /** Lifetime XP, for the codex/stats. */
+  totalXp: number;
+  /** Big-camp tier: 1..5. Unlocks at captain levels 10/20/30/40. */
+  campLevel: number;
+}
+
 export interface ShelterState {
   roomCode: string;
   worldTimeSec: number;
@@ -214,6 +225,8 @@ export interface ShelterState {
   npcEvents: ShelterNpcState;
   /** Lifetime fish-farm harvest counts for the fish codex. */
   fishCaught: Record<FishSpeciesId, number>;
+  /** Captain level, XP and big-camp tier. */
+  progression: ShelterProgression;
   /** Post-apocalyptic tower-defense wave state (fish raids + rogue waves). */
   defense: ShelterDefenseState;
 }
@@ -546,6 +559,8 @@ export interface PirateState {
   targetPlayerId: string | null;
   /** Rival pirate boat id when the two sea factions skirmish. */
   targetPirateUid?: string | null;
+  /** Big-camp difficulty multiplier baked in at spawn. */
+  powerMult?: number;
   attackCooldownSec: number;
   stateTimerSec: number;
   /** >0 while the pirate splashes in the water, stunned and hook-capturable. */

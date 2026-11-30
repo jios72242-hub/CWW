@@ -17,7 +17,8 @@ export function spawnPirateInSea(
   rng: SeededRng,
   uid: string,
   beacons: readonly ReturnBeaconState[],
-  faction: PirateFaction = rng.range(0, 1) < 0.5 ? 'salt_crew' : 'rust_fleet'
+  faction: PirateFaction = rng.range(0, 1) < 0.5 ? 'salt_crew' : 'rust_fleet',
+  powerMult = 1
 ): PirateState | null {
   const half = SEA_MAP_CONFIG.halfSize - 24;
   for (let attempt = 0; attempt < 24; attempt++) {
@@ -42,10 +43,11 @@ export function spawnPirateInSea(
       vx: 0,
       vz: 0,
       facingAngle: rng.range(0, Math.PI * 2),
-      hp: cfg.maxHp,
-      maxHp: cfg.maxHp,
+      hp: Math.round(cfg.maxHp * powerMult),
+      maxHp: Math.round(cfg.maxHp * powerMult),
       targetPlayerId: null,
       targetPirateUid: null,
+      powerMult,
       attackCooldownSec: rng.range(0.2, 1.0),
       stateTimerSec: rng.range(1.5, 4.0)
     };
@@ -266,7 +268,7 @@ export function stepPiratesAi(params: {
             vx: (dx / totalDist) * cfg.projectileSpeed,
             vy: (dy / totalDist) * cfg.projectileSpeed,
             vz: (dz / totalDist) * cfg.projectileSpeed,
-            damage: cfg.attackDamage,
+            damage: Math.round(cfg.attackDamage * (p.powerMult ?? 1)),
             ttlSec: 1.7
           });
         }

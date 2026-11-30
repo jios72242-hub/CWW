@@ -386,6 +386,90 @@ body {
   grid-column: span 4;
 }
 
+/* Captain level / XP / big-camp upgrade row inside the vitals panel. */
+.captain-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(126, 200, 206, 0.35);
+}
+.captain-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1.5px solid #0f3a44;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #3b2307;
+  font-size: 11px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.35);
+}
+.xp-track {
+  flex: 1 1 60px;
+  height: 8px;
+  min-width: 46px;
+  overflow: hidden;
+  border: 1.5px solid #0f3a44;
+  border-radius: 4px;
+  background: #08232c;
+}
+.xp-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #22d3ee, #a3e635);
+  transition: width 0.25s ease-out;
+}
+.xp-text {
+  flex: 0 0 auto;
+  font-size: 9px;
+  font-weight: 800;
+  color: #c7f4f2;
+}
+.camp-badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid rgba(180, 120, 50, 0.75);
+  border-radius: 4px;
+  background: rgba(64, 42, 20, 0.75);
+  color: #fde68a;
+  font-size: 9px;
+  font-weight: 800;
+}
+.btn-xs {
+  min-height: 20px !important;
+  padding: 1px 6px !important;
+  font-size: 9px !important;
+  line-height: 1.1;
+}
+.camp-upgrade-btn.ready {
+  background: linear-gradient(180deg, #fbbf24, #d97706) !important;
+  border-color: #78350f !important;
+  color: #fff7d6 !important;
+  animation: camp-ready-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes camp-ready-pulse {
+  from { box-shadow: 0 0 0 rgba(251,191,36,0); }
+  to { box-shadow: 0 0 7px rgba(251,191,36,0.65); }
+}
+@media (max-height: 480px) {
+  .captain-progress { display: none !important; }
+  .vitals-header #captain-header {
+    display: inline-flex !important;
+    align-items: center;
+    padding: 0 5px;
+    border: 1.5px solid #0f3a44;
+    border-radius: 5px;
+    background: linear-gradient(180deg, #fde047, #f59e0b);
+    color: #3b2307;
+    font-size: 8px;
+    font-weight: 900;
+    white-space: nowrap;
+  }
+}
+
 .vbar-lbl {
   display: flex;
   align-items: center;
@@ -1877,6 +1961,17 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   color: #fff !important;
 }
 
+.drawer-row-locked {
+  opacity: 0.62;
+  filter: saturate(0.55);
+}
+.chip-locked {
+  border-color: #7c2d12 !important;
+  background: rgba(69, 26, 3, 0.85) !important;
+  color: #fed7aa !important;
+  white-space: nowrap;
+}
+
 /* Fish codex in the workbench drawer. */
 .fish-codex {
   display: grid;
@@ -2218,6 +2313,39 @@ body.hook-aiming .notice-stack { bottom: 266px; }
 }
 .floating-faction.rust {
   background: rgba(154, 52, 18, 0.92);
+}
+
+/* Sky rain: a low-contrast screen-space drizzle layer; the 3D rain supplies depth. */
+#sky-rain {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.42;
+}
+#sky-rain span {
+  position: absolute;
+  inset: -20%;
+  display: block;
+  background-image:
+    repeating-linear-gradient(104deg, transparent 0 34px, rgba(230, 246, 246, 0.4) 35px 36px, transparent 37px 78px),
+    repeating-linear-gradient(104deg, transparent 0 57px, rgba(205, 231, 234, 0.28) 58px 59px, transparent 60px 121px);
+  background-size: 170px 170px, 270px 270px;
+  animation: sky-rain-fall 0.72s linear infinite;
+  will-change: transform;
+}
+#sky-rain span:nth-child(2) {
+  opacity: 0.6;
+  animation-duration: 1.05s;
+  animation-delay: -0.3s;
+}
+@keyframes sky-rain-fall {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-36px, 120px, 0); }
+}
+@media (max-width: 540px) {
+  #sky-rain { opacity: 0.24; }
 }
 
 /* Underwater colour grade + soft caustic shafts (DOM layer, no extra 3D draw calls). */

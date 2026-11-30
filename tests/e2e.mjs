@@ -174,10 +174,13 @@ async function main() {
     const tickBeforePause = (await snapshot(page)).tick;
     await page.keyboard.press('Escape');
     await page.waitForSelector('.pause-backdrop', { state: 'visible', timeout: 5000 });
+    // A snapshot may already have been in flight when the key landed; take the tick after
+    // the pause overlay is up, then prove it does not move while paused.
+    const tickAtPause = (await snapshot(page)).tick;
     await sleep(2000);
     const pausedSnap = await snapshot(page);
     assert.equal(pausedSnap.paused, true, 'PAUSE-01: snapshot.paused must be true');
-    assert.equal(pausedSnap.tick, tickBeforePause, 'PAUSE-01: tick must not advance while paused');
+    assert.equal(pausedSnap.tick, tickAtPause, 'PAUSE-01: tick must not advance while paused');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__GAME__.paused === false, null, { timeout: 5000 });
     await sleep(600);

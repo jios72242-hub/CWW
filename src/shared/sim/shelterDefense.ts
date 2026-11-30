@@ -9,6 +9,7 @@ import {
 } from '../config/walls.ts';
 import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefense.ts';
 import { HOSTILE_FISH, isHostileFishKind } from '../config/hostileFish.ts';
+import { enemyPowerMultiplier } from '../config/progression.ts';
 import { POWER_CONFIG } from '../config/power.ts';
 import type {
   BarricadeSide,
@@ -452,7 +453,7 @@ function spawnFish(shelter: ShelterState, wave: number): void {
     } else if (wave >= HOSTILE_FISH.mine_puffer.minWave && i % 5 === 1) {
       kind = 'mine_puffer';
     }
-    const stats = shelterFishStats(kind, wave, shelter.weatherPhase);
+    const stats = shelterFishStats(kind, wave, shelter.weatherPhase, enemyPowerMultiplier(shelter));
     const angle = (i / count) * Math.PI * 2 + hash01(wave, i) * 0.55;
     const r = radius + cfg.spawnRadiusPadding + hash01(wave, i, 2) * 4;
     const target = edges[Math.floor(hash01(wave, i, 3) * edges.length)];
@@ -649,7 +650,12 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       continue;
     }
     const hostile = isHostileFishKind(fish.kind) ? HOSTILE_FISH[fish.kind] : null;
-    const stats = shelterFishStats(normalizeFishKind(fish.kind), def.wave, shelter.weatherPhase);
+    const stats = shelterFishStats(
+      normalizeFishKind(fish.kind),
+      def.wave,
+      shelter.weatherPhase,
+      enemyPowerMultiplier(shelter)
+    );
     const attackKind = fish.attackKind ?? stats.attackKind;
     const collisionRadius = fish.collisionRadius ?? stats.collisionRadius;
     fish.attackKind = attackKind;

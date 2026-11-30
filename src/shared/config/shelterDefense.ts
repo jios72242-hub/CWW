@@ -66,7 +66,8 @@ import {
 export function shelterFishStats(
   kind: ShelterFishKind,
   wave: number,
-  weather: WeatherPhase = 'CLEAR'
+  weather: WeatherPhase = 'CLEAR',
+  powerMult = 1
 ): {
   hp: number;
   speed: number;
@@ -90,11 +91,11 @@ export function shelterFishStats(
     const def = HOSTILE_FISH[kind];
     const h = hostileFishStats(kind, wave, weather);
     return {
-      hp: h.hp,
+      hp: Math.round(h.hp * powerMult),
       speed: h.speed,
       scale: def.scale,
       collisionRadius: def.collisionRadius,
-      damageMult: h.damage / Math.max(1, SHELTER_DEFENSE_CONFIG.fishBiteDamageBase),
+      damageMult: (h.damage / Math.max(1, SHELTER_DEFENSE_CONFIG.fishBiteDamageBase)) * powerMult,
       attackKind: def.attack,
       attackRange: def.range,
       attackCooldownSec: def.cooldownSec
@@ -126,11 +127,11 @@ export function shelterFishStats(
   };
   const m = meta[kind];
   return {
-    hp: Math.max(1, Math.round(baseHp * m.hp)),
+    hp: Math.max(1, Math.round(baseHp * m.hp * powerMult)),
     speed: Math.min(cfg.maxFishSpeed, cfg.fishSpeedBase + (wave - 1) * cfg.fishSpeedPerWave + m.speedAdd),
     scale: m.scale,
     collisionRadius: m.radius,
-    damageMult: m.damage,
+    damageMult: m.damage * powerMult,
     attackKind: m.attack,
     attackRange: m.range,
     attackCooldownSec: m.cooldown

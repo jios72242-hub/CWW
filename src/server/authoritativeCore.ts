@@ -15,8 +15,20 @@ import {
   type RoomSaveDataV2
 } from '../shared/save/saveMigration.ts';
 import { addItemToUnlimitedStacks, calcStacksValue, moveItemBetweenContainers } from '../shared/sim/inventory.ts';
-import { ITEMS } from '../shared/config/items.ts';
+import { GEAR_UPGRADE_RECIPES, ITEMS } from '../shared/config/items.ts';
 import { FISH_CATALOG } from '../shared/config/fishCatalog.ts';
+import {
+  buildingUnlockText,
+  buildingUpgradeRequirementText,
+  canUpgradeBuildingLevel,
+  canUpgradeGear,
+  enemyPowerMultiplier,
+  gearUnlockText,
+  isBuildingUnlocked,
+  maxDurabilityForCamp,
+  XP_REWARD
+} from '../shared/config/progression.ts';
+import { awardShelterXp, campUpgrade } from '../shared/sim/progression.ts';
 import {
   assignCaptive,
   extinguishFire,
@@ -322,6 +334,27 @@ export class AuthoritativeServerCore {
     }
   }
 
+  /** Shared XP award: every level-up and every newly unlocked camp tier is announced. */
+  private awardRoomXp(room: RoomRuntime, amount: number): void {
+    if (amount <= 0) return;
+    const beforeCamp = room.save.shelter.progression.campLevel;
+    const result = awardShelterXp(room.save.shelter, amount);
+    if (result.levelsGained <= 0) return;
+    this.sendRoomNotice(room, 'success', `⭐ 船长升级到 Lv.${result.levelAfter}！新建筑与功能可能已解锁。`);
+    if (
+      result.levelAfter >= beforeCamp * 10 &&
+      result.levelBefore < beforeCamp * 10 &&
+      beforeCamp < 5
+    ) {
+      this.sendRoomNotice(
+        room,
+        'info',
+        `🏕 已达到 Lv.${beforeCamp * 10}：大本营升级资格解锁，可在顶部等级栏升级大本营。`
+      );
+    }
+    this.persistRoom(room);
+  }
+
   /** First purifier water collected: unlock the real Hook Lv.2 service (once per room). */
   private unlockFirstWaterMilestone(room: RoomRuntime, qty: number): void {
     for (const pid of room.memberIds) {
@@ -403,6 +436,15 @@ export class AuthoritativeServerCore {
       profile.avatar = msg.avatar;
     }
     this.tokenToPlayerId.set(token, playerId);
+    const campDurability = maxDurabilityForCamp(room.save.shelter.progression.campLevel);
+    if (profile.gear.maxDurability !== campDurability) {
+      const oldMax = profile.gear.maxDurability;
+      profile.gear.maxDurability = campDurability;
+      profile.gear.durability = Math.min(
+        campDurability,
+        profile.gear.durability + Math.max(0, campDurability - oldMax)
+      );
+    }
 
     const prevSession = this.sessionsByPlayerId.get(playerId);
     const activeRaid =
@@ -603,7 +645,9 @@ export class AuthoritativeServerCore {
               playerPoints.push({ x: ms.shelterPos.x, z: ms.shelterPos.z });
             }
           }
-          const r = placeBuilding(sh, msg.kind, msg.gx, msg.gz, { avoidPoints: playerPoints });
+          const r = isBuildingUnlocked(msg.kind, sh.progression)
+            ? placeBuilding(sh, msg.kind, msg.gx, msg.gz, { avoidPoints: playerPoints })
+            : { ok: false, reason: `尚未解锁：${buildingUnlockText(msg.kind)}` };
           ok = r.ok;
           resultMsg = r.ok ? '设施建造完成' : (r.reason ?? '建造失败');
           if (r.ok) {
@@ -704,7 +748,21 @@ export class AuthoritativeServerCore {
           ok = r.ok;
           resultMsg = r.ok ? '设施已停止' : (r.reason ?? '停止失败');
         } else if (msg.action === 'UPGRADE' && msg.uid) {
-          const r = upgradeBuilding(sh, msg.uid);
+          const target = sh.buildings.find((b) => b.uid === msg.uid);
+          const nextLevel = target ? Math.min(3, target.level + 1) : 2;
+          const upgradeAllowed =
+            Boolean(target) &&
+            target!.level < 3 &&
+            canUpgradeBuildingLevel(sh.progression, nextLevel as 2 | 3);
+          const r = upgradeAllowed
+            ? upgradeBuilding(sh, msg.uid)
+            : {
+                ok: false,
+                reason:
+                  target && target.level >= 3
+                    ? '设施已满级'
+                    : `升级条件未满足：需要 ${buildingUpgradeRequirementText(nextLevel as 2 | 3)}`
+              };
           ok = r.ok;
           resultMsg = r.ok ? '设施升级成功' : (r.reason ?? '升级失败');
           if (r.ok) {
@@ -722,6 +780,25 @@ export class AuthoritativeServerCore {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;
           resultMsg = r.ok ? '已拆除并返还 90% 材料' : (r.reason ?? '拆除失败');
+        } else if (msg.action === 'UPGRADE_CAMP') {
+          const r = campUpgrade(sh);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? `🏕 大本营升到 Lv.${r.newCampLevel}！工具耐久上限提升，敌人也变强了`
+            : (r.reason ?? '大本营升级失败');
+          if (r.ok) {
+            const maxDurability = maxDurabilityForCamp(r.newCampLevel ?? sh.progression.campLevel);
+            for (const pid of room.memberIds) {
+              const s = this.sessionsByPlayerId.get(pid);
+              if (!s) continue;
+              const oldMax = s.profile.gear.maxDurability;
+              s.profile.gear.maxDurability = maxDurability;
+              s.profile.gear.durability = Math.min(
+                maxDurability,
+                s.profile.gear.durability + Math.max(0, maxDurability - oldMax)
+              );
+            }
+          }
         } else if (msg.action === 'COLLECT_ALL') {
           const picks = collectShelterProductionDetailed(sh);
           ok = picks.length > 0;
@@ -740,7 +817,10 @@ export class AuthoritativeServerCore {
               : '已将所有设施产出收入仓库'
             : '暂无可收取的产出';
           if (ok) {
+            let harvestXp = 0;
             for (const pick of picks) {
+              harvestXp += pick.qty * XP_REWARD.harvestPerItem;
+              if (pick.fishSpecies) harvestXp += 2;
               for (const text of this.advanceTutorial(room, {
                 type: 'ITEM_COLLECTED_FROM_BUILDING',
                 buildingKind: pick.buildingKind,
@@ -753,6 +833,7 @@ export class AuthoritativeServerCore {
                 this.unlockFirstWaterMilestone(room, pick.qty);
               }
             }
+            this.awardRoomXp(room, harvestXp);
           }
         }
         this.sendNotice(session.playerId, ok ? 'success' : 'warn', resultMsg);
@@ -837,9 +918,29 @@ export class AuthoritativeServerCore {
           const r = craftAtBench(sh, msg.recipeId);
           this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '合成成功并存入仓库' : (r.reason ?? '合成失败'));
         } else if (msg.action === 'UPGRADE_GEAR' && msg.recipeId) {
-          const r = upgradeGearAtBench(sh, session.profile.gear, session.profile.vitals, msg.recipeId, {
-            hookLv2Unlocked: Boolean(session.profile.unlockedHookLv2)
-          });
+          const recipe = GEAR_UPGRADE_RECIPES.find(
+            (it) => `${it.kind}:${it.targetLevel}` === msg.recipeId
+          );
+          const allowed =
+            !recipe ||
+            canUpgradeGear(
+              sh.progression,
+              recipe.kind as Parameters<typeof canUpgradeGear>[1],
+              recipe.targetLevel
+            );
+          const r = allowed
+            ? upgradeGearAtBench(sh, session.profile.gear, session.profile.vitals, msg.recipeId, {
+                hookLv2Unlocked: Boolean(session.profile.unlockedHookLv2)
+              })
+            : {
+                ok: false,
+                reason: recipe
+                  ? `升级条件未满足：需要 ${gearUnlockText(
+                      recipe.kind as Parameters<typeof gearUnlockText>[0],
+                      recipe.targetLevel
+                    )}`
+                  : '未知装备配方'
+              };
           this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '装备升级成功！' : (r.reason ?? '升级失败'));
         } else if (msg.action === 'REPAIR_GEAR') {
           const r = repairGearAtBench(sh, session.profile.gear);
@@ -982,8 +1083,10 @@ export class AuthoritativeServerCore {
         teamIds,
         teamNames,
         teamExtractionSpeedMult: { [room.roomCode]: bonus.extractionSpeedMult },
-        teaching
+        teaching,
+        enemyPowerMult: enemyPowerMultiplier(room.save.shelter)
       });
+      this.awardRoomXp(room, XP_REWARD.explorationRaid);
 
       if (useBots) {
         for (const [bIdx, bTeam] of ['BOT_TEAM_A', 'BOT_TEAM_B'].entries()) {
@@ -1140,7 +1243,10 @@ export class AuthoritativeServerCore {
         const ps = this.sessionsByPlayerId.get(pid);
         return Boolean(ps && ps.online && ps.mode === 'SHELTER');
       });
+      const killsBefore = room.save.shelter.defense?.kills ?? 0;
       stepShelterTick(room.save.shelter, dt, { defense: hasShelterPlayer });
+      const killDelta = (room.save.shelter.defense?.kills ?? 0) - killsBefore;
+      if (killDelta > 0) this.awardRoomXp(room, killDelta * XP_REWARD.fishKill);
 
       for (const pid of room.memberIds) {
         const s = this.sessionsByPlayerId.get(pid);
@@ -1231,6 +1337,10 @@ export class AuthoritativeServerCore {
             })) {
               this.sendRoomNotice(room, 'success', text);
             }
+            this.awardRoomXp(
+              room,
+              Math.max(1, Math.round((backpackQty - sess.lastBackpackQty) * XP_REWARD.salvagePerItem))
+            );
             this.persistRoom(room);
           }
         }
@@ -1264,6 +1374,11 @@ export class AuthoritativeServerCore {
       for (const n of res.notices) {
         if (n.playerId) {
           this.sendNotice(n.playerId, n.level, n.text);
+          if (n.text.includes('击沉')) {
+            const sess = this.sessionsByPlayerId.get(n.playerId);
+            const room = sess ? this.rooms.get(sess.roomCode) : undefined;
+            if (room) this.awardRoomXp(room, XP_REWARD.pirateKillBase * 2);
+          }
         } else if (n.teamId) {
           const room = this.rooms.get(n.teamId);
           if (room) {
@@ -1290,6 +1405,11 @@ export class AuthoritativeServerCore {
             }
             room.save.shelter.totalRaidsCompleted += 1;
             room.save.shelter.totalExtractedValue += comp.totalValue;
+            this.awardRoomXp(
+              room,
+              XP_REWARD.extractionBase +
+                Math.floor(comp.totalValue / XP_REWARD.extractionValueDivisor)
+            );
             const extractedQty = banked.reduce((n, it) => n + it.qty, 0);
             for (const text of this.advanceTutorial(room, {
               type: 'EXTRACTION_COMPLETED',
