@@ -114,7 +114,7 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
           // Hand-drawn white wave contours + crest foam.
           float contour = 1.0 - smoothstep(0.0, 0.035, abs(sin(uv.y * 0.33 + sin(uv.x * 0.13 + uTime * 0.4) * 1.2 - uTime * 0.8)));
           float crest = smoothstep(0.84, 0.99, soft);
-          float foam = contour * (uStyle > 1.5 ? 0.30 : 0.22) + crest * (uStyle > 1.5 ? 0.30 : 0.20);
+          float foam = contour * (uStyle > 1.5 ? 0.30 : 0.28) + crest * (uStyle > 1.5 ? 0.30 : 0.26);
           a = mix(a, vec3(0.97, 1.0, 1.0), clamp(foam, 0.0, 0.52));
           if (uStyle > 1.5) {
             // Filmic anime depth: subtle cool trough tint + warm horizon rim.
@@ -190,7 +190,10 @@ export function createSkyBackdrop(): {
     [-110, 48, -140, 5.8],
     [40, 54, -180, 6.8],
     [135, 44, -120, 5.2],
-    [-160, 40, 90, 4.9]
+    [-160, 40, 90, 4.9],
+    // Two lower banks sit near the horizon so the new three-quarter camera catches them.
+    [-85, 17, -165, 4.4],
+    [70, 20, -155, 5.0]
   ]) {
     const c = new THREE.Group();
     const p1 = new THREE.Mesh(puffGeo, cloudMat);

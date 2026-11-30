@@ -196,6 +196,33 @@ describe('Module 3 · draft, jettison and sharks', () => {
 });
 
 describe('Module 3 · unidentified sealed crates', () => {
+  it('floats basic flotsam and sinks advanced salvage', () => {
+    const runtime = createSeaRaidRuntime({
+      raidId: 'raid_layers',
+      seed: 5551,
+      teamIds: ['T1'],
+      teamNames: { T1: '分层队' }
+    });
+    const surface = new Set([
+      'driftwood',
+      'polymer_scrap',
+      'raw_fish',
+      'sea_greens',
+      'water_pouch',
+      'seed_pack',
+      'salted_fish',
+      'dried_fish'
+    ]);
+    expect(runtime.snapshot.lootNodes.length).toBeGreaterThan(0);
+    for (const node of runtime.snapshot.lootNodes) {
+      if (surface.has(node.itemId)) {
+        expect(node.y).toBe(0);
+      } else {
+        expect(node.y).toBeLessThanOrEqual(-2);
+      }
+    }
+  });
+
   it('adds sealed crates to both deep-water loot tables', () => {
     expect(LOOT_BANDS[2].entries.some((e) => e.itemId === 'sealed_crate')).toBe(true);
     expect(LOOT_BANDS[3].entries.some((e) => e.itemId === 'sealed_crate')).toBe(true);

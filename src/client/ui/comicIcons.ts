@@ -137,6 +137,11 @@ export function renderItemIconHtml(itemId: ItemId, size = 34): string {
         `<rect x="5" y="10" width="22" height="15" rx="2.5" fill="#f59e0b" stroke="#1b242c" stroke-width="2.4"/><rect x="4" y="6" width="24" height="6" rx="2" fill="#fbbf24" stroke="#1b242c" stroke-width="2.2"/><path d="M14 17a3 3 0 0 1 5.2 1.8c0 1.7-2.2 2-2.2 3.6" fill="none" stroke="#1b242c" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="25" r="1.2" fill="#1b242c"/><path d="M7 13v9M25 13v9" stroke="#b45309" stroke-width="1.6"/>`,
         size
       );
+    case 'filter_core':
+      return makeComicSvg(
+        `<rect x="7" y="8" width="18" height="18" rx="4" fill="#38bdf8" stroke="#1b242c" stroke-width="2.4"/><path d="M10 8v18M22 8v18M10 13h12M10 19h12" stroke="#0e7490" stroke-width="1.8"/><path d="M12 22c2-4 6-4 8 0" fill="none" stroke="#e0f2fe" stroke-width="1.8"/><circle cx="16" cy="6" r="2" fill="#22d3ee" stroke="#1b242c" stroke-width="1.4"/>`,
+        size
+      );
     case 'glow_fish':
       return makeComicSvg(
         `<ellipse cx="14" cy="16" rx="9" ry="5.5" fill="#22d3ee" stroke="#1b242c" stroke-width="2.3"/><polygon points="22,16 28,11 28,21" fill="#a5f3fc" stroke="#1b242c" stroke-width="2.2"/><circle cx="10" cy="15" r="1.6" fill="#1b242c"/><path d="M8 8l1.4 2.4M14 6l.6 2.6M20 8l-1 2.4" stroke="#fef08a" stroke-width="1.6" stroke-linecap="round"/>`,

@@ -131,8 +131,6 @@ export class ClientHud {
   private defFishEl!: HTMLElement;
   private defKillsEl!: HTMLElement;
   private defTurretsEl!: HTMLElement;
-  private defIntegrityEl!: HTMLElement;
-  private defIntegrityTextEl!: HTMLElement;
   private defHintEl!: HTMLElement;
   private defStartBtn!: HTMLButtonElement;
   private defPowerEl!: HTMLElement;
@@ -361,9 +359,7 @@ export class ClientHud {
           <span>☠ 击杀 <b id="def-kills">0</b></span>
           <span>🛠 炮台 <b id="def-turrets">0</b></span>
           <span>⚡ 电网 <b id="def-power">0%</b></span>
-          <span>🛡 基地 <b id="def-integrity-text">100%</b></span>
         </div>
-        <div class="bar-track defense-track"><div id="def-fill" class="bar-fill bar-hp"></div></div>
         <div class="defense-power-row">
           <div class="bar-track power-track"><div id="def-power-fill" class="bar-fill bar-power"></div></div>
           <button type="button" id="btn-overload" class="btn btn-sm overload-btn" data-testid="btn-overload">⚡ 拉闸超载 150%</button>
@@ -668,8 +664,6 @@ export class ClientHud {
     this.defFishEl = this.topHudEl.querySelector('#def-fish')!;
     this.defKillsEl = this.topHudEl.querySelector('#def-kills')!;
     this.defTurretsEl = this.topHudEl.querySelector('#def-turrets')!;
-    this.defIntegrityEl = this.topHudEl.querySelector('#def-fill')!;
-    this.defIntegrityTextEl = this.topHudEl.querySelector('#def-integrity-text')!;
     this.defHintEl = this.topHudEl.querySelector('#def-hint')!;
     this.defStartBtn = this.topHudEl.querySelector('#btn-defense-start')!;
     this.defPowerEl = this.topHudEl.querySelector('#def-power')!;
@@ -2049,8 +2043,6 @@ export class ClientHud {
           'todo-badge-alert',
           captives.some((c) => c.morale < 20 || c.hunger > 80)
         );
-        this.defIntegrityTextEl.textContent = `${Math.round(def.integrity)}%`;
-        this.defIntegrityEl.style.width = `${Math.max(0, Math.min(100, def.integrity))}%`;
         this.defStartBtn.style.display = def.phase === 'PREP' ? 'inline-flex' : 'none';
         this.defensePanelEl.classList.toggle('wave-active', def.phase === 'WAVE');
         this.defensePanelEl.classList.toggle('surge-warning', def.surgeWarnSec > 0);

@@ -101,6 +101,9 @@ function makeFish(gx: number, gz: number, dist = 6): ShelterFishState {
     targetGz: gz,
     biteCooldownSec: 0.5,
     biteFlashSec: 0,
+    collisionRadius: 0.72,
+    attackKind: 'bite',
+    attackAnimSec: 0,
     scale: 1.75
   };
 }

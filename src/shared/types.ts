@@ -17,7 +17,8 @@ export type ItemId =
   | 'med_gel'
   | 'oxygen_canister'
   | 'glow_fish'
-  | 'sealed_crate';
+  | 'sealed_crate'
+  | 'filter_core';
 
 export type ItemCategory = 'material' | 'food' | 'drink' | 'medical' | 'oxygen' | 'relic';
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic';
@@ -197,7 +198,14 @@ export interface ShelterNpcState {
 }
 
 export type ShelterDefensePhase = 'LOCKED' | 'PREP' | 'WAVE' | 'CLEAR';
-export type ShelterFishKind = 'mutant' | 'armor' | 'shark';
+export type ShelterFishKind =
+  | 'darter'
+  | 'mutant'
+  | 'puffer'
+  | 'armor'
+  | 'shark'
+  | 'storm_eel'
+  | 'fog_angler';
 
 export interface ShelterFishState {
   uid: string;
@@ -214,6 +222,11 @@ export interface ShelterFishState {
   biteCooldownSec: number;
   /** >0 right after a bite (renderer splash cue), counts down. */
   biteFlashSec: number;
+  /** Physical body radius used to keep the fish outside the deck volume. */
+  collisionRadius: number;
+  attackKind: 'bite' | 'ranged' | 'lunge';
+  /** >0 while the attack animation plays. */
+  attackAnimSec: number;
   scale: number;
 }
 
@@ -226,6 +239,8 @@ export interface ShelterDefenseShot {
   toY: number;
   toZ: number;
   ageSec: number;
+  /** Enemy beam (storm eel) rendered red instead of the turret's gold tracer. */
+  hostile?: boolean;
 }
 
 export interface ShelterDefenseEvent {
@@ -339,6 +354,18 @@ export interface ShelterDefenseState {
   nextEventId: number;
   nextShotId: number;
   nextFishId: number;
+  /** Recent zero-durability shatter bursts (world position + age). */
+  shatters: ShelterShatterFx[];
+  nextShatterId: number;
+}
+
+export interface ShelterShatterFx {
+  id: number;
+  x: number;
+  z: number;
+  kind: 'tile' | 'wall' | 'building' | 'barricade';
+  color: string;
+  ageSec: number;
 }
 
 export type WeatherPhase = 'CLEAR' | 'STORM_WARNING' | 'STORM_ACTIVE';

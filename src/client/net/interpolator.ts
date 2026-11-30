@@ -1,5 +1,6 @@
-import { MULTIPLAYER_CONFIG } from '../../shared/config/threatsAndWeather.ts';
-import { GEAR_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { MULTIPLAYER_CONFIG, STORM_CONFIG } from '../../shared/config/threatsAndWeather.ts';
+import { GEAR_CONFIG, SURVIVAL_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { calcBoatLoad, calcOverloadSpeedMultiplier } from '../../shared/sim/inventory.ts';
 import { resolveShelterDeckMove } from '../../shared/sim/shelterSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -66,8 +67,9 @@ export class SnapshotInterpolator {
         snap.selfPos.x - this.predictedSelf.x,
         snap.selfPos.z - this.predictedSelf.z
       );
-      if (err > 8) {
-        // Teleport / respawn: snap immediately.
+      if (err > 20) {
+        // Real teleport / respawn: snap immediately. Normal draft/speed mismatches are
+        // reconciled below instead of hard-snapping the camera mid-sail.
         this.predictedSelf.x = snap.selfPos.x;
         this.predictedSelf.y = snap.selfPos.y;
         this.predictedSelf.z = snap.selfPos.z;
@@ -163,7 +165,31 @@ export class SnapshotInterpolator {
     const meRaid = this.curr.raid?.players.find((p) => p.playerId === this.curr!.youPlayerId);
     const isOffBoat = meRaid ? meRaid.aboardBoat === false : this.predictedSelf.y < -0.6;
     if (mag > 0.05) {
-      const spd = isOffBoat ? GEAR_CONFIG.baseSwimSpeed : GEAR_CONFIG.baseBoatSpeed;
+      const vitals = this.curr.selfVitals;
+      const lowVitals = Boolean(
+        vitals &&
+          (vitals.hunger < SURVIVAL_CONFIG.lowVitalsThreshold ||
+            vitals.thirst < SURVIVAL_CONFIG.lowVitalsThreshold)
+      );
+      const canSprint = Boolean(input.sprint && (vitals?.stamina ?? 100) > 2);
+      const vitalsMult =
+        (lowVitals ? SURVIVAL_CONFIG.lowVitalsSpeedMult : 1) *
+        (canSprint ? GEAR_CONFIG.sprintMultiplier : 1);
+      const inventory = this.curr.selfInventory;
+      const loadMult = inventory
+        ? isOffBoat
+          ? calcOverloadSpeedMultiplier(inventory)
+          : calcBoatLoad(inventory).speedMult
+        : 1;
+      const stormMult =
+        this.curr.raid?.weatherPhase === 'STORM_ACTIVE' ? STORM_CONFIG.moveSpeedMultiplier : 1;
+      const boostMult = (meRaid?.jettisonBoostSec ?? 0) > 0 ? 1.25 : 1;
+      const spd =
+        (isOffBoat ? GEAR_CONFIG.baseSwimSpeed : GEAR_CONFIG.baseBoatSpeed) *
+        vitalsMult *
+        loadMult *
+        stormMult *
+        boostMult;
       this.predictedSelf.x += nx * spd * dt;
       this.predictedSelf.z += nz * spd * dt;
       this.predictedSelf.facingAngle = Math.atan2(nx, nz);

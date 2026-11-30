@@ -73,6 +73,10 @@ let paused = false;
 let hookArmed = false;
 /** Latches a single-tap/single-press R or return-button extract until the next INPUT_FRAME flush. */
 let pendingExtractTap = false;
+/** Touch double-tap detector for the durability inspector. */
+let lastDurabilityTapAt = 0;
+let lastDurabilityTapX = 0;
+let lastDurabilityTapY = 0;
 let lastBuiltInput: ClientInputState = {
   seq: 0,
   moveX: 0,
@@ -464,6 +468,9 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
     return false;
   }
   const p = interpolator.getInterpolatedSelfPos();
+  const me = latestSnap!.raid?.players.find((pl) => pl.playerId === latestSnap!.youPlayerId);
+  // One hook in flight at a time; keep the tool armed but ignore clicks until it returns.
+  if (me?.hook.active) return false;
   const aimPlaneY = Math.min(0, p.y);
   // Prefer the loot icon under the cursor: clicking a floating icon must target that exact
   // item (and its depth), not the sea plane further away — this was why moving casts missed.
@@ -514,8 +521,8 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
     aimY: hit.y,
     aimZ: hit.z
   });
-  // One click = one cast; immediately hand the controls back.
-  disarmHook(false);
+  // Stay in fishing mode until the player toggles the hook button off, so repeated sea
+  // clicks can keep casting without re-selecting the tool.
   return true;
 }
 
@@ -577,7 +584,7 @@ window.addEventListener(
     const target = e.target instanceof Element ? e.target : null;
     if (
       target?.closest(
-        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook'
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook, #hud-top, .top-hud, .panel, .ship-hp-layer, .tile-hp-layer, .floating-label-layer, .notice-stack, .toast'
       )
     ) {
       return;
@@ -727,9 +734,37 @@ window.addEventListener(
   { passive: true }
 );
 
+canvas.addEventListener('dblclick', (e) => {
+  if (!renderer || latestSnap?.mode !== 'SHELTER' || paused || hud.isOverlayOpen()) return;
+  e.preventDefault();
+  renderer.revealDurabilityBars(5);
+  hud.pushToast('耐久显示 5 秒（甲板 / 防护墙 / 设施）', 'info');
+});
+
 canvas.addEventListener('pointerdown', (e) => {
   audio.unlock();
   focusCanvas();
+  if (
+    e.pointerType === 'touch' &&
+    latestSnap?.mode === 'SHELTER' &&
+    !paused &&
+    !hud.isOverlayOpen() &&
+    renderer
+  ) {
+    const now = performance.now();
+    if (
+      now - lastDurabilityTapAt < 340 &&
+      Math.hypot(e.clientX - lastDurabilityTapX, e.clientY - lastDurabilityTapY) < 34
+    ) {
+      renderer.revealDurabilityBars(5);
+      hud.pushToast('耐久显示 5 秒（甲板 / 防护墙 / 设施）', 'info');
+      lastDurabilityTapAt = 0;
+    } else {
+      lastDurabilityTapAt = now;
+      lastDurabilityTapX = e.clientX;
+      lastDurabilityTapY = e.clientY;
+    }
+  }
   if (!latestSnap || !transport || e.button !== 0 || paused || hud.isOverlayOpen()) return;
   if (!renderer) return;
 
@@ -738,8 +773,7 @@ canvas.addEventListener('pointerdown', (e) => {
     // handled here so a normal click casts exactly one hook.
     if (hookArmed) castSalvageAt(e.clientX, e.clientY);
     return;
-  } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {
-    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
+  } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
     const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
     const hitWater = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.12);
     const step = RAFT_GRID_CONFIG.tileSizeMeters;

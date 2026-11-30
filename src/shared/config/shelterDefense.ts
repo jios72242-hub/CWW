@@ -53,20 +53,59 @@ export const SHELTER_DEFENSE_CONFIG = {
 } as const;
 
 /** Fish stat scaling for a wave. */
-export function shelterFishStats(kind: 'mutant' | 'armor' | 'shark', wave: number): {
+export function shelterFishStats(
+  kind:
+    | 'darter'
+    | 'mutant'
+    | 'puffer'
+    | 'armor'
+    | 'shark'
+    | 'storm_eel'
+    | 'fog_angler',
+  wave: number
+): {
   hp: number;
   speed: number;
   scale: number;
+  collisionRadius: number;
+  damageMult: number;
+  attackKind: 'bite' | 'ranged' | 'lunge';
+  attackRange: number;
+  attackCooldownSec: number;
 } {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const baseHp = cfg.fishHpBase + (wave - 1) * cfg.fishHpPerWave;
-  const mult = kind === 'shark' ? cfg.sharkHpMult : kind === 'armor' ? cfg.armorHpMult : 1;
+  const meta: Record<
+    typeof kind,
+    {
+      hp: number;
+      speedAdd: number;
+      scale: number;
+      radius: number;
+      damage: number;
+      attack: 'bite' | 'ranged' | 'lunge';
+      range: number;
+      cooldown: number;
+    }
+  > = {
+    darter: { hp: 0.55, speedAdd: 0.8, scale: 1.1, radius: 0.48, damage: 0.55, attack: 'bite', range: 1.55, cooldown: 0.75 },
+    mutant: { hp: 1, speedAdd: 0, scale: 1.5, radius: 0.62, damage: 1, attack: 'bite', range: 1.75, cooldown: 1.15 },
+    puffer: { hp: 1.9, speedAdd: -0.55, scale: 1.85, radius: 0.82, damage: 1.25, attack: 'bite', range: 1.9, cooldown: 1.55 },
+    armor: { hp: 2.2, speedAdd: -0.7, scale: 1.9, radius: 0.85, damage: 1.3, attack: 'bite', range: 2.0, cooldown: 1.35 },
+    shark: { hp: 5, speedAdd: -0.5, scale: 2.45, radius: 1.15, damage: 2.2, attack: 'bite', range: 2.35, cooldown: 1.5 },
+    // Weather elites: only spawn while the matching weather is running.
+    storm_eel: { hp: 3.6, speedAdd: 0.15, scale: 2.05, radius: 0.85, damage: 2.8, attack: 'ranged', range: 7.2, cooldown: 3.1 },
+    fog_angler: { hp: 4.1, speedAdd: 0.35, scale: 2.15, radius: 0.9, damage: 3.0, attack: 'lunge', range: 5.5, cooldown: 2.7 }
+  };
+  const m = meta[kind];
   return {
-    hp: Math.round(baseHp * mult),
-    speed: Math.min(
-      cfg.maxFishSpeed,
-      cfg.fishSpeedBase + (wave - 1) * cfg.fishSpeedPerWave + (kind === 'shark' ? -0.5 : kind === 'armor' ? -0.7 : 0)
-    ),
-    scale: kind === 'shark' ? 3.1 : kind === 'armor' ? 2.15 : 1.75
+    hp: Math.max(1, Math.round(baseHp * m.hp)),
+    speed: Math.min(cfg.maxFishSpeed, cfg.fishSpeedBase + (wave - 1) * cfg.fishSpeedPerWave + m.speedAdd),
+    scale: m.scale,
+    collisionRadius: m.radius,
+    damageMult: m.damage,
+    attackKind: m.attack,
+    attackRange: m.range,
+    attackCooldownSec: m.cooldown
   };
 }

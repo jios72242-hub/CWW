@@ -241,9 +241,9 @@ export const WALL_ORDER: WallKind[] = ['scrap_seawall', 'barrel_wall', 'spike_fo
 
 /** Solid volume for each wall type (meters from the anchor cell centre). */
 export const WALL_COLLISION: Record<WallKind, WallCollisionProfile> = {
-  // Full-cell pallet block.
-  scrap_seawall: { halfX: 1.2, halfZ: 1.2, offset: 0 },
-  // Upright wall: 2.32m wide, 1.26m deep, pushed onto the outer half of the cell.
+  // All deck-standing walls are solid only on the outer half of their anchor cell. The
+  // inner half stays walkable, matching the visual "outer bulwark" silhouette.
+  scrap_seawall: { halfX: 1.16, halfZ: 0.63, offset: 0.66 },
   barrel_wall: { halfX: 1.16, halfZ: 0.63, offset: 0.66 },
   spike_fortress: { halfX: 1.16, halfZ: 0.63, offset: 0.66 },
   // Floating boom: only solid against fish/boats, never walkable deck space.
@@ -285,10 +285,11 @@ export function wallCollisionCenter(
 ): { x: number; z: number; halfX: number; halfZ: number } {
   const profile = WALL_COLLISION[kind];
   const v = WALL_SIDE_VECTORS[side];
+  const horizontal = side === 'E' || side === 'W';
   return {
     x: gx * step + v.dx * profile.offset,
     z: gz * step + v.dz * profile.offset,
-    halfX: profile.halfX,
-    halfZ: profile.halfZ
+    halfX: horizontal ? profile.halfZ : profile.halfX,
+    halfZ: horizontal ? profile.halfX : profile.halfZ
   };
 }

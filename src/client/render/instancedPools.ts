@@ -111,30 +111,32 @@ export class InstancedPools {
   constructor(kit: MaterialKit) {
     const tileSize = RAFT_GRID_CONFIG.tileSizeMeters - 0.08;
 
-    // 1. Raft deck tiles: weathered planks with dark seams, rope bindings and corner bolts.
+    // 1. Raft deck tiles: painted teal planks with cream/red accents, like the reference's
+    // hand-drawn floating junk-town rafts.
     const plankParts: Array<[THREE.BufferGeometry, number]> = [];
     const base = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
     base.translate(0, -0.08, 0);
-    plankParts.push([base, 0x9aa0a6]);
+    plankParts.push([base, 0x2f6668]);
     const plankCount = 6;
     for (let i = 0; i < plankCount; i++) {
       const depth = tileSize / plankCount - 0.028;
       const plank = new THREE.BoxGeometry(tileSize * 0.995, 0.095, depth);
       plank.translate(0, 0.125, -tileSize / 2 + (i + 0.5) * (tileSize / plankCount));
-      const tint = i % 3 === 0 ? 0xf2e6d2 : i % 3 === 1 ? 0xe6d6bd : 0xdccdb4;
+      const tint =
+        i % 4 === 0 ? 0x5fa9a0 : i % 4 === 1 ? 0x74bdb2 : i % 4 === 2 ? 0x4c8f89 : 0xd8c9a6;
       plankParts.push([plank, tint]);
     }
     for (const z of [-tileSize * 0.33, tileSize * 0.33]) {
       const rope = new THREE.CylinderGeometry(0.035, 0.035, tileSize * 0.99, 6);
       rope.rotateZ(Math.PI / 2);
       rope.translate(0, 0.19, z);
-      plankParts.push([rope, 0x6b573c]);
+      plankParts.push([rope, 0x2c4f4a]);
     }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const bolt = new THREE.CylinderGeometry(0.04, 0.045, 0.035, 6);
         bolt.translate(sx * (tileSize / 2 - 0.09), 0.185, sz * (tileSize / 2 - 0.09));
-        plankParts.push([bolt, 0x5b6570]);
+        plankParts.push([bolt, 0xf2c14e]);
       }
     }
     const tileGeo = mergedColored(plankParts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
@@ -153,16 +155,16 @@ export class InstancedPools {
     for (const x of [-railLength / 2 + 0.05, railLength / 2 - 0.05]) {
       const post = new THREE.BoxGeometry(0.12, 0.62, 0.12);
       post.translate(x, 0.02, 0);
-      railParts.push([post, 0x8b5a2b]);
+      railParts.push([post, 0x2f6668]);
       const wrap = new THREE.TorusGeometry(0.085, 0.024, 5, 10);
       wrap.rotateX(Math.PI / 2);
       wrap.translate(x, 0.22, 0);
-      railParts.push([wrap, 0xc9a06a]);
+      railParts.push([wrap, 0xf2c14e]);
     }
     for (const y of [0.05, 0.24]) {
       const plank = new THREE.BoxGeometry(railLength, 0.11, 0.07);
       plank.translate(0, y, 0.02);
-      railParts.push([plank, 0xb0763a]);
+      railParts.push([plank, y < 0.1 ? 0x4c8f89 : 0x6fc1b5]);
     }
     const railGeo = mergedColored(railParts) ?? new THREE.BoxGeometry(railLength, 0.36, 0.14);
     const railMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient });
@@ -280,31 +282,31 @@ export class InstancedPools {
     this.ringMesh.count = 0;
     this.ringMesh.frustumCulled = false;
 
-    // Shelter tower-defense: mutant fish + turret tracer beams.
+    // Shelter tower-defense: cartoon fish + turret tracer beams.
     const fishParts: Array<[THREE.BufferGeometry, number]> = [];
-    const fbody = new THREE.SphereGeometry(0.55, 8, 6);
-    fbody.scale(1.15, 0.72, 0.7);
+    const fbody = new THREE.SphereGeometry(0.55, 10, 7);
+    fbody.scale(1.5, 0.62, 0.72);
     fishParts.push([fbody, 0xffffff]);
-    const ftail = new THREE.ConeGeometry(0.34, 0.78, 4);
+    const ftail = new THREE.ConeGeometry(0.26, 0.64, 4);
     ftail.rotateX(-Math.PI / 2);
-    ftail.translate(0, 0, -0.92);
-    fishParts.push([ftail, 0xa8b3c2]);
-    const fdorsal = new THREE.ConeGeometry(0.22, 0.55, 3);
-    fdorsal.translate(0, 0.6, -0.12);
-    fishParts.push([fdorsal, 0x8b95a5]);
-    const ffinL = new THREE.ConeGeometry(0.16, 0.46, 3);
+    ftail.translate(0, 0, -1.0);
+    fishParts.push([ftail, 0xcbd5e1]);
+    const fdorsal = new THREE.ConeGeometry(0.16, 0.38, 3);
+    fdorsal.translate(0, 0.42, -0.1);
+    fishParts.push([fdorsal, 0x94a3b8]);
+    const ffinL = new THREE.ConeGeometry(0.12, 0.34, 3);
     ffinL.rotateZ(Math.PI / 2);
-    ffinL.translate(-0.62, -0.05, 0.05);
-    fishParts.push([ffinL, 0x8b95a5]);
+    ffinL.translate(-0.62, -0.02, 0.08);
+    fishParts.push([ffinL, 0x94a3b8]);
     const ffinR = ffinL.clone();
     ffinR.scale(-1, 1, 1);
-    fishParts.push([ffinR, 0x8b95a5]);
+    fishParts.push([ffinR, 0x94a3b8]);
     for (const sx of [-1, 1]) {
-      const eye = new THREE.SphereGeometry(0.15, 6, 5);
-      eye.translate(sx * 0.27, 0.2, 0.38);
+      const eye = new THREE.SphereGeometry(0.12, 6, 5);
+      eye.translate(sx * 0.24, 0.16, 0.4);
       fishParts.push([eye, 0xffffff]);
-      const pupil = new THREE.SphereGeometry(0.075, 5, 4);
-      pupil.translate(sx * 0.27, 0.2, 0.5);
+      const pupil = new THREE.SphereGeometry(0.06, 5, 4);
+      pupil.translate(sx * 0.24, 0.16, 0.5);
       fishParts.push([pupil, 0x111827]);
     }
     const fishGeo = mergedColored(fishParts)!;
@@ -514,11 +516,11 @@ export class InstancedPools {
       this.dummy.updateMatrix();
       this.shelterTilesMesh.setMatrixAt(i, this.dummy.matrix);
 
-      const hpRatio = Math.max(0.45, t.hp / t.maxHp);
+      const hpRatio = Math.max(0.3, t.hp / t.maxHp);
       if (t.tier === 2) {
-        this.tmpColor.setRGB(0.64 * hpRatio, 0.72 * hpRatio, 0.84 * hpRatio);
+        this.tmpColor.setRGB(0.55 * hpRatio, 0.8 * hpRatio, 0.82 * hpRatio);
       } else {
-        this.tmpColor.setRGB(1.0 * hpRatio, 0.96 * hpRatio, 0.92 * hpRatio);
+        this.tmpColor.setRGB(0.86 * hpRatio, 0.96 * hpRatio, 0.92 * hpRatio);
       }
       this.shelterTilesMesh.setColorAt(i, this.tmpColor);
 
@@ -897,6 +899,10 @@ export class InstancedPools {
     for (const p of projs) {
       if (idx >= 80) break;
       seen.add(p.uid);
+      if (p.isPirate && !this.lastProjectiles.has(p.uid)) {
+        this.spawnBurst(p.x, p.y, p.z, 0xffb08a, 8);
+        this.spawnRing(p.x, Math.max(0, p.y - 0.3), p.z, 0xff7043, 1.1, 0.28);
+      }
       const color = p.isPirate ? 0xff6a3c : levelColor;
       const speed = Math.hypot(p.vx, p.vy, p.vz);
       dir.set(p.vx, p.vy, p.vz);
@@ -975,17 +981,32 @@ export class InstancedPools {
         render.biteFlash = fish.biteFlashSec;
       }
       const bob = Math.sin(animTime * 3.4 + fishIdx * 1.7) * 0.06;
-      this.dummy.position.set(render.x, fish.y + bob, render.z);
+      const attackT = Math.max(0, Math.min(1, (fish.attackAnimSec ?? 0) / 0.5));
+      const lunge = fish.attackKind === 'lunge' ? Math.sin((1 - attackT) * Math.PI) * 0.55 : 0;
+      const lungeX = Math.sin(render.angle) * lunge;
+      const lungeZ = Math.cos(render.angle) * lunge;
+      this.dummy.position.set(render.x + lungeX, fish.y + bob + lunge * 0.12, render.z + lungeZ);
       this.dummy.rotation.set(0, render.angle, Math.sin(animTime * 2.6 + fishIdx) * 0.08);
-      this.dummy.scale.setScalar(fish.scale * (1 + Math.sin(animTime * 4 + fishIdx) * 0.03));
+      const attackPulse =
+        1 + Math.sin((1 - attackT) * Math.PI) * (fish.attackKind === 'ranged' ? 0.12 : 0.08);
+      this.dummy.scale.setScalar(fish.scale * attackPulse * (1 + Math.sin(animTime * 4 + fishIdx) * 0.03));
       this.dummy.updateMatrix();
       this.shelterFishMesh.setMatrixAt(fishIdx, this.dummy.matrix);
-      const color = fish.kind === 'shark' ? 0xdc2626 : fish.kind === 'armor' ? 0xf59e0b : 0x34d399;
-      this.tmpColor.setHex(color);
+      const colors: Record<ShelterFishKind, number> = {
+        darter: 0x67e8f9,
+        mutant: 0x34d399,
+        puffer: 0xfbbf24,
+        armor: 0xf59e0b,
+        shark: 0xdc2626,
+        storm_eel: 0x60a5fa,
+        fog_angler: 0xa78bfa
+      };
+      this.tmpColor.setHex(colors[fish.kind] ?? 0x34d399);
       this.shelterFishMesh.setColorAt(fishIdx, this.tmpColor);
       // Bite splash cue (visual only).
       if (fish.biteFlashSec > 0.28) {
-        this.spawnBurst(render.x, 0.25, render.z, 0x7dd3fc, 5);
+        const splashColor = fish.kind === 'storm_eel' ? 0xfde047 : fish.kind === 'fog_angler' ? 0xc4b5fd : 0x7dd3fc;
+        this.spawnBurst(render.x, 0.25, render.z, splashColor, fish.kind === 'shark' ? 10 : 5);
       }
       fishIdx++;
     }
@@ -1013,7 +1034,7 @@ export class InstancedPools {
       this.dummy.scale.set(alpha, len, alpha);
       this.dummy.updateMatrix();
       this.shelterTracerMesh.setMatrixAt(tracerIdx, this.dummy.matrix);
-      this.tmpColor.setHex(0xfde047);
+      this.tmpColor.setHex(shot.hostile ? 0xf87171 : 0xfde047);
       this.shelterTracerMesh.setColorAt(tracerIdx, this.tmpColor);
       tracerIdx++;
     }

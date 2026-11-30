@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = 'c7637cf';
+const BASE_LOCAL = '6fc467c';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,11 +171,13 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: complete gameplay upgrade phases 1-3\n\n' +
-        '- adjacency combos, 150% overload, pirate captives\n' +
-        '- cargo draft, sharks, sealed crates, lightning, trash tide, fog radar\n' +
-        '- four rotating NPC events\n' +
-        '- HUD/3D art, saves, server authority and tests',
+        'feat: combat feedback, camera and ocean art pass\n\n' +
+        '- hook mode persists and no longer fires from HUD clicks\n' +
+        '- fish/deck collision, weather elites, attack animations and shatter FX\n' +
+        '- compact double-click durability inspector, boat bars under HUD\n' +
+        '- outer-half wall collision, draft-aware prediction and camera smoothing\n' +
+        '- reference-inspired 3/4 camera, bright hand-drawn sea and teal deck\n' +
+        '- basic loot on the surface, advanced salvage underwater',
       tree: newTree.sha,
       parents: [headSha]
     })

@@ -29,6 +29,20 @@ const EDGE_DIRS: Array<[number, number]> = [
   [0, -1]
 ];
 
+const FISH_KINDS: ShelterFishKind[] = [
+  'darter',
+  'mutant',
+  'puffer',
+  'armor',
+  'shark',
+  'storm_eel',
+  'fog_angler'
+];
+
+function normalizeFishKind(kind: ShelterFishKind): ShelterFishKind {
+  return FISH_KINDS.includes(kind) ? kind : 'mutant';
+}
+
 function hash01(...nums: number[]): number {
   let h = 2166136261;
   for (const n of nums) {
@@ -63,7 +77,9 @@ export function createInitialShelterDefenseState(): ShelterDefenseState {
     wallHits: [],
     nextEventId: 1,
     nextShotId: 1,
-    nextFishId: 1
+    nextFishId: 1,
+    shatters: [],
+    nextShatterId: 1
   };
 }
 
@@ -82,7 +98,24 @@ export function normalizeShelterDefense(raw: unknown): ShelterDefenseState {
     wave: typeof r.wave === 'number' ? Math.max(0, Math.floor(r.wave)) : 0,
     prepSec: typeof r.prepSec === 'number' ? r.prepSec : 0,
     clearHoldSec: typeof r.clearHoldSec === 'number' ? r.clearHoldSec : 0,
-    fish: Array.isArray(r.fish) ? r.fish.filter((f) => typeof f === 'object' && f !== null) : [],
+    fish: Array.isArray(r.fish)
+      ? r.fish
+          .filter((f) => typeof f === 'object' && f !== null)
+          .map((f) => {
+            const kind = normalizeFishKind((f as ShelterFishState).kind);
+            const stats = shelterFishStats(kind, 1);
+            return {
+              ...(f as ShelterFishState),
+              kind,
+              collisionRadius:
+                typeof (f as ShelterFishState).collisionRadius === 'number'
+                  ? (f as ShelterFishState).collisionRadius
+                  : stats.collisionRadius,
+              attackKind: (f as ShelterFishState).attackKind ?? stats.attackKind,
+              attackAnimSec: 0
+            };
+          })
+      : [],
     shots: [],
     events: [],
     surgeTimerSec:
@@ -94,7 +127,12 @@ export function normalizeShelterDefense(raw: unknown): ShelterDefenseState {
     wallHits: [],
     nextEventId: typeof r.nextEventId === 'number' ? r.nextEventId : 1,
     nextShotId: typeof r.nextShotId === 'number' ? r.nextShotId : 1,
-    nextFishId: typeof r.nextFishId === 'number' ? r.nextFishId : 1
+    nextFishId: typeof r.nextFishId === 'number' ? r.nextFishId : 1,
+    shatters: [],
+    nextShatterId:
+      typeof r.nextShatterId === 'number' && Number.isFinite(r.nextShatterId)
+        ? Math.max(1, Math.floor(r.nextShatterId))
+        : 1
   };
 }
 
@@ -106,6 +144,21 @@ export function pushDefenseEvent(
 ): void {
   def.events.push({ id: def.nextEventId++, level, text, ageSec: 0 });
   if (def.events.length > 10) def.events.splice(0, def.events.length - 10);
+}
+
+/** Queues a one-shot world-space shatter burst for the renderer (walls, deck, facilities). */
+export function pushShatter(
+  shelter: ShelterState,
+  x: number,
+  z: number,
+  kind: 'tile' | 'wall' | 'building' | 'barricade',
+  color: string
+): void {
+  const def = shelter.defense;
+  if (!def) return;
+  if (!Array.isArray(def.shatters)) def.shatters = [];
+  def.shatters.push({ id: def.nextShatterId++, x, z, kind, color, ageSec: 0 });
+  if (def.shatters.length > 24) def.shatters.splice(0, def.shatters.length - 24);
 }
 
 function isEdgeTile(tiles: readonly RaftTile[], tile: RaftTile): boolean {
@@ -222,6 +275,9 @@ function destroyWall(shelter: ShelterState, wall: RaftWallState): void {
   if (idx >= 0) shelter.walls.splice(idx, 1);
   if (def?.wallHits) def.wallHits = def.wallHits.filter((h) => h.uid !== wall.uid);
   const name = WALL_DEFS[wall.kind]?.name ?? '围墙';
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const center = wallCollisionCenter(wall.kind, wall.side, wall.gx, wall.gz, step);
+  pushShatter(shelter, center.x, center.z, 'wall', WALL_DEFS[wall.kind]?.color ?? '#f97316');
   pushDefenseEvent(def, 'danger', `${name} 被摧毁了！`);
 }
 
@@ -281,6 +337,13 @@ function damageTileAndBuilding(
     if (wall.hp <= 0) {
       const idx = shelter.barricades.indexOf(wall);
       if (idx >= 0) shelter.barricades.splice(idx, 1);
+      pushShatter(
+        shelter,
+        wall.gx * step + (wall.side === 'E' ? step * 0.5 : wall.side === 'W' ? -step * 0.5 : 0),
+        wall.gz * step + (wall.side === 'N' ? -step * 0.5 : wall.side === 'S' ? step * 0.5 : 0),
+        'barricade',
+        '#9ca3af'
+      );
       pushDefenseEvent(def, 'danger', `一排 ${BARRICADE_CONFIG.name} 被摧毁了！`);
     }
     if (remaining <= 0.01) return;
@@ -290,7 +353,12 @@ function damageTileAndBuilding(
   // A facility anchors the deck plate: incoming attacks deal only 60% to the tile.
   const buildingProtection = b ? 0.6 : 1;
   const dealt = remaining * tierDamageMult(tile) * buildingProtection;
-  tile.hp = Math.max(cfg.tileFloorHp, tile.hp - dealt);
+  const hadHp = tile.hp > 0;
+  tile.hp = Math.max(0, tile.hp - dealt);
+  if (hadHp && tile.hp <= 0) {
+    pushShatter(shelter, tile.gx * step, tile.gz * step, 'tile', '#b45309');
+    pushDefenseEvent(def, 'danger', '💥 一块甲板耐久归零，木板碎裂！点击甲板可修复。');
+  }
   pushTileHit(shelter, tile);
   if (!b || b.hp <= 0) return;
   b.hp = Math.max(0, b.hp - dealt * 1.15);
@@ -298,6 +366,7 @@ function damageTileAndBuilding(
     const name = BUILDINGS[b.kind]?.name ?? '设施';
     const idx = shelter.buildings.indexOf(b);
     if (idx >= 0) shelter.buildings.splice(idx, 1);
+    pushShatter(shelter, tile.gx * step, tile.gz * step, 'building', BUILDINGS[b.kind]?.color ?? '#f59e0b');
     pushDefenseEvent(
       def,
       'danger',
@@ -330,10 +399,16 @@ function spawnFish(shelter: ShelterState, wave: number): void {
     cfg.maxFishAlive,
     Math.round(cfg.fishBaseCount + (wave - 1) * cfg.fishCountPerWave)
   );
+  const normalKinds: ShelterFishKind[] = ['darter', 'mutant', 'mutant', 'puffer'];
+  const storm = shelter.weatherPhase === 'STORM_ACTIVE';
+  const fog = shelter.weatherPhase === 'STORM_WARNING';
   for (let i = 0; i < count; i++) {
-    let kind: ShelterFishKind = 'mutant';
+    let kind: ShelterFishKind = normalKinds[i % normalKinds.length];
     if (wave >= 6 && i === 0) kind = 'shark';
     else if (wave >= 4 && i % 5 === 2) kind = 'armor';
+    // Weather mutants ride in with the storm/fog and are visibly bigger/harder.
+    if (storm && i === 1) kind = 'storm_eel';
+    else if (fog && i === 1) kind = 'fog_angler';
     const stats = shelterFishStats(kind, wave);
     const angle = (i / count) * Math.PI * 2 + hash01(wave, i) * 0.55;
     const r = radius + cfg.spawnRadiusPadding + hash01(wave, i, 2) * 4;
@@ -342,7 +417,7 @@ function spawnFish(shelter: ShelterState, wave: number): void {
       uid: `fish_${def.nextFishId++}`,
       kind,
       x: cx + Math.cos(angle) * r,
-      y: 0.38,
+      y: 0.2,
       z: cz + Math.sin(angle) * r,
       angle: Math.atan2(cx - (cx + Math.cos(angle) * r), cz - (cz + Math.sin(angle) * r)),
       hp: stats.hp,
@@ -352,6 +427,9 @@ function spawnFish(shelter: ShelterState, wave: number): void {
       targetGz: target.gz,
       biteCooldownSec: 0.4 + i * 0.12,
       biteFlashSec: 0,
+      collisionRadius: stats.collisionRadius,
+      attackKind: stats.attackKind,
+      attackAnimSec: 0,
       scale: stats.scale
     });
   }
@@ -495,10 +573,16 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
   const survivors: ShelterFishState[] = [];
   for (const fish of def.fish) {
     fish.biteFlashSec = Math.max(0, fish.biteFlashSec - dt);
+    fish.attackAnimSec = Math.max(0, (fish.attackAnimSec ?? 0) - dt);
     if (fish.hp <= 0) {
       def.kills += 1;
       continue;
     }
+    const stats = shelterFishStats(normalizeFishKind(fish.kind), def.wave);
+    const attackKind = fish.attackKind ?? stats.attackKind;
+    const collisionRadius = fish.collisionRadius ?? stats.collisionRadius;
+    fish.attackKind = attackKind;
+    fish.collisionRadius = collisionRadius;
     const tile = shelter.tiles.find((t) => t.gx === fish.targetGx && t.gz === fish.targetGz);
     const tx = fish.targetGx * step;
     const tz = fish.targetGz * step;
@@ -523,27 +607,91 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       continue;
     }
 
-    if (dist > cfg.fishBiteRange || !tile) {
-      const move = Math.min(dist, fish.speed * speedMult * dt);
-      if (dist > 1e-4) {
+    // Deck collision: the fish body may not enter the tile footprint. The stop distance
+    // follows the square boundary along the approach direction, so diagonals keep the same
+    // body clearance as cardinal approaches.
+    const dirLen = Math.max(1e-4, dist);
+    const boundary =
+      (step * 0.5) / Math.max(0.2, Math.max(Math.abs(dx / dirLen), Math.abs(dz / dirLen)));
+    const deckEdge = boundary + collisionRadius;
+    // Safety ejection for legacy saves / debug spawns that begin inside the deck volume.
+    if (dist < deckEdge - 0.02) {
+      const awayX = fish.x - tx;
+      const awayZ = fish.z - tz;
+      const awayLen = Math.hypot(awayX, awayZ);
+      const ax = awayLen > 1e-4 ? awayX / awayLen : Math.sin(fish.angle);
+      const az = awayLen > 1e-4 ? awayZ / awayLen : Math.cos(fish.angle);
+      const push = Math.min(deckEdge - dist, fish.speed * speedMult * dt);
+      fish.x += ax * push;
+      fish.z += az * push;
+      survivors.push(fish);
+      continue;
+    }
+    const desiredDist =
+      attackKind === 'ranged'
+        ? Math.max(deckEdge + 0.4, stats.attackRange)
+        : attackKind === 'lunge'
+          ? deckEdge + 1.0
+          : deckEdge;
+    const damage = (cfg.fishBiteDamageBase + (def.wave - 1) * cfg.fishBiteDamagePerWave) * stats.damageMult;
+
+    if (!tile || dist > desiredDist + 0.05) {
+      const move = Math.min(Math.max(0, dist - desiredDist), fish.speed * speedMult * dt);
+      if (dist > 1e-4 && move > 0) {
         fish.x += (dx / dist) * move;
         fish.z += (dz / dist) * move;
         fish.angle = Math.atan2(dx, dz);
       }
-      fish.biteCooldownSec = Math.min(fish.biteCooldownSec, cfg.fishBiteIntervalSec);
+      fish.biteCooldownSec = Math.min(fish.biteCooldownSec, stats.attackCooldownSec);
       survivors.push(fish);
       continue;
     }
+
     fish.angle = Math.atan2(dx, dz);
     fish.biteCooldownSec -= dt;
-    if (fish.biteCooldownSec <= 0) {
-      fish.biteCooldownSec = cfg.fishBiteIntervalSec;
-      fish.biteFlashSec = 0.32;
-      const damage = cfg.fishBiteDamageBase + (def.wave - 1) * cfg.fishBiteDamagePerWave;
+    if (fish.biteCooldownSec > 0) {
+      survivors.push(fish);
+      continue;
+    }
+    fish.biteCooldownSec = stats.attackCooldownSec;
+    fish.biteFlashSec = 0.32;
+    fish.attackAnimSec = attackKind === 'ranged' ? 0.5 : 0.42;
+
+    if (attackKind === 'ranged') {
+      const targets = shelter.buildings.filter((b) => b.hp > 0);
+      const target =
+        targets.find((b) => b.kind === 'defense_turret') ??
+        targets[Math.floor(hash01(def.wave, def.nextEventId, 7) * Math.max(1, targets.length))];
+      const targetTile = target
+        ? shelter.tiles.find((t) => t.gx === target.gx && t.gz === target.gz)
+        : tile;
+      if (targetTile) {
+        damageTileAndBuilding(
+          shelter,
+          targetTile,
+          damage,
+          'fish',
+          { x: fish.x, z: fish.z },
+          fish
+        );
+      }
+      def.shots.push({
+        id: def.nextShotId++,
+        fromX: fish.x,
+        fromY: 0.75,
+        fromZ: fish.z,
+        toX: target ? target.gx * step : tx,
+        toY: 0.8,
+        toZ: target ? target.gz * step : tz,
+        ageSec: 0,
+        hostile: true
+      });
+      if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
+    } else {
       damageTileAndBuilding(
         shelter,
         tile,
-        damage * (fish.kind === 'shark' ? 2.2 : fish.kind === 'armor' ? 1.3 : 1),
+        damage,
         'fish',
         { x: fish.x, z: fish.z },
         fish
@@ -565,6 +713,9 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
 
   for (const ev of def.events) ev.ageSec += dt;
   def.events = def.events.filter((e) => e.ageSec < 12);
+  if (!Array.isArray(def.shatters)) def.shatters = [];
+  for (const s of def.shatters) s.ageSec += dt;
+  def.shatters = def.shatters.filter((s) => s.ageSec < 3);
   for (const shot of def.shots) shot.ageSec += dt;
   def.shots = def.shots.filter((s) => s.ageSec < 0.28);
   for (const hit of def.tileHits) hit.ageSec += dt;

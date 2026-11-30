@@ -261,6 +261,18 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     securePodAllowed: true,
     description: '水下高压压缩气瓶，深潜紧急时刻瞬间补满大部分氧气。',
     restoreOxygen: 75
+  },
+  filter_core: {
+    id: 'filter_core',
+    name: '净水滤芯',
+    category: 'relic',
+    rarity: 'rare',
+    weightKg: 2.2,
+    maxStack: 3,
+    value: 95,
+    color: '#38bdf8',
+    securePodAllowed: true,
+    description: '沉船净水器里拆出的高压滤芯，表面还挂着海藻；带回工坊冲洗后可以换出大量净水。'
   }
 };
 
@@ -314,6 +326,16 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
       { itemId: 'copper_coil', qty: 1 }
     ],
     output: { itemId: 'oxygen_canister', qty: 1 }
+  },
+  {
+    id: 'craft_filter_water',
+    name: '滤芯净水 ×3',
+    description: '冲洗沉船滤芯，快速换出三袋净水',
+    inputs: [
+      { itemId: 'filter_core', qty: 1 },
+      { itemId: 'sea_salt', qty: 1 }
+    ],
+    output: { itemId: 'water_pouch', qty: 3 }
   }
 ];
 

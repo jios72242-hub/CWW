@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import { RAFT_GRID_CONFIG, BUILDINGS } from '../../shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import {
   isExposedBarricadeSide,
@@ -45,6 +45,23 @@ import { NPC_DEFS, findNpcEvent } from '../../shared/config/npcEvents.ts';
 
 const BOAT_DANGER_PCT = 35;
 
+/** Unity-style critically damped spring used to absorb frame hitches in the camera follow. */
+function smoothDamp(
+  current: number,
+  target: number,
+  velocity: { value: number },
+  smoothTime: number,
+  dt: number
+): number {
+  const omega = 2 / Math.max(0.0001, smoothTime);
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const temp = (velocity.value + omega * change) * dt;
+  velocity.value = (velocity.value - omega * temp) * exp;
+  return target + (change + temp) * exp;
+}
+
 const NPC_POS: Record<NpcId, { x: number; z: number }> = {
   lao_sui: { x: -5.65, z: -1.15 },
   tao_shen: { x: 3.15, z: -1.15 },
@@ -89,6 +106,18 @@ export class SceneRenderer {
   private sharkActors = new Map<string, THREE.Group>();
   private prevSharkState = new Map<string, string>();
   private npcActors = new Map<NpcId, THREE.Group>();
+  private lastShatterId = -1;
+  private shatterDebris: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    spinX: number;
+    spinY: number;
+    spinZ: number;
+    life: number;
+    maxLife: number;
+  }> = [];
   private lightningBolt: THREE.Line;
   private lightningLight: THREE.PointLight;
   private lightningPillar: THREE.Mesh;
@@ -99,6 +128,7 @@ export class SceneRenderer {
   private lastSurgeSeq = -1;
   private tileHpLayer: HTMLElement | null = null;
   private tileHpBars = new Map<string, HTMLElement>();
+  private durabilityRevealUntilMs = 0;
   /** Projected labels for adjacency combos, burning facilities and hook-capturable pirates. */
   private floatingLabelLayer: HTMLElement | null = null;
   private floatingLabels = new Map<string, HTMLElement>();
@@ -118,6 +148,12 @@ export class SceneRenderer {
   private prevGrabFlash = new Map<string, number>();
   private cameraFollow = new THREE.Vector3();
   private cameraLook = new THREE.Vector3();
+  private cameraVelX = { value: 0 };
+  private cameraVelY = { value: 0 };
+  private cameraVelZ = { value: 0 };
+  private cameraLookVelX = { value: 0 };
+  private cameraLookVelY = { value: 0 };
+  private cameraLookVelZ = { value: 0 };
   private cameraFollowReady = false;
   private aimReticleMesh: THREE.Mesh;
   private aimMarkerGroup: THREE.Group;
@@ -237,7 +273,8 @@ export class SceneRenderer {
     // Refined "anime-realism" ocean is now the default; ?sea=current restores the old water,
     // ?sea=anime remains available as the brighter comparison style.
     const seaStyleParam = new URLSearchParams(window.location.search).get('sea');
-    const seaStyle = seaStyleParam === 'current' ? 0 : seaStyleParam === 'anime' ? 1 : 2;
+    const seaStyle =
+      seaStyleParam === 'current' ? 0 : seaStyleParam === 'cinematic' ? 2 : 1;
     this.oceanMat = createOceanShaderMaterial(seaStyle);
     this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 112, 112), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
@@ -513,6 +550,7 @@ export class SceneRenderer {
       this.lightningPillar.visible = false;
       this.lightningLight.intensity = 0;
     } else {
+      this.updateShatterFx(snap, dt);
       this.updateLightningFx(snap, dt);
     }
     this.oceanMat.uniforms.uShowRaftFoam.value = inRaid ? 0 : 1;
@@ -601,32 +639,35 @@ export class SceneRenderer {
       : 0;
     const baseHeight = inRaid
       ? THREE.MathUtils.lerp(
-          isPortrait ? 23.5 : 19.5,
-          isPortrait ? 15.0 : 12.5,
+          isPortrait ? 17.0 : 11.8,
+          isPortrait ? 10.5 : 7.8,
           diveT
         )
       : isPortrait
-        ? 17.2
-        : 15.5;
+        ? 14.2
+        : 9.6;
     const baseDistZ = inRaid
       ? THREE.MathUtils.lerp(
-          isPortrait ? 19.5 : 16.0,
-          isPortrait ? 12.5 : 10.5,
+          isPortrait ? 22.0 : 19.2,
+          isPortrait ? 14.0 : 11.4,
           diveT
         )
       : isPortrait
-        ? 18.5
-        : 16.5;
-    const lookAheadZ = inRaid ? -5.5 : -2.0;
-    const lookHeight = inRaid ? 0.75 : 1.15;
+        ? 22.8
+        : 19.4;
+    const lookAheadZ = inRaid ? -4.0 : -2.1;
+    const lookHeight = inRaid ? 1.25 : 1.45;
     const camHeight = baseHeight * this.zoomFactor;
     const camDistZ = baseDistZ * this.zoomFactor;
+    // Three-quarter key-art camera: lower pitch plus a lateral offset so the raft reads as a
+    // chunky isometric diorama instead of a straight top-down board.
+    const camOffsetX = (isPortrait ? 5.4 : 6.4) * this.zoomFactor;
 
     // Camera stability: follow the locally predicted boat position (continuous, full frame
     // rate) whose server-reconciliation error is bled in smoothly instead of snapping at
     // 20 Hz. A light follow filter removes residual sub-centimetre corrections.
     const camPose = interpolator.getPredictedSelfPos();
-    const desiredX = camPose.x;
+    const desiredX = camPose.x + camOffsetX;
     const desiredY = camPose.y + camHeight;
     const desiredZ = camPose.z + camDistZ;
     const teleportDist = Math.hypot(
@@ -637,18 +678,34 @@ export class SceneRenderer {
     if (!this.cameraFollowReady || teleportDist > 60) {
       this.cameraFollow.set(desiredX, desiredY, desiredZ);
       this.cameraLook.set(camPose.x, camPose.y + lookHeight, camPose.z + lookAheadZ);
+      this.cameraVelX.value = 0;
+      this.cameraVelY.value = 0;
+      this.cameraVelZ.value = 0;
+      this.cameraLookVelX.value = 0;
+      this.cameraLookVelY.value = 0;
+      this.cameraLookVelZ.value = 0;
       this.cameraFollowReady = true;
     } else {
-      // Horizontal tracking is direct: the predicted target is already smooth. Any low-pass
-      // lag here made the camera keep drifting forward after release, which looked like the
-      // boat moving backwards. Only the vertical component is softly filtered.
-      const dyK = 1 - Math.exp(-dt * 8);
-      this.cameraFollow.x = desiredX;
-      this.cameraFollow.z = desiredZ;
-      this.cameraFollow.y += (desiredY - this.cameraFollow.y) * dyK;
-      this.cameraLook.x = camPose.x;
-      this.cameraLook.z = camPose.z + lookAheadZ;
-      this.cameraLook.y += (camPose.y + lookHeight - this.cameraLook.y) * dyK;
+      // Critically damped follow absorbs a 100ms frame hitch instead of teleporting the view.
+      // The boat position itself is predicted at display rate; this only filters camera motion.
+      this.cameraFollow.x = smoothDamp(this.cameraFollow.x, desiredX, this.cameraVelX, 0.11, dt);
+      this.cameraFollow.y = smoothDamp(this.cameraFollow.y, desiredY, this.cameraVelY, 0.14, dt);
+      this.cameraFollow.z = smoothDamp(this.cameraFollow.z, desiredZ, this.cameraVelZ, 0.11, dt);
+      this.cameraLook.x = smoothDamp(this.cameraLook.x, camPose.x, this.cameraLookVelX, 0.06, dt);
+      this.cameraLook.z = smoothDamp(
+        this.cameraLook.z,
+        camPose.z + lookAheadZ,
+        this.cameraLookVelZ,
+        0.06,
+        dt
+      );
+      this.cameraLook.y = smoothDamp(
+        this.cameraLook.y,
+        camPose.y + lookHeight,
+        this.cameraLookVelY,
+        0.1,
+        dt
+      );
     }
     this.camera.position.copy(this.cameraFollow);
     this.camera.lookAt(this.cameraLook.x, this.cameraLook.y, this.cameraLook.z);
@@ -811,77 +868,73 @@ export class SceneRenderer {
       for (const el of this.tileHpBars.values()) el.style.display = 'none';
       return;
     }
+    if (performance.now() > this.durabilityRevealUntilMs) {
+      for (const el of this.tileHpBars.values()) el.style.display = 'none';
+      return;
+    }
     const shelter = snap.shelter;
     const def = shelter.defense;
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
     const entries: Array<{ key: string; x: number; y: number; z: number; label: string; pct: number; color: string }> = [];
     const seen = new Set<string>();
     if (def) {
-      for (const hit of def.tileHits) {
-        const tile = shelter.tiles.find((t) => t.gx === hit.gx && t.gz === hit.gz);
-        if (!tile) continue;
+      for (const tile of shelter.tiles) {
         const key = `t:${tile.gx},${tile.gz}`;
         if (seen.has(key)) continue;
         seen.add(key);
         const building = shelter.buildings.find((b) => b.gx === tile.gx && b.gz === tile.gz);
-        const pct = Math.max(0, Math.min(100, Math.round((tile.hp / Math.max(1, tile.maxHp)) * 100)));
+        const pct = Math.max(0, Math.min(100, (tile.hp / Math.max(1, tile.maxHp)) * 100));
         entries.push({
           key,
           x: tile.gx * step,
-          y: 1.25,
+          y: 1.12,
           z: tile.gz * step,
-          label: `${building ? '🛡甲板' : '甲板'} ${pct}%`,
+          label: building ? BUILDINGS[building.kind]?.name ?? '甲板' : '甲板',
           pct,
           color: pct > 60 ? '#22c55e' : pct > 30 ? '#f59e0b' : '#ef4444'
         });
       }
-      const showWalls = def.phase === 'WAVE' || def.surgeWarnSec > 0 || def.tileHits.length > 0;
-      if (showWalls) {
-        for (const w of shelter.barricades) {
-          if (w.hp >= w.maxHp) continue;
-          const dx = w.side === 'E' ? 1 : w.side === 'W' ? -1 : 0;
-          const dz = w.side === 'N' ? -1 : w.side === 'S' ? 1 : 0;
-          const pct = Math.max(0, Math.min(100, Math.round((w.hp / Math.max(1, w.maxHp)) * 100)));
-          entries.push({
-            key: `w:${w.uid}`,
-            x: w.gx * step + dx * (step * 0.5),
-            y: 1.45,
-            z: w.gz * step + dz * (step * 0.5),
-            label: `防护墙 ${pct}%`,
-            pct,
-            color: pct > 50 ? '#38bdf8' : '#f97316'
-          });
-        }
+      for (const w of shelter.barricades) {
+        const dx = w.side === 'E' ? 1 : w.side === 'W' ? -1 : 0;
+        const dz = w.side === 'N' ? -1 : w.side === 'S' ? 1 : 0;
+        const pct = Math.max(0, Math.min(100, (w.hp / Math.max(1, w.maxHp)) * 100));
+        entries.push({
+          key: `w:${w.uid}`,
+          x: w.gx * step + dx * (step * 0.5),
+          y: 1.35,
+          z: w.gz * step + dz * (step * 0.5),
+          label: '防护墙',
+          pct,
+          color: pct > 50 ? '#38bdf8' : '#f97316'
+        });
       }
-      // Modular walls: always show a damaged wall's bar, plus any fresh hit during a wave.
-      const recentWallHits = new Set((def.wallHits ?? []).map((h) => h.uid));
+      // Modular walls: show every wall while the inspector is open.
       for (const w of shelter.walls ?? []) {
-        const damaged = w.hp < w.maxHp - 0.5;
-        if (!damaged && !recentWallHits.has(w.uid)) continue;
         const blueprint = WALL_DEFS[w.kind];
         if (!blueprint) continue;
         const water = blueprint.footprint === 'water_cell';
-        const pct = Math.max(0, Math.min(100, Math.round((w.hp / Math.max(1, w.maxHp)) * 100)));
+        const pct = Math.max(0, Math.min(100, (w.hp / Math.max(1, w.maxHp)) * 100));
         const center = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
         entries.push({
           key: `mw:${w.uid}`,
           x: center.x,
           y: blueprint.barHeight,
           z: center.z,
-          label: `${blueprint.shortName} Lv${w.level} ${pct}%`,
+          label: `${blueprint.shortName} Lv${w.level}`,
           pct,
           color: water ? '#fb923c' : pct > 60 ? '#a3e635' : pct > 30 ? '#f59e0b' : '#ef4444'
         });
       }
     }
     const activeKeys = new Set<string>();
-    for (const entry of entries.slice(0, 22)) {
+    for (const entry of entries.slice(0, 64)) {
       activeKeys.add(entry.key);
       let el = this.tileHpBars.get(entry.key);
       if (!el) {
         el = document.createElement('div');
         el.className = 'tile-hp-bar';
-        el.innerHTML = '<span class="tile-hp-label"></span><div class="tile-hp-track"><i></i></div>';
+        el.innerHTML =
+          '<span class="tile-hp-name"></span><div class="tile-hp-track"><i></i></div>';
         this.tileHpLayer.appendChild(el);
         this.tileHpBars.set(entry.key, el);
       }
@@ -890,10 +943,10 @@ export class SceneRenderer {
         el.style.display = 'none';
         continue;
       }
-      el.style.display = 'block';
+      el.style.display = 'flex';
       el.style.left = `${screen.x}px`;
       el.style.top = `${screen.y}px`;
-      const label = el.querySelector('.tile-hp-label') as HTMLElement;
+      const label = el.querySelector('.tile-hp-name') as HTMLElement;
       const fill = el.querySelector('.tile-hp-track i') as HTMLElement;
       if (label) label.textContent = entry.label;
       if (fill) {
@@ -911,6 +964,11 @@ export class SceneRenderer {
     if (this.floatingLabelLayer) {
       this.floatingLabelLayer.style.display = visible ? 'block' : 'none';
     }
+  }
+
+  /** Shows compact deck/wall durability bars for a few seconds after a double-click/tap. */
+  public revealDurabilityBars(seconds = 5): void {
+    this.durabilityRevealUntilMs = performance.now() + Math.max(1, seconds) * 1000;
   }
 
   private comboEffectText(rule: string, bonus: number): string {
@@ -1043,6 +1101,67 @@ export class SceneRenderer {
         this.fireFxNext.set(key, this.animTime + 0.4);
         this.pools.spawnBurst(b.gx * step, 1.15, b.gz * step, 0xfde047, 2);
       }
+    }
+  }
+
+  private updateShatterFx(snap: AuthoritativeWorldSnapshot, dt: number): void {
+    const shatters = snap.shelter.defense?.shatters ?? [];
+    if (this.lastShatterId < 0) {
+      this.lastShatterId = shatters.reduce((max, s) => Math.max(max, s.id), 0);
+    }
+    for (const shatter of shatters) {
+      if (shatter.id <= this.lastShatterId) continue;
+      this.lastShatterId = shatter.id;
+      const color = new THREE.Color(shatter.color || '#b45309');
+      const pieceCount = shatter.kind === 'tile' ? 10 : 8;
+      for (let i = 0; i < pieceCount; i++) {
+        const size = 0.12 + Math.random() * 0.22;
+        const geo = new THREE.BoxGeometry(size, size * 0.55, size * 0.8);
+        const mat = new THREE.MeshToonMaterial({
+          color,
+          gradientMap: this.kit.toonGradient,
+          transparent: true,
+          opacity: 1
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(shatter.x + (Math.random() - 0.5) * 0.9, 0.55, shatter.z + (Math.random() - 0.5) * 0.9);
+        mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+        this.shelterGroup.add(mesh);
+        this.shatterDebris.push({
+          mesh,
+          vx: (Math.random() - 0.5) * 5,
+          vy: 2.4 + Math.random() * 3.2,
+          vz: (Math.random() - 0.5) * 5,
+          spinX: (Math.random() - 0.5) * 12,
+          spinY: (Math.random() - 0.5) * 12,
+          spinZ: (Math.random() - 0.5) * 12,
+          life: 1.25 + Math.random() * 0.45,
+          maxLife: 1.7
+        });
+      }
+      this.pools.spawnBurst(shatter.x, 0.55, shatter.z, 0xfef3c7, 20);
+      this.pools.spawnBurst(shatter.x, 0.4, shatter.z, color.getHex(), 24);
+      this.pools.spawnRing(shatter.x, 0.18, shatter.z, 0x7dd3fc, 2.2, 0.45);
+    }
+
+    for (let i = this.shatterDebris.length - 1; i >= 0; i--) {
+      const d = this.shatterDebris[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        this.shelterGroup.remove(d.mesh);
+        d.mesh.geometry.dispose();
+        (d.mesh.material as THREE.Material).dispose();
+        this.shatterDebris.splice(i, 1);
+        continue;
+      }
+      d.vy -= 10 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y = Math.max(0.15, d.mesh.position.y + d.vy * dt);
+      d.mesh.position.z += d.vz * dt;
+      d.mesh.rotation.x += d.spinX * dt;
+      d.mesh.rotation.y += d.spinY * dt;
+      d.mesh.rotation.z += d.spinZ * dt;
+      (d.mesh.material as THREE.MeshToonMaterial).opacity = Math.min(1, d.life / 0.4);
     }
   }
 

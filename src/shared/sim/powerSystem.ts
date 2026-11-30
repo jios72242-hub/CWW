@@ -11,7 +11,7 @@ import type {
   WeatherPhase
 } from '../types.ts';
 import { countItemInStacks, removeItemFromStacks } from './inventory.ts';
-import { pushDefenseEvent } from './shelterDefense.ts';
+import { pushDefenseEvent, pushShatter } from './shelterDefense.ts';
 
 export function createInitialPowerState(): ShelterPowerState {
   return {
@@ -188,6 +188,13 @@ export function stepPowerGrid(
       const idx = shelter.buildings.indexOf(b);
       if (idx >= 0) shelter.buildings.splice(idx, 1);
       const name = BUILDINGS[b.kind]?.name ?? '设备';
+      pushShatter(
+        shelter,
+        b.gx * RAFT_GRID_CONFIG.tileSizeMeters,
+        b.gz * RAFT_GRID_CONFIG.tileSizeMeters,
+        'building',
+        BUILDINGS[b.kind]?.color ?? '#ef4444'
+      );
       pushDefenseEvent(shelter.defense, 'danger', `${name} 被超载大火烧毁了！`);
       continue;
     }

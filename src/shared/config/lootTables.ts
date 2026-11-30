@@ -79,6 +79,7 @@ export const LOOT_BANDS: Record<LootBandId, LootBandConfig> = {
       { itemId: 'dried_fish', minQty: 1, maxQty: 2, weight: 8, minDepth: 0, maxDepth: 6 },
       { itemId: 'med_gel', minQty: 1, maxQty: 1, weight: 6, minDepth: 0, maxDepth: 12 },
       { itemId: 'blueprint_chip', minQty: 1, maxQty: 1, weight: 6, minDepth: 18, maxDepth: 28 },
+      { itemId: 'filter_core', minQty: 1, maxQty: 1, weight: 5, minDepth: 14, maxDepth: 26 },
       { itemId: 'sealed_crate', minQty: 1, maxQty: 1, weight: 6, minDepth: 16, maxDepth: 28 },
       { itemId: 'treasure_cask', minQty: 1, maxQty: 1, weight: 4, minDepth: 20, maxDepth: 30 }
     ]
@@ -95,6 +96,7 @@ export const LOOT_BANDS: Record<LootBandId, LootBandConfig> = {
       { itemId: 'blueprint_chip', minQty: 1, maxQty: 2, weight: 18, minDepth: 22, maxDepth: 38 },
       { itemId: 'treasure_cask', minQty: 1, maxQty: 2, weight: 16, minDepth: 22, maxDepth: 36 },
       { itemId: 'sealed_crate', minQty: 1, maxQty: 1, weight: 12, minDepth: 18, maxDepth: 34 },
+      { itemId: 'filter_core', minQty: 1, maxQty: 1, weight: 8, minDepth: 16, maxDepth: 32 },
       { itemId: 'abyssal_core', minQty: 1, maxQty: 1, weight: 12, minDepth: 28, maxDepth: 42 },
       { itemId: 'oxygen_canister', minQty: 1, maxQty: 1, weight: 6, minDepth: 12, maxDepth: 26 },
       { itemId: 'salted_fish', minQty: 1, maxQty: 2, weight: 6, minDepth: 0, maxDepth: 12 }

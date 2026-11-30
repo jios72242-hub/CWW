@@ -88,6 +88,9 @@ function makeFish(gx: number, gz: number, zOffset = 6): ShelterFishState {
     targetGz: gz,
     biteCooldownSec: 0.01,
     biteFlashSec: 0,
+    collisionRadius: 0.72,
+    attackKind: 'bite',
+    attackAnimSec: 0,
     scale: 1.75
   };
 }
@@ -182,14 +185,17 @@ describe('Modular wall system · placement & footprints', () => {
 });
 
 describe('Modular wall system · collision volumes', () => {
-  it('a full-cell seawall blocks the whole deck cell', () => {
+  it('a full-cell seawall is now solid only on the outer half-cell', () => {
     const shelter = makeShelter();
     const cell = freeSouthEdge(shelter);
     expect(placeWall(shelter, 'scrap_seawall', cell.gx, cell.gz, 'S').ok).toBe(true);
     const cx = cell.gx * TILE;
     const cz = cell.gz * TILE;
     const moved = resolveShelterDeckMove(shelter, cx, cz - 2.0, cx, cz + 1.0);
-    expect(moved.z).toBeLessThan(cz - 1.15);
+    expect(moved.z).toBeLessThan(cz + 0.1);
+    // The inner half stays walkable so the player can step close to the wall.
+    const inner = resolveShelterDeckMove(shelter, cx, cz - 2.0, cx, cz - 1.9);
+    expect(inner.z).toBeCloseTo(cz - 1.9, 1);
   });
 
   it('a half-cell wall blocks the outer half but leaves the inner half walkable', () => {

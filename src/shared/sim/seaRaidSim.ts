@@ -50,6 +50,18 @@ export interface RaidNotice {
   text: string;
 }
 
+/** Flotsam basics float on the surface; everything else needs a dive or a deep hook. */
+const SURFACE_LOOT_IDS = new Set([
+  'driftwood',
+  'polymer_scrap',
+  'raw_fish',
+  'sea_greens',
+  'water_pouch',
+  'seed_pack',
+  'salted_fish',
+  'dried_fish'
+]);
+
 export interface RaidCompletionEvent {
   playerId: string;
   outcome: 'EXTRACTED' | 'DIED' | 'TIMEOUT';
@@ -188,6 +200,7 @@ export function spawnLootNodesForSea(
     // Valuable salvage must be meaningfully below the surface; surface grabbing is for junk.
     const VALUABLE_MIN_DEPTH: Record<string, number> = {
       copper_coil: 8,
+      filter_core: 10,
       oxygen_canister: 10,
       titanium_frame: 16,
       blueprint_chip: 16,
@@ -195,8 +208,11 @@ export function spawnLootNodesForSea(
       treasure_cask: 18,
       abyssal_core: 26
     };
+    // Flotsam basics bob on the surface; real salvage lies below and needs a dive/hook.
     const rolledDepth = runtime.rng.range(entry.minDepth, entry.maxDepth);
-    const depth = -Math.max(rolledDepth, VALUABLE_MIN_DEPTH[entry.itemId] ?? 0);
+    const depth = SURFACE_LOOT_IDS.has(entry.itemId)
+      ? 0
+      : -Math.max(rolledDepth, VALUABLE_MIN_DEPTH[entry.itemId] ?? 2);
     const qty = runtime.rng.int(entry.minQty, entry.maxQty);
     const node: WorldLootNode = {
       uid: allocUid(runtime, 'loot'),
