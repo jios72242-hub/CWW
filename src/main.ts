@@ -299,6 +299,25 @@ const hud = new ClientHud(
     onQualityChange: (mode) => {
       renderer?.setQuality(mode);
     },
+    onSaveNow: () => {
+      if (!transport) return;
+      if (transport.kind !== 'local') {
+        hud.pushToast('联机海域由服务器自动存档，无需手动保存', 'info');
+        return;
+      }
+      const ok = transport.saveNow?.() ?? false;
+      hud.pushToast(ok ? '💾 已保存当前进度到本地存档' : '存档失败：请重试', ok ? 'success' : 'warn');
+    },
+    onDeleteSave: () => {
+      if (!transport) return;
+      if (transport.kind !== 'local') {
+        hud.pushToast('联机存档请在联机大厅处理，本地删档仅影响单机存档', 'warn');
+        return;
+      }
+      transport.deleteSave?.();
+      hud.pushToast('🗑 本地存档已删除，正在开始新的一局…', 'warn');
+      window.setTimeout(() => window.location.reload(), 700);
+    },
     onExitToLobby: () => {
       hud.returnToLobby();
     }
@@ -737,8 +756,8 @@ window.addEventListener(
 canvas.addEventListener('dblclick', (e) => {
   if (!renderer || latestSnap?.mode !== 'SHELTER' || paused || hud.isOverlayOpen()) return;
   e.preventDefault();
-  renderer.revealDurabilityBars(5);
-  hud.pushToast('耐久显示 5 秒（甲板 / 防护墙 / 设施）', 'info');
+  const shown = renderer.toggleDurabilityBars(6);
+  hud.pushToast(shown ? '耐久已显示（再次双击关闭）' : '耐久条已关闭', 'info');
 });
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -756,8 +775,8 @@ canvas.addEventListener('pointerdown', (e) => {
       now - lastDurabilityTapAt < 340 &&
       Math.hypot(e.clientX - lastDurabilityTapX, e.clientY - lastDurabilityTapY) < 34
     ) {
-      renderer.revealDurabilityBars(5);
-      hud.pushToast('耐久显示 5 秒（甲板 / 防护墙 / 设施）', 'info');
+      const shown = renderer.toggleDurabilityBars(6);
+      hud.pushToast(shown ? '耐久已显示（再次双击关闭）' : '耐久条已关闭', 'info');
       lastDurabilityTapAt = 0;
     } else {
       lastDurabilityTapAt = now;

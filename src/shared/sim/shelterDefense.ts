@@ -61,6 +61,12 @@ function hash01(...nums: number[]): number {
   return ((h >>> 0) % 10000) / 10000;
 }
 
+function uidSeed(uid: string): number {
+  let h = 0;
+  for (let i = 0; i < uid.length; i++) h = (Math.imul(h, 31) + uid.charCodeAt(i)) | 0;
+  return ((h >>> 0) % 10000) / 10000;
+}
+
 function key(gx: number, gz: number): string {
   return `${gx},${gz}`;
 }
@@ -771,9 +777,23 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     if (!tile || dist > desiredDist + 0.05) {
       const move = Math.min(Math.max(0, dist - desiredDist), fish.speed * speedMult * dt);
       if (dist > 1e-4 && move > 0) {
-        fish.x += (dx / dist) * move;
-        fish.z += (dz / dist) * move;
-        fish.angle = Math.atan2(dx, dz);
+        const seed = uidSeed(fish.uid);
+        const orbitDir = seed > 0.5 ? 1 : -1;
+        const weaveAmp =
+          attackKind === 'explode' ? 0.05 : attackKind === 'saw' ? 0.16 : 0.34;
+        const weave =
+          Math.sin(shelter.worldTimeSec * 0.9 + seed * Math.PI * 2) * weaveAmp;
+        const ax = dx / dist;
+        const az = dz / dist;
+        const dirX = ax + az * weave * orbitDir;
+        const dirZ = az - ax * weave * orbitDir;
+        const dirLen = Math.hypot(dirX, dirZ) || 1;
+        fish.x += (dirX / dirLen) * move;
+        fish.z += (dirZ / dirLen) * move;
+        // Face the actual curved travel direction, not the target centre; this is what
+        // makes the chase read as a flanking run instead of a straight-line torpedo.
+        fish.angle = Math.atan2(dirX, dirZ);
+        fish.aiState = 'CHASE';
       }
       fish.biteCooldownSec = Math.min(fish.biteCooldownSec, stats.attackCooldownSec);
       survivors.push(fish);
@@ -781,6 +801,24 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     }
 
     fish.angle = Math.atan2(dx, dz);
+    // While waiting for a ranged cooldown, circle the raft instead of parking nose-first.
+    if (
+      attackKind !== 'saw' &&
+      attackKind !== 'explode' &&
+      fish.biteCooldownSec > 0 &&
+      dist > deckEdge + 0.1
+    ) {
+      const seed = uidSeed(fish.uid);
+      const orbitDir = seed > 0.5 ? 1 : -1;
+      const strafe = fish.speed * dt * 0.22 * orbitDir;
+      const nx = fish.x + (dz / dist) * strafe;
+      const nz = fish.z - (dx / dist) * strafe;
+      if (Math.hypot(nx - tx, nz - tz) >= deckEdge - 0.05) {
+        fish.x = nx;
+        fish.z = nz;
+      }
+      fish.angle = Math.atan2(tx - fish.x, tz - fish.z);
+    }
     if (attackKind === 'saw') {
       fish.attackAnimSec = 0.2;
       fish.aiState = 'ATTACK';
@@ -863,7 +901,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         toY: 0.8,
         toZ: target ? target.gz * step : tz,
         ageSec: 0,
-        hostile: true
+        hostile: true,
+        color: 0x9be15d
       });
       if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
       pushDefenseEvent(def, 'warn', '🧪 酸液射水鱼命中炮台：攻速 -50%，持续 6 秒！');
@@ -897,7 +936,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         toY: 0.8,
         toZ: target ? target.gz * step : tz,
         ageSec: 0,
-        hostile: true
+        hostile: true,
+        color: fish.kind === 'storm_eel' ? 0x60a5fa : 0xf87171
       });
       if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
     } else {

@@ -1376,6 +1376,23 @@ export class AuthoritativeServerCore {
     }
   }
 
+  /** Manual save entry point for the local mode's “存档” button. */
+  public saveRoomNow(roomCode: string): boolean {
+    const code = roomCode.toUpperCase();
+    const room = this.rooms.get(code);
+    if (!room) return false;
+    this.persistRoom(room);
+    return true;
+  }
+
+  /** Deletes the room save, used by the explicit “删档” flow. */
+  public deleteRoomSave(roomCode: string): boolean {
+    const code = roomCode.toUpperCase();
+    this.rooms.delete(code);
+    this.store.deleteRoom?.(code);
+    return true;
+  }
+
   private persistRoom(room: RoomRuntime): void {
     room.save.version = CURRENT_SAVE_VERSION;
     room.save.savedAtMs = this.nowMsFn();

@@ -31,13 +31,12 @@ export const HOSTILE_FISH: Record<HostileFishId, HostileFishDef> = {
     attack: 'saw',
     range: 2.1,
     cooldownSec: 0,
-    collisionRadius: 0.9,
+    collisionRadius: 1.65,
     scale: 2.4,
     boss: false,
     minWave: 1,
     color: '#64748b'
-  },
-  mine_puffer: {
+  },  mine_puffer: {
     id: 'mine_puffer',
     name: '水雷爆破河豚',
     role: '自爆突击',
@@ -63,7 +62,7 @@ export const HOSTILE_FISH: Record<HostileFishId, HostileFishDef> = {
     attack: 'acid',
     range: 8,
     cooldownSec: 2.6,
-    collisionRadius: 0.85,
+    collisionRadius: 1.1,
     scale: 2.0,
     boss: false,
     minWave: 3,
@@ -96,7 +95,7 @@ export const HOSTILE_FISH: Record<HostileFishId, HostileFishDef> = {
     attack: 'waterspout',
     range: 5.2,
     cooldownSec: 5,
-    collisionRadius: 1.0,
+    collisionRadius: 1.2,
     scale: 2.8,
     boss: false,
     minWave: 5,

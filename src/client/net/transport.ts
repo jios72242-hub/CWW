@@ -22,6 +22,10 @@ export interface GameTransport {
   stepLocal?(dt: number): void;
   /** Local single-player only: freezes the authoritative simulation while paused. */
   setPaused?(paused: boolean): void;
+  /** Local single-player only: manually flush the current room save. */
+  saveNow?(): boolean;
+  /** Local single-player only: delete the local save (caller reloads). */
+  deleteSave?(): boolean;
   disconnect(): void;
 }
 
@@ -61,6 +65,12 @@ class BrowserLocalStorageSaveStore implements SaveStore {
       // Ignore quota errors
     }
   }
+
+  public deleteRoom(_roomCode: string): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.removeItem(LOCAL_SAVE_V2_KEY);
+    window.localStorage.removeItem(LEGACY_SAVE_V1_KEY);
+  }
 }
 
 /**
@@ -71,6 +81,7 @@ export class LocalLoopbackTransport implements GameTransport {
   private core: AuthoritativeServerCore;
   private listeners = new Set<ServerMsgListener>();
   private boundPlayerId: string | null = null;
+  private currentRoomCode = 'SOLO01';
   private accumSec = 0;
   private paused = false;
 
@@ -88,7 +99,16 @@ export class LocalLoopbackTransport implements GameTransport {
     this.paused = paused;
   }
 
+  public saveNow(): boolean {
+    return this.core.saveRoomNow(this.currentRoomCode);
+  }
+
+  public deleteSave(): boolean {
+    return this.core.deleteRoomSave(this.currentRoomCode);
+  }
+
   public connect(hello: HelloConnectParams): void {
+    this.currentRoomCode = (hello.roomCode ?? 'SOLO01').toUpperCase();
     this.boundPlayerId = this.core.handleRawPacket(null, {
       type: 'HELLO',
       protocolVersion: PROTOCOL_VERSION,

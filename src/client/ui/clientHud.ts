@@ -67,6 +67,8 @@ export interface HudCallbacks {
   onResumeFromPause: () => void;
   onExitToLobby: () => void;
   onQualityChange?: (mode: 'hd' | 'smooth') => void;
+  onSaveNow?: () => void;
+  onDeleteSave?: () => void;
 }
 
 function compassArrow(dx: number, dz: number): string {
@@ -319,6 +321,8 @@ export class ClientHud {
           <span id="hud-room-chip" class="chip chip-gold">房间: SOLO01</span>
           <span id="hud-timer-badge" class="timer-plaque" style="display:none">480s</span>
           <div class="header-mini-btns">
+            <button type="button" id="btn-save-now" class="btn-icon" title="立即存档">💾</button>
+            <button type="button" id="btn-delete-save" class="btn-icon btn-icon-danger" title="删除存档">🗑</button>
             <button type="button" id="btn-mute-audio" class="btn-icon" title="声音">🔊</button>
             <button type="button" id="btn-leave-lobby" class="btn-icon" title="返回大厅">⏏</button>
           </div>
@@ -852,6 +856,17 @@ export class ClientHud {
       const muted = this.audio.toggleMute();
       const el = this.topHudEl.querySelector('#btn-mute-audio');
       if (el) el.textContent = muted ? '🔇' : '🔊';
+    });
+
+    this.topHudEl.querySelector('#btn-save-now')?.addEventListener('click', () => {
+      this.audio.playUiClick();
+      this.cb.onSaveNow?.();
+    });
+
+    this.topHudEl.querySelector('#btn-delete-save')?.addEventListener('click', () => {
+      this.audio.playUiClick();
+      if (!window.confirm('确定删除本地存档并重新开始吗？此操作不可撤销。')) return;
+      this.cb.onDeleteSave?.();
     });
 
     this.topHudEl.querySelector('#btn-leave-lobby')?.addEventListener('click', () => {

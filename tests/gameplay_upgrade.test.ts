@@ -309,6 +309,7 @@ describe('Module 2 · pirate capture & captive labour', () => {
       uid: 'pirate_test',
       tier: 1,
       name: '黑鳍斥候艇',
+      faction: 'salt_crew',
       aiState: 'PATROL',
       x: 3,
       z: 0,

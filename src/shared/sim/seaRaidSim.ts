@@ -386,7 +386,12 @@ export function createSeaRaidRuntime(params: {  raidId: string;
   // protection window so the first salvage is not interrupted.
   if (!teaching) {
     for (let i = 0; i < PIRATE_SPAWN_CONFIG.targetMaxPirates; i++) {
-      const pirate = spawnPirateInSea(rng, allocUid(runtime, 'pirate'), beacons);
+      const pirate = spawnPirateInSea(
+        rng,
+        allocUid(runtime, 'pirate'),
+        beacons,
+        i % 2 === 0 ? 'salt_crew' : 'rust_fleet'
+      );
       if (pirate) snapshot.pirates.push(pirate);
     }
     for (let i = 0; i < SHARK_CONFIG.maxSharks; i++) {
@@ -1158,7 +1163,12 @@ export function stepSeaRaidTick(
   if (runtime.pirateRespawnTimerSec <= 0) {
     runtime.pirateRespawnTimerSec = PIRATE_SPAWN_CONFIG.respawnIntervalSec;
     if (runtime.teachingProtectSec <= 0 && s.pirates.length < PIRATE_SPAWN_CONFIG.targetMaxPirates) {
-      const p = spawnPirateInSea(runtime.rng, allocUid(runtime, 'pirate'), s.beacons);
+      const p = spawnPirateInSea(
+        runtime.rng,
+        allocUid(runtime, 'pirate'),
+        s.beacons,
+        runtime.rng.range(0, 1) < 0.5 ? 'salt_crew' : 'rust_fleet'
+      );
       if (p) s.pirates.push(p);
     }
   }
@@ -1440,6 +1450,30 @@ export function stepSeaRaidTick(
           }
           break;
         }
+      }
+    }
+
+    if (!consumed && proj.isPirate) {
+      // Rival sea factions exchange fire too. Same-faction boats are ignored.
+      for (let pi = s.pirates.length - 1; pi >= 0; pi--) {
+        const pir = s.pirates[pi];
+        if (pir.uid === proj.ownerId) continue;
+        if (proj.faction && pir.faction === proj.faction) continue;
+        if (pir.aiState === 'STUNNED') continue;
+        if (Math.hypot(pir.x - proj.x, 0.5 - proj.y, pir.z - proj.z) > 2.3) continue;
+        pir.hp -= proj.damage;
+        consumed = true;
+        if (pir.hp <= 0) {
+          const bag = createPirateLootBag(runtime.rng, allocUid(runtime, 'pbag'), pir);
+          s.lootBags.push(bag);
+          s.pirates.splice(pi, 1);
+          const attacker = s.pirates.find((p) => p.uid === proj.ownerId);
+          notices.push({
+            level: 'success',
+            text: `${attacker?.name ?? '敌对船队'} 击沉了 ${pir.name}，残骸物资漂在海面`
+          });
+        }
+        break;
       }
     }
 

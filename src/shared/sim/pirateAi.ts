@@ -1,8 +1,9 @@
 import { evaluateDistanceLootBand, SEA_MAP_CONFIG } from '../config/lootTables.ts';
-import { PIRATE_SPAWN_CONFIG, PIRATE_TIERS } from '../config/threatsAndWeather.ts';
+import { PIRATE_FACTIONS, PIRATE_SPAWN_CONFIG, PIRATE_TIERS } from '../config/threatsAndWeather.ts';
 import type { SeededRng } from '../rng.ts';
 import type {
   ItemStack,
+  PirateFaction,
   PirateState,
   PirateTier,
   PlayerSimState,
@@ -15,7 +16,8 @@ import type {
 export function spawnPirateInSea(
   rng: SeededRng,
   uid: string,
-  beacons: readonly ReturnBeaconState[]
+  beacons: readonly ReturnBeaconState[],
+  faction: PirateFaction = rng.range(0, 1) < 0.5 ? 'salt_crew' : 'rust_fleet'
 ): PirateState | null {
   const half = SEA_MAP_CONFIG.halfSize - 24;
   for (let attempt = 0; attempt < 24; attempt++) {
@@ -30,7 +32,8 @@ export function spawnPirateInSea(
     return {
       uid,
       tier,
-      name: cfg.name,
+      name: `${PIRATE_FACTIONS[faction].shortName}·${cfg.name}`,
+      faction,
       aiState: 'PATROL',
       x,
       z,
@@ -42,6 +45,7 @@ export function spawnPirateInSea(
       hp: cfg.maxHp,
       maxHp: cfg.maxHp,
       targetPlayerId: null,
+      targetPirateUid: null,
       attackCooldownSec: rng.range(0.2, 1.0),
       stateTimerSec: rng.range(1.5, 4.0)
     };
@@ -102,6 +106,7 @@ export function stepPiratesAi(params: {
       if (p.stunSec <= 0) {
         p.aiState = 'RETURN';
         p.targetPlayerId = null;
+        p.targetPirateUid = null;
         p.hp = Math.max(p.hp, p.maxHp * 0.3);
         p.stateTimerSec = 2;
       }
@@ -130,12 +135,32 @@ export function stepPiratesAi(params: {
       }
     }
 
+    // Rival sea faction: the two fleets skirmish on their own, not just with players.
+    let nearestEnemyPirate: PirateState | null = null;
+    let nearestPirateDist = Number.POSITIVE_INFINITY;
+    for (const other of pirates) {
+      if (other.uid === p.uid || other.faction === p.faction) continue;
+      if (other.hp <= 0 || other.aiState === 'STUNNED') continue;
+      const d = Math.hypot(other.x - p.x, other.z - p.z);
+      if (d < nearestPirateDist) {
+        nearestPirateDist = d;
+        nearestEnemyPirate = other;
+      }
+    }
+    if (nearestEnemyPirate && nearestPirateDist < nearestDist) {
+      nearestTarget = null;
+      nearestDist = nearestPirateDist;
+    } else {
+      nearestEnemyPirate = null;
+    }
+
     const distFromHome = Math.hypot(p.x - p.homeX, p.z - p.homeZ);
 
     if (p.aiState === 'PATROL') {
-      if (nearestTarget && nearestDist <= cfg.detectRadius) {
+      if (nearestDist <= cfg.detectRadius && (nearestTarget || nearestEnemyPirate)) {
         p.aiState = 'DETECT';
-        p.targetPlayerId = nearestTarget.playerId;
+        p.targetPlayerId = nearestTarget?.playerId ?? null;
+        p.targetPirateUid = nearestEnemyPirate?.uid ?? null;
         p.stateTimerSec = 0.5;
       } else {
         if (p.stateTimerSec <= 0) {
@@ -153,20 +178,47 @@ export function stepPiratesAi(params: {
         }
       }
     } else if (p.aiState === 'DETECT') {
-      const target = players.find((pl) => pl.playerId === p.targetPlayerId && pl.alive && !pl.extracted);
-      if (!target) {
-        p.aiState = 'RETURN';
-      } else if (p.stateTimerSec <= 0) {
-        p.aiState = 'CHASE';
+      if (p.targetPirateUid) {
+        const rival = pirates.find(
+          (o) => o.uid === p.targetPirateUid && o.hp > 0 && o.faction !== p.faction
+        );
+        if (!rival) {
+          p.aiState = 'RETURN';
+          p.targetPirateUid = null;
+        } else if (p.stateTimerSec <= 0) {
+          p.aiState = 'CHASE';
+        }
+      } else {
+        const target = players.find((pl) => pl.playerId === p.targetPlayerId && pl.alive && !pl.extracted);
+        if (!target) {
+          p.aiState = 'RETURN';
+        } else if (p.stateTimerSec <= 0) {
+          p.aiState = 'CHASE';
+        }
       }
     } else if (p.aiState === 'CHASE') {
-      const target = players.find((pl) => pl.playerId === p.targetPlayerId && pl.alive && !pl.extracted);
-      if (!target || distFromHome > cfg.chaseMaxRadius || Math.hypot(target.x - p.x, target.z - p.z) > cfg.chaseMaxRadius) {
+      const rival = p.targetPirateUid
+        ? pirates.find(
+            (o) => o.uid === p.targetPirateUid && o.hp > 0 && o.faction !== p.faction
+          )
+        : null;
+      const target = p.targetPirateUid ? null : players.find((pl) => pl.playerId === p.targetPlayerId && pl.alive && !pl.extracted);
+      const targetX = rival?.x ?? target?.x;
+      const targetZ = rival?.z ?? target?.z;
+      if (
+        (p.targetPirateUid && !rival) ||
+        (!p.targetPirateUid && !target) ||
+        targetX === undefined ||
+        targetZ === undefined ||
+        distFromHome > cfg.chaseMaxRadius ||
+        Math.hypot(targetX - p.x, targetZ - p.z) > cfg.chaseMaxRadius
+      ) {
         p.aiState = 'RETURN';
         p.targetPlayerId = null;
+        p.targetPirateUid = null;
       } else {
-        const dx = target.x - p.x;
-        const dz = target.z - p.z;
+        const dx = targetX - p.x;
+        const dz = targetZ - p.z;
         const d = Math.hypot(dx, dz) || 1;
         if (d <= cfg.attackRadius) {
           p.aiState = 'ATTACK';
@@ -178,14 +230,23 @@ export function stepPiratesAi(params: {
         }
       }
     } else if (p.aiState === 'ATTACK') {
-      const target = players.find((pl) => pl.playerId === p.targetPlayerId && pl.alive && !pl.extracted);
-      if (!target || target.y < -14) {
+      const rival = p.targetPirateUid
+        ? pirates.find(
+            (o) => o.uid === p.targetPirateUid && o.hp > 0 && o.faction !== p.faction
+          )
+        : null;
+      const target = p.targetPirateUid ? null : players.find((pl) => pl.playerId === p.targetPlayerId && pl.alive && !pl.extracted);
+      if ((p.targetPirateUid && !rival) || (!p.targetPirateUid && (!target || target.y < -14))) {
         p.aiState = 'RETURN';
         p.targetPlayerId = null;
+        p.targetPirateUid = null;
       } else {
-        const dx = target.x - p.x;
-        const dy = target.y - 0.5;
-        const dz = target.z - p.z;
+        const targetX = rival?.x ?? target?.x ?? p.x;
+        const targetY = rival ? 0.5 : (target?.y ?? 0.5) - 0.5;
+        const targetZ = rival?.z ?? target?.z ?? p.z;
+        const dx = targetX - p.x;
+        const dy = targetY;
+        const dz = targetZ - p.z;
         const d = Math.hypot(dx, dz) || 1;
         p.facingAngle = Math.atan2(dx, dz);
         if (d > cfg.attackRadius * 1.25) {
@@ -196,7 +257,8 @@ export function stepPiratesAi(params: {
           projectiles.push({
             uid: allocUid('proj'),
             ownerId: p.uid,
-            teamId: 'PIRATES',
+            teamId: `PIRATE_${p.faction}`,
+            faction: p.faction,
             isPirate: true,
             x: p.x,
             y: 0.7,
@@ -210,6 +272,8 @@ export function stepPiratesAi(params: {
         }
       }
     } else if (p.aiState === 'RETURN') {
+      p.targetPlayerId = null;
+      p.targetPirateUid = null;
       const dx = p.homeX - p.x;
       const dz = p.homeZ - p.z;
       const d = Math.hypot(dx, dz);

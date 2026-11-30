@@ -99,6 +99,8 @@ export class InstancedPools {
   private tier2Mesh: THREE.InstancedMesh;
   private tier3Mesh: THREE.InstancedMesh;
   private tierBumperMesh: THREE.InstancedMesh;
+  private ironPatchMesh: THREE.InstancedMesh;
+  private woodPatchMesh: THREE.InstancedMesh;
   public readonly projectileTrailMesh: THREE.InstancedMesh;
   public readonly ringMesh: THREE.InstancedMesh;
   public readonly buildHintsMesh: THREE.InstancedMesh;
@@ -472,6 +474,74 @@ export class InstancedPools {
     this.tierBumperMesh.count = 0;
     this.tierBumperMesh.frustumCulled = false;
 
+    // Mixed-material repair layers: small riveted iron plates and replacement wood boards.
+    // They sit on top of the base deck in irregular clusters so wood/iron transitions look
+    // patched by survivors rather than changing material at a hard tile boundary.
+    const ironPatchParts: Array<[THREE.BufferGeometry, number]> = [];
+    const plateA = new THREE.BoxGeometry(1.12, 0.032, 0.78);
+    plateA.translate(-0.22, 0, -0.26);
+    ironPatchParts.push([plateA, 0x7f858d]);
+    const plateB = new THREE.BoxGeometry(0.58, 0.028, 0.62);
+    plateB.translate(0.55, 0.002, 0.38);
+    ironPatchParts.push([plateB, 0x9a6a4a]);
+    const plateC = new THREE.BoxGeometry(0.34, 0.026, 0.5);
+    plateC.translate(0.5, 0.005, -0.55);
+    ironPatchParts.push([plateC, 0x6c5849]);
+    for (const [rx, rz] of [
+      [-0.65, -0.58],
+      [0.12, -0.58],
+      [0.12, 0.05],
+      [0.74, 0.12],
+      [0.36, 0.62]
+    ] as Array<[number, number]>) {
+      const rivet = new THREE.CylinderGeometry(0.035, 0.04, 0.028, 6);
+      rivet.translate(rx, 0.026, rz);
+      ironPatchParts.push([rivet, 0xd0ad62]);
+    }
+    const edge = new THREE.BoxGeometry(0.06, 0.06, 1.16);
+    edge.translate(-0.7, 0.03, 0);
+    ironPatchParts.push([edge, 0x4b5563]);
+    const ironPatchGeo = mergedColored(ironPatchParts) ?? new THREE.BoxGeometry(1.2, 0.04, 1.2);
+    this.ironPatchMesh = new THREE.InstancedMesh(
+      ironPatchGeo,
+      new THREE.MeshToonMaterial({
+        vertexColors: true,
+        map: kit.rustIron.map,
+        gradientMap: kit.toonGradient
+      }),
+      256
+    );
+    this.ironPatchMesh.count = 0;
+    this.ironPatchMesh.frustumCulled = false;
+
+    const woodPatchParts: Array<[THREE.BufferGeometry, number]> = [];
+    for (let i = 0; i < 3; i++) {
+      const board = new THREE.BoxGeometry(0.3, 0.042, 1.06 - i * 0.08);
+      board.translate(-0.28 + i * 0.3, 0.005 + i * 0.002, 0.06 - i * 0.08);
+      woodPatchParts.push([board, i === 1 ? 0x8b6a45 : 0x6f5438]);
+    }
+    for (const [nx, nz] of [
+      [-0.38, -0.32],
+      [-0.08, 0.34],
+      [0.2, -0.32]
+    ] as Array<[number, number]>) {
+      const nail = new THREE.CylinderGeometry(0.018, 0.02, 0.02, 5);
+      nail.translate(nx, 0.035, nz);
+      woodPatchParts.push([nail, 0xd6c08a]);
+    }
+    const woodPatchGeo = mergedColored(woodPatchParts) ?? new THREE.BoxGeometry(0.9, 0.04, 1.1);
+    this.woodPatchMesh = new THREE.InstancedMesh(
+      woodPatchGeo,
+      new THREE.MeshToonMaterial({
+        vertexColors: true,
+        map: kit.woodDeck.map,
+        gradientMap: kit.toonGradient
+      }),
+      256
+    );
+    this.woodPatchMesh.count = 0;
+    this.woodPatchMesh.frustumCulled = false;
+
     this.shelterAmbientGroup.add(
       this.bollardMesh,
       this.patchMesh,
@@ -481,7 +551,9 @@ export class InstancedPools {
       this.crateMesh,
       this.tier2Mesh,
       this.tier3Mesh,
-      this.tierBumperMesh
+      this.tierBumperMesh,
+      this.ironPatchMesh,
+      this.woodPatchMesh
     );
   }
 
@@ -518,10 +590,14 @@ export class InstancedPools {
       this.shelterTilesMesh.setMatrixAt(i, this.dummy.matrix);
 
       const hpRatio = Math.max(0.3, t.hp / t.maxHp);
-      if (t.tier === 2) {
+      const cellHash = Math.abs(Math.sin(t.gx * 127.1 + t.gz * 311.7) * 43758.5453) % 1;
+      const ironLean = t.tier >= 2 || cellHash < 0.22;
+      if (ironLean) {
+        this.tmpColor.setRGB(0.64 * hpRatio, 0.69 * hpRatio, 0.71 * hpRatio);
+      } else if (t.tier === 2) {
         this.tmpColor.setRGB(0.55 * hpRatio, 0.8 * hpRatio, 0.82 * hpRatio);
       } else {
-        this.tmpColor.setRGB(0.86 * hpRatio, 0.96 * hpRatio, 0.92 * hpRatio);
+        this.tmpColor.setRGB(0.93 * hpRatio, 0.88 * hpRatio, 0.77 * hpRatio);
       }
       this.shelterTilesMesh.setColorAt(i, this.tmpColor);
 
@@ -678,6 +754,50 @@ export class InstancedPools {
       slot.mesh.instanceMatrix.needsUpdate = true;
       if (slot.mesh.instanceColor) slot.mesh.instanceColor.needsUpdate = true;
     }
+
+    // Mixed repair patches on top of wood and iron tiles.
+    let ironPatchCount = 0;
+    let woodPatchCount = 0;
+    for (const t of tiles) {
+      const wx = t.gx * step;
+      const wz = t.gz * step;
+      const h = Math.abs(Math.sin(t.gx * 127.1 + t.gz * 311.7) * 43758.5453) % 1;
+      const h2 = Math.abs(Math.sin(t.gx * 39.3 + t.gz * 91.7 + 7.1) * 15731.743) % 1;
+      const ironChance = t.tier >= 2 ? 0.68 : 0.34;
+      if (h < ironChance && ironPatchCount < 256) {
+        this.dummy.position.set(wx, 0.575, wz);
+        this.dummy.rotation.set(0, h2 * Math.PI * 2, 0);
+        this.dummy.scale.set(0.74 + h * 0.28, 1, 0.72 + h2 * 0.26);
+        this.dummy.updateMatrix();
+        this.ironPatchMesh.setMatrixAt(ironPatchCount, this.dummy.matrix);
+        if (h < 0.15) {
+          this.tmpColor.setHex(0x9a6e50);
+        } else if (h > 0.62) {
+          this.tmpColor.setHex(0x8d969b);
+        } else {
+          this.tmpColor.setHex(0xaab3b6);
+        }
+        this.ironPatchMesh.setColorAt(ironPatchCount, this.tmpColor);
+        ironPatchCount++;
+      }
+      const woodChance = t.tier >= 2 ? 0.42 : 0.28;
+      if (h2 < woodChance && woodPatchCount < 256) {
+        this.dummy.position.set(wx, 0.615, wz);
+        this.dummy.rotation.set(0, h * Math.PI * 2, 0);
+        this.dummy.scale.set(0.9 + h2 * 0.2, 1, 0.88 + h * 0.2);
+        this.dummy.updateMatrix();
+        this.woodPatchMesh.setMatrixAt(woodPatchCount, this.dummy.matrix);
+        this.tmpColor.setHex(h < 0.5 ? 0xc4a57b : 0xa8845e);
+        this.woodPatchMesh.setColorAt(woodPatchCount, this.tmpColor);
+        woodPatchCount++;
+      }
+    }
+    this.ironPatchMesh.count = ironPatchCount;
+    this.ironPatchMesh.instanceMatrix.needsUpdate = true;
+    if (this.ironPatchMesh.instanceColor) this.ironPatchMesh.instanceColor.needsUpdate = true;
+    this.woodPatchMesh.count = woodPatchCount;
+    this.woodPatchMesh.instanceMatrix.needsUpdate = true;
+    if (this.woodPatchMesh.instanceColor) this.woodPatchMesh.instanceColor.needsUpdate = true;
 
     // Raft reinforcement tiers: patched-iron plates (Lv2) and riveted steel deck + bumpers (Lv3).
     let tier2Count = 0;
@@ -1043,7 +1163,7 @@ export class InstancedPools {
       this.dummy.scale.set(alpha, len, alpha);
       this.dummy.updateMatrix();
       this.shelterTracerMesh.setMatrixAt(tracerIdx, this.dummy.matrix);
-      this.tmpColor.setHex(shot.hostile ? 0xf87171 : 0xfde047);
+      this.tmpColor.setHex(shot.color ?? (shot.hostile ? 0xf87171 : 0xfde047));
       this.shelterTracerMesh.setColorAt(tracerIdx, this.tmpColor);
       tracerIdx++;
     }

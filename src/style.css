@@ -1871,6 +1871,12 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   z-index: 13;
 }
 
+.btn-icon-danger {
+  border-color: #7f1d1d !important;
+  background: linear-gradient(180deg, #ef4444, #991b1b) !important;
+  color: #fff !important;
+}
+
 /* Fish codex in the workbench drawer. */
 .fish-codex {
   display: grid;
@@ -2198,6 +2204,62 @@ body.hook-aiming .notice-stack { bottom: 266px; }
 .bar-warm { background: linear-gradient(90deg, #f59e0b, #ef4444); }
 
 /* Screen flash paired with the 3D lightning bolt. */
+.floating-faction {
+  color: #f8fafc;
+  border: 1px solid #0f172a;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 8px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+}
+.floating-faction.salt {
+  background: rgba(14, 116, 144, 0.9);
+}
+.floating-faction.rust {
+  background: rgba(154, 52, 18, 0.92);
+}
+
+/* Underwater colour grade + soft caustic shafts (DOM layer, no extra 3D draw calls). */
+#underwater-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease-out;
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(127, 216, 226, 0.12), transparent 52%),
+    linear-gradient(180deg, rgba(13, 91, 110, 0.16), rgba(2, 31, 43, 0.5));
+  overflow: hidden;
+}
+.underwater-caustic {
+  position: absolute;
+  inset: -30%;
+  opacity: 0.16;
+  mix-blend-mode: screen;
+  background:
+    repeating-linear-gradient(115deg, transparent 0 42px, rgba(170, 236, 242, 0.28) 43px 45px, transparent 46px 96px),
+    repeating-linear-gradient(65deg, transparent 0 58px, rgba(127, 216, 226, 0.2) 59px 61px, transparent 62px 120px);
+  filter: blur(2px);
+  animation: underwater-caustic-drift 9s ease-in-out infinite alternate;
+}
+.underwater-caustic.caustic-b {
+  opacity: 0.1;
+  transform: rotate(8deg) scale(1.1);
+  animation-duration: 13s;
+  animation-direction: alternate-reverse;
+}
+@keyframes underwater-caustic-drift {
+  from { transform: translate3d(-2%, -1%, 0) rotate(-2deg) scale(1.02); }
+  to { transform: translate3d(3%, 2%, 0) rotate(3deg) scale(1.08); }
+}
+.underwater-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 45%, transparent 42%, rgba(1, 18, 27, 0.56) 100%);
+}
+
 #lightning-flash {
   position: fixed;
   inset: 0;

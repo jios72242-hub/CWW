@@ -47,7 +47,8 @@ import type {
   ShelterState,
   WallKind
 } from '../types.ts';
-import { createEmptyFishCaught, fishDropsFor, rollFishSpecies } from '../config/fishCatalog.ts';
+import { fishDropsFor, rollFishSpecies, createEmptyFishCaught } from '../config/fishCatalog.ts';
+import { POWER_CONFIG } from '../config/power.ts';
 import {
   addItemToUnlimitedStacks,
   consumeRequiredItems,
@@ -1029,7 +1030,16 @@ export function stepShelterTick(
   // Grid charging + the 150% overload switch; captive hunger/morale and workstation cleanup.
   stepPowerGrid(shelter, dt, adjacency);
   stepCaptives(shelter, dt, adjacency);
-  stepLightning(shelter, shelter.weatherPhase, dt);
+  // First-run calm: no random storm bolts until the crew has cleared at least one raid.
+  // Boss/fish lightning still works, but the early base won't be sniped from the sky.
+  if (shelter.totalRaidsCompleted > 0) {
+    stepLightning(shelter, shelter.weatherPhase, dt);
+  } else if (shelter.power) {
+    shelter.power.nextLightningSec = Math.max(
+      shelter.power.nextLightningSec,
+      POWER_CONFIG.lightningIntervalSec * 1.5
+    );
+  }
   stepNpcEvents(shelter, dt);
 
   // Post-apocalyptic tower-defense waves run only while the base is attended (core gates this).

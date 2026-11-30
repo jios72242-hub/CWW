@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = 'b57dee1';
+const BASE_LOCAL = '1373eff';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,13 +171,15 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: flood-cel base sea and pulled-back camera\n\n' +
-        '- muted cyan cel water with broken foam contours and rain rings\n' +
-        '- remove sun glitter, sparkles and screen-wide specular glare\n' +
-        '- overcast sky, distant haze and lower-contrast lighting\n' +
-        '- floating flood debris with faint foam collars\n' +
-        '- pull the base camera back slightly while keeping the 3/4 angle\n' +
-        '- keep the clearer legacy water in raid/dive for loot readability',
+        'feat: fish chase polish, save management, factions and dive\n\n' +
+        '- detailed outlined fish models with banked multi-angle pursuit\n' +
+        '- per-species attack bursts, sparks, acid tracers and weather FX\n' +
+        '- manual save / delete-save controls with confirmation\n' +
+        '- underwater camera, caustic overlay and marine snow\n' +
+        '- salt crew vs rust fleet pirate factions that fight each other\n' +
+        '- fewer pirates, softer early lightning and lower pirate damage\n' +
+        '- durability bars toggle open/closed on double click\n' +
+        '- mixed wood/iron repair patch deck with irregular transitions',
       tree: newTree.sha,
       parents: [headSha]
     })

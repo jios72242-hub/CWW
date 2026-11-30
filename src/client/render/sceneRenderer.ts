@@ -45,11 +45,17 @@ import { createHostileFishModel } from './fishModels.ts';
 import { createFloodDebris } from './floodDebris.ts';
 import { isHostileFishKind, HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
 import { previewFarmFishSpecies } from '../../shared/config/fishCatalog.ts';
+import { PIRATE_FACTIONS } from '../../shared/config/threatsAndWeather.ts';
 import { NPC_DEFS, findNpcEvent } from '../../shared/config/npcEvents.ts';
 
 const BOAT_DANGER_PCT = 35;
 
 /** Unity-style critically damped spring used to absorb frame hitches in the camera follow. */
+function hashNoise(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
 function smoothDamp(
   current: number,
   target: number,
@@ -113,6 +119,8 @@ export class SceneRenderer {
   private prevSharkState = new Map<string, string>();
   private npcActors = new Map<NpcId, THREE.Group>();
   private hostileFishActors = new Map<string, { group: THREE.Group; kind: string }>();
+  private hostileFishFxAt = new Map<string, number>();
+  private hostileFishLastPos = new Map<string, { x: number; z: number; kind: string }>();
   private microWeatherActors = new Map<string, THREE.Group>();
   private lastShatterId = -1;
   private shatterDebris: Array<{
@@ -130,6 +138,8 @@ export class SceneRenderer {
   private lightningLight: THREE.PointLight;
   private lightningPillar: THREE.Mesh;
   private lightningFlashEl: HTMLDivElement;
+  private underwaterOverlay: HTMLElement | null = null;
+  private marineSnow: THREE.Points | null = null;
   private lightningLife = 0;
   private lastLightningSeq = -1;
   private lastSelfSample: { x: number; z: number } | null = null;
@@ -272,6 +282,35 @@ export class SceneRenderer {
     this.lightningFlashEl = document.createElement('div');
     this.lightningFlashEl.id = 'lightning-flash';
     document.body.appendChild(this.lightningFlashEl);
+
+    this.underwaterOverlay = document.createElement('div');
+    this.underwaterOverlay.id = 'underwater-overlay';
+    this.underwaterOverlay.innerHTML =
+      '<div class="underwater-caustic caustic-a"></div><div class="underwater-caustic caustic-b"></div><div class="underwater-vignette"></div>';
+    document.body.appendChild(this.underwaterOverlay);
+
+    const snowGeo = new THREE.BufferGeometry();
+    const snowPositions = new Float32Array(260 * 3);
+    for (let i = 0; i < 260; i++) {
+      snowPositions[i * 3] = (hashNoise(i * 3.1) - 0.5) * 34;
+      snowPositions[i * 3 + 1] = (hashNoise(i * 5.7) - 0.5) * 18;
+      snowPositions[i * 3 + 2] = (hashNoise(i * 7.3) - 0.5) * 34;
+    }
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+    this.marineSnow = new THREE.Points(
+      snowGeo,
+      new THREE.PointsMaterial({
+        color: 0xc7e9ee,
+        size: 0.09,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+        sizeAttenuation: true
+      })
+    );
+    this.marineSnow.frustumCulled = false;
+    this.marineSnow.visible = false;
+    this.scene.add(this.marineSnow);
 
     const sky = createSkyBackdrop();
     this.skyGroup = sky.group;
@@ -608,8 +647,8 @@ export class SceneRenderer {
     this.lastSelfSample = { x: selfPos.x, z: selfPos.z };
     const submerged = inRaid && selfPos.y < -0.6;
     if (submerged) {
-      this.fog.density = 0.017;
-      this.tmpColor.setHex(0x0c7490);
+      this.fog.density = 0.018;
+      this.tmpColor.setHex(0x0a4554);
       (this.scene.background as THREE.Color).copy(this.tmpColor);
       this.fog.color.copy(this.tmpColor);
     } else {
@@ -617,6 +656,19 @@ export class SceneRenderer {
         0.0032 +
         storm * 0.006 +
         (inRaid ? (snap.raid?.fogIntensity ?? 0) * 0.013 : 0);
+    }
+    if (this.marineSnow) {
+      this.marineSnow.visible = submerged;
+      if (submerged) {
+        this.marineSnow.position.set(selfPos.x, selfPos.y, selfPos.z);
+        this.marineSnow.rotation.y += dt * 0.035;
+      }
+    }
+    if (this.underwaterOverlay) {
+      const depthFactor = inRaid
+        ? THREE.MathUtils.smoothstep(-selfPos.y, 0.2, 6)
+        : 0;
+      this.underwaterOverlay.style.opacity = depthFactor.toFixed(3);
     }
 
     this.sunLight.intensity = 0.72 + daylight * 0.66 * (1 - storm * 0.4);
@@ -631,7 +683,7 @@ export class SceneRenderer {
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
-        this.syncHostileFishModels(def);
+        this.syncHostileFishModels(def, dt);
         this.syncMicroWeather(def);
         if (this.lastSurgeSeq === -1) {
           this.lastSurgeSeq = def.surgeSeq;
@@ -666,7 +718,7 @@ export class SceneRenderer {
     const baseHeight = inRaid
       ? THREE.MathUtils.lerp(
           isPortrait ? 17.8 : 12.5,
-          isPortrait ? 10.8 : 8.1,
+          isPortrait ? 5.8 : 4.6,
           diveT
         )
       : isPortrait
@@ -675,19 +727,26 @@ export class SceneRenderer {
     const baseDistZ = inRaid
       ? THREE.MathUtils.lerp(
           isPortrait ? 23.2 : 20.4,
-          isPortrait ? 14.6 : 12.0,
+          isPortrait ? 13.0 : 11.2,
           diveT
         )
       : isPortrait
         ? 24.4
         : 21.2;
-    const lookAheadZ = inRaid ? -4.0 : -2.3;
-    const lookHeight = inRaid ? 1.25 : 1.45;
+    const lookAheadZ = inRaid ? THREE.MathUtils.lerp(-4.0, -2.2, diveT) : -2.3;
+    const lookHeight = inRaid ? THREE.MathUtils.lerp(1.25, 0.55, diveT) : 1.45;
     const camHeight = baseHeight * this.zoomFactor;
     const camDistZ = baseDistZ * this.zoomFactor;
     // Three-quarter key-art camera: lower pitch plus a lateral offset so the raft reads as a
-    // chunky isometric diorama instead of a straight top-down board.
-    const camOffsetX = (isPortrait ? 5.8 : 6.8) * this.zoomFactor;
+    // chunky isometric diorama instead of a straight top-down board. When diving, the rig
+    // tucks in behind the diver so the underwater layer fills the frame.
+    const camOffsetX =
+      (isPortrait ? 5.8 : 6.8) * this.zoomFactor * THREE.MathUtils.lerp(1, 0.42, diveT);
+    const targetFov = (isPortrait ? 52 : 46) + diveT * 9;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     // Camera stability: follow the locally predicted boat position (continuous, full frame
     // rate) whose server-reconciliation error is bled in smoothly instead of snapping at
@@ -997,6 +1056,17 @@ export class SceneRenderer {
     this.durabilityRevealUntilMs = performance.now() + Math.max(1, seconds) * 1000;
   }
 
+  /** Double-click/tap toggles the compact durability inspector. */
+  public toggleDurabilityBars(seconds = 6): boolean {
+    const now = performance.now();
+    if (this.durabilityRevealUntilMs > now) {
+      this.durabilityRevealUntilMs = 0;
+      return false;
+    }
+    this.durabilityRevealUntilMs = now + Math.max(1, seconds) * 1000;
+    return true;
+  }
+
   private comboEffectText(rule: string, bonus: number): string {
     const pct = Math.round(bonus * 100);
     switch (rule) {
@@ -1023,7 +1093,20 @@ export class SceneRenderer {
 
     if (inRaid && snap.raid) {
       for (const pirate of snap.raid.pirates) {
-        if (pirate.aiState !== 'STUNNED') continue;
+        if (pirate.aiState !== 'STUNNED') {
+          const d = Math.hypot(pirate.x - snap.selfPos.x, pirate.z - snap.selfPos.z);
+          if (d <= 38) {
+            entries.push({
+              key: `faction:${pirate.uid}`,
+              text: `⚑ ${PIRATE_FACTIONS[pirate.faction ?? 'salt_crew'].shortName} · ${pirate.name.split('·').at(-1) ?? pirate.name}`,
+              x: pirate.x,
+              y: 2.7,
+              z: pirate.z,
+              cls: pirate.faction === 'rust_fleet' ? 'floating-faction rust' : 'floating-faction salt'
+            });
+          }
+          continue;
+        }
         entries.push({
           key: `cap:${pirate.uid}`,
           text: `🪝 落水海盗 · 可钩捕 ${Math.ceil(pirate.stunSec ?? 0)}s`,
@@ -1339,7 +1422,7 @@ export class SceneRenderer {
     return actor;
   }
 
-  private syncHostileFishModels(def: ShelterState['defense']): void {
+  private syncHostileFishModels(def: ShelterState['defense'], dt: number): void {
     const seen = new Set<string>();
     for (const fish of def.fish) {
       if (!isHostileFishKind(fish.kind)) continue;
@@ -1366,16 +1449,60 @@ export class SceneRenderer {
         0.42 + bob,
         fish.z + Math.cos(fish.angle) * lunge
       );
+      const prevHeading = Number(actor.group.userData.prevHeading ?? fish.angle);
+      let headingDelta = fish.angle - prevHeading;
+      while (headingDelta > Math.PI) headingDelta -= Math.PI * 2;
+      while (headingDelta < -Math.PI) headingDelta += Math.PI * 2;
+      actor.group.userData.prevHeading = fish.angle;
+      const seed = Math.abs(Math.sin(fish.x * 4.1 + fish.z * 2.7));
+      const targetBank = Math.max(-0.38, Math.min(0.38, headingDelta * 7))
+        + Math.sin(this.animTime * 3.2 + seed * 6.28) * 0.035;
+      const currentBank = Number(actor.group.userData.bank ?? 0);
+      const bank = currentBank + (targetBank - currentBank) * Math.min(1, dt * 10);
+      actor.group.userData.bank = bank;
       actor.group.rotation.y = fish.angle;
-      actor.group.rotation.z = fish.kind === 'vortex_swordfish' && telegraph
-        ? Math.sin(this.animTime * 12) * 0.08
-        : 0;
+      actor.group.rotation.z = bank;
+      actor.group.rotation.x = Math.sin(this.animTime * 2.1 + seed * 6.28) * 0.025;
       actor.group.scale.setScalar(fish.scale * 0.45 * pulse * attackPulse);
+      this.hostileFishLastPos.set(fish.uid, { x: fish.x, z: fish.z, kind: fish.kind });
+
+      const attackAnim = fish.attackAnimSec ?? 0;
+      if (attackAnim > 0.22) {
+        const lastFx = this.hostileFishFxAt.get(fish.uid) ?? -99;
+        if (this.animTime - lastFx > 0.26) {
+          this.hostileFishFxAt.set(fish.uid, this.animTime);
+          const fxColor =
+            fish.kind === 'acid_archerfish'
+              ? 0x9be15d
+              : fish.kind === 'storm_manta'
+                ? 0xa5b4fc
+                : fish.kind === 'vortex_swordfish'
+                  ? 0x67e8f9
+                  : fish.kind === 'frost_hail_whale'
+                    ? 0xbfe9ff
+                    : fish.kind === 'mine_puffer'
+                      ? 0xff7a45
+                      : 0xffb066;
+          const fxX = fish.x + Math.sin(fish.angle) * 0.45;
+          const fxZ = fish.z + Math.cos(fish.angle) * 0.45;
+          this.pools.spawnBurst(fxX, 0.75, fxZ, fxColor, fish.kind === 'storm_manta' ? 10 : 5);
+          this.pools.spawnRing(fxX, 0.18, fxZ, fxColor, 1.2, 0.32);
+        }
+      }
     }
     for (const [uid, actor] of this.hostileFishActors) {
       if (!seen.has(uid)) {
         this.shelterGroup.remove(actor.group);
         this.hostileFishActors.delete(uid);
+        this.hostileFishFxAt.delete(uid);
+        const last = this.hostileFishLastPos.get(uid);
+        this.hostileFishLastPos.delete(uid);
+        if (last && last.kind === 'mine_puffer') {
+          // The mine puffer vanished in a blast: show a bigger shockwave than a normal hit.
+          this.pools.spawnBurst(last.x, 0.8, last.z, 0xff7a45, 22);
+          this.pools.spawnRing(last.x, 0.18, last.z, 0xffb066, 4.6, 0.55);
+          this.pools.spawnRing(last.x, 0.16, last.z, 0xffffff, 2.8, 0.4);
+        }
       }
     }
   }
@@ -1458,6 +1585,22 @@ export class SceneRenderer {
         group.rotation.y = this.animTime * 3.2;
       } else {
         group.rotation.y = this.animTime * 0.15;
+      }
+      const nextFx = Number(group.userData.nextFx ?? 0);
+      if (this.animTime > nextFx) {
+        if (zone.type === 'local_thundercloud') {
+          group.userData.nextFx = this.animTime + 4;
+          this.pools.spawnBurst(zone.x, 1.2, zone.z, 0xfde047, 16);
+          this.pools.spawnRing(zone.x, 0.2, zone.z, 0xfef08a, 3.8, 0.45);
+        } else if (zone.type === 'waterspout') {
+          group.userData.nextFx = this.animTime + 0.7;
+          this.pools.spawnRing(zone.x, 0.2, zone.z, 0x67e8f9, 2.4, 0.4);
+          this.pools.spawnBurst(zone.x, 0.5, zone.z, 0x7dd3fc, 5);
+        } else {
+          group.userData.nextFx = this.animTime + 2.2;
+          this.pools.spawnBurst(zone.x, 0.7, zone.z, 0xbfe9ff, 8);
+          this.pools.spawnRing(zone.x, 0.2, zone.z, 0xbae6fd, 2.8, 0.6);
+        }
       }
     }
     for (const [id, group] of this.microWeatherActors) {
@@ -1970,7 +2113,7 @@ export class SceneRenderer {
       activePirates.add(pir.uid);
       let pm = this.pirateMeshes.get(pir.uid);
       if (!pm) {
-        pm = createPirateBoatModel(this.kit, pir.tier);
+        pm = createPirateBoatModel(this.kit, pir.tier, pir.faction);
         this.raidGroup.add(pm);
         this.pirateMeshes.set(pir.uid, pm);
       }

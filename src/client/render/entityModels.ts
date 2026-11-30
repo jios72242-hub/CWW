@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { AvatarStyleId, PirateTier } from '../../shared/types.ts';
+import type { AvatarStyleId, PirateFaction, PirateTier } from '../../shared/types.ts';
+import { PIRATE_FACTIONS } from '../../shared/config/threatsAndWeather.ts';
 import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 
 export interface PlayerActorRig {
@@ -1011,16 +1012,24 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
 /**
  * Builds distinct Pirate Tier 1~3 craft matching the chunky cel-shaded DIY aesthetic.
  */
-export function createPirateBoatModel(kit: MaterialKit, tier: PirateTier): THREE.Group {
+export function createPirateBoatModel(
+  kit: MaterialKit,
+  tier: PirateTier,
+  faction: PirateFaction = 'salt_crew'
+): THREE.Group {
   const g = new THREE.Group();
   const scale = tier === 3 ? 1.48 : tier === 2 ? 1.22 : 1.0;
+  const factionCfg = PIRATE_FACTIONS[faction];
 
   const hull = new THREE.Mesh(
     new THREE.BoxGeometry(1.9, 0.75, 3.2),
-    tier === 1 ? kit.woodDeck : kit.pirateHull
+    faction === 'rust_fleet' ? kit.rustIron : tier === 1 ? kit.woodDeck : kit.pirateHull
   );
   hull.position.y = 0.18;
-  const prow = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.25, 4), kit.hazard);
+  const prow = new THREE.Mesh(
+    new THREE.ConeGeometry(0.95, 1.25, 4),
+    faction === 'rust_fleet' ? kit.pirateHull : kit.hazard
+  );
   prow.rotation.x = Math.PI / 2;
   prow.rotation.z = Math.PI / 4;
   prow.position.set(0, 0.25, 2.05);
@@ -1028,19 +1037,25 @@ export function createPirateBoatModel(kit: MaterialKit, tier: PirateTier): THREE
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8), kit.darkSteel);
   mast.position.set(0, 1.45, -0.2);
   const sailMat = new THREE.MeshToonMaterial({
-    color: tier === 3 ? 0xdc2626 : tier === 2 ? 0xea580c : 0x991b1b,
+    color: factionCfg.sail,
     gradientMap: kit.toonGradient
   });
   const sail = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.25, 0.1), sailMat);
   sail.position.set(0, 1.75, -0.1);
 
+  const flag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.75, 0.28, 0.04),
+    new THREE.MeshToonMaterial({ color: factionCfg.accent, gradientMap: kit.toonGradient })
+  );
+  flag.position.set(0.42, 2.35, -0.15);
+
   const skullLamp = new THREE.Mesh(
     new THREE.SphereGeometry(0.24, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    new THREE.MeshBasicMaterial({ color: factionCfg.accent })
   );
   skullLamp.position.set(0, 2.8, -0.2);
 
-  g.add(hull, prow, mast, sail, skullLamp);
+  g.add(hull, prow, mast, sail, flag, skullLamp);
   addComicOutline(g, kit.outlineMat, 1.06);
   g.scale.setScalar(scale);
   return g;

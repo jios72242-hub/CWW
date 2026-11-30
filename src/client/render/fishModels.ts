@@ -17,6 +17,7 @@ const templates = new Map<HostileFishId, THREE.Group>();
 function mergeByMaterial(root: THREE.Group): void {
   root.updateMatrixWorld(true);
   const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const all: THREE.BufferGeometry[] = [];
   const meshes: THREE.Mesh[] = [];
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) meshes.push(obj);
@@ -24,6 +25,7 @@ function mergeByMaterial(root: THREE.Group): void {
   for (const mesh of meshes) {
     const geo = mesh.geometry.clone();
     geo.applyMatrix4(mesh.matrixWorld);
+    all.push(geo);
     const list = buckets.get(mesh.material as THREE.Material) ?? [];
     list.push(geo);
     buckets.set(mesh.material as THREE.Material, list);
@@ -35,6 +37,44 @@ function mergeByMaterial(root: THREE.Group): void {
     const mesh = new THREE.Mesh(merged, mat);
     mesh.frustumCulled = false;
     root.add(mesh);
+  }
+  // One back-face shell around the whole silhouette gives the fish the same bold ink
+  // outline as the rest of the comic art without adding an outline per primitive.
+  const mergedAll = mergeGeometries(all, false);
+  if (mergedAll) {
+    const outline = new THREE.Mesh(
+      mergedAll,
+      new THREE.MeshBasicMaterial({ color: 0x0b1119, side: THREE.BackSide })
+    );
+    outline.scale.setScalar(1.028);
+    outline.frustumCulled = false;
+    outline.userData.isOutline = true;
+    root.add(outline);
+  }
+}
+
+function addGills(
+  root: THREE.Group,
+  kit: MaterialKit,
+  color: number,
+  sideY: number,
+  z: number
+): void {
+  const mat = toonColor(kit, color);
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      add(root, box(0.018, 0.11, 0.028), mat, sx * 0.47, sideY - 0.04 + i * 0.1, z - i * 0.035, 0, 0, 0, {
+        noOutline: true
+      });
+    }
+  }
+}
+
+function addTeeth(root: THREE.Group, kit: MaterialKit, z: number, y: number, spread: number): void {
+  const mat = toonColor(kit, 0xf8fafc);
+  for (let i = 0; i < 4; i++) {
+    add(root, cone(0.035, 0.09, 4), mat, -spread + i * (spread * 0.66), y, z, Math.PI, 0, 0);
+    add(root, cone(0.03, 0.07, 4), mat, -spread + 0.06 + i * (spread * 0.66), y + 0.08, z, 0, 0, 0);
   }
 }
 
@@ -66,6 +106,8 @@ function buildSawfish(root: THREE.Group, kit: MaterialKit): void {
   add(root, cone(0.22, 0.55, 3), rust, 0, 0.62, -0.15);
   add(root, cone(0.25, 0.7, 4), slate, 0.68, -0.08, 0.1, 0, 0, -Math.PI / 2);
   add(root, cone(0.25, 0.7, 4), slate, -0.68, -0.08, 0.1, 0, 0, Math.PI / 2);
+  addGills(root, kit, 0x334155, 0.05, -0.36);
+  addTeeth(root, kit, 1.14, 0.02, 0.12);
   eyes(root, kit, 0.22, 0.45, 0.25, 0.13);
 }
 
@@ -96,6 +138,9 @@ function buildMinePuffer(root: THREE.Group, kit: MaterialKit): void {
   add(root, cyl(0.1, 0.14, 0.35, 8), kit.darkSteel, 0, 0.72, 0.1);
   add(root, cyl(0.18, 0.18, 0.12, 8), kit.portRed, 0, 0.9, 0.1);
   add(root, cone(0.24, 0.55, 4), toonColor(kit, 0x991b1b), 0, 0.05, -0.8, -Math.PI / 2);
+  add(root, cone(0.18, 0.5, 4), toonColor(kit, 0x991b1b), 0.58, -0.05, 0.05, 0, 0, -Math.PI / 2);
+  add(root, cone(0.18, 0.5, 4), toonColor(kit, 0x991b1b), -0.58, -0.05, 0.05, 0, 0, Math.PI / 2);
+  addTeeth(root, kit, 0.62, -0.02, 0.14);
   eyes(root, kit, 0.28, 0.58, 0.24, 0.14);
 }
 
@@ -115,6 +160,8 @@ function buildAcidArcher(root: THREE.Group, kit: MaterialKit): void {
   add(root, cone(0.25, 0.7, 4), green, 0, 0.0, -1.0, -Math.PI / 2);
   add(root, cone(0.22, 0.6, 4), green, 0.55, 0.0, 0.05, 0, 0, -Math.PI / 2);
   add(root, cone(0.22, 0.6, 4), green, -0.55, 0.0, 0.05, 0, 0, Math.PI / 2);
+  addGills(root, kit, 0x3f6212, 0.06, -0.28);
+  addTeeth(root, kit, 0.9, -0.02, 0.1);
   eyes(root, kit, 0.2, 0.42, 0.2, 0.1);
 }
 
@@ -130,6 +177,28 @@ function buildStormManta(root: THREE.Group, kit: MaterialKit): void {
     add(root, box(0.12, 0.04, 0.4), kit.hazard, sx * 0.55, 0.14, 0.15, 0, 0, sx * 0.5);
   }
   add(root, cone(0.1, 1.5, 4), navy, 0, 0.02, -1.4, -Math.PI / 2);
+  for (const sx of [-1, 1]) {
+    add(root, cone(0.13, 0.5, 4), purple, sx * 0.3, -0.06, 0.92, Math.PI / 2, 0, sx * 0.25);
+    for (let i = 0; i < 3; i++) {
+      add(
+        root,
+        box(0.025, 0.03, 0.32),
+        navy,
+        sx * 0.75,
+        -0.08,
+        0.2 - i * 0.18,
+        0,
+        0,
+        0,
+        { noOutline: true }
+      );
+    }
+    add(root, box(0.5, 0.04, 0.08), kit.hazard, sx * 1.25, 0.12, 0.02, 0, sx * 0.35, 0);
+    add(root, box(0.08, 0.04, 0.35), kit.hazard, sx * 1.05, 0.12, 0.2, 0, 0, sx * 0.6);
+  }
+  for (let i = 0; i < 3; i++) {
+    add(root, cone(0.05, 0.3 - i * 0.05, 4), kit.copper, -0.3 + i * 0.3, 0.68, 0.58, 0, 0, 0);
+  }
   for (const x of [-0.45, 0, 0.45]) {
     add(root, cyl(0.045, 0.045, 0.6, 6), kit.copper, x, 0.34, 0.35);
     add(root, torus(0.13, 0.025, 5, 10), kit.copper, x, 0.58, 0.35, Math.PI / 2);
@@ -156,6 +225,8 @@ function buildVortexSwordfish(root: THREE.Group, kit: MaterialKit): void {
   add(root, cone(0.3, 0.8, 3), white, 0, 0.0, -1.0, -Math.PI / 2);
   add(root, cone(0.24, 0.62, 4), cyan, 0.52, -0.02, 0.05, 0, 0, -Math.PI / 2);
   add(root, cone(0.24, 0.62, 4), cyan, -0.52, -0.02, 0.05, 0, 0, Math.PI / 2);
+  addGills(root, kit, 0x0e7490, 0.08, -0.3);
+  addTeeth(root, kit, 0.72, -0.02, 0.1);
   eyes(root, kit, 0.16, 0.4, 0.22, 0.1);
 }
 
@@ -179,6 +250,8 @@ function buildFrostWhale(root: THREE.Group, kit: MaterialKit): void {
   for (let i = 0; i < 4; i++) {
     add(root, cone(0.1, 0.3, 4), ice, -0.35 + i * 0.23, -0.3, 0.85, Math.PI, 0, 0);
   }
+  addGills(root, kit, 0x0369a1, 0.18, 0.45);
+  addTeeth(root, kit, 1.02, -0.02, 0.16);
   eyes(root, kit, 0.3, 0.95, 0.4, 0.15);
 }
 

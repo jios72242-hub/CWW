@@ -20,11 +20,11 @@ export const POWER_CONFIG = {
   /** Repair/hose action restores this share of max HP when extinguishing. */
   extinguishRepairPct: 0.05,
   /** 铜丝避雷针: storm lightning cadence and battery payload. */
-  lightningIntervalSec: 8,
+  lightningIntervalSec: 13,
   lightningChargeByRodLevel: { 1: 80, 2: 100, 3: 120 } as Record<1 | 2 | 3, number>,
   lightningRodHpLoss: 6,
   /** No rod: the bolt scorches a random facility. */
-  lightningNoRodDamage: 24,
+  lightningNoRodDamage: 14,
 
   captiveHungerPerSec: 0.32,
   captiveMoraleDecayPerSec: 0.07,

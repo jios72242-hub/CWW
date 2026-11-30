@@ -1,4 +1,32 @@
-import type { ItemId, PirateTier } from '../types.ts';
+import type { ItemId, PirateFaction, PirateTier } from '../types.ts';
+
+export interface PirateFactionConfig {
+  id: PirateFaction;
+  name: string;
+  shortName: string;
+  color: number;
+  accent: number;
+  sail: number;
+}
+
+export const PIRATE_FACTIONS: Record<PirateFaction, PirateFactionConfig> = {
+  salt_crew: {
+    id: 'salt_crew',
+    name: '盐帮·蓝帆船队',
+    shortName: '盐帮',
+    color: 0x0e7490,
+    accent: 0xfbbf24,
+    sail: 0x0e7490
+  },
+  rust_fleet: {
+    id: 'rust_fleet',
+    name: '赤锈团·铁皮船队',
+    shortName: '赤锈团',
+    color: 0xb45309,
+    accent: 0xef4444,
+    sail: 0xc2410c
+  }
+};
 
 export interface PirateTierConfig {
   tier: PirateTier;
@@ -24,8 +52,8 @@ export const PIRATE_TIERS: Record<PirateTier, PirateTierConfig> = {
     detectRadius: 28,
     chaseMaxRadius: 56,
     attackRadius: 19,
-    attackDamage: 12,
-    attackCooldownSec: 1.8,
+    attackDamage: 8,
+    attackCooldownSec: 2.2,
     projectileSpeed: 24,
     minBeaconDist: 60,
     drops: [
@@ -42,8 +70,8 @@ export const PIRATE_TIERS: Record<PirateTier, PirateTierConfig> = {
     detectRadius: 34,
     chaseMaxRadius: 68,
     attackRadius: 23,
-    attackDamage: 18,
-    attackCooldownSec: 1.5,
+    attackDamage: 13,
+    attackCooldownSec: 1.9,
     projectileSpeed: 28,
     minBeaconDist: 130,
     drops: [
@@ -61,8 +89,8 @@ export const PIRATE_TIERS: Record<PirateTier, PirateTierConfig> = {
     detectRadius: 40,
     chaseMaxRadius: 80,
     attackRadius: 27,
-    attackDamage: 25,
-    attackCooldownSec: 1.25,
+    attackDamage: 19,
+    attackCooldownSec: 1.6,
     projectileSpeed: 32,
     minBeaconDist: 205,
     drops: [
@@ -75,7 +103,7 @@ export const PIRATE_TIERS: Record<PirateTier, PirateTierConfig> = {
 };
 
 export const PIRATE_SPAWN_CONFIG = {
-  targetMaxPirates: 9,
+  targetMaxPirates: 6,
   respawnIntervalSec: 14,
   patrolRadius: 24,
   minDistanceFromBeacon: 55

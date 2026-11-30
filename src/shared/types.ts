@@ -251,6 +251,7 @@ export type HostileFishId =
 export type FishAIState =
   | 'PATROL'
   | 'APPROACH'
+  | 'CHASE'
   | 'TELEGRAPH'
   | 'ATTACK'
   | 'STUNNED'
@@ -320,6 +321,8 @@ export interface ShelterDefenseShot {
   ageSec: number;
   /** Enemy beam (storm eel) rendered red instead of the turret's gold tracer. */
   hostile?: boolean;
+  /** Optional per-attack tracer tint (acid green, frost blue, storm violet...). */
+  color?: number;
 }
 
 export interface ShelterDefenseEvent {
@@ -452,6 +455,7 @@ export interface ShelterShatterFx {
 
 export type WeatherPhase = 'CLEAR' | 'STORM_WARNING' | 'STORM_ACTIVE';
 export type PirateTier = 1 | 2 | 3;
+export type PirateFaction = 'salt_crew' | 'rust_fleet';
 export type PirateAiState = 'PATROL' | 'DETECT' | 'CHASE' | 'ATTACK' | 'RETURN' | 'STUNNED';
 
 export interface ReturnBeaconState {
@@ -512,6 +516,8 @@ export interface ProjectileState {
   ownerId: string;
   teamId: string;
   isPirate: boolean;
+  /** Pirate projectile faction; pirate boats never damage their own faction. */
+  faction?: PirateFaction;
   x: number;
   y: number;
   z: number;
@@ -526,6 +532,7 @@ export interface PirateState {
   uid: string;
   tier: PirateTier;
   name: string;
+  faction: PirateFaction;
   aiState: PirateAiState;
   x: number;
   z: number;
@@ -537,6 +544,8 @@ export interface PirateState {
   hp: number;
   maxHp: number;
   targetPlayerId: string | null;
+  /** Rival pirate boat id when the two sea factions skirmish. */
+  targetPirateUid?: string | null;
   attackCooldownSec: number;
   stateTimerSec: number;
   /** >0 while the pirate splashes in the water, stunned and hook-capturable. */
