@@ -185,6 +185,15 @@ export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40)
     return `<img src="${png}" alt="${kind}" width="${size}" height="${size}" class="comic-sprite-icon" />`;
   }
   switch (kind) {
+    case 'camp_core':
+      return makeComicSvg(
+        `<path d="M5 27h22M7 23l9-7 9 7" fill="#b45309" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
+         <rect x="10" y="15" width="12" height="8" fill="#f6c445" stroke="#1b242c" stroke-width="2"/>
+         <rect x="14" y="18" width="4" height="5" fill="#0f3a44" stroke="#1b242c" stroke-width="1.4"/>
+         <path d="M23 8v12M23 8h7l-2 3 2 3h-7" fill="#ef4444" stroke="#1b242c" stroke-width="1.8" stroke-linejoin="round"/>
+         <circle cx="23" cy="6" r="2" fill="#fde047" stroke="#1b242c" stroke-width="1.4"/>`,
+        size
+      );
     case 'fishing_net':
       return makeComicSvg(
         `<path d="M6 8v17M26 8v17M5 9h22" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M7 11l18 11M25 11L7 22M16 11v11" stroke="#38bdf8" stroke-width="2"/><circle cx="16" cy="10" r="2.6" fill="#fb923c" stroke="#1b242c" stroke-width="1.8"/>`,

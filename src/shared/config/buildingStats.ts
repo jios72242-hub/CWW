@@ -27,6 +27,8 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
   }
   if (kind === 'respawn_beacon') {
     lines.push({ label: '归航加速', value: `+${Math.round((level - 1) * 20)}%` });
+  } else if (kind === 'camp_core') {
+    lines.push({ label: '营地', value: '大本营升级资格' });
   } else if (kind === 'gear_bench') {
     lines.push({ label: '修理量', value: `+${50 + (level - 1) * 15}` });
   } else if (kind === 'defense_turret') {

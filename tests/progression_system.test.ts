@@ -13,7 +13,7 @@ import {
   xpToNextLevel
 } from '../src/shared/config/progression.ts';
 import { campUpgrade } from '../src/shared/sim/progression.ts';
-import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
+import { createInitialShelterState, createLevel10TestSave, createNewRoomSaveV2 } from '../src/shared/save/saveMigration.ts';
 import { shelterFishStats } from '../src/shared/config/shelterDefense.ts';
 
 describe('Progression · captain levels, camp tiers and unlocks', () => {
@@ -80,5 +80,18 @@ describe('Progression · captain levels, camp tiers and unlocks', () => {
     const hard = shelterFishStats('chainsaw_sawfish', 1, 'CLEAR', 1.5);
     expect(hard.hp).toBeGreaterThan(base.hp);
     expect(hard.damageMult).toBeGreaterThan(base.damageMult);
+  });
+
+  it('starts new games bare and ships a usable level-10 test save', () => {
+    const bare = createNewRoomSaveV2('BARE01', false);
+    expect(bare.shelter.buildings).toHaveLength(0);
+    expect(isBuildingUnlocked('camp_core', bare.shelter.progression)).toBe(true);
+    const test10 = createLevel10TestSave('TEST10', 'tok10');
+    expect(test10.shelter.progression.level).toBe(10);
+    expect(test10.shelter.progression.campLevel).toBe(2);
+    expect(test10.shelter.buildings.some((b) => b.kind === 'camp_core')).toBe(true);
+    expect(test10.shelter.buildings.some((b) => b.kind === 'defense_turret')).toBe(true);
+    expect(test10.profiles.tok10.gear.weaponLevel).toBe(2);
+    expect(test10.shelter.tutorial.completed).toBe(true);
   });
 });

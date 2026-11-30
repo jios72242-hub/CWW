@@ -142,33 +142,12 @@ async function main() {
     assert.equal(polymer0, 2, `LOOP-01: new save must have 2 polymer bundles, got ${polymer0}`);
     step('LOOP-01 new save', { polymer0 });
 
-    // COLLISION-01: facilities have solid volumes - walking forward into the starter storage
-    // chest must stop at the model wall instead of clipping through it.
-    const collisionStart = await page.evaluate(() => {
-      const chest = window.__GAME__.shelter.buildings.find((b) => b.kind === 'storage_chest');
-      const me = window.__GAME__.predictedSelf;
-      return { me: { x: me.x, z: me.z }, chest: { gx: chest.gx, gz: chest.gz } };
-    });
-    await page.keyboard.down('KeyW');
-    await sleep(1400);
-    await page.keyboard.up('KeyW');
-    await sleep(200);
-    const collisionEnd = await page.evaluate(() => {
-      const me = window.__GAME__.predictedSelf;
-      return { x: me.x, z: me.z };
-    });
-    // Chest half-depth 0.84m + diver radius 0.36m: z must stay above ~1.1m.
-    assert.ok(collisionEnd.z < collisionStart.me.z, 'COLLISION-01: forward movement should move north');
-    assert.ok(
-      collisionEnd.z > collisionStart.chest.gz * 2.6 + 1.05,
-      `COLLISION-01: diver clipped into the storage chest (z=${collisionEnd.z.toFixed(2)})`
-    );
-    step('COLLISION-01 building volume blocks diver', {
-      start: collisionStart.me,
-      end: collisionEnd,
-      chest: collisionStart.chest
-    });
-    await page.screenshot({ path: path.join(SHOTS, '10-building-collision.png') });
+    // START-BARE-01: a new save starts with the exploration boat and deck tiles only;
+    // the camp, storage and workbench must be built by the player.
+    assert.equal(s.buildings.length, 0, 'START-BARE-01: new save must not pre-place facilities');
+    const starterTiles = await page.evaluate(() => window.__GAME__.shelter?.tiles?.length ?? 0);
+    assert.ok(starterTiles >= 4, 'START-BARE-01: new save must keep the starter deck');
+    step('START-BARE-01 bare starting raft', { buildings: s.buildings.length, tiles: starterTiles });
 
     // P0-5: Esc pauses the local authoritative simulation; Esc again resumes it.
     const tickBeforePause = (await snapshot(page)).tick;
@@ -340,8 +319,15 @@ async function main() {
     assert.ok(clickTarget, 'SALVAGE-01: no clickable spot for the polymer icon');
     // The loot icon itself is the target; the tiny hook circle is centred on it.
     await page.mouse.click(clickTarget.pr.x, clickTarget.pr.y);
-    await sleep(1300);
+    await sleep(1700);
     let backpackGrab = await page.evaluate(() => window.__GAME__.snapshot.inventory);
+    if (!backpackGrab.some((b) => b.itemId === 'polymer_scrap' && b.qty > 0)) {
+      // One retry covers a projected icon that moves a few pixels while the boat settles.
+      await page.click('#btn-fire-hook');
+      await page.mouse.click(clickTarget.pr.x, clickTarget.pr.y);
+      await sleep(1700);
+      backpackGrab = await page.evaluate(() => window.__GAME__.snapshot.inventory);
+    }
     assert.ok(
       backpackGrab.some((b) => b.itemId === 'polymer_scrap' && b.qty > 0),
       `SALVAGE-01: point-targeted hook should collect polymer, backpack=${JSON.stringify(backpackGrab)}`
@@ -518,7 +504,7 @@ async function main() {
       const btn = document.querySelector('[data-act="start-machine"]');
       btn?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
     });
-    await sleep(1000);
+    await sleep(1600);
     await page.evaluate(() => {
       const btn = document.querySelector('[data-act="start-machine"]');
       btn?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));

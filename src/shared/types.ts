@@ -79,6 +79,7 @@ export interface PlayerInventory {
 }
 
 export type BuildingKind =
+  | 'camp_core'
   | 'water_purifier'
   | 'fishing_net'
   | 'crop_planter'
@@ -305,6 +306,7 @@ export interface ShelterFishState {
     | 'bite'
     | 'ranged'
     | 'lunge'
+    | 'ram'
     | 'saw'
     | 'explode'
     | 'acid'

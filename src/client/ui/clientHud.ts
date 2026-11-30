@@ -22,6 +22,7 @@ import {
   xpToNextLevel
 } from '../../shared/config/progression.ts';
 import { activeNpcEvent, npcOptionAffordable } from '../../shared/sim/npcEvents.ts';
+import { migrateSaveData } from '../../shared/save/saveMigration.ts';
 import { WALL_DEFS, WALL_ORDER, isWallKind } from '../../shared/config/walls.ts';
 import { captiveCapacity, captiveEfficiency } from '../../shared/sim/powerSystem.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
@@ -81,6 +82,9 @@ export interface HudCallbacks {
   onQualityChange?: (mode: 'hd' | 'smooth') => void;
   onSaveNow?: () => void;
   onDeleteSave?: () => void;
+  onCreateTestAccount?: (name: string, avatar: AvatarStyleId, slot: string) => void;
+  onBuildingInspect?: (kind: string, level: number, gx: number, gz: number) => void;
+  onBuildingInspectEnd?: () => void;
 }
 
 function compassArrow(dx: number, dz: number): string {
@@ -302,11 +306,16 @@ export class ClientHud {
           </div>
         </div>
 
+        <div id="lobby-save-info" class="lobby-save-info dim">本地存档：暂无（开始单人游戏会自动创建）</div>
         <div class="lobby-actions">
           <button type="button" id="btn-play-solo" class="btn btn-warm btn-lg">
             <img src="${TUB_BOAT_ICON_URL}" alt="出海" width="28" height="28" class="comic-sprite-icon" />
             单人出海（本地权威存档）
           </button>
+          <button type="button" id="btn-export-save" class="btn">💾 导出存档</button>
+          <button type="button" id="btn-load-save" class="btn">💾 读取存档</button>
+          <button type="button" id="btn-create-test10" class="btn">🎁 Lv.10 测试号</button>
+          <button type="button" id="btn-delete-save-lobby" class="btn btn-danger">🗑 删除存档</button>
         </div>
 
         <div class="divider-line"><span>或在线多人联机 (2~4人合作庇护所 · 云端权威服)</span></div>
@@ -324,6 +333,7 @@ export class ClientHud {
       </div>
     `;
     this.root.appendChild(this.lobbyEl);
+    this.refreshLobbySaveSummary();
 
     // 2. Persistent In-Game HUD Layer (Scrap-Wood & Porthole Comic Toolkit)
     this.hudWrap = document.createElement('div');
@@ -882,6 +892,41 @@ export class ClientHud {
       this.audio.playUiClick();
       this.inLobby = false;
       this.cb.onConnectSolo(readName(), this.chosenAvatar, this.chosenSlot);
+    });
+
+    this.lobbyEl.querySelector('#btn-load-save')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.inLobby = false;
+      this.cb.onConnectSolo(readName(), this.chosenAvatar, this.chosenSlot);
+    });
+
+    this.lobbyEl.querySelector('#btn-export-save')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      const raw = window.localStorage.getItem('sea_comeback_save_v2');
+      if (!raw) return;
+      const blob = new Blob([raw], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `海上翻身-存档-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    });
+
+    this.lobbyEl.querySelector('#btn-create-test10')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      if (!window.confirm('生成 Lv.10 测试号会覆盖当前本地单机存档，确定继续吗？')) return;
+      this.inLobby = false;
+      this.cb.onCreateTestAccount?.(readName(), this.chosenAvatar, this.chosenSlot);
+    });
+
+    this.lobbyEl.querySelector('#btn-delete-save-lobby')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      if (!window.confirm('确定删除本地存档并重新开始吗？此操作不可撤销。')) return;
+      this.cb.onDeleteSave?.();
     });
 
     this.lobbyEl.querySelector('#btn-create-room')?.addEventListener('click', () => {
@@ -1615,6 +1660,36 @@ export class ClientHud {
     this.cb.onDisconnect();
     this.lobbyEl.style.display = 'flex';
     this.hudWrap.style.display = 'none';
+    this.refreshLobbySaveSummary();
+  }
+
+  /** Reads the current local save and updates the title-screen save card. */
+  public refreshLobbySaveSummary(): void {
+    const info = this.lobbyEl.querySelector('#lobby-save-info');
+    const loadBtn = this.lobbyEl.querySelector<HTMLButtonElement>('#btn-load-save');
+    const delBtn = this.lobbyEl.querySelector<HTMLButtonElement>('#btn-delete-save-lobby');
+    const exportBtn = this.lobbyEl.querySelector<HTMLButtonElement>('#btn-export-save');
+    let save = null;
+    try {
+      const raw = window.localStorage.getItem('sea_comeback_save_v2');
+      if (raw) save = migrateSaveData(JSON.parse(raw), 'SOLO01');
+    } catch {
+      save = null;
+    }
+    if (!info || !loadBtn || !delBtn) return;
+    if (!save) {
+      info.textContent = '本地存档：暂无（开始单人游戏会自动创建）';
+      loadBtn.disabled = true;
+      delBtn.disabled = true;
+      if (exportBtn) exportBtn.disabled = true;
+      return;
+    }
+    const p = save.shelter.progression;
+    const when = save.savedAtMs ? new Date(save.savedAtMs).toLocaleString() : '未知时间';
+    info.textContent = `本地存档：Lv.${p.level} · 大本营Lv.${p.campLevel} · ${save.shelter.tiles.length}块甲板 · ${when}`;
+    loadBtn.disabled = false;
+    delBtn.disabled = false;
+    if (exportBtn) exportBtn.disabled = false;
   }
 
   /** Disables every canvas-dependent action when WebGL failed to initialise (P0-4). */
@@ -1812,11 +1887,17 @@ export class ClientHud {
     this.campLevelEl.textContent = `大本营 Lv.${progression.campLevel}`;
     const campReq = campUpgradeRequirement(progression.campLevel);
     const campReady = canUpgradeCamp(progression);
+    const hasCampCore = snap.shelter.buildings.some((b) => b.kind === 'camp_core');
     const campCosts = campUpgradeCost(progression.campLevel);
     const campAffordable = campCosts.every(
       (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
     );
-    if (progression.campLevel >= 5) {
+    this.campUpgradeBtn.classList.remove('ready');
+    if (!hasCampCore) {
+      this.campUpgradeBtn.textContent = '先建造大本营';
+      this.campUpgradeBtn.disabled = true;
+      this.campUpgradeBtn.title = '在建造菜单放置「浮动大本营」后才能升级大本营等级';
+    } else if (progression.campLevel >= 5) {
       this.campUpgradeBtn.textContent = '大本营已满级';
       this.campUpgradeBtn.disabled = true;
       this.campUpgradeBtn.title = '大本营已经升到最高等级';
@@ -2366,11 +2447,13 @@ export class ClientHud {
     const top = Math.max(8, Math.min(screenY + 10, window.innerHeight - h - 8));
     this.buildingMenuEl.style.left = `${left}px`;
     this.buildingMenuEl.style.top = `${top}px`;
+    this.cb.onBuildingInspect?.(b.kind, b.level, b.gx, b.gz);
   }
 
   public closeBuildingMenu(): boolean {
     if (!this.buildingMenuEl || this.buildingMenuEl.style.display === 'none') return false;
     this.buildingMenuEl.style.display = 'none';
+    this.cb.onBuildingInspectEnd?.();
     return true;
   }
 

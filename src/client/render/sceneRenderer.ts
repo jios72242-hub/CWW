@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG, BUILDINGS } from '../../shared/config/buildings.ts';
+import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import {
   isExposedBarricadeSide,
@@ -74,10 +75,10 @@ function smoothDamp(
 }
 
 const NPC_POS: Record<NpcId, { x: number; z: number }> = {
-  lao_sui: { x: -5.65, z: -1.15 },
-  tao_shen: { x: 3.15, z: -1.15 },
-  cen_jie: { x: -5.65, z: 1.25 },
-  a_wei: { x: 3.15, z: 1.25 }
+  lao_sui: { x: -4.2, z: -1.05 },
+  tao_shen: { x: 1.75, z: -1.05 },
+  cen_jie: { x: -4.2, z: 1.05 },
+  a_wei: { x: 1.75, z: 1.05 }
 };
 
 /** Y rotation that turns the model's +Z front toward the wall's facing side. */
@@ -110,6 +111,7 @@ export class SceneRenderer {
   private raidGroup = new THREE.Group();
   private floodDebris: THREE.Group | null = null;
   private underwaterRuins: THREE.Group | null = null;
+  private attackRangeGroup: THREE.Group | null = null;
   private shelterWorkshop: THREE.Group;
   private shelterBoat: THREE.Group;
 
@@ -121,6 +123,7 @@ export class SceneRenderer {
   private prevSharkState = new Map<string, string>();
   private prevSharkHp = new Map<string, number>();
   private npcActors = new Map<NpcId, THREE.Group>();
+  private npcWander = new Map<NpcId, { x: number; z: number; tx: number; tz: number; timer: number }>();
   private hostileFishActors = new Map<string, { group: THREE.Group; kind: string }>();
   private hostileFishFxAt = new Map<string, number>();
   private hostileFishLastPos = new Map<string, { x: number; z: number; kind: string }>();
@@ -722,7 +725,7 @@ export class SceneRenderer {
     if (inRaid && snap.raid) {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
-      this.syncShelterScene(snap, interpolator, alpha, selfPos, showBuildHints, demolishMode, buildPlacementKind);
+      this.syncShelterScene(snap, interpolator, alpha, selfPos, dt, showBuildHints, demolishMode, buildPlacementKind);
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
@@ -1100,6 +1103,69 @@ export class SceneRenderer {
   }
 
   /** Double-click/tap toggles the compact durability inspector. */
+  /** Shows the circular attack range of a selected defence facility. */
+  public showBuildingAttackRange(kind: string, level: number, gx: number, gz: number): void {
+    this.clearBuildingAttackRange();
+    if (kind !== 'defense_turret') return;
+    const lv = level === 3 ? 3 : level === 2 ? 2 : 1;
+    const radius =
+      SHELTER_DEFENSE_CONFIG.turretRangeBase +
+      (lv - 1) * SHELTER_DEFENSE_CONFIG.turretRangePerLevel;
+    const group = new THREE.Group();
+    group.name = 'turret-range-preview';
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(0.2, radius - 0.14), radius, 72),
+      new THREE.MeshBasicMaterial({
+        color: 0xfb923c,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.12;
+    ring.renderOrder = 8;
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(radius, 72),
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.075,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.y = 0.1;
+    fill.renderOrder = 7;
+    group.add(fill, ring);
+    group.position.set(gx * RAFT_GRID_CONFIG.tileSizeMeters, 0, gz * RAFT_GRID_CONFIG.tileSizeMeters);
+    this.shelterGroup.add(group);
+    this.attackRangeGroup = group;
+  }
+
+  public projectWorld(x: number, y: number, z: number): { x: number; y: number } | null {
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    if (!width || !height) return null;
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    if (v.z < -1 || v.z > 1) return null;
+    return { x: (v.x * 0.5 + 0.5) * width, y: (-v.y * 0.5 + 0.5) * height };
+  }
+
+  public clearBuildingAttackRange(): void {
+    if (!this.attackRangeGroup) return;
+    this.shelterGroup.remove(this.attackRangeGroup);
+    this.attackRangeGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        (obj.material as THREE.Material).dispose();
+      }
+    });
+    this.attackRangeGroup = null;
+  }
+
   public toggleDurabilityBars(seconds = 6): boolean {
     const now = performance.now();
     if (this.durabilityRevealUntilMs > now) {
@@ -1197,7 +1263,7 @@ export class SceneRenderer {
       const npcEvent = findNpcEvent(snap.shelter.npcEvents?.activeEventId);
       if (npcEvent) {
         const def = NPC_DEFS[npcEvent.npc];
-        const p = NPC_POS[npcEvent.npc];
+        const p = this.getNpcPosition(npcEvent.npc);
         entries.push({
           key: 'npc-active',
           text: `💬 ${def.name} · ${def.title}`,
@@ -1493,10 +1559,20 @@ export class SceneRenderer {
       const telegraph = (fish.chargeSec ?? 0) > 0;
       const pulse = telegraph ? 1 + Math.sin(this.animTime * 10) * 0.08 : 1;
       const attackT = Math.max(0, Math.min(1, (fish.attackAnimSec ?? 0) / 0.5));
-      const attackPulse = 1 + Math.sin(attackT * Math.PI) * 0.12;
-      const lunge = fish.attackKind === 'saw' || fish.attackKind === 'explode'
-        ? Math.sin((1 - attackT) * Math.PI) * 0.35
-        : 0;
+      const attackPulse = 1 + Math.sin(attackT * Math.PI) * 0.07;
+      const lungeAmp =
+        fish.attackKind === 'ram'
+          ? 0.3
+          : fish.attackKind === 'lunge'
+            ? 0.3
+            : fish.attackKind === 'bite'
+              ? 0.16
+              : fish.attackKind === 'saw'
+                ? 0.2
+                : fish.attackKind === 'explode'
+                  ? 0.15
+                  : 0;
+      const lunge = Math.sin((1 - attackT) * Math.PI) * lungeAmp;
       actor.group.visible = true;
       actor.group.position.set(
         fish.x + Math.sin(fish.angle) * lunge,
@@ -1516,7 +1592,16 @@ export class SceneRenderer {
       actor.group.userData.bank = bank;
       actor.group.rotation.y = fish.angle;
       actor.group.rotation.z = bank;
-      actor.group.rotation.x = Math.sin(this.animTime * 2.1 + seed * 6.28) * 0.025;
+      const chomp =
+        fish.attackKind === 'bite' && attackT > 0
+          ? Math.sin((1 - attackT) * Math.PI * 3) * 0.16
+          : 0;
+      const ramDip =
+        fish.attackKind === 'ram' && attackT > 0
+          ? Math.sin((1 - attackT) * Math.PI) * 0.14
+          : 0;
+      actor.group.rotation.x =
+        Math.sin(this.animTime * 2.1 + seed * 6.28) * 0.025 + chomp + ramDip;
       actor.group.scale.setScalar(fish.scale * 0.45 * pulse * attackPulse);
       this.hostileFishLastPos.set(fish.uid, { x: fish.x, z: fish.z, kind: fish.kind });
 
@@ -1665,8 +1750,22 @@ export class SceneRenderer {
     }
   }
 
-  private syncNpcActors(activeEventId: string | null): void {
+  private syncNpcActors(activeEventId: string | null, dt: number, shelter: ShelterState): void {
     const activeNpc = findNpcEvent(activeEventId)?.npc ?? null;
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    for (const t of shelter.tiles) {
+      minX = Math.min(minX, t.gx * step);
+      maxX = Math.max(maxX, t.gx * step);
+      minZ = Math.min(minZ, t.gz * step);
+      maxZ = Math.max(maxZ, t.gz * step);
+    }
+    if (!Number.isFinite(minX)) return;
+    const margin = step * 0.34;
+    const occupied = new Set(shelter.buildings.map((b) => `${b.gx},${b.gz}`));
     for (const id of Object.keys(NPC_POS) as NpcId[]) {
       let actor = this.npcActors.get(id);
       if (!actor) {
@@ -1674,15 +1773,48 @@ export class SceneRenderer {
         this.shelterGroup.add(actor);
         this.npcActors.set(id, actor);
       }
-      const p = NPC_POS[id];
+      let wander = this.npcWander.get(id);
+      if (!wander) {
+        const home = NPC_POS[id];
+        wander = { x: home.x, z: home.z, tx: home.x, tz: home.z, timer: 0.4 };
+        this.npcWander.set(id, wander);
+      }
+      wander.timer -= dt;
+      const dist = Math.hypot(wander.tx - wander.x, wander.tz - wander.z);
+      if (wander.timer <= 0 || dist < 0.12) {
+        let tx = wander.x;
+        let tz = wander.z;
+        for (let attempt = 0; attempt < 10; attempt++) {
+          tx = minX + margin + Math.random() * Math.max(0.1, maxX - minX - margin * 2);
+          tz = minZ + margin + Math.random() * Math.max(0.1, maxZ - minZ - margin * 2);
+          const cellX = Math.round(tx / step);
+          const cellZ = Math.round(tz / step);
+          if (!occupied.has(`${cellX},${cellZ}`)) break;
+        }
+        wander.tx = tx;
+        wander.tz = tz;
+        wander.timer = 2.2 + Math.random() * 3.4;
+      }
+      const dx = wander.tx - wander.x;
+      const dz = wander.tz - wander.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.02) {
+        const move = Math.min(d, dt * 0.62);
+        wander.x += (dx / d) * move;
+        wander.z += (dz / d) * move;
+        actor.rotation.y = Math.atan2(dx, dz);
+      }
       actor.position.set(
-        p.x,
-        0.36 + Math.sin(this.animTime * 1.7 + p.x * 0.4) * 0.025,
-        p.z
+        wander.x,
+        0.36 + Math.sin(this.animTime * 4.2 + wander.x * 0.7) * 0.018,
+        wander.z
       );
-      actor.rotation.y = p.x < 0 ? 0.5 : -0.5;
       actor.scale.setScalar(id === activeNpc ? 1.12 : 1.02);
     }
+  }
+
+  public getNpcPosition(id: NpcId): { x: number; z: number } {
+    return this.npcWander.get(id) ?? NPC_POS[id];
   }
 
   private syncShelterScene(
@@ -1690,11 +1822,12 @@ export class SceneRenderer {
     interpolator: SnapshotInterpolator,
     alpha: number,
     selfPos: { x: number; y: number; z: number; facingAngle: number },
+    dt: number,
     showBuildHints: boolean,
     demolishMode: boolean,
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null
   ): void {
-    this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null);
+    this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null, dt, snap.shelter);
     const buildingAdjacency = computeAdjacency(snap.shelter.buildings);
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
@@ -1772,6 +1905,7 @@ export class SceneRenderer {
         (maxGz + 0.5) * step
       );
       this.shelterWorkshop.position.set((minGx + 0.25) * step, 0.27, (minGz - 1.25) * step);
+      this.shelterWorkshop.visible = snap.shelter.buildings.some((b) => b.kind === 'camp_core');
       this.shelterBoat.position.set((maxGx + 1.25) * step, Math.sin(this.animTime * 1.9) * 0.07, ((minGz + maxGz) * 0.5) * step);
       this.shelterBoat.rotation.set(Math.sin(this.animTime * 1.35) * 0.018, -0.22, Math.sin(this.animTime * 1.7) * 0.025);
     }

@@ -78,6 +78,7 @@ export function shelterFishStats(
     | 'bite'
     | 'ranged'
     | 'lunge'
+    | 'ram'
     | 'saw'
     | 'explode'
     | 'acid'
@@ -111,16 +112,16 @@ export function shelterFishStats(
       scale: number;
       radius: number;
       damage: number;
-      attack: 'bite' | 'ranged' | 'lunge';
+      attack: 'bite' | 'ranged' | 'lunge' | 'ram';
       range: number;
       cooldown: number;
     }
   > = {
     darter: { hp: 0.55, speedAdd: 0.8, scale: 1.1, radius: 0.48, damage: 0.55, attack: 'bite', range: 1.55, cooldown: 0.75 },
     mutant: { hp: 1, speedAdd: 0, scale: 1.5, radius: 0.62, damage: 1, attack: 'bite', range: 1.75, cooldown: 1.15 },
-    puffer: { hp: 1.9, speedAdd: -0.55, scale: 1.85, radius: 0.82, damage: 1.25, attack: 'bite', range: 1.9, cooldown: 1.55 },
-    armor: { hp: 2.2, speedAdd: -0.7, scale: 1.9, radius: 0.85, damage: 1.3, attack: 'bite', range: 2.0, cooldown: 1.35 },
-    shark: { hp: 5, speedAdd: -0.5, scale: 2.45, radius: 1.15, damage: 2.2, attack: 'bite', range: 2.35, cooldown: 1.5 },
+    puffer: { hp: 1.9, speedAdd: -0.55, scale: 1.85, radius: 0.82, damage: 1.25, attack: 'ram', range: 1.9, cooldown: 1.55 },
+    armor: { hp: 2.2, speedAdd: -0.7, scale: 1.9, radius: 0.85, damage: 1.3, attack: 'ram', range: 2.0, cooldown: 1.35 },
+    shark: { hp: 5, speedAdd: -0.5, scale: 2.45, radius: 1.15, damage: 2.2, attack: 'ram', range: 2.35, cooldown: 1.5 },
     // Weather elites: only spawn while the matching weather is running.
     storm_eel: { hp: 3.6, speedAdd: 0.15, scale: 2.05, radius: 0.85, damage: 2.8, attack: 'ranged', range: 7.2, cooldown: 3.1 },
     fog_angler: { hp: 4.1, speedAdd: 0.35, scale: 2.15, radius: 0.9, damage: 3.0, attack: 'lunge', range: 5.5, cooldown: 2.7 }

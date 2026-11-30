@@ -13,6 +13,7 @@ import {
 import { DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
+  BuildingKind,
   CaptiveState,
   ItemId,
   ItemStack,
@@ -67,7 +68,7 @@ export function createInitialRaftTiles(): RaftTile[] {
   return tiles;
 }
 
-export function createInitialShelterState(roomCode: string): ShelterState {
+export function createInitialShelterState(roomCode: string, includeStarterBuildings = true): ShelterState {
   const starterBuildings: PlacedBuilding[] = [
     {
       uid: 'b_1',
@@ -113,9 +114,9 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     weatherPhase: 'CLEAR',
     weatherTimerSec: 150,
     tiles: createInitialRaftTiles(),
-    buildings: starterBuildings,
+    buildings: includeStarterBuildings ? starterBuildings : [],
     storage: INITIAL_SHELTER_STORAGE.map((s) => ({ ...s })),
-    nextUid: 4,
+    nextUid: includeStarterBuildings ? 4 : 1,
     tutorial: createFreshTutorialState(),
     totalRaidsCompleted: 0,
     totalExtractedValue: 0,
@@ -181,14 +182,96 @@ export function createDefaultPlayerProfile(
   };
 }
 
-export function createNewRoomSaveV2(roomCode: string): RoomSaveDataV2 {
+export function createNewRoomSaveV2(roomCode: string, includeStarterBuildings = true): RoomSaveDataV2 {
   return {
     version: CURRENT_SAVE_VERSION,
     savedAtMs: Date.now(),
     roomCode,
-    shelter: createInitialShelterState(roomCode),
+    shelter: createInitialShelterState(roomCode, includeStarterBuildings),
     profiles: {}
   };
+}
+
+/**
+ * A deliberately generous level-10 sandbox save for playtesting. It is only created from
+ * the lobby's "Lv.10 测试号" button and never used by normal new games.
+ */
+export function createLevel10TestSave(roomCode: string, authToken: string): RoomSaveDataV2 {
+  const room = createNewRoomSaveV2(roomCode, false);
+  const sh = room.shelter;
+  const p = sh.progression;
+  p.level = 10;
+  p.xp = 0;
+  p.totalXp = xpToNextLevel(10);
+  p.campLevel = 2;
+  sh.tutorial = {
+    step: 'COMPLETE',
+    firstSalvageUid: null,
+    completed: true,
+    hidden: true,
+    seenRadio: true
+  };
+  sh.defense.phase = 'PREP';
+  sh.defense.prepSec = 60;
+  sh.storage = [
+    { itemId: 'driftwood', qty: 180 },
+    { itemId: 'polymer_scrap', qty: 120 },
+    { itemId: 'scrap_alloy', qty: 120 },
+    { itemId: 'copper_coil', qty: 60 },
+    { itemId: 'titanium_frame', qty: 30 },
+    { itemId: 'blueprint_chip', qty: 12 },
+    { itemId: 'water_pouch', qty: 24 },
+    { itemId: 'sea_greens', qty: 18 },
+    { itemId: 'raw_fish', qty: 24 },
+    { itemId: 'sea_salt', qty: 12 },
+    { itemId: 'oxygen_canister', qty: 10 }
+  ];
+  const plan: Array<[BuildingKind, number, number, 1 | 2 | 3]> = [
+    ['camp_core', 0, 0, 2],
+    ['water_purifier', -1, 0, 2],
+    ['storage_chest', 1, 0, 2],
+    ['gear_bench', -1, -1, 2],
+    ['fishing_net', 0, -1, 2],
+    ['crop_planter', 1, -1, 2],
+    ['defense_turret', 0, 1, 2],
+    ['salt_rack', -1, 1, 2],
+    ['respawn_beacon', 1, 1, 2],
+    ['fish_farm', -2, 0, 1]
+  ];
+  sh.buildings = plan.map(([kind, gx, gz, level], i) => {
+    const spec = BUILDINGS[kind].levels[level];
+    return {
+      uid: `test_b_${i + 1}`,
+      kind,
+      gx,
+      gz,
+      level,
+      rotation: 0,
+      progressSec: 0,
+      readyQty: 0,
+      hp: spec.maxHp,
+      maxHp: spec.maxHp
+    };
+  });
+  sh.nextUid = 100;
+  sh.fishCaught = createEmptyFishCaught();
+  sh.fishCaught.striped_bream = 12;
+  sh.fishCaught.bottle_cap_puffer = 7;
+  sh.fishCaught.volt_eel = 4;
+  sh.fishCaught.scrap_shark = 1;
+  const profile = createDefaultPlayerProfile('local-p1', authToken, 'Lv.10测试船长', 'cyan_ranger');
+  profile.gear.hookLevel = 2;
+  profile.gear.oxygenLevel = 2;
+  profile.gear.weaponLevel = 2;
+  profile.gear.securePodSlots = 2;
+  profile.gear.maxDurability = 122;
+  profile.gear.durability = 122;
+  profile.unlockedHookLv2 = true;
+  profile.vitals.maxOxygen = DIVING_CONFIG.oxygenMaxByLevel[2];
+  profile.vitals.oxygen = profile.vitals.maxOxygen;
+  room.profiles[authToken] = profile;
+  room.savedAtMs = Date.now();
+  return room;
 }
 
 function addToStorage(storage: ItemStack[], itemId: ItemId, qty: number): void {

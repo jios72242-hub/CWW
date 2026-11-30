@@ -181,7 +181,7 @@ export class AuthoritativeServerCore {
     while (!code || this.rooms.has(code) || this.store.loadRoom(code)) {
       code = generateRoomCode(this.nowMsFn() + this.roomSeq++ * 7919);
     }
-    const save = createNewRoomSaveV2(code);
+    const save = createNewRoomSaveV2(code, false);
     this.store.saveRoom(save);
     const rt: RoomRuntime = { roomCode: code, save, memberIds: new Set() };
     this.rooms.set(code, rt);
@@ -781,13 +781,16 @@ export class AuthoritativeServerCore {
           ok = r.ok;
           resultMsg = r.ok ? '已拆除并返还 90% 材料' : (r.reason ?? '拆除失败');
         } else if (msg.action === 'UPGRADE_CAMP') {
-          const r = campUpgrade(sh);
+          const r = sh.buildings.some((b) => b.kind === 'camp_core')
+            ? campUpgrade(sh)
+            : { ok: false, reason: '请先在甲板上建造「浮动大本营」，再升级大本营等级' };
           ok = r.ok;
           resultMsg = r.ok
-            ? `🏕 大本营升到 Lv.${r.newCampLevel}！工具耐久上限提升，敌人也变强了`
+            ? `🏕 大本营升到 Lv.${(r as { newCampLevel?: number }).newCampLevel}！工具耐久上限提升，敌人也变强了`
             : (r.reason ?? '大本营升级失败');
           if (r.ok) {
-            const maxDurability = maxDurabilityForCamp(r.newCampLevel ?? sh.progression.campLevel);
+            const newCamp = (r as { newCampLevel?: number }).newCampLevel ?? sh.progression.campLevel;
+            const maxDurability = maxDurabilityForCamp(newCamp);
             for (const pid of room.memberIds) {
               const s = this.sessionsByPlayerId.get(pid);
               if (!s) continue;

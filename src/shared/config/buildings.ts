@@ -55,6 +55,38 @@ export interface BuildingDef {
 }
 
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
+  camp_core: {
+    kind: 'camp_core',
+    name: '浮动大本营',
+    description: '幸存者的核心居所。建成后才能升级大本营等级，解锁更高阶建筑与整备资格。',
+    color: '#facc15',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 8 },
+      { itemId: 'scrap_alloy', qty: 4 },
+      { itemId: 'polymer_scrap', qty: 3 }
+    ],
+    comboHint: '大本营建成后，顶部状态栏的大本营升级按钮才会启用。',
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 280 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 5 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        maxHp: 360
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 2 },
+          { itemId: 'blueprint_chip', qty: 1 }
+        ],
+        maxHp: 460
+      }
+    }
+  },
   water_purifier: {
     kind: 'water_purifier',
     name: '集露净水器',
@@ -586,6 +618,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
 };
 
 export const BUILDING_ORDER: BuildingKind[] = [
+  'camp_core',
   'water_purifier',
   'fishing_net',
   'crop_planter',

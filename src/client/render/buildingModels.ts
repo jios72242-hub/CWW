@@ -423,6 +423,44 @@ function buildSaltRack(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
 /* ------------------------------------------------------------------ */
 /* 密封箱                                                              */
 /* ------------------------------------------------------------------ */
+function buildCampCore(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  // A compact floating headquarters: stilted hut, radio mast and a yellow survivor banner.
+  add(root, box(1.42, 0.14, 1.36), kit.darkSteel, 0, 0.32, 0);
+  for (const x of [-0.58, 0.58]) {
+    for (const z of [-0.54, 0.54]) add(root, box(0.1, 0.34, 0.1), kit.rustIron, x, 0.16, z);
+  }
+  add(root, box(1.12, 0.78, 0.94), kit.woodTrim, 0, 0.78, 0);
+  add(root, box(1.16, 0.14, 0.98), kit.darkSteel, 0, 1.13, 0);
+  add(root, box(0.28, 0.5, 0.05), kit.darkSteel, -0.2, 0.72, 0.49);
+  add(root, box(0.24, 0.18, 0.04), kit.glowCyan, -0.2, 0.88, 0.52, 0, 0, 0, { noOutline: true });
+  add(root, box(0.22, 0.2, 0.03), kit.hazard, 0.38, 0.86, 0.5);
+  // Sloped scrap roof.
+  add(root, box(1.32, 0.08, 0.62), kit.rustIron, 0, 1.3, -0.22, -0.22, 0, 0);
+  add(root, box(1.32, 0.08, 0.62), kit.rustIron, 0, 1.3, 0.22, 0.22, 0, 0);
+  // Radio mast and flag.
+  add(root, cyl(0.035, 0.05, 1.15, 6), kit.darkSteel, 0.5, 1.72, -0.42);
+  add(root, torus(0.12, 0.018, 4, 10), kit.steel, 0.5, 1.95, -0.42, Math.PI / 2);
+  add(root, box(0.52, 0.3, 0.025), kit.hazard, 0.76, 2.2, -0.42, 0, 0, -0.08);
+  add(root, box(0.1, 0.1, 0.1), kit.glowYellow, 0.5, 2.28, -0.42, 0, 0, 0, { noOutline: true });
+  // Supply barrels and a bench under the eave.
+  add(root, cyl(0.16, 0.17, 0.36, 8), kit.barrelBlue, -0.5, 0.42, 0.5);
+  add(root, cyl(0.14, 0.15, 0.3, 8), kit.barrelYellow, -0.2, 0.39, 0.5);
+  if (level >= 2) {
+    add(root, box(1.08, 0.62, 0.86), kit.woodTrim, 0, 1.5, 0);
+    add(root, box(1.12, 0.1, 0.9), kit.darkSteel, 0, 1.84, 0);
+    add(root, box(0.5, 0.14, 0.32), kit.glowCyan, 0.25, 1.56, 0.44, 0, 0, 0, { noOutline: true });
+    add(root, box(0.72, 0.03, 0.5), kit.steel, -0.15, 1.9, 0.06);
+  }
+  if (level >= 3) {
+    add(root, box(0.72, 0.72, 0.62), kit.darkSteel, 0.2, 2.22, -0.12);
+    add(root, torus(0.2, 0.03, 5, 12), kit.glowYellow, 0.2, 2.44, 0.2, 0, 0, Math.PI / 2, {
+      noOutline: true
+    });
+    add(root, box(0.8, 0.05, 0.05), kit.hazard, 0.2, 2.6, 0.2);
+    add(root, cyl(0.06, 0.08, 0.72, 7), kit.rustIron, -0.55, 2.0, -0.3);
+  }
+}
+
 function buildStorageChest(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   // Yellow/black hazard crate with dark steel straps, corner brackets and a brass padlock.
   add(root, box(1.22, 0.72, 0.92), kit.hazard, 0, 0.82, 0);
@@ -1263,6 +1301,9 @@ export function createShelterBuildingModel(
   const root = new THREE.Group();
   addBase(root, kit);
   switch (kind) {
+    case 'camp_core':
+      buildCampCore(root, kit, level);
+      break;
     case 'water_purifier':
       buildWaterPurifier(root, kit, level);
       break;

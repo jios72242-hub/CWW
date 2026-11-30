@@ -174,6 +174,27 @@ describe('6 hostile fish state machine and micro-weather', () => {
     expect(kinds).toContain('frost_hail_whale');
   });
 
+  it('keeps a fish outside the whole raft footprint when it attacks a seam', () => {
+    const sh = makeShelter();
+    const targetGx = 1;
+    const targetGz = 1;
+    const fish = addFish(sh, 'chainsaw_sawfish', 3.8, 1.4, targetGx, targetGz);
+    stepShelterDefense(sh, 0.2);
+    const maxX = 3.9 + fish.collisionRadius;
+    const maxZ = 3.9 + fish.collisionRadius;
+    expect(fish.x >= maxX - 0.02 || fish.z >= maxZ - 0.02).toBe(true);
+  });
+
+  it('only gives ranged attacks to special fish; basic fish bite or ram', () => {
+    expect(shelterFishStats('darter', 1).attackKind).toBe('bite');
+    expect(shelterFishStats('mutant', 1).attackKind).toBe('bite');
+    expect(shelterFishStats('puffer', 1).attackKind).toBe('ram');
+    expect(shelterFishStats('armor', 1).attackKind).toBe('ram');
+    expect(shelterFishStats('shark', 1).attackKind).toBe('ram');
+    expect(shelterFishStats('storm_eel', 1).attackKind).toBe('ranged');
+    expect(shelterFishStats('acid_archerfish', 1).attackKind).toBe('acid');
+  });
+
   it('runs the mine-puffer 3s fuse and explodes', () => {
     const sh = makeShelter();
     addBuilding(sh, 'crop_planter');

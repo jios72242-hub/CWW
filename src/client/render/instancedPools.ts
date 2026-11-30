@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { ITEMS } from '../../shared/config/items.ts';
@@ -119,21 +119,28 @@ export class InstancedPools {
     const plankParts: Array<[THREE.BufferGeometry, number]> = [];
     const base = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
     base.translate(0, -0.08, 0);
-    plankParts.push([base, 0x2f6668]);
+    plankParts.push([base, 0x4f8278]);
     const plankCount = 6;
     for (let i = 0; i < plankCount; i++) {
       const depth = tileSize / plankCount - 0.028;
+      const plankZ = -tileSize / 2 + (i + 0.5) * (tileSize / plankCount);
       const plank = new THREE.BoxGeometry(tileSize * 0.995, 0.095, depth);
-      plank.translate(0, 0.125, -tileSize / 2 + (i + 0.5) * (tileSize / plankCount));
+      plank.translate(0, 0.125, plankZ);
       const tint =
-        i % 4 === 0 ? 0x5fa9a0 : i % 4 === 1 ? 0x74bdb2 : i % 4 === 2 ? 0x4c8f89 : 0xd8c9a6;
+        i % 4 === 0 ? 0x93cbbb : i % 4 === 1 ? 0xacdac8 : i % 4 === 2 ? 0x7fb8a7 : 0xe4d6b4;
       plankParts.push([plank, tint]);
+      // Fine grain grooves instead of a dark multiplying texture map.
+      for (const off of [-depth * 0.28, 0, depth * 0.28]) {
+        const grain = new THREE.BoxGeometry(tileSize * 0.8, 0.008, 0.014);
+        grain.translate(0, 0.176, plankZ + off);
+        plankParts.push([grain, 0x4b746a]);
+      }
     }
     for (const z of [-tileSize * 0.33, tileSize * 0.33]) {
       const rope = new THREE.CylinderGeometry(0.035, 0.035, tileSize * 0.99, 6);
       rope.rotateZ(Math.PI / 2);
       rope.translate(0, 0.19, z);
-      plankParts.push([rope, 0x2c4f4a]);
+      plankParts.push([rope, 0x3e6b61]);
     }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
@@ -144,7 +151,6 @@ export class InstancedPools {
     }
     const tileGeo = mergedColored(plankParts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
     const tileMat = new THREE.MeshToonMaterial({
-      map: kit.woodDeck.map,
       vertexColors: true,
       gradientMap: kit.toonGradient
     });
@@ -158,7 +164,7 @@ export class InstancedPools {
     for (const x of [-railLength / 2 + 0.05, railLength / 2 - 0.05]) {
       const post = new THREE.BoxGeometry(0.12, 0.62, 0.12);
       post.translate(x, 0.02, 0);
-      railParts.push([post, 0x2f6668]);
+      railParts.push([post, 0x4b7f75]);
       const wrap = new THREE.TorusGeometry(0.085, 0.024, 5, 10);
       wrap.rotateX(Math.PI / 2);
       wrap.translate(x, 0.22, 0);
@@ -167,7 +173,7 @@ export class InstancedPools {
     for (const y of [0.05, 0.24]) {
       const plank = new THREE.BoxGeometry(railLength, 0.11, 0.07);
       plank.translate(0, y, 0.02);
-      railParts.push([plank, y < 0.1 ? 0x4c8f89 : 0x6fc1b5]);
+      railParts.push([plank, y < 0.1 ? 0x6fa599 : 0x9ed0c0]);
     }
     const railGeo = mergedColored(railParts) ?? new THREE.BoxGeometry(railLength, 0.36, 0.14);
     const railMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient });
@@ -534,7 +540,6 @@ export class InstancedPools {
       woodPatchGeo,
       new THREE.MeshToonMaterial({
         vertexColors: true,
-        map: kit.woodDeck.map,
         gradientMap: kit.toonGradient
       }),
       256
@@ -593,11 +598,11 @@ export class InstancedPools {
       const cellHash = Math.abs(Math.sin(t.gx * 127.1 + t.gz * 311.7) * 43758.5453) % 1;
       const ironLean = t.tier >= 2 || cellHash < 0.22;
       if (ironLean) {
-        this.tmpColor.setRGB(0.64 * hpRatio, 0.69 * hpRatio, 0.71 * hpRatio);
+        this.tmpColor.setRGB(0.76 * hpRatio, 0.8 * hpRatio, 0.82 * hpRatio);
       } else if (t.tier === 2) {
-        this.tmpColor.setRGB(0.55 * hpRatio, 0.8 * hpRatio, 0.82 * hpRatio);
+        this.tmpColor.setRGB(0.68 * hpRatio, 0.9 * hpRatio, 0.9 * hpRatio);
       } else {
-        this.tmpColor.setRGB(0.93 * hpRatio, 0.88 * hpRatio, 0.77 * hpRatio);
+        this.tmpColor.setRGB(1.02 * hpRatio, 0.98 * hpRatio, 0.88 * hpRatio);
       }
       this.shelterTilesMesh.setColorAt(i, this.tmpColor);
 
@@ -719,7 +724,7 @@ export class InstancedPools {
           }
         }
       }
-      if (hash(t.gx, t.gz, 3) < 0.24 && patchCount < 128) {
+      if (hash(t.gx, t.gz, 3) < 0.08 && patchCount < 128) {
         const offX = (hash(t.gx, t.gz, 4) - 0.5) * 0.8;
         const offZ = (hash(t.gx, t.gz, 6) - 0.5) * 0.8;
         this.dummy.position.set(t.gx * step + offX, 0.525, t.gz * step + offZ);
@@ -763,31 +768,31 @@ export class InstancedPools {
       const wz = t.gz * step;
       const h = Math.abs(Math.sin(t.gx * 127.1 + t.gz * 311.7) * 43758.5453) % 1;
       const h2 = Math.abs(Math.sin(t.gx * 39.3 + t.gz * 91.7 + 7.1) * 15731.743) % 1;
-      const ironChance = t.tier >= 2 ? 0.68 : 0.34;
+      const ironChance = t.tier >= 2 ? 0.55 : 0.18;
       if (h < ironChance && ironPatchCount < 256) {
         this.dummy.position.set(wx, 0.575, wz);
         this.dummy.rotation.set(0, h2 * Math.PI * 2, 0);
-        this.dummy.scale.set(0.74 + h * 0.28, 1, 0.72 + h2 * 0.26);
+        this.dummy.scale.set(0.68 + h * 0.24, 1, 0.66 + h2 * 0.22);
         this.dummy.updateMatrix();
         this.ironPatchMesh.setMatrixAt(ironPatchCount, this.dummy.matrix);
-        if (h < 0.15) {
-          this.tmpColor.setHex(0x9a6e50);
+        if (h < 0.12) {
+          this.tmpColor.setHex(0xb08a70);
         } else if (h > 0.62) {
-          this.tmpColor.setHex(0x8d969b);
+          this.tmpColor.setHex(0xaab5ba);
         } else {
-          this.tmpColor.setHex(0xaab3b6);
+          this.tmpColor.setHex(0xc2ccce);
         }
         this.ironPatchMesh.setColorAt(ironPatchCount, this.tmpColor);
         ironPatchCount++;
       }
-      const woodChance = t.tier >= 2 ? 0.42 : 0.28;
+      const woodChance = t.tier >= 2 ? 0.3 : 0.1;
       if (h2 < woodChance && woodPatchCount < 256) {
         this.dummy.position.set(wx, 0.615, wz);
         this.dummy.rotation.set(0, h * Math.PI * 2, 0);
-        this.dummy.scale.set(0.9 + h2 * 0.2, 1, 0.88 + h * 0.2);
+        this.dummy.scale.set(0.86 + h2 * 0.16, 1, 0.84 + h * 0.16);
         this.dummy.updateMatrix();
         this.woodPatchMesh.setMatrixAt(woodPatchCount, this.dummy.matrix);
-        this.tmpColor.setHex(h < 0.5 ? 0xc4a57b : 0xa8845e);
+        this.tmpColor.setHex(h < 0.5 ? 0xd7c19f : 0xc9ad87);
         this.woodPatchMesh.setColorAt(woodPatchCount, this.tmpColor);
         woodPatchCount++;
       }
@@ -1311,3 +1316,4 @@ export class InstancedPools {
     }
   }
 }
+

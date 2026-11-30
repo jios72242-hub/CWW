@@ -126,6 +126,7 @@ export function xpForPirateKill(tier: number): number {
  * utility buildings also require a bigger camp so the camp tier matters.
  */
 export const BUILDING_UNLOCKS: Record<BuildingKind, { level: number; campLevel: number }> = {
+  camp_core: { level: 1, campLevel: 1 },
   water_purifier: { level: 1, campLevel: 1 },
   crop_planter: { level: 1, campLevel: 1 },
   storage_chest: { level: 1, campLevel: 1 },

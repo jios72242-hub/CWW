@@ -192,6 +192,40 @@ function isEdgeTile(tiles: readonly RaftTile[], tile: RaftTile): boolean {
   return EDGE_DIRS.some(([dx, dz]) => !set.has(key(tile.gx + dx, tile.gz + dz)));
 }
 
+/**
+ * Hard union-of-tiles collision volume. The per-target-tile stop distance alone let a fish
+ * slip through the seam between two deck tiles (and therefore nose into the raft); this
+ * clamps every fish outside the whole raft footprint with a model-aware clearance.
+ */
+function clampFishOutsideRaft(fish: ShelterFishState, shelter: ShelterState, clearance: number): void {
+  if (shelter.tiles.length === 0) return;
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  let minGx = Number.POSITIVE_INFINITY;
+  let maxGx = Number.NEGATIVE_INFINITY;
+  let minGz = Number.POSITIVE_INFINITY;
+  let maxGz = Number.NEGATIVE_INFINITY;
+  for (const t of shelter.tiles) {
+    if (t.gx < minGx) minGx = t.gx;
+    if (t.gx > maxGx) maxGx = t.gx;
+    if (t.gz < minGz) minGz = t.gz;
+    if (t.gz > maxGz) maxGz = t.gz;
+  }
+  const minX = minGx * step - step * 0.5 - clearance;
+  const maxX = maxGx * step + step * 0.5 + clearance;
+  const minZ = minGz * step - step * 0.5 - clearance;
+  const maxZ = maxGz * step + step * 0.5 + clearance;
+  if (fish.x <= minX || fish.x >= maxX || fish.z <= minZ || fish.z >= maxZ) return;
+  const dl = fish.x - minX;
+  const dr = maxX - fish.x;
+  const dn = fish.z - minZ;
+  const ds = maxZ - fish.z;
+  const closest = Math.min(dl, dr, dn, ds);
+  if (closest === dl) fish.x = minX - 0.002;
+  else if (closest === dr) fish.x = maxX + 0.002;
+  else if (closest === dn) fish.z = minZ - 0.002;
+  else fish.z = maxZ + 0.002;
+}
+
 function raftCenter(shelter: ShelterState): { x: number; z: number; radius: number } {
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   if (shelter.tiles.length === 0) return { x: 0, z: 0, radius: 8 };
@@ -664,6 +698,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     if (fish.stateTimerSec === undefined) fish.stateTimerSec = 0;
     if (fish.chargeSec === undefined) fish.chargeSec = 0;
     const tile = shelter.tiles.find((t) => t.gx === fish.targetGx && t.gz === fish.targetGz);
+    const targetIsEdge = Boolean(tile && isEdgeTile(shelter.tiles, tile));
+    if (targetIsEdge) clampFishOutsideRaft(fish, shelter, collisionRadius);
     const tx = fish.targetGx * step;
     const tz = fish.targetGz * step;
     const dx = tx - fish.x;
@@ -800,6 +836,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         // makes the chase read as a flanking run instead of a straight-line torpedo.
         fish.angle = Math.atan2(dirX, dirZ);
         fish.aiState = 'CHASE';
+        if (targetIsEdge) clampFishOutsideRaft(fish, shelter, collisionRadius);
       }
       fish.biteCooldownSec = Math.min(fish.biteCooldownSec, stats.attackCooldownSec);
       survivors.push(fish);

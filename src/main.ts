@@ -10,6 +10,7 @@ import {
 import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
+import { createLevel10TestSave } from './shared/save/saveMigration.ts';
 import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { WALL_DEFS, WALL_SIDE_VECTORS, isWallKind, wallCollisionCenter } from './shared/config/walls.ts';
@@ -217,6 +218,19 @@ const hud = new ClientHud(
         createRoom: false
       });
     },
+    onCreateTestAccount: (name, avatar, slot) => {
+      const token = getOrCreateAuthToken(slot);
+      const room = createLevel10TestSave('SOLO01', token);
+      window.localStorage.setItem('sea_comeback_save_v2', JSON.stringify(room));
+      connectTransport(new LocalLoopbackTransport(), {
+        authToken: token,
+        playerName: name,
+        avatar,
+        roomCode: 'SOLO01',
+        createRoom: false
+      });
+      hud.pushToast('🎁 已生成 Lv.10 测试号：大本营 Lv.2、资源与设施已配好', 'success');
+    },
     onConnectWs: (wsUrl, name, avatar, slot, createRoom, roomCode) => {
       const token = getOrCreateAuthToken(slot);
       connectTransport(new WebSocketTransport(wsUrl), {
@@ -259,14 +273,25 @@ const hud = new ClientHud(
       let aimY = p.y;
       let aimZ = p.z + Math.cos(p.facingAngle) * 20;
       if (snap.raid) {
-        let bestD = 42;
+        const weaponRange = GEAR_CONFIG.weaponByLevel[snap.selfGear.weaponLevel].range;
+        let bestD = weaponRange;
         for (const pir of snap.raid.pirates) {
+          if (pir.aiState === 'STUNNED') continue;
           const d = Math.hypot(pir.x - p.x, pir.z - p.z);
           if (d < bestD) {
             bestD = d;
             aimX = pir.x;
             aimY = 0.5;
             aimZ = pir.z;
+          }
+        }
+        for (const shark of snap.raid.sharks ?? []) {
+          const d = Math.hypot(shark.x - p.x, shark.z - p.z);
+          if (d < bestD) {
+            bestD = d;
+            aimX = shark.x;
+            aimY = 0.25;
+            aimZ = shark.z;
           }
         }
       }
@@ -303,8 +328,13 @@ const hud = new ClientHud(
     onQualityChange: (mode) => {
       renderer?.setQuality(mode);
     },
-    onSaveNow: () => {
-      if (!transport) return;
+    onBuildingInspect: (kind, level, gx, gz) => {
+      renderer?.showBuildingAttackRange(kind, level, gx, gz);
+    },
+    onBuildingInspectEnd: () => {
+      renderer?.clearBuildingAttackRange();
+    },
+    onSaveNow: () => {      if (!transport) return;
       if (transport.kind !== 'local') {
         hud.pushToast('联机海域由服务器自动存档，无需手动保存', 'info');
         return;
@@ -313,7 +343,13 @@ const hud = new ClientHud(
       hud.pushToast(ok ? '💾 已保存当前进度到本地存档' : '存档失败：请重试', ok ? 'success' : 'warn');
     },
     onDeleteSave: () => {
-      if (!transport) return;
+      if (!transport) {
+        window.localStorage.removeItem('sea_comeback_save_v2');
+        window.localStorage.removeItem('sea_comeback_save_v1');
+        hud.refreshLobbySaveSummary();
+        hud.pushToast('🗑 本地存档已删除', 'warn');
+        return;
+      }
       if (transport.kind !== 'local') {
         hud.pushToast('联机存档请在联机大厅处理，本地删档仅影响单机存档', 'warn');
         return;
@@ -1127,6 +1163,9 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
   },
   get gear() {
     return latestSnap ? { ...latestSnap.selfGear } : null;
+  },
+  projectWorld(gx: number, gz: number) {
+    return renderer?.projectWorld(gx * RAFT_GRID_CONFIG.tileSizeMeters, 0.8, gz * RAFT_GRID_CONFIG.tileSizeMeters) ?? null;
   },
   get shelter() {
     return latestSnap?.shelter ?? null;
