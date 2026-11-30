@@ -978,7 +978,12 @@ function stepMicroWeather(shelter: ShelterState, dt: number): void {
       zone.z += zone.vz * dt;
       if (zone.tickTimerSec <= 0) {
         zone.tickTimerSec = 4;
-        const rod = shelter.buildings.find((b) => b.kind === 'lightning_rod' && b.hp > 0);
+        const rod = shelter.buildings.find(
+          (b) =>
+            b.kind === 'lightning_rod' &&
+            b.hp > 0 &&
+            Math.hypot(b.gx * step - zone.x, b.gz * step - zone.z) <= zone.radius + 0.6
+        );
         if (rod) {
           shelter.power.charge = Math.min(100, shelter.power.charge + 60);
           pushDefenseEvent(def, 'success', '⚡ 避雷针接引风暴鳐的雷云，电池 +60%！');
