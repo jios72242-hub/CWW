@@ -132,6 +132,16 @@ export function renderItemIconHtml(itemId: ItemId, size = 34): string {
         `<path d="M16 27V13m0 4c-5-1-8-6-7-10 5 0 8 4 7 10zm0-2c4-2 8-6 7-10-4 0-7 4-7 10z" fill="#22c55e" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>`,
         size
       );
+    case 'sealed_crate':
+      return makeComicSvg(
+        `<rect x="5" y="10" width="22" height="15" rx="2.5" fill="#f59e0b" stroke="#1b242c" stroke-width="2.4"/><rect x="4" y="6" width="24" height="6" rx="2" fill="#fbbf24" stroke="#1b242c" stroke-width="2.2"/><path d="M14 17a3 3 0 0 1 5.2 1.8c0 1.7-2.2 2-2.2 3.6" fill="none" stroke="#1b242c" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="25" r="1.2" fill="#1b242c"/><path d="M7 13v9M25 13v9" stroke="#b45309" stroke-width="1.6"/>`,
+        size
+      );
+    case 'glow_fish':
+      return makeComicSvg(
+        `<ellipse cx="14" cy="16" rx="9" ry="5.5" fill="#22d3ee" stroke="#1b242c" stroke-width="2.3"/><polygon points="22,16 28,11 28,21" fill="#a5f3fc" stroke="#1b242c" stroke-width="2.2"/><circle cx="10" cy="15" r="1.6" fill="#1b242c"/><path d="M8 8l1.4 2.4M14 6l.6 2.6M20 8l-1 2.4" stroke="#fef08a" stroke-width="1.6" stroke-linecap="round"/>`,
+        size
+      );
     case 'sea_salt':
       return makeComicSvg(
         `<polygon points="16,6 25,22 7,22" fill="#f8fafc" stroke="#1b242c" stroke-width="2.4" stroke-linejoin="round"/><polygon points="10,16 16,24 4,24" fill="#e2e8f0" stroke="#1b242c" stroke-width="2"/>`,
@@ -164,11 +174,88 @@ export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40)
   if (png) {
     return `<img src="${png}" alt="${kind}" width="${size}" height="${size}" class="comic-sprite-icon" />`;
   }
-  // fishing_net custom bold comic SVG
-  return makeComicSvg(
-    `<path d="M6 8v17M26 8v17M5 9h22" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M7 11l18 11M25 11L7 22M16 11v11" stroke="#38bdf8" stroke-width="2"/><circle cx="16" cy="10" r="2.6" fill="#fb923c" stroke="#1b242c" stroke-width="1.8"/>`,
-    size
-  );
+  switch (kind) {
+    case 'fishing_net':
+      return makeComicSvg(
+        `<path d="M6 8v17M26 8v17M5 9h22" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M7 11l18 11M25 11L7 22M16 11v11" stroke="#38bdf8" stroke-width="2"/><circle cx="16" cy="10" r="2.6" fill="#fb923c" stroke="#1b242c" stroke-width="1.8"/>`,
+        size
+      );
+    case 'golden_toilet':
+      return makeComicSvg(
+        `<rect x="10" y="5" width="13" height="8" rx="2" fill="#f2c14e" stroke="#1b242c" stroke-width="2"/>
+         <rect x="9" y="3" width="15" height="3" rx="1" fill="#b07d1c" stroke="#1b242c" stroke-width="1.6"/>
+         <path d="M8 16h17c0 5-3 8-8 8h-2c-5 0-7-3-7-8z" fill="#fff6d8" stroke="#1b242c" stroke-width="2"/>
+         <ellipse cx="16.5" cy="16" rx="8.5" ry="2.6" fill="#f2c14e" stroke="#1b242c" stroke-width="1.6"/>
+         <ellipse cx="16.5" cy="16" rx="5" ry="1.4" fill="#0e7490"/>
+         <path d="M10 24h13l2 4H8z" fill="#f2c14e" stroke="#1b242c" stroke-width="1.8"/>
+         <circle cx="23" cy="6" r="1.6" fill="#fde047"/>`,
+        size
+      );
+    case 'puffer_oxygen':
+      return makeComicSvg(
+        `<circle cx="15" cy="17" r="9" fill="#f6c445" stroke="#1b242c" stroke-width="2.2"/>
+         <path d="M6 17l-4-2v6l4-1M21 16l4-2M18 9l3-3M10 8L8 5M24 22l3 2M8 24l-2 3" stroke="#c98a1e" stroke-width="2.2" stroke-linecap="round"/>
+         <circle cx="12" cy="15" r="2" fill="#fff" stroke="#1b242c" stroke-width="1.3"/>
+         <circle cx="12.5" cy="15" r="0.8" fill="#1b242c"/>
+         <circle cx="18" cy="15" r="2" fill="#fff" stroke="#1b242c" stroke-width="1.3"/>
+         <circle cx="18.5" cy="15" r="0.8" fill="#1b242c"/>
+         <path d="M12 20c2 1.6 5 1.6 7 0" stroke="#1b242c" stroke-width="1.4" fill="none"/>
+         <circle cx="26" cy="8" r="1.4" fill="#67e8f9"/><circle cx="28" cy="12" r="1" fill="#67e8f9"/>`,
+        size
+      );
+    case 'fish_farm':
+      return makeComicSvg(
+        `<rect x="4" y="9" width="24" height="17" rx="2" fill="#2fb7d8" stroke="#1b242c" stroke-width="2.2"/>
+         <rect x="4" y="9" width="24" height="4" fill="#8b5a2b" stroke="#1b242c" stroke-width="1.6"/>
+         <rect x="4" y="22" width="24" height="4" fill="#8b5a2b" stroke="#1b242c" stroke-width="1.6"/>
+         <ellipse cx="14" cy="18" rx="5" ry="3" fill="#f59e0b" stroke="#1b242c" stroke-width="1.6"/>
+         <polygon points="19,18 23,15 23,21" fill="#fb923c" stroke="#1b242c" stroke-width="1.4"/>
+         <circle cx="11" cy="17" r="0.9" fill="#1b242c"/>
+         <path d="M6 26c3-2 5 2 8 0s5 2 8 0" stroke="#a5f3fc" stroke-width="1.4" fill="none"/>
+         <path d="M6 7l2-3M26 7l-2-3" stroke="#1b242c" stroke-width="1.6"/>`,
+        size
+      );
+    case 'lightning_rod':
+      return makeComicSvg(
+        `<path d="M16 3l-7 13h5l-2 12 9-16h-6l3-9z" fill="#fde047" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
+         <path d="M16 25v4M11 29h10" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round"/>
+         <path d="M20 7l4-3M22 11l5-1" stroke="#fde047" stroke-width="1.8"/>`,
+        size
+      );
+    case 'wok_radar':
+      return makeComicSvg(
+        `<ellipse cx="17" cy="12" rx="10" ry="5" fill="#94a3b8" stroke="#1b242c" stroke-width="2.2"/>
+         <path d="M9 13c1 5 5 8 8 8s7-3 8-8" fill="#64748b" stroke="#1b242c" stroke-width="2"/>
+         <path d="M17 21v6M12 27h10" stroke="#1b242c" stroke-width="2.4" stroke-linecap="round"/>
+         <circle cx="17" cy="12" r="1.6" fill="#22d3ee"/>
+         <path d="M24 6c2-2 4-2 5-1s0 4-2 5" fill="none" stroke="#22d3ee" stroke-width="1.8"/>`,
+        size
+      );
+    case 'megaphone':
+      return makeComicSvg(
+        `<path d="M6 15l11-6v14L6 17z" fill="#b8c4d0" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
+         <rect x="3" y="13" width="4" height="6" rx="1" fill="#7f8c9b" stroke="#1b242c" stroke-width="1.6"/>
+         <rect x="18" y="10" width="9" height="12" rx="1.5" fill="#7f8c9b" stroke="#1b242c" stroke-width="2"/>
+         <rect x="20" y="12" width="5" height="4" fill="#67e8f9" stroke="#1b242c" stroke-width="1.2"/>
+         <path d="M24 9l3-4M27 10l4-2" stroke="#1b242c" stroke-width="1.6"/>
+         <path d="M22 5c1 1 3 1 4 0s3-1 4 0" stroke="#f472b6" stroke-width="1.8" fill="none"/>`,
+        size
+      );
+    case 'pedal_generator':
+      return makeComicSvg(
+        `<circle cx="9" cy="20" r="5.5" fill="none" stroke="#1b242c" stroke-width="2.2"/>
+         <circle cx="23" cy="20" r="5.5" fill="none" stroke="#1b242c" stroke-width="2.2"/>
+         <path d="M9 20l6-7h5l3 7M15 13l-2 7h6" stroke="#facc15" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+         <path d="M19 8h4l-2 4h3l-4 6" stroke="#fde047" stroke-width="2" fill="none" stroke-linejoin="round"/>
+         <path d="M4 26h24" stroke="#1b242c" stroke-width="2"/>`,
+        size
+      );
+    default:
+      return makeComicSvg(
+        `<rect x="6" y="9" width="20" height="16" rx="2" fill="#b08a5a" stroke="#1b242c" stroke-width="2"/><path d="M6 14h20M16 9v16" stroke="#1b242c" stroke-width="1.4"/>`,
+        size
+      );
+  }
 }
 
 /** Bold comic icons for the four modular defensive walls (drawn to match the art sheet). */

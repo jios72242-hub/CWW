@@ -1,4 +1,5 @@
 import { BUILDINGS } from './buildings.ts';
+import { POWER_CONFIG } from './power.ts';
 import { SHELTER_DEFENSE_CONFIG } from './shelterDefense.ts';
 import type { BuildingKind } from '../types.ts';
 
@@ -32,6 +33,26 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
     const range = SHELTER_DEFENSE_CONFIG.turretRangeBase + (level - 1) * SHELTER_DEFENSE_CONFIG.turretRangePerLevel;
     const dmg = SHELTER_DEFENSE_CONFIG.turretDamageBase + (level - 1) * SHELTER_DEFENSE_CONFIG.turretDamagePerLevel;
     lines.push({ label: '射程', value: `${range}m` }, { label: '伤害', value: `${dmg}` });
+  } else if (kind === 'pedal_generator') {
+    lines.push(
+      { label: '空转发电', value: `${spec.powerPerSec ?? 0}/s` },
+      { label: '俘虏发电', value: `+${spec.captivePowerBonus ?? 0}/s` }
+    );
+  } else if (kind === 'fish_farm') {
+    lines.push({ label: '变异富氧', value: '相邻造氧机 35%' });
+  } else if (kind === 'puffer_oxygen') {
+    lines.push({ label: '变异富氧', value: '相邻养鱼区 35%' });
+  } else if (kind === 'golden_toilet') {
+    lines.push({ label: '有机肥力', value: '相邻菜圃 +100%' });
+  } else if (kind === 'megaphone') {
+    lines.push({ label: '动感单车', value: '相邻发电机 +30%' });
+  } else if (kind === 'lightning_rod') {
+    lines.push({
+      label: '接引闪电',
+      value: `电池+${POWER_CONFIG.lightningChargeByRodLevel[level]}`
+    });
+  } else if (kind === 'wok_radar') {
+    lines.push({ label: '雷达', value: '海雾显示海盗方向' });
   }
   return lines;
 }

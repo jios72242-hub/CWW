@@ -15,11 +15,21 @@ import {
   type RoomSaveDataV2
 } from '../shared/save/saveMigration.ts';
 import { addItemToUnlimitedStacks, calcStacksValue, moveItemBetweenContainers } from '../shared/sim/inventory.ts';
+import { ITEMS } from '../shared/config/items.ts';
+import {
+  assignCaptive,
+  extinguishFire,
+  feedCaptive,
+  toggleOverload,
+  tryAddCaptive,
+  unassignCaptive
+} from '../shared/sim/powerSystem.ts';
 import { BOAT_CONFIG } from '../shared/config/timeAndSurvival.ts';
 import {
   createSeaRaidRuntime,
   firePlayerHook,
   firePlayerWeapon,
+  jettisonCargo,
   stepPlayerHook,
   killPlayerInRaid,
   pickupNearbyInRaid,
@@ -27,6 +37,8 @@ import {
   stepSeaRaidTick,
   type SeaRaidRuntime
 } from '../shared/sim/seaRaidSim.ts';
+import { describeCrateOpen, openSealedCrate } from '../shared/sim/crateSystem.ts';
+import { resolveNpcOption } from '../shared/sim/npcEvents.ts';
 import {
   calcShelterRespawnBonus,
   calcShelterStorageCapacity,
@@ -670,6 +682,18 @@ export class AuthoritativeServerCore {
           const r = demolishWall(sh, msg.uid);
           ok = r.ok;
           resultMsg = r.ok ? '已拆除围墙并返还 90% 材料' : (r.reason ?? '围墙拆除失败');
+        } else if (msg.action === 'TOGGLE_OVERLOAD') {
+          const r = toggleOverload(sh);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? sh.power?.overload
+              ? '⚡ 电网已拉闸超载 150%：火力提升，但设备会起火'
+              : '已恢复 100% 正常电网'
+            : (r.reason ?? '无法切换超载');
+        } else if (msg.action === 'EXTINGUISH_FIRE' && msg.uid) {
+          const r = extinguishFire(sh, msg.uid);
+          ok = r.ok;
+          resultMsg = r.ok ? '抢修成功：火已扑灭' : (r.reason ?? '扑火失败');
         } else if (msg.action === 'START_MACHINE' && msg.uid) {
           const r = startBuilding(sh, msg.uid);
           ok = r.ok;
@@ -722,6 +746,43 @@ export class AuthoritativeServerCore {
         this.broadcastRoomSnapshot(room);
         return;
       }
+      case 'CAPTIVE_ACTION': {
+        if (session.mode !== 'SHELTER') {
+          this.sendNotice(session.playerId, 'warn', '必须先回到庇护所才能管理俘虏');
+          return;
+        }
+        const sh = room.save.shelter;
+        let ok = true;
+        let resultMsg = '';
+        if (msg.action === 'FEED') {
+          const r = feedCaptive(sh, msg.captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? `已投喂 ${r.foodId ? ITEMS[r.foodId].name : '食物'}：俘虏士气 +35、饥饿 -45`
+            : (r.reason ?? '投喂失败');
+        } else if (msg.action === 'ASSIGN') {
+          if (!msg.buildingUid) {
+            ok = false;
+            resultMsg = '请选择要安排工作的设施';
+          } else {
+            const r = assignCaptive(sh, msg.captiveUid, msg.buildingUid);
+            ok = r.ok;
+            resultMsg = r.ok
+              ? `俘虏已上工：${
+                  r.workKind === 'pedal_generator' ? '蹬脚踏发电机' : '手摇海水过滤器'
+                }`
+              : (r.reason ?? '安排工作失败');
+          }
+        } else {
+          const r = unassignCaptive(sh, msg.captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok ? '俘虏已解除劳作，回到甲板待命' : (r.reason ?? '解除劳作失败');
+        }
+        this.sendNotice(session.playerId, ok ? 'success' : 'warn', resultMsg);
+        this.persistRoom(room);
+        this.broadcastRoomSnapshot(room);
+        return;
+      }
       case 'DEFENSE_ACTION': {
         if (session.mode !== 'SHELTER') {
           this.sendNotice(session.playerId, 'warn', '必须在庇护所中才能指挥基地防御');
@@ -731,6 +792,24 @@ export class AuthoritativeServerCore {
           const res = startShelterDefenseWaveNow(room.save.shelter);
           if (!res.ok) this.sendNotice(session.playerId, 'warn', res.reason ?? '暂时无法开始防御');
           this.sendSnapshotToPlayer(session);
+        }
+        return;
+      }
+      case 'NPC_ACTION': {
+        if (session.mode !== 'SHELTER') {
+          this.sendNotice(session.playerId, 'warn', '请先回到庇护所再和 NPC 交谈');
+          return;
+        }
+        const r = resolveNpcOption(
+          room.save.shelter,
+          msg.eventId,
+          msg.optionId,
+          session.profile.vitals
+        );
+        this.sendNotice(session.playerId, r.ok ? (r.success ? 'success' : 'warn') : 'warn', r.text);
+        if (r.ok) {
+          this.persistRoom(room);
+          this.broadcastRoomSnapshot(room);
         }
         return;
       }
@@ -751,6 +830,13 @@ export class AuthoritativeServerCore {
         } else if (msg.action === 'REPAIR_GEAR') {
           const r = repairGearAtBench(sh, session.profile.gear);
           this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '装备耐久已修复' : (r.reason ?? '修理失败'));
+        } else if (msg.action === 'OPEN_CRATE') {
+          const r = openSealedCrate(sh, session.profile.vitals);
+          this.sendNotice(
+            session.playerId,
+            r.ok ? (r.kind === 'prank' ? 'warn' : 'success') : 'warn',
+            describeCrateOpen(r)
+          );
         }
         this.persistRoom(room);
         this.sendSnapshotToPlayer(session);
@@ -776,6 +862,33 @@ export class AuthoritativeServerCore {
               '已放弃本次出海：背包物资掉落在海面，安全箱物资保留'
             );
           }
+          this.sendSnapshotToPlayer(session);
+          return;
+        }
+        if (msg.action === 'JETTISON') {
+          if (session.mode !== 'SEA_RAID' || !session.activeRaidId) {
+            this.sendNotice(session.playerId, 'warn', '只有出海时才能甩货引鲨');
+            return;
+          }
+          const container = this.raids.get(session.activeRaidId);
+          const sim = container?.runtime.snapshot.players.find(
+            (p) => p.playerId === session.playerId
+          );
+          if (!container || !sim) {
+            this.sendNotice(session.playerId, 'warn', '当前海域状态异常，无法甩货');
+            return;
+          }
+          const res = jettisonCargo(container.runtime, sim);
+          const itemName = res.itemId ? ITEMS[res.itemId].name : '货物';
+          this.sendNotice(
+            session.playerId,
+            res.ok ? 'success' : 'warn',
+            res.ok
+              ? res.sharksFed
+                ? `甩出 ${itemName}！${res.sharksFed} 条鲨鱼被诱饵引开，船身减重并短暂加速。`
+                : `甩出 ${itemName} 减重，船身获得 2 秒加速。`
+              : (res.reason ?? '甩货失败')
+          );
           this.sendSnapshotToPlayer(session);
           return;
         }
@@ -927,6 +1040,11 @@ export class AuthoritativeServerCore {
     }
 
     // Spawn player into the raid
+    if (
+      room.save.shelter.buildings.some((b) => b.kind === 'wok_radar' && b.hp > 0)
+    ) {
+      container.runtime.snapshot.radarOwned = true;
+    }
     initiator.mode = 'SEA_RAID';
     initiator.activeRaidId = container.runtime.snapshot.raidId;
     initiator.profile.vitals.hp = Math.max(40, initiator.profile.vitals.hp);
@@ -1103,6 +1221,30 @@ export class AuthoritativeServerCore {
           }
         }
         sess.lastBackpackQty = backpackQty;
+      }
+
+      // Hooked stunned pirates are converted into shelter labour immediately.
+      for (const cap of res.captures) {
+        const sess = this.sessionsByPlayerId.get(cap.playerId);
+        if (!sess) continue;
+        const room = this.rooms.get(sess.roomCode);
+        if (!room) continue;
+        const added = tryAddCaptive(room.save.shelter, cap.pirateName, cap.tier);
+        if (added.ok) {
+          this.sendRoomNotice(
+            room,
+            'success',
+            `俘虏 +1：${cap.pirateName} 已被押回甲板，可安排到脚踏发电机或净水器劳作。`
+          );
+          this.persistRoom(room);
+          this.broadcastRoomSnapshot(room);
+        } else {
+          this.sendNotice(
+            cap.playerId,
+            'warn',
+            `捞上来的海盗又溜了：${added.reason ?? '俘虏工位不足'}`
+          );
+        }
       }
 
       for (const n of res.notices) {

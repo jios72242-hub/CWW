@@ -1,5 +1,17 @@
 import type { GearKind, ItemDef, ItemId, ItemStack } from '../types.ts';
 
+/** 未鉴定密封箱的开箱权重与产出（模块三）。 */
+export const SEALED_CRATE_CONFIG = {
+  rareChance: 0.6,
+  surpriseChance: 0.25,
+  prankChance: 0.15,
+  rareMaterials: ['copper_coil', 'scrap_alloy', 'titanium_frame', 'blueprint_chip'] as ItemId[],
+  surpriseBonus: ['blueprint_chip', 'titanium_frame', 'copper_coil'] as ItemId[],
+  /** 红螃蟹夹人 / 漏电麻痹造成的伤害。 */
+  prankDamage: 9,
+  prankStunSec: 1.4
+} as const;
+
 export const ITEMS: Record<ItemId, ItemDef> = {
   driftwood: {
     id: 'driftwood',
@@ -97,6 +109,19 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     securePodAllowed: true,
     description: '密封良好的旧时代精密控制模组，可塞入安全箱并换取高阶设施升级。'
   },
+  sealed_crate: {
+    id: 'sealed_crate',
+    name: '未鉴定密封箱',
+    category: 'relic',
+    rarity: 'rare',
+    weightKg: 3.2,
+    maxStack: 3,
+    value: 55,
+    color: '#f59e0b',
+    securePodAllowed: true,
+    description:
+      '从沉没商街捞上来的黄色防水密封箱，回港后可在整备工坊拆开：60% 稀有材料、25% 意外惊喜、15% 荒诞整蛊。'
+  },
   treasure_cask: {
     id: 'treasure_cask',
     name: '沉船秘匣',
@@ -192,6 +217,23 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     restoreHunger: 24,
     restoreThirst: 18,
     restoreHp: 6
+  },
+  glow_fish: {
+    id: 'glow_fish',
+    name: '发光变异鱼',
+    category: 'food',
+    rarity: 'rare',
+    weightKg: 0.45,
+    maxStack: 8,
+    value: 88,
+    color: '#22d3ee',
+    securePodAllowed: true,
+    description:
+      '河豚造氧机与养鱼区相邻后养出的荧光变异鱼：肉质发光、价值极高，也能当作俘虏的高级饲料。',
+    restoreHunger: 30,
+    restoreThirst: 10,
+    restoreHp: 18,
+    restoreStamina: 22
   },
   med_gel: {
     id: 'med_gel',

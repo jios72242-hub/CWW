@@ -37,6 +37,27 @@ export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, Bu
     1: { halfX: 0.92, halfZ: 0.86 },
     2: { halfX: 0.98, halfZ: 0.85 },
     3: { halfX: 1.0, halfZ: 0.96 }
+  },
+  golden_toilet: DEFAULT_BOX,
+  puffer_oxygen: DEFAULT_BOX,
+  fish_farm: DEFAULT_BOX,
+  megaphone: DEFAULT_BOX,
+  /** Bicycle + generator drum + battery pack make the pedal rig a little deeper than a plain tank. */
+  pedal_generator: {
+    1: { halfX: 0.9, halfZ: 0.92 },
+    2: { halfX: 0.92, halfZ: 0.94 },
+    3: { halfX: 0.95, halfZ: 0.96 }
+  },
+  /** The mast + guy wires need a little more room than a storage crate. */
+  lightning_rod: {
+    1: { halfX: 0.78, halfZ: 0.78 },
+    2: { halfX: 0.8, halfZ: 0.8 },
+    3: { halfX: 0.84, halfZ: 0.84 }
+  },
+  wok_radar: {
+    1: { halfX: 0.84, halfZ: 0.84 },
+    2: { halfX: 0.86, halfZ: 0.86 },
+    3: { halfX: 0.9, halfZ: 0.9 }
   }
 };
 

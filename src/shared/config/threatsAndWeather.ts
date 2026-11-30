@@ -81,6 +81,33 @@ export const PIRATE_SPAWN_CONFIG = {
   minDistanceFromBeacon: 55
 } as const;
 
+/** Non-lethal pirate capture tuning ("抓壮丁" loop). */
+export const PIRATE_CAPTURE_CONFIG = {
+  /** Damage that leaves a pirate at or below this HP share stuns it instead of sinking it. */
+  stunHpPct: 0.2,
+  /** How long the stunned pirate splashes, hook-capturable, before it flees. */
+  stunSec: 12,
+  /** HP share restored when a stunned pirate escapes. */
+  recoveryHpPct: 0.3,
+  /** Hook catch radius (meters) around the claw landing point. */
+  hookCatchRadius: 3.2
+} as const;
+
+/** Large sharks that patrol deep water and chase overloaded salvage boats (Module 3). */
+export const SHARK_CONFIG = {
+  /** Total sharks maintained per raid (non-teaching). */
+  maxSharks: 2,
+  speed: 7.2,
+  detectRadius: 72,
+  biteRange: 5.4,
+  biteCooldownSec: 2.8,
+  biteDamage: 13,
+  feedSec: 5,
+  feedingRadius: 4,
+  minBeaconDist: 70,
+  respawnIntervalSec: 40
+} as const;
+
 export const STORM_CONFIG = {
   /** At remaining <= 180s (after 5 min), storm warning begins */
   raidWarningTriggerRemainingSec: 180,

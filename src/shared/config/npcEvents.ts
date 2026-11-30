@@ -1,0 +1,259 @@
+import type { ItemStack, NpcId } from '../types.ts';
+
+export interface NpcDef {
+  id: NpcId;
+  name: string;
+  title: string;
+  icon: string;
+  color: string;
+  intro: string;
+}
+
+export const NPC_DEFS: Record<NpcId, NpcDef> = {
+  lao_sui: {
+    id: 'lao_sui',
+    name: '老隋',
+    title: '老渔民',
+    icon: '🎣',
+    color: '#0e7490',
+    intro: '在海上漂了四十年的老渔民，最懂鱼群和风向。'
+  },
+  tao_shen: {
+    id: 'tao_shen',
+    name: '陶婶',
+    title: '流动小贩',
+    icon: '🧺',
+    color: '#b45309',
+    intro: '划着小舢板兜售杂货的婶子，嘴上不饶人，货倒是齐全。'
+  },
+  cen_jie: {
+    id: 'cen_jie',
+    name: '岑姐',
+    title: '黑市掮客',
+    icon: '🕶️',
+    color: '#6d28d9',
+    intro: '专做来路不明生意的掮客，密封箱里可能是宝贝，也可能是螃蟹。'
+  },
+  a_wei: {
+    id: 'a_wei',
+    name: '阿蔚',
+    title: '轮机工程师',
+    icon: '🔧',
+    color: '#0f766e',
+    intro: '满手机油的年轻工程师，能把废铜烂铁接成电网。'
+  }
+};
+
+export const NPC_EVENT_CONFIG = {
+  /** First offer arrives this long after the shelter loads. */
+  firstDelaySec: 45,
+  /** Random delay between offers. */
+  intervalMinSec: 70,
+  intervalMaxSec: 115,
+  /** An ignored offer leaves after this long. */
+  activeDurationSec: 90
+} as const;
+
+export interface NpcOptionDef {
+  id: string;
+  label: string;
+  /** Short item/price line shown under the label. */
+  hint?: string;
+  cost?: ItemStack[];
+  rewardItems?: ItemStack[];
+  /** Battery charge granted on success. */
+  powerCharge?: number;
+  /** Positive heals, negative hurts; clamped to 1 HP. */
+  hpDelta?: number;
+  /** 0..1; omitted means guaranteed. */
+  successChance?: number;
+  failHp?: number;
+  failItems?: ItemStack[];
+  resultText: string;
+  failText?: string;
+}
+
+export interface NpcEventDef {
+  id: string;
+  npc: NpcId;
+  title: string;
+  text: string;
+  weight: number;
+  options: NpcOptionDef[];
+}
+
+const decline = (text: string): NpcOptionDef => ({
+  id: 'decline',
+  label: '婉拒',
+  hint: '不消耗物资',
+  resultText: text
+});
+
+export const NPC_EVENTS: readonly NpcEventDef[] = [
+  {
+    id: 'sui_fish',
+    npc: 'lao_sui',
+    title: '老隋的鱼获课',
+    text: '「后生，给我 6 条鲜鱼，我教你两手修船的门道。鱼要活的，别拿咸鱼糊弄我。」',
+    weight: 10,
+    options: [
+      {
+        id: 'accept',
+        label: '交 6 条鲜鱼',
+        hint: '鲜鱼×6 → 锈蚀合金×5 + 鱼干×2',
+        cost: [{ itemId: 'raw_fish', qty: 6 }],
+        rewardItems: [
+          { itemId: 'scrap_alloy', qty: 5 },
+          { itemId: 'dried_fish', qty: 2 }
+        ],
+        resultText: '老隋眯着眼把鱼收进舱，丢给你一捆合金和两串鱼干：「下次别把船开进鲨鱼窝。」'
+      },
+      decline('老隋摆摆手：「没鱼就下次再说，别耽误我补网。」')
+    ]
+  },
+  {
+    id: 'sui_storm',
+    npc: 'lao_sui',
+    title: '老隋的防风课',
+    text: '「今晚浪头不对。拿 10 块浮木来，我帮你把外圈甲板再勒一道。」',
+    weight: 8,
+    options: [
+      {
+        id: 'accept',
+        label: '交 10 块浮木',
+        hint: '浮木×10 → 铜线圈×2 + 电网+20%',
+        cost: [{ itemId: 'driftwood', qty: 10 }],
+        rewardItems: [{ itemId: 'copper_coil', qty: 2 }],
+        powerCharge: 20,
+        resultText: '老隋把浮木劈成楔子，叮叮当当敲了半小时。临走前顺手把一根铜线接进了电池。'
+      },
+      decline('老隋嘟囔着「年轻人不怕浪」走开了。')
+    ]
+  },
+  {
+    id: 'tao_crate',
+    npc: 'tao_shen',
+    title: '陶婶的密封箱',
+    text: '「小老板，12 块浮木换一个没拆封的黄箱子，赌不赌？我陶婶从不骗人……大概。」',
+    weight: 9,
+    options: [
+      {
+        id: 'accept',
+        label: '交 12 块浮木',
+        hint: '浮木×12 → 未鉴定密封箱×1',
+        cost: [{ itemId: 'driftwood', qty: 12 }],
+        rewardItems: [{ itemId: 'sealed_crate', qty: 1 }],
+        resultText: '陶婶把黄箱子往你脚边一推，顺手顺走了你两块浮木：「多的算跑腿费。」'
+      },
+      decline('陶婶翻了个白眼，划着小舢板去找下一家。')
+    ]
+  },
+  {
+    id: 'tao_water',
+    npc: 'tao_shen',
+    title: '陶婶的菜篮子',
+    text: '「4 把海蔬换 3 袋淡水，再送你两条鱼干。别问水是哪来的，问就是雨水。」',
+    weight: 8,
+    options: [
+      {
+        id: 'accept',
+        label: '交 4 把海蔬',
+        hint: '海蔬×4 → 淡水×3 + 鱼干×2',
+        cost: [{ itemId: 'sea_greens', qty: 4 }],
+        rewardItems: [
+          { itemId: 'water_pouch', qty: 3 },
+          { itemId: 'dried_fish', qty: 2 }
+        ],
+        resultText: '陶婶把水袋和鱼干塞进你怀里，菜篮子一扣：「合作愉快，下次多带点海蔬。」'
+      },
+      decline('陶婶「啧」了一声，把水袋往身后藏了藏。')
+    ]
+  },
+  {
+    id: 'cen_risk',
+    npc: 'cen_jie',
+    title: '岑姐的盲盒生意',
+    text: '「3 个铜线圈，换一个来路不明的密封箱。七成是宝贝，三成……夹手。敢不敢？」',
+    weight: 9,
+    options: [
+      {
+        id: 'accept',
+        label: '赌一把（70% 成功）',
+        hint: '铜线圈×3 → 密封箱×1 + 潮汐芯片×1（失败扣 6 HP）',
+        cost: [{ itemId: 'copper_coil', qty: 3 }],
+        successChance: 0.7,
+        rewardItems: [
+          { itemId: 'sealed_crate', qty: 1 },
+          { itemId: 'blueprint_chip', qty: 1 }
+        ],
+        failHp: 6,
+        resultText: '岑姐吹了声口哨：「运气不错。」你抱着密封箱和芯片，觉得她的笑有点危险。'
+      },
+      decline('岑姐耸耸肩：「怂点好，活得久。」')
+    ]
+  },
+  {
+    id: 'cen_chart',
+    npc: 'cen_jie',
+    title: '岑姐的航线图',
+    text: '「2 块钛合金框架，换一张海盗巡逻图。别问我从哪弄来的，问就是捡的。」',
+    weight: 7,
+    options: [
+      {
+        id: 'accept',
+        label: '交 2 块钛合金',
+        hint: '钛合金×2 → 潮汐芯片×2 + 电网+30%',
+        cost: [{ itemId: 'titanium_frame', qty: 2 }],
+        rewardItems: [{ itemId: 'blueprint_chip', qty: 2 }],
+        powerCharge: 30,
+        resultText: '岑姐展开一张被海水泡皱的航线图，指尖在几个红圈上点了点：「这几条线，最近别走。」'
+      },
+      decline('岑姐把图卷起来：「行，等你被围了再来找我。」')
+    ]
+  },
+  {
+    id: 'wei_overclock',
+    npc: 'a_wei',
+    title: '阿蔚的超频改装',
+    text: '「3 个铜线圈，我帮你把发电机超频一次。别担心，烧了算我的……大概。」',
+    weight: 9,
+    options: [
+      {
+        id: 'accept',
+        label: '交 3 个铜线圈',
+        hint: '铜线圈×3 → 电网充满',
+        cost: [{ itemId: 'copper_coil', qty: 3 }],
+        powerCharge: 100,
+        resultText: '阿蔚拧上最后一个线圈，电池表瞬间打满：「看，这就叫技术。」'
+      },
+      decline('阿蔚摊手：「行吧，等你想通了再来。」')
+    ]
+  },
+  {
+    id: 'wei_radar',
+    npc: 'a_wei',
+    title: '阿蔚的雷达图纸',
+    text: '「1 块潮汐芯片，换一套锅盖雷达的升级件。雾天出海，你会感谢我的。」',
+    weight: 7,
+    options: [
+      {
+        id: 'accept',
+        label: '交 1 块潮汐芯片',
+        hint: '潮汐芯片×1 → 锈蚀合金×5 + 钛合金×1 + 电网+40%',
+        cost: [{ itemId: 'blueprint_chip', qty: 1 }],
+        rewardItems: [
+          { itemId: 'scrap_alloy', qty: 5 },
+          { itemId: 'titanium_frame', qty: 1 }
+        ],
+        powerCharge: 40,
+        resultText: '阿蔚从工具箱底翻出一包零件：「锅盖别扔，换个线圈还能再战。」'
+      },
+      decline('阿蔚把图纸塞回口袋：「雾里别撞上我就行。」')
+    ]
+  }
+];
+
+export function findNpcEvent(id: string | null | undefined): NpcEventDef | undefined {
+  if (!id) return undefined;
+  return NPC_EVENTS.find((e) => e.id === id);
+}

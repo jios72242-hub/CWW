@@ -32,6 +32,10 @@ export interface BuildingLevelSpec {
   outputQty?: number;
   storageBonusSlots?: number;
   maxHp: number;
+  /** Pedal generator: passive power per second with no captive on the bike. */
+  powerPerSec?: number;
+  /** Pedal generator: extra power per second supplied by an assigned captive. */
+  captivePowerBonus?: number;
 }
 
 export interface BuildingDef {
@@ -45,6 +49,8 @@ export interface BuildingDef {
   consumesInput?: ItemStack;
   daylightBoost?: boolean;
   baseStorageSlots?: number;
+  /** Shown on the build card so players can plan the 1x1 adjacency puzzle. */
+  comboHint?: string;
   levels: Record<1 | 2 | 3, BuildingLevelSpec>;
 }
 
@@ -315,6 +321,267 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
         maxHp: 360
       }
     }
+  },
+  golden_toilet: {
+    kind: 'golden_toilet',
+    name: '黄金马桶',
+    description:
+      '荒诞的镀金马桶，接上废旧管路就是全岛最贵的肥料源。与浮箱菜圃相邻时触发【有机肥力】，菜圃生长速度 +100%。',
+    color: '#eab308',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 5 },
+      { itemId: 'scrap_alloy', qty: 2 },
+      { itemId: 'polymer_scrap', qty: 2 }
+    ],
+    comboHint: '相邻菜圃：有机肥力 +100% 生长',
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 150 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'driftwood', qty: 3 },
+          { itemId: 'scrap_alloy', qty: 2 }
+        ],
+        maxHp: 210
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 3 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        maxHp: 280
+      }
+    }
+  },
+  puffer_oxygen: {
+    kind: 'puffer_oxygen',
+    name: '河豚造氧机',
+    description:
+      '把海藻和河豚气囊接进旧压缩机，产出应急氧气罐。与养鱼区相邻时触发【变异富氧】，收取鱼获有 35% 概率变异成发光变异鱼。',
+    color: '#22d3ee',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'polymer_scrap', qty: 4 },
+      { itemId: 'scrap_alloy', qty: 2 },
+      { itemId: 'copper_coil', qty: 1 }
+    ],
+    producesItemId: 'oxygen_canister',
+    comboHint: '相邻养鱼区：鱼获 35% 变异为发光鱼',
+    levels: {
+      1: {
+        level: 1,
+        upgradeCosts: [],
+        productionIntervalSec: 46,
+        outputQty: 1,
+        maxHp: 130
+      },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'polymer_scrap', qty: 3 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        productionIntervalSec: 38,
+        outputQty: 1,
+        maxHp: 180
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 1 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        productionIntervalSec: 30,
+        outputQty: 1,
+        maxHp: 240
+      }
+    }
+  },
+  fish_farm: {
+    kind: 'fish_farm',
+    name: '浮筏养鱼区',
+    description:
+      '围起一小片海水养鱼，稳定产出鲜海鱼。与河豚造氧机相邻时触发【变异富氧】，收鱼时 35% 变异为高价值发光变异鱼。',
+    color: '#38bdf8',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 4 },
+      { itemId: 'polymer_scrap', qty: 4 },
+      { itemId: 'scrap_alloy', qty: 2 }
+    ],
+    producesItemId: 'raw_fish',
+    comboHint: '相邻造氧机：变异富氧 35%',
+    levels: {
+      1: {
+        level: 1,
+        upgradeCosts: [],
+        productionIntervalSec: 28,
+        outputQty: 1,
+        maxHp: 140
+      },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'driftwood', qty: 3 },
+          { itemId: 'polymer_scrap', qty: 3 }
+        ],
+        productionIntervalSec: 22,
+        outputQty: 1,
+        maxHp: 190
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 3 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        productionIntervalSec: 17,
+        outputQty: 2,
+        maxHp: 250
+      }
+    }
+  },
+  megaphone: {
+    kind: 'megaphone',
+    name: '广场舞声波大喇叭',
+    description:
+      '废铁喇叭接上老电视，循环播放广场舞神曲。与脚踏发电机相邻时触发【动感单车】，发电效率 +30%；同时让全岛俘虏士气缓慢回升。',
+    color: '#f472b6',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'scrap_alloy', qty: 3 },
+      { itemId: 'polymer_scrap', qty: 2 },
+      { itemId: 'copper_coil', qty: 1 }
+    ],
+    comboHint: '相邻脚踏发电机：发电 +30% · 俘虏士气光环',
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 160 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 3 },
+          { itemId: 'polymer_scrap', qty: 2 }
+        ],
+        maxHp: 220
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'copper_coil', qty: 2 },
+          { itemId: 'titanium_frame', qty: 1 }
+        ],
+        maxHp: 300
+      }
+    }
+  },
+  pedal_generator: {
+    kind: 'pedal_generator',
+    name: '脚踏发电机',
+    description:
+      '锈自行车改装的发电机组，空转也能发出微弱电流；塞进一名海盗俘虏后发电量暴涨。与广场舞大喇叭相邻时触发【动感单车】，发电效率 +30%。',
+    color: '#facc15',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'scrap_alloy', qty: 4 },
+      { itemId: 'copper_coil', qty: 2 },
+      { itemId: 'driftwood', qty: 2 }
+    ],
+    comboHint: '相邻大喇叭：动感单车 +30% 发电',
+    levels: {
+      1: {
+        level: 1,
+        upgradeCosts: [],
+        maxHp: 160,
+        powerPerSec: 2.5,
+        captivePowerBonus: 5
+      },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 4 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        maxHp: 220,
+        powerPerSec: 3.5,
+        captivePowerBonus: 6.5
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 1 },
+          { itemId: 'copper_coil', qty: 3 }
+        ],
+        maxHp: 300,
+        powerPerSec: 5,
+        captivePowerBonus: 8
+      }
+    }
+  },
+  lightning_rod: {
+    kind: 'lightning_rod',
+    name: '铜丝避雷针',
+    description:
+      '用铜丝、绝缘瓷瓶和旧天线焊成的高塔。暴风雨中每 8 秒接引一次闪电，直接把电池充满；没有它，闪电会随机劈坏一座设施。',
+    color: '#22d3ee',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'scrap_alloy', qty: 3 },
+      { itemId: 'copper_coil', qty: 3 },
+      { itemId: 'titanium_frame', qty: 1 }
+    ],
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 170 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'copper_coil', qty: 2 },
+          { itemId: 'scrap_alloy', qty: 2 }
+        ],
+        maxHp: 230
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 2 },
+          { itemId: 'blueprint_chip', qty: 1 }
+        ],
+        maxHp: 310
+      }
+    }
+  },
+  wok_radar: {
+    kind: 'wok_radar',
+    name: '旧锅盖雷达',
+    description:
+      '把捡来的卫星锅扣在竹竿上，接上收音机线圈。海雾/暴风雨中可在罗盘上显示海盗船的方向与距离，避免一头撞进包围圈。',
+    color: '#38bdf8',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'scrap_alloy', qty: 3 },
+      { itemId: 'copper_coil', qty: 2 },
+      { itemId: 'polymer_scrap', qty: 2 }
+    ],
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 130 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'copper_coil', qty: 2 },
+          { itemId: 'polymer_scrap', qty: 2 }
+        ],
+        maxHp: 190
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 1 },
+          { itemId: 'blueprint_chip', qty: 1 }
+        ],
+        maxHp: 250
+      }
+    }
   }
 };
 
@@ -326,5 +593,12 @@ export const BUILDING_ORDER: BuildingKind[] = [
   'storage_chest',
   'gear_bench',
   'respawn_beacon',
-  'defense_turret'
+  'defense_turret',
+  'golden_toilet',
+  'puffer_oxygen',
+  'fish_farm',
+  'megaphone',
+  'pedal_generator',
+  'lightning_rod',
+  'wok_radar'
 ];

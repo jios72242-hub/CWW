@@ -93,6 +93,20 @@ export function stepPiratesAi(params: {
     const cfg = PIRATE_TIERS[p.tier];
     p.attackCooldownSec = Math.max(0, p.attackCooldownSec - dt);
     p.stateTimerSec = Math.max(0, p.stateTimerSec - dt);
+    p.stunSec = Math.max(0, (p.stunSec ?? 0) - dt);
+
+    // Stunned / drowning: no steering, no attacks. Recovers and flees if not hooked in time.
+    if (p.aiState === 'STUNNED') {
+      p.vx = 0;
+      p.vz = 0;
+      if (p.stunSec <= 0) {
+        p.aiState = 'RETURN';
+        p.targetPlayerId = null;
+        p.hp = Math.max(p.hp, p.maxHp * 0.3);
+        p.stateTimerSec = 2;
+      }
+      continue;
+    }
 
     // Find closest living surface/shallow player outside safe beacon zone
     let nearestTarget: PlayerSimState | null = null;

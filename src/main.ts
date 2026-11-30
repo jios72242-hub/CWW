@@ -538,8 +538,21 @@ window.addEventListener('contextmenu', (e) => {
       }
     }
     if (target) {
-      audio.playUiClick();
-      hud.openBuildingMenu(target, e.clientX, e.clientY);
+      const burning = latestSnap.shelter.power?.fires.some((f) => f.uid === target);
+      if (burning) {
+        audio.playBuild();
+        transport?.send({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'EXTINGUISH_FIRE',
+          gx: 0,
+          gz: 0,
+          uid: target
+        });
+      } else {
+        audio.playUiClick();
+        hud.openBuildingMenu(target, e.clientX, e.clientY);
+      }
     } else {
       hud.closeBuildingMenu();
     }
@@ -949,6 +962,7 @@ function frame(nowMs: number): void {
   if (!hud.selectedBuildKind || !isWallKind(hud.selectedBuildKind)) {
     renderer?.setWallGhost(null);
   }
+  renderer?.setFloatingLabelsVisible(!hud.isDrawerOpen());
 
   renderer?.render(
     latestSnap,

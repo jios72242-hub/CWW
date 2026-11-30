@@ -8,6 +8,7 @@ import {
   wallCollisionCenter
 } from '../config/walls.ts';
 import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefense.ts';
+import { POWER_CONFIG } from '../config/power.ts';
 import type {
   BarricadeSide,
   PlacedBuilding,
@@ -364,6 +365,13 @@ function beginWave(shelter: ShelterState): void {
   def.prepSec = 0;
   def.surgeTimerSec = cfg.surgeIntervalSec;
   def.surgeWarnSec = 0;
+  // Starving / miserable captives bolt for the pirate fleet the moment a raid begins.
+  const captives = shelter.captives ?? [];
+  for (let i = captives.length - 1; i >= 0; i--) {
+    if (captives[i].morale >= POWER_CONFIG.captiveDefectMorale) continue;
+    const [defector] = captives.splice(i, 1);
+    pushDefenseEvent(def, 'danger', `${defector.name} 士气崩溃，趁鱼群来袭跳海逃回海盗阵营！`);
+  }
   spawnFish(shelter, def.wave);
   const surge = def.wave >= cfg.surgeFromWave && (def.wave - cfg.surgeFromWave) % cfg.surgeEveryWaves === 0;
   pushDefenseEvent(
@@ -437,7 +445,11 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
   for (let ti = 0; ti < turrets.length; ti++) {
     const b = turrets[ti];
     b.progressSec = (b.progressSec ?? 0) + dt;
-    const cooldown = cfg.turretCooldownSec;
+    const power = shelter.power;
+    const overloaded = Boolean(
+      power?.overload && power.charge >= POWER_CONFIG.overloadChargePerShot
+    );
+    const cooldown = cfg.turretCooldownSec / (overloaded ? POWER_CONFIG.overloadTurretRateMult : 1);
     if (b.progressSec < cooldown) continue;
     const range = cfg.turretRangeBase + (b.level - 1) * cfg.turretRangePerLevel;
     const tx = b.gx * step;
@@ -456,7 +468,12 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       continue;
     }
     b.progressSec = 0;
-    const damage = cfg.turretDamageBase + (b.level - 1) * cfg.turretDamagePerLevel;
+    const damage =
+      (cfg.turretDamageBase + (b.level - 1) * cfg.turretDamagePerLevel) *
+      (overloaded ? POWER_CONFIG.overloadTurretDamageMult : 1);
+    if (overloaded && power) {
+      power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
+    }
     best.hp -= damage;
     def.shots.push({
       id: def.nextShotId++,

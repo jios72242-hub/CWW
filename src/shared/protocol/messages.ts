@@ -76,7 +76,9 @@ export type ClientMessage =
         | 'PLACE_WALL'
         | 'UPGRADE_WALL'
         | 'REPAIR_WALL'
-        | 'DEMOLISH_WALL';
+        | 'DEMOLISH_WALL'
+        | 'TOGGLE_OVERLOAD'
+        | 'EXTINGUISH_FIRE';
       gx: number;
       gz: number;
       kind?: BuildingKind;
@@ -85,15 +87,28 @@ export type ClientMessage =
       side?: 'N' | 'E' | 'S' | 'W';
     }
   | {
+      type: 'CAPTIVE_ACTION';
+      protocolVersion: number;
+      action: 'FEED' | 'ASSIGN' | 'UNASSIGN';
+      captiveUid: string;
+      buildingUid?: string;
+    }
+  | {
+      type: 'NPC_ACTION';
+      protocolVersion: number;
+      eventId: string;
+      optionId: string;
+    }
+  | {
       type: 'CRAFT_ACTION';
       protocolVersion: number;
-      action: 'CRAFT' | 'UPGRADE_GEAR' | 'REPAIR_GEAR';
+      action: 'CRAFT' | 'UPGRADE_GEAR' | 'REPAIR_GEAR' | 'OPEN_CRATE';
       recipeId?: string;
     }
   | {
       type: 'RAID_ACTION';
       protocolVersion: number;
-      action: 'START_RAID' | 'RESPAWN_SHELTER' | 'SKIP_TUTORIAL';
+      action: 'START_RAID' | 'RESPAWN_SHELTER' | 'SKIP_TUTORIAL' | 'JETTISON';
       withBots?: boolean;
     }
   | {
@@ -312,7 +327,9 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'PLACE_WALL',
         'UPGRADE_WALL',
         'REPAIR_WALL',
-        'DEMOLISH_WALL'
+        'DEMOLISH_WALL',
+        'TOGGLE_OVERLOAD',
+        'EXTINGUISH_FIRE'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };
@@ -337,8 +354,26 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         }
       };
     }
-    case 'DEFENSE_ACTION': {
-      if (raw.action !== 'START_WAVE') {
+    case 'CAPTIVE_ACTION': {
+      if (raw.action !== 'FEED' && raw.action !== 'ASSIGN' && raw.action !== 'UNASSIGN') {
+        return { ok: false, reason: 'Invalid CAPTIVE_ACTION action' };
+      }
+      if (typeof raw.captiveUid !== 'string' || raw.captiveUid.length === 0) {
+        return { ok: false, reason: 'Missing captiveUid' };
+      }
+      return {
+        ok: true,
+        msg: {
+          type: 'CAPTIVE_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: raw.action,
+          captiveUid: raw.captiveUid.slice(0, 48),
+          buildingUid:
+            typeof raw.buildingUid === 'string' ? raw.buildingUid.slice(0, 48) : undefined
+        }
+      };
+    }
+    case 'DEFENSE_ACTION': {      if (raw.action !== 'START_WAVE') {
         return { ok: false, reason: 'Invalid DEFENSE_ACTION action' };
       }
       return {
@@ -346,8 +381,27 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         msg: { type: 'DEFENSE_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'START_WAVE' }
       };
     }
+    case 'NPC_ACTION': {
+      if (typeof raw.eventId !== 'string' || typeof raw.optionId !== 'string') {
+        return { ok: false, reason: 'Invalid NPC_ACTION payload' };
+      }
+      return {
+        ok: true,
+        msg: {
+          type: 'NPC_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          eventId: raw.eventId.slice(0, 48),
+          optionId: raw.optionId.slice(0, 32)
+        }
+      };
+    }
     case 'CRAFT_ACTION': {
-      if (raw.action !== 'CRAFT' && raw.action !== 'UPGRADE_GEAR' && raw.action !== 'REPAIR_GEAR') {
+      if (
+        raw.action !== 'CRAFT' &&
+        raw.action !== 'UPGRADE_GEAR' &&
+        raw.action !== 'REPAIR_GEAR' &&
+        raw.action !== 'OPEN_CRATE'
+      ) {
         return { ok: false, reason: 'Invalid CRAFT_ACTION' };
       }
       return {
@@ -364,7 +418,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
       if (
         raw.action !== 'START_RAID' &&
         raw.action !== 'RESPAWN_SHELTER' &&
-        raw.action !== 'SKIP_TUTORIAL'
+        raw.action !== 'SKIP_TUTORIAL' &&
+        raw.action !== 'JETTISON'
       ) {
         return { ok: false, reason: 'Invalid RAID_ACTION' };
       }

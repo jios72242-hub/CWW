@@ -9,11 +9,13 @@ import {
   wallPlacementSides
 } from '../../shared/sim/shelterSim.ts';
 import { BARRICADE_SIDES } from '../../shared/config/barricades.ts';
+import { computeAdjacency } from '../../shared/config/adjacency.ts';
 import { WALL_DEFS, isWallKind, wallCollisionCenter } from '../../shared/config/walls.ts';
 import type {
   AuthoritativeWorldSnapshot,
   BarricadeSide,
   BuildingKind,
+  NpcId,
   ShelterState,
   WallKind
 } from '../../shared/types.ts';
@@ -37,8 +39,18 @@ import {
   createSunkenCityScenery
 } from './oceanShader.ts';
 import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
+import { calcBoatLoad } from '../../shared/sim/inventory.ts';
+import { createNpcModel } from './npcModels.ts';
+import { NPC_DEFS, findNpcEvent } from '../../shared/config/npcEvents.ts';
 
 const BOAT_DANGER_PCT = 35;
+
+const NPC_POS: Record<NpcId, { x: number; z: number }> = {
+  lao_sui: { x: -5.65, z: -1.15 },
+  tao_shen: { x: 3.15, z: -1.15 },
+  cen_jie: { x: -5.65, z: 1.25 },
+  a_wei: { x: 3.15, z: 1.25 }
+};
 
 /** Y rotation that turns the model's +Z front toward the wall's facing side. */
 const WALL_SIDE_YAW: Record<BarricadeSide, number> = {
@@ -74,10 +86,23 @@ export class SceneRenderer {
     string,
     PlayerActorRig & { hookLine: THREE.Line; clawMesh: THREE.Group }
   >();
+  private sharkActors = new Map<string, THREE.Group>();
+  private prevSharkState = new Map<string, string>();
+  private npcActors = new Map<NpcId, THREE.Group>();
+  private lightningBolt: THREE.Line;
+  private lightningLight: THREE.PointLight;
+  private lightningPillar: THREE.Mesh;
+  private lightningFlashEl: HTMLDivElement;
+  private lightningLife = 0;
+  private lastLightningSeq = -1;
   private lastSelfSample: { x: number; z: number } | null = null;
   private lastSurgeSeq = -1;
   private tileHpLayer: HTMLElement | null = null;
   private tileHpBars = new Map<string, HTMLElement>();
+  /** Projected labels for adjacency combos, burning facilities and hook-capturable pirates. */
+  private floatingLabelLayer: HTMLElement | null = null;
+  private floatingLabels = new Map<string, HTMLElement>();
+  private fireFxNext = new Map<string, number>();
   private shipHpLayer: HTMLElement | null = null;
   private shipHpBars = new Map<string, HTMLElement>();
   private shipSmoothScreen = new Map<string, { x: number; y: number }>();
@@ -166,6 +191,9 @@ export class SceneRenderer {
     this.tileHpLayer = document.createElement('div');
     this.tileHpLayer.className = 'tile-hp-layer';
     document.body.appendChild(this.tileHpLayer);
+    this.floatingLabelLayer = document.createElement('div');
+    this.floatingLabelLayer.className = 'floating-label-layer';
+    document.body.appendChild(this.floatingLabelLayer);
     this.shipHpLayer = document.createElement('div');
     this.shipHpLayer.className = 'ship-hp-layer';
     document.body.appendChild(this.shipHpLayer);
@@ -176,6 +204,30 @@ export class SceneRenderer {
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
     this.sunLight.position.set(28, 48, 22);
     this.scene.add(this.hemiLight, this.sunLight);
+    const boltGeo = new THREE.BufferGeometry().setFromPoints(
+      Array.from({ length: 9 }, () => new THREE.Vector3())
+    );
+    this.lightningBolt = new THREE.Line(
+      boltGeo,
+      new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0 })
+    );
+    this.lightningBolt.visible = false;
+    this.lightningLight = new THREE.PointLight(0xbfdbfe, 0, 45, 1.6);
+    this.lightningPillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.16, 17, 6, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    this.lightningPillar.visible = false;
+    this.scene.add(this.lightningBolt, this.lightningLight, this.lightningPillar);
+    this.lightningFlashEl = document.createElement('div');
+    this.lightningFlashEl.id = 'lightning-flash';
+    document.body.appendChild(this.lightningFlashEl);
 
     const sky = createSkyBackdrop();
     this.skyGroup = sky.group;
@@ -456,6 +508,13 @@ export class SceneRenderer {
     const inRaid = snap.mode === 'SEA_RAID' && snap.raid !== null;
     this.shelterGroup.visible = !inRaid;
     this.raidGroup.visible = inRaid;
+    if (inRaid) {
+      this.lightningBolt.visible = false;
+      this.lightningPillar.visible = false;
+      this.lightningLight.intensity = 0;
+    } else {
+      this.updateLightningFx(snap, dt);
+    }
     this.oceanMat.uniforms.uShowRaftFoam.value = inRaid ? 0 : 1;
 
     const daylight = snap.raid ? snap.raid.daylight : 0.9;
@@ -492,7 +551,10 @@ export class SceneRenderer {
       (this.scene.background as THREE.Color).copy(this.tmpColor);
       this.fog.color.copy(this.tmpColor);
     } else {
-      this.fog.density = 0.002 + storm * 0.0055;
+      this.fog.density =
+        0.002 +
+        storm * 0.0055 +
+        (inRaid ? (snap.raid?.fogIntensity ?? 0) * 0.013 : 0);
     }
 
     this.sunLight.intensity = 0.72 + daylight * 0.9 * (1 - storm * 0.42);
@@ -592,6 +654,8 @@ export class SceneRenderer {
     this.camera.lookAt(this.cameraLook.x, this.cameraLook.y, this.cameraLook.z);
     this.updateTileDurabilityBars(snap, inRaid);
     this.updateShipHealthBars(snap, inRaid);
+    this.updateWorldLabels(snap, inRaid);
+    if (!inRaid) this.emitPowerFx(snap);
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -842,8 +906,233 @@ export class SceneRenderer {
     }
   }
 
-  private ensurePlayerActor(
-    playerId: string,
+  /** Hides projected world labels while a HUD drawer would cover them. */
+  public setFloatingLabelsVisible(visible: boolean): void {
+    if (this.floatingLabelLayer) {
+      this.floatingLabelLayer.style.display = visible ? 'block' : 'none';
+    }
+  }
+
+  private comboEffectText(rule: string, bonus: number): string {
+    const pct = Math.round(bonus * 100);
+    switch (rule) {
+      case 'crop_growth':
+        return `菜圃生长 +${pct}%`;
+      case 'glow_fish':
+        return `鱼获 ${pct}% 变异`;
+      case 'salt_speed':
+        return `晒盐 +${pct}%`;
+      case 'power':
+        return `发电 +${pct}%`;
+      default:
+        return `+${pct}%`;
+    }
+  }
+
+  /** Projected world labels: adjacency combos, burning facilities, capturable pirates. */
+  private updateWorldLabels(snap: AuthoritativeWorldSnapshot, inRaid: boolean): void {
+    if (!this.floatingLabelLayer) return;
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const entries: Array<{ key: string; text: string; x: number; y: number; z: number; cls: string }> = [];
+
+    if (inRaid && snap.raid) {
+      for (const pirate of snap.raid.pirates) {
+        if (pirate.aiState !== 'STUNNED') continue;
+        entries.push({
+          key: `cap:${pirate.uid}`,
+          text: `🪝 落水海盗 · 可钩捕 ${Math.ceil(pirate.stunSec ?? 0)}s`,
+          x: pirate.x,
+          y: 1.8,
+          z: pirate.z,
+          cls: 'floating-capture'
+        });
+      }
+    } else {
+      const adjacency = computeAdjacency(snap.shelter.buildings);
+      adjacency.bonuses.forEach((bonus, idx) => {
+        entries.push({
+          key: `combo:${bonus.rule.id}:${bonus.targetUid}`,
+          text: `【${bonus.rule.name}】${this.comboEffectText(bonus.rule.effect, bonus.rule.bonus)}`,
+          x: bonus.gx * step,
+          y: 1.55 + (idx % 3) * 0.2,
+          z: bonus.gz * step,
+          cls: 'floating-combo'
+        });
+      });
+      for (const fire of snap.shelter.power?.fires ?? []) {
+        const b = snap.shelter.buildings.find((it) => it.uid === fire.uid);
+        if (!b) continue;
+        entries.push({
+          key: `fire:${fire.uid}`,
+          text: `🔥 起火 ${Math.ceil(fire.ageSec)}s · 点击抢修`,
+          x: b.gx * step,
+          y: 1.95,
+          z: b.gz * step,
+          cls: 'floating-fire'
+        });
+      }
+      const npcEvent = findNpcEvent(snap.shelter.npcEvents?.activeEventId);
+      if (npcEvent) {
+        const def = NPC_DEFS[npcEvent.npc];
+        const p = NPC_POS[npcEvent.npc];
+        entries.push({
+          key: 'npc-active',
+          text: `💬 ${def.name} · ${def.title}`,
+          x: p.x,
+          y: 2.0,
+          z: p.z,
+          cls: 'floating-npc'
+        });
+      }
+    }
+
+    const active = new Set<string>();
+    for (const entry of entries.slice(0, 32)) {
+      active.add(entry.key);
+      let el = this.floatingLabels.get(entry.key);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'floating-label';
+        this.floatingLabelLayer.appendChild(el);
+        this.floatingLabels.set(entry.key, el);
+      }
+      if (el.className !== `floating-label ${entry.cls}`) {
+        el.className = `floating-label ${entry.cls}`;
+      }
+      el.textContent = entry.text;
+      const screen = this.worldToScreen(entry.x, entry.y, entry.z);
+      if (
+        !screen ||
+        screen.x < -100 ||
+        screen.x > window.innerWidth + 100 ||
+        screen.y < 0 ||
+        screen.y > window.innerHeight + 40
+      ) {
+        el.style.display = 'none';
+        continue;
+      }
+      el.style.display = 'block';
+      el.style.left = `${screen.x}px`;
+      el.style.top = `${screen.y}px`;
+    }
+    for (const [key, el] of this.floatingLabels) {
+      if (!active.has(key)) el.style.display = 'none';
+    }
+  }
+
+  /** Burning-facility sparks and overload arcs, throttled per facility. */
+  private emitPowerFx(snap: AuthoritativeWorldSnapshot): void {
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    for (const fire of snap.shelter.power?.fires ?? []) {
+      const b = snap.shelter.buildings.find((it) => it.uid === fire.uid);
+      if (!b) continue;
+      const next = this.fireFxNext.get(fire.uid) ?? 0;
+      if (this.animTime < next) continue;
+      this.fireFxNext.set(fire.uid, this.animTime + 0.22);
+      this.pools.spawnBurst(b.gx * step, 0.95, b.gz * step, 0xff7a1a, 4);
+      if (Math.random() < 0.35) {
+        this.pools.spawnRing(b.gx * step, 0.5, b.gz * step, 0xff9a3c, 1.6, 0.45);
+      }
+    }
+    if (snap.shelter.power?.overload) {
+      for (const b of snap.shelter.buildings) {
+        if (b.kind !== 'pedal_generator' || b.hp <= 0) continue;
+        const key = `arc:${b.uid}`;
+        const next = this.fireFxNext.get(key) ?? 0;
+        if (this.animTime < next) continue;
+        this.fireFxNext.set(key, this.animTime + 0.4);
+        this.pools.spawnBurst(b.gx * step, 1.15, b.gz * step, 0xfde047, 2);
+      }
+    }
+  }
+
+  private updateLightningFx(snap: AuthoritativeWorldSnapshot, dt: number): void {
+    const power = snap.shelter.power;
+    if (power && this.lastLightningSeq < 0) {
+      // A reloaded save may carry an old strike counter; do not flash on load.
+      this.lastLightningSeq = power.lightningSeq;
+    } else if (power && power.lightningSeq !== this.lastLightningSeq) {
+      this.lastLightningSeq = power.lightningSeq;
+      this.lightningLife = 1.0;
+      this.lightningFlashEl.classList.add('on');
+      window.setTimeout(() => this.lightningFlashEl.classList.remove('on'), 280);
+      this.lightningPillar.position.set(power.lightningX, 8.5, power.lightningZ);
+      this.lightningPillar.visible = true;
+      const points: THREE.Vector3[] = [];
+      for (let i = 0; i <= 8; i++) {
+        const t = i / 8;
+        const jitter = i === 0 || i === 8 ? 0 : (Math.random() - 0.5) * 1.1;
+        points.push(new THREE.Vector3(power.lightningX + jitter, 17 * (1 - t), power.lightningZ + jitter * 0.5));
+      }
+      this.lightningBolt.geometry.dispose();
+      this.lightningBolt.geometry = new THREE.BufferGeometry().setFromPoints(points);
+      this.lightningBolt.visible = true;
+      this.lightningLight.position.set(power.lightningX, 6, power.lightningZ);
+      this.pools.spawnBurst(power.lightningX, 0.6, power.lightningZ, 0xe0f2fe, 24);
+      this.pools.spawnBurst(power.lightningX, 0.6, power.lightningZ, 0xfde047, 12);
+    }
+    if (this.lightningLife > 0) {
+      this.lightningLife = Math.max(0, this.lightningLife - dt);
+      const k = this.lightningLife / 1.0;
+      (this.lightningBolt.material as THREE.LineBasicMaterial).opacity = k;
+      (this.lightningPillar.material as THREE.MeshBasicMaterial).opacity = k * 0.8;
+      this.lightningLight.intensity = 14 * k;
+      if (this.lightningLife <= 0) {
+        this.lightningBolt.visible = false;
+        this.lightningPillar.visible = false;
+        this.lightningLight.intensity = 0;
+      }
+    }
+  }
+
+  private ensureSharkActor(uid: string): THREE.Group {
+    const existing = this.sharkActors.get(uid);
+    if (existing) return existing;
+    const group = new THREE.Group();
+    const skin = new THREE.MeshToonMaterial({
+      color: 0x475569,
+      gradientMap: this.kit.toonGradient
+    });
+    const belly = new THREE.MeshToonMaterial({
+      color: 0x94a3b8,
+      gradientMap: this.kit.toonGradient
+    });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), skin);
+    body.scale.set(2.3, 0.7, 1.0);
+    group.add(body);
+    const bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), belly);
+    bellyMesh.scale.set(2.0, 0.42, 0.9);
+    bellyMesh.position.y = -0.16;
+    group.add(bellyMesh);
+    const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 4), skin);
+    dorsal.position.set(-0.05, 0.5, 0);
+    dorsal.rotation.z = -0.12;
+    group.add(dorsal);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.75, 4), skin);
+    tail.position.set(-1.32, 0.12, 0);
+    tail.rotation.z = Math.PI / 2;
+    group.add(tail);
+    for (const z of [-0.42, 0.42]) {
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 4), skin);
+      fin.position.set(0.25, -0.05, z);
+      fin.rotation.x = z > 0 ? -0.9 : 0.9;
+      group.add(fin);
+    }
+    for (const z of [-0.28, 0.28]) {
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.055, 6, 5),
+        new THREE.MeshBasicMaterial({ color: 0x0f172a })
+      );
+      eye.position.set(0.92, 0.08, z);
+      group.add(eye);
+    }
+    group.scale.setScalar(1.25);
+    this.raidGroup.add(group);
+    this.sharkActors.set(uid, group);
+    return group;
+  }
+
+  private ensurePlayerActor(    playerId: string,
     avatar: 'orange_diver' | 'cyan_ranger' | 'lime_tinker',
     isTeammate: boolean,
     parent: THREE.Group
@@ -868,6 +1157,26 @@ export class SceneRenderer {
     return actor;
   }
 
+  private syncNpcActors(activeEventId: string | null): void {
+    const activeNpc = findNpcEvent(activeEventId)?.npc ?? null;
+    for (const id of Object.keys(NPC_POS) as NpcId[]) {
+      let actor = this.npcActors.get(id);
+      if (!actor) {
+        actor = createNpcModel(this.kit, id);
+        this.shelterGroup.add(actor);
+        this.npcActors.set(id, actor);
+      }
+      const p = NPC_POS[id];
+      actor.position.set(
+        p.x,
+        0.36 + Math.sin(this.animTime * 1.7 + p.x * 0.4) * 0.025,
+        p.z
+      );
+      actor.rotation.y = p.x < 0 ? 0.5 : -0.5;
+      actor.scale.setScalar(id === activeNpc ? 1.12 : 1.02);
+    }
+  }
+
   private syncShelterScene(
     snap: AuthoritativeWorldSnapshot,
     interpolator: SnapshotInterpolator,
@@ -877,6 +1186,7 @@ export class SceneRenderer {
     demolishMode: boolean,
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null
   ): void {
+    this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null);
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
     this.salvageReticle.visible = false;
@@ -960,11 +1270,18 @@ export class SceneRenderer {
     const activeB = new Set<string>();
     for (const b of snap.shelter.buildings) {
       activeB.add(b.uid);
-      const sig = `${b.kind}:${b.level}`;
+      const worker =
+        b.kind === 'pedal_generator' &&
+        (snap.shelter.captives ?? []).some(
+          (c) => c.assignmentUid === b.uid && c.workKind === 'pedal_generator'
+        );
+      const sig = `${b.kind}:${b.level}:${worker ? 'worker' : 'idle'}`;
       const existing = this.buildingMeshes.get(b.uid);
       if (!existing || existing.sig !== sig) {
         if (existing) this.shelterGroup.remove(existing.mesh);
-        const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, b.level);
+        const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, b.level, {
+          worker
+        });
         const demolishRing = new THREE.Mesh(
           new THREE.RingGeometry(0.72, 1.02, 20),
           new THREE.MeshBasicMaterial({
@@ -1012,6 +1329,28 @@ export class SceneRenderer {
         arc.rotation.y = this.animTime * 1.8;
         arc.scale.setScalar(0.85 + Math.abs(Math.sin(this.animTime * 11)) * 0.35);
       }
+      const pedalWheel = entry.mesh.getObjectByName('pedalWheel');
+      if (pedalWheel) pedalWheel.rotation.x = this.animTime * 7;
+      const rider = entry.mesh.getObjectByName('rider');
+      if (rider) {
+        rider.position.y = Math.sin(this.animTime * 7 + b.gx) * 0.015;
+        rider.rotation.z = Math.sin(this.animTime * 3.5) * 0.02;
+      }
+      if (b.kind === 'fish_farm') {
+        for (const child of entry.mesh.children) {
+          if (child.name !== 'swim') continue;
+          const phase = (child.userData.phase as number) ?? 0;
+          if (child.userData.baseX === undefined) {
+            child.userData.baseX = child.position.x;
+            child.userData.baseZ = child.position.z;
+          }
+          child.position.x =
+            (child.userData.baseX as number) + Math.sin(this.animTime * 0.8 + phase) * 0.16;
+          child.position.z =
+            (child.userData.baseZ as number) + Math.cos(this.animTime * 0.62 + phase) * 0.11;
+          child.rotation.y = Math.sin(this.animTime * 1.1 + phase) * 0.4;
+        }
+      }
 
       // Facility micro-FX: filter drips, oxygen bubbles, beacon sparks, shredder dust.
       let fxNext = this.buildingFxNext.get(b.uid) ?? 0;
@@ -1030,6 +1369,21 @@ export class SceneRenderer {
         } else if (b.kind === 'defense_turret') {
           this.pools.spawnBurst(bx, 1.36, bz + 0.42, 0xf59e0b, 1);
           fxNext = this.animTime + 2.1;
+        } else if (b.kind === 'puffer_oxygen') {
+          this.pools.spawnBurst(bx + 0.34, 1.22, bz + 0.3, 0x67e8f9, 2);
+          fxNext = this.animTime + 1.4;
+        } else if (b.kind === 'fish_farm') {
+          this.pools.spawnBurst(bx, 1.0, bz, 0x38bdf8, 2);
+          fxNext = this.animTime + 2.2;
+        } else if (b.kind === 'golden_toilet') {
+          this.pools.spawnBurst(bx + 0.1, 1.5, bz - 0.2, 0xfde047, 1);
+          fxNext = this.animTime + 2.8;
+        } else if (b.kind === 'megaphone') {
+          this.pools.spawnBurst(bx + 0.44, 1.7, bz + 0.5, 0xf472b6, 2);
+          fxNext = this.animTime + 1.9;
+        } else if (b.kind === 'pedal_generator') {
+          this.pools.spawnBurst(bx + 0.5, 0.8, bz - 0.3, 0xfde047, 1);
+          fxNext = this.animTime + 1.6;
         } else {
           fxNext = this.animTime + 2.5;
         }
@@ -1302,12 +1656,34 @@ export class SceneRenderer {
       const pos = interpolator.interpolatePirate(pir, alpha);
       pm.position.set(pos.x, Math.sin(this.animTime * 3 + pir.x) * 0.12, pos.z);
       pm.rotation.y = pos.facingAngle;
+      // Heavy fog hides distant pirate boats unless the team built the wok radar.
+      const fogDist = Math.hypot(pir.x - snap.selfPos.x, pir.z - snap.selfPos.z);
+      pm.visible = raid.radarOwned || raid.fogIntensity <= 0.5 || fogDist <= 42;
     }
     for (const [uid, pm] of this.pirateMeshes) {
       if (!activePirates.has(uid)) {
         this.raidGroup.remove(pm);
         this.pirateMeshes.delete(uid);
       }
+    }
+
+    const seenSharks = new Set<string>();
+    for (const shark of raid.sharks ?? []) {
+      seenSharks.add(shark.uid);
+      const actor = this.ensureSharkActor(shark.uid);
+      actor.visible = true;
+      const bob = Math.sin(this.animTime * 3.1 + shark.x * 0.08) * 0.05;
+      actor.position.set(shark.x, -0.14 + bob, shark.z);
+      actor.rotation.y = shark.angle;
+      const prevState = this.prevSharkState.get(shark.uid);
+      if (shark.state === 'FEED' && prevState !== 'FEED') {
+        this.pools.spawnBurst(shark.feedX, 0.1, shark.feedZ, 0xef4444, 16);
+        this.pools.spawnBurst(shark.feedX, 0.1, shark.feedZ, 0x991b1b, 10);
+      }
+      this.prevSharkState.set(shark.uid, shark.state);
+    }
+    for (const [uid, actor] of this.sharkActors) {
+      if (!seenSharks.has(uid)) actor.visible = false;
     }
 
     const seenPlayers = new Set<string>();
@@ -1334,8 +1710,15 @@ export class SceneRenderer {
       const bx = aboardBoat ? pos.x : (pl.boatX ?? pos.x);
       const bz = aboardBoat ? pos.z : (pl.boatZ ?? pos.z);
       const bYaw = aboardBoat ? pos.facingAngle : (pl.boatFacing ?? pos.facingAngle);
+      const isSelfPlayer = pl.playerId === snap.youPlayerId;
+      const draftMeters =
+        isSelfPlayer && aboardBoat ? calcBoatLoad(snap.selfInventory).draftMeters : 0;
       actor.boatGroup.visible = true;
-      actor.boatGroup.position.set(bx, Math.sin(this.animTime * 2.4 + bx * 0.1) * 0.08, bz);
+      actor.boatGroup.position.set(
+        bx,
+        Math.sin(this.animTime * 2.4 + bx * 0.1) * 0.08 - draftMeters,
+        bz
+      );
       actor.boatGroup.rotation.y = bYaw;
       actor.boatMarkerRing.visible = !aboardBoat && pl.playerId === snap.youPlayerId;
       actor.propeller.rotation.z = aboardBoat ? this.animTime * 16 : this.animTime * 2.5;

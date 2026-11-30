@@ -602,6 +602,31 @@ body {
   gap: 3px;
 }
 
+@media (max-width: 540px) {
+  /* Five tabs (bag/build/demolish/craft/captives) must stay on one thumb row. */
+  .drawer-tabs {
+    flex-wrap: nowrap;
+    gap: 3px;
+    max-width: 96vw;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .drawer-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .drawer-tabs .btn {
+    flex: 0 0 auto;
+    padding: 3px 7px;
+    font-size: 10px;
+    min-height: 32px;
+  }
+  /* Icons eat the narrow portrait width; the text labels already carry the meaning. */
+  .drawer-tabs .comic-tab svg {
+    display: none;
+  }
+}
+
 .comic-tab {
   background: linear-gradient(180deg, #b5743b, #854f23);
   color: #fffbeb;
@@ -744,6 +769,8 @@ body {
 .result-tip { margin-top: 8px; color: #fca5a5; }
 .dim.warn, .warn { color: #fca5a5; }
 .chip-ok { background: #14532d; color: #86efac; }
+.combo-hint { color: #a3e635; font-weight: 800; }
+.combo-rule { margin: 2px 0; line-height: 1.35; }
 .chip-danger { background: #7f1d1d; color: #fca5a5; }
 .btn-render-disabled { opacity: 0.4; pointer-events: none; }
 .drawer-row .btn:disabled { opacity: 0.45; }
@@ -1560,6 +1587,106 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   line-height: 1.25;
 }
 .defense-foot .dim { color: #fde68a; }
+.defense-power-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 0 3px;
+}
+.power-track {
+  flex: 1;
+  height: 8px;
+  background: #1e293b;
+}
+.bar-power {
+  width: 0;
+  background: linear-gradient(90deg, #facc15, #22d3ee);
+  transition: width 0.25s ease-out;
+}
+.bar-power.bar-overload {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+  animation: overload-fill 0.45s ease-in-out infinite alternate;
+}
+@keyframes overload-fill {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.45); }
+}
+.overload-btn {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #111827;
+  border: 3px solid #1c1917;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  box-shadow:
+    0 2px 0 #1c1917,
+    inset 0 0 0 2px #fef3c7;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.overload-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.overload-btn.overload-active {
+  color: #fff;
+  text-shadow: 0 1px 0 #000;
+  background: linear-gradient(180deg, #ef4444, #991b1b);
+  box-shadow:
+    0 2px 0 #1c1917,
+    0 0 14px rgba(239, 68, 68, 0.85),
+    inset 0 0 0 2px #fca5a5;
+  animation: overload-active 0.5s ease-in-out infinite alternate;
+}
+@keyframes overload-active {
+  from { transform: translateY(0); }
+  to { transform: translateY(-1px); }
+}
+.defense-fire-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 3px 6px;
+  border: 2px solid #991b1b;
+  border-radius: 8px;
+  background: repeating-linear-gradient(135deg, rgba(239, 68, 68, 0.3) 0 7px, transparent 7px 14px);
+  color: #fee2e2;
+  font-size: 10px;
+  font-weight: 800;
+}
+.defense-fire-row .btn {
+  background: #ef4444;
+  border: 2px solid #1c1917;
+  color: #fff;
+  font-size: 10px;
+  padding: 2px 8px;
+}
+/* Beat the generic `.defense-panel .btn-sm` red skin so the overload switch reads as a
+   hazard-striped breaker instead of a fourth alarm button. */
+.defense-panel .btn.overload-btn {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #111827;
+  border: 3px solid #1c1917;
+  box-shadow:
+    0 2px 0 #1c1917,
+    inset 0 0 0 2px #fef3c7;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.defense-panel .btn.overload-btn.overload-active {
+  background: linear-gradient(180deg, #ef4444, #991b1b);
+  color: #fff;
+  text-shadow: 0 1px 0 #000;
+  box-shadow:
+    0 2px 0 #1c1917,
+    0 0 14px rgba(239, 68, 68, 0.85),
+    inset 0 0 0 2px #fca5a5;
+}
+.defense-panel .btn.overload-btn:disabled {
+  opacity: 0.45;
+}
 .defense-panel .btn-sm {
   flex: 0 0 auto;
   padding: 4px 9px;
@@ -1705,6 +1832,245 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   text-align: center;
 }
 .todo-badge.done { background: #22c55e; }
+.todo-badge.todo-badge-alert {
+  background: #dc2626;
+  animation: defense-alert 0.6s ease-in-out infinite;
+}
+/* ==== Rotating NPC encounter card ==== */
+.comic-panel.npc-event-panel {
+  position: fixed;
+  right: 14px;
+  top: 96px;
+  width: min(360px, 92vw);
+  z-index: 26;
+  padding: 9px 11px;
+  background: linear-gradient(180deg, #0f3d4a, #0b2f3a);
+  border: 3px solid #1c1917;
+  border-radius: 12px;
+  box-shadow:
+    0 4px 0 #1c1917,
+    0 10px 24px rgba(0, 0, 0, 0.35);
+}
+.npc-event-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.npc-event-icon {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  border: 2px solid #1c1917;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b 70%);
+}
+.npc-event-who {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.npc-event-who b {
+  color: #fde047;
+  font-size: 13px;
+}
+.npc-event-who span {
+  color: #a5f3fc;
+  font-size: 9px;
+  font-weight: 700;
+}
+.npc-event-timer {
+  margin-left: auto;
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 900;
+  background: rgba(127, 29, 29, 0.7);
+  border: 1px solid #7f1d1d;
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.npc-event-text {
+  margin: 7px 0;
+  color: #e0f2fe;
+  font-size: 10.5px;
+  line-height: 1.45;
+  max-height: 92px;
+  overflow-y: auto;
+}
+.npc-event-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.npc-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 2px solid #1c1917;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fef3c7, #fbbf24);
+  color: #1c1917;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #1c1917;
+}
+.npc-option b {
+  font-size: 11px;
+}
+.npc-option span {
+  font-size: 9px;
+  color: #475569;
+  font-weight: 700;
+}
+.npc-option.npc-option-trade {
+  background: linear-gradient(180deg, #bae6fd, #38bdf8);
+}
+.npc-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+@media (max-width: 540px) {
+  .comic-panel.npc-event-panel {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: 132px;
+    width: auto;
+    padding: 7px 9px;
+  }
+  .npc-event-text {
+    max-height: 70px;
+    font-size: 10px;
+  }
+}
+
+/* ==== Boat draft / jettison HUD (raid only) ==== */
+.boat-load-panel {
+  margin-top: 6px;
+  padding: 6px 10px;
+  max-width: 430px;
+  background: linear-gradient(180deg, #0e7490, #075985);
+  border: 3px solid #1c1917;
+}
+.boat-load-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #e0f2fe;
+}
+.boat-load-head b {
+  color: #fde047;
+  font-size: 11px;
+}
+#boat-load-speed {
+  margin-left: auto;
+  color: #a5f3fc;
+}
+.draft-track {
+  position: relative;
+  height: 14px;
+  margin: 5px 0 4px;
+  border: 2px solid #1c1917;
+  border-radius: 7px;
+  background: linear-gradient(
+    90deg,
+    #22c55e 0 50%,
+    #facc15 50% 75%,
+    #f97316 75% 90%,
+    #ef4444 90% 100%
+  );
+  overflow: visible;
+}
+.draft-fill {
+  display: none;
+}
+.draft-marker {
+  position: absolute;
+  top: -8px;
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 15px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 0 #1c1917);
+  transition: left 0.2s ease-out;
+}
+.boat-load-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shark-alert {
+  display: none;
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+  animation: shark-alert-pulse 0.55s ease-in-out infinite alternate;
+}
+@keyframes shark-alert-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+#btn-jettison {
+  font-size: 10px;
+  padding: 3px 9px;
+}
+#btn-jettison.jettison-danger {
+  background: #dc2626;
+  box-shadow:
+    0 2px 0 #1c1917,
+    0 0 14px rgba(239, 68, 68, 0.9);
+  animation: shark-alert-pulse 0.55s ease-in-out infinite alternate;
+}
+
+/* ==== Captive labour rows ==== */
+.captive-portrait {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  border: 2px solid #1c1917;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #38bdf8, #0e7490 70%);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.captive-meter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #334155;
+}
+.captive-meter > span {
+  width: 26px;
+  flex: 0 0 auto;
+}
+.captive-meter .bar-track {
+  flex: 1;
+  height: 7px;
+  min-width: 60px;
+  background: #cbd5e1;
+}
+.captive-meter b {
+  width: 26px;
+  text-align: right;
+  font-size: 10px;
+}
 .upgrade-todo-panel {
   position: fixed;
   left: max(8px, env(safe-area-inset-left));
@@ -1730,6 +2096,66 @@ body.hook-aiming .notice-stack { bottom: 266px; }
 .todo-done { color: #86efac; font-weight: 800; padding: 6px 0; }
 .todo-foot { margin-top: 5px; font-size: 9px; }
 .bar-warm { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+
+/* Screen flash paired with the 3D lightning bolt. */
+#lightning-flash {
+  position: fixed;
+  inset: 0;
+  background: #e0f2fe;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 23;
+  transition: opacity 0.12s ease-out;
+}
+#lightning-flash.on {
+  opacity: 0.5;
+}
+
+/* ==== Projected world labels: adjacency combos, fires, capturable pirates ==== */
+.floating-label-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 19;
+}
+.floating-label {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 2px 8px;
+  border: 2px solid #1b242c;
+  border-radius: 999px;
+  background: rgba(8, 34, 44, 0.9);
+  color: #e0f2fe;
+  font: 800 10.5px/1.2 "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+.floating-combo {
+  color: #d9f99d;
+  border-color: #4d7c0f;
+  background: rgba(20, 83, 45, 0.92);
+}
+.floating-fire {
+  color: #fee2e2;
+  border-color: #991b1b;
+  background: rgba(127, 29, 29, 0.94);
+  animation: floating-fire-pulse 0.7s ease-in-out infinite alternate;
+}
+.floating-capture {
+  color: #cffafe;
+  border-color: #0e7490;
+  background: rgba(8, 51, 68, 0.94);
+}
+.floating-npc {
+  color: #fef3c7;
+  border-color: #b45309;
+  background: rgba(120, 53, 15, 0.94);
+}
+@keyframes floating-fire-pulse {
+  from { transform: translate(-50%, -100%) scale(1); }
+  to { transform: translate(-50%, -100%) scale(1.07); }
+}
 
 /* ==== Floating edge-deck / barricade durability bars ==== */
 .tile-hp-layer {

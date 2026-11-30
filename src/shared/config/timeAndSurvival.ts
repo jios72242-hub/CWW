@@ -1,3 +1,5 @@
+import type { ItemId } from '../types.ts';
+
 export const TICK_RATE = 20;
 export const TICK_DT = 1 / TICK_RATE;
 
@@ -86,6 +88,22 @@ export const GEAR_CONFIG = {
     2: { damage: 30, range: 38, speed: 40, cooldownSec: 0.55 },
     3: { damage: 40, range: 44, speed: 45, cooldownSec: 0.45 }
   } as Record<1 | 2 | 3, { damage: number; range: number; speed: number; cooldownSec: number }>
+} as const;
+
+/** 红色澡盆船的负重吃水与甩货博弈（设计文档模块三）。 */
+export const BOAT_LOAD_CONFIG = {
+  /** Load ratio where the hull starts sitting deeper. */
+  draftStartRatio: 0.5,
+  /** Speed multiplier at 100% load (the doc asks for -40%). */
+  minSpeedMult: 0.6,
+  /** Visual hull sink at 100% load, metres. */
+  maxDraftMeters: 0.22,
+  jettisonBoostSec: 2,
+  jettisonBoostMult: 1.25,
+  /** Cheap cargo that can be thrown overboard to distract a shark. */
+  dropCandidates: ['driftwood', 'polymer_scrap', 'raw_fish'] as ItemId[],
+  /** TTL of the floating chum/loot bag, seconds. */
+  chumBagTtlSec: 25
 } as const;
 
 /** Point-targeted salvage hook: select the hook, then left-click the sea to cast. */

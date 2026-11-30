@@ -1,11 +1,14 @@
 import { evaluateDistanceLootBand, SEA_MAP_CONFIG } from '../config/lootTables.ts';
 import {
   MULTIPLAYER_CONFIG,
+  PIRATE_CAPTURE_CONFIG,
   PIRATE_SPAWN_CONFIG,
+  SHARK_CONFIG,
   STORM_CONFIG
 } from '../config/threatsAndWeather.ts';
 import {
   BOAT_CONFIG,
+  BOAT_LOAD_CONFIG,
   DIVING_CONFIG,
   FIRST_RUN_CONFIG,
   GEAR_CONFIG,
@@ -17,19 +20,24 @@ import { ITEMS } from '../config/items.ts';
 import { SeededRng } from '../rng.ts';
 import type {
   ClientInputState,
+  ItemId,
   ItemStack,
   PirateState,
+  PirateTier,
   PlayerSimState,
   ProjectileState,
   ReturnBeaconState,
   SeaRaidSnapshot,
+  SeaSharkState,
   WorldLootBag,
   WorldLootNode
 } from '../types.ts';
 import {
   addItemToBackpack,
+  calcBoatLoad,
   calcOverloadSpeedMultiplier,
   calcStacksValue,
+  removeItemFromStacks,
   resolveDeathDrop
 } from './inventory.ts';
 import { createPirateLootBag, spawnPirateInSea, stepPiratesAi } from './pirateAi.ts';
@@ -54,19 +62,31 @@ export interface RaidCompletionEvent {
   durationSec: number;
 }
 
+/** A stunned pirate successfully hooked out of the water; the server turns it into a captive. */
+export interface RaidCaptureEvent {
+  playerId: string;
+  teamId: string;
+  pirateName: string;
+  tier: PirateTier;
+}
+
 export interface SeaRaidRuntime {
   snapshot: SeaRaidSnapshot;
   rng: SeededRng;
   uidCounter: number;
   lootRespawnTimerSec: number;
   pirateRespawnTimerSec: number;
+  sharkRespawnTimerSec: number;
   elapsedSec: number;
+  trashTideAnnounced: boolean;
   botTargetNodes: Map<string, string>;
   teamExtractionSpeedMult: Map<string, number>;
   stormWarned: boolean;
   stormStarted: boolean;
   /** Remaining first-run pirate protection (seconds); 0 for normal raids. */
   teachingProtectSec: number;
+  /** Captures produced this tick, drained by the authoritative core into shelter captives. */
+  capturedPirates: RaidCaptureEvent[];
 }
 
 /** Unit vector pointing from the map center towards a beacon (i.e. away from the beacon). */
@@ -146,19 +166,32 @@ export function spawnLootNodesForSea(
   for (const c of candidates) {
     if (count >= desiredMaxNodes) break;
     const bandEval = evaluateDistanceLootBand(c.x, c.z, beacons);
-    if (runtime.rng.next() > bandEval.config.densityProb) continue;
+    const density = Math.min(
+      1,
+      bandEval.config.densityProb * (runtime.snapshot.trashTide ? 1.8 : 1)
+    );
+    if (runtime.rng.next() > density) continue;
 
     // Keep spacing light so clusters feel bountiful without stacking on the exact same pixel
     const tooClose = liveNodes.some((n) => Math.hypot(n.x - c.x, n.z - c.z) < 6);
     if (tooClose) continue;
 
-    const entry = runtime.rng.pickWeighted(bandEval.config.entries);
+    let entry = runtime.rng.pickWeighted(bandEval.config.entries);
+    // 垃圾潮 pushes sealed crates into the flotsam field.
+    if (
+      runtime.snapshot.trashTide &&
+      bandEval.band >= 2 &&
+      runtime.rng.next() < 0.18
+    ) {
+      entry = { itemId: 'sealed_crate', minQty: 1, maxQty: 1, weight: 1, minDepth: 12, maxDepth: 26 };
+    }
     // Valuable salvage must be meaningfully below the surface; surface grabbing is for junk.
     const VALUABLE_MIN_DEPTH: Record<string, number> = {
       copper_coil: 8,
       oxygen_canister: 10,
       titanium_frame: 16,
       blueprint_chip: 16,
+      sealed_crate: 12,
       treasure_cask: 18,
       abyssal_core: 26
     };
@@ -236,8 +269,36 @@ export function spawnTeachingStarterLoot(runtime: SeaRaidRuntime): void {
   }
 }
 
-export function createSeaRaidRuntime(params: {
-  raidId: string;
+function spawnSharkInSea(
+  rng: SeededRng,
+  uid: string,
+  beacons: readonly ReturnBeaconState[]
+): SeaSharkState | null {
+  const half = SEA_MAP_CONFIG.halfSize - 30;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const x = rng.range(-half, half);
+    const z = rng.range(-half, half);
+    const band = evaluateDistanceLootBand(x, z, beacons);
+    if (band.nearestBeaconDist < SHARK_CONFIG.minBeaconDist) continue;
+    return {
+      uid,
+      x,
+      z,
+      angle: rng.range(0, Math.PI * 2),
+      state: 'PATROL',
+      targetPlayerId: null,
+      feedX: x,
+      feedZ: z,
+      feedSec: 0,
+      biteCooldownSec: rng.range(0.6, 2.4),
+      vx: 0,
+      vz: 0
+    };
+  }
+  return null;
+}
+
+export function createSeaRaidRuntime(params: {  raidId: string;
   seed: number;
   teamIds: string[];
   teamNames: Record<string, string>;
@@ -278,7 +339,12 @@ export function createSeaRaidRuntime(params: {
     lootNodes: [],
     lootBags: [],
     pirates: [],
-    projectiles: []
+    sharks: [],
+    projectiles: [],
+    trashTide: false,
+    trashTideSec: 0,
+    fogIntensity: 0,
+    radarOwned: false
   };
 
   const runtime: SeaRaidRuntime = {
@@ -287,12 +353,15 @@ export function createSeaRaidRuntime(params: {
     uidCounter: 1,
     lootRespawnTimerSec: SEA_MAP_CONFIG.lootRespawnIntervalSec,
     pirateRespawnTimerSec: PIRATE_SPAWN_CONFIG.respawnIntervalSec,
+    sharkRespawnTimerSec: SHARK_CONFIG.respawnIntervalSec,
     elapsedSec: 0,
+    trashTideAnnounced: false,
     botTargetNodes: new Map(),
     teamExtractionSpeedMult: new Map(Object.entries(params.teamExtractionSpeedMult ?? {})),
     stormWarned: false,
     stormStarted: false,
-    teachingProtectSec: teaching ? FIRST_RUN_CONFIG.teachingPirateSafeSec : 0
+    teachingProtectSec: teaching ? FIRST_RUN_CONFIG.teachingPirateSafeSec : 0,
+    capturedPirates: []
   };
 
   spawnLootNodesForSea(runtime, SEA_MAP_CONFIG.maxWorldLootNodes);
@@ -303,6 +372,10 @@ export function createSeaRaidRuntime(params: {
     for (let i = 0; i < PIRATE_SPAWN_CONFIG.targetMaxPirates; i++) {
       const pirate = spawnPirateInSea(rng, allocUid(runtime, 'pirate'), beacons);
       if (pirate) snapshot.pirates.push(pirate);
+    }
+    for (let i = 0; i < SHARK_CONFIG.maxSharks; i++) {
+      const shark = spawnSharkInSea(rng, allocUid(runtime, 'shark'), beacons);
+      if (shark) snapshot.sharks.push(shark);
     }
   }
   return runtime;
@@ -364,6 +437,7 @@ export interface SalvageGrabResult {
   reason?: string;
   collected: ItemStack[];
   notices: RaidNotice[];
+  captured?: RaidCaptureEvent;
 }
 
 /**
@@ -379,10 +453,44 @@ function collectHookLoot(
   cy: number,
   cz: number,
   notices: RaidNotice[]
-): { collected: ItemStack[]; latchedUid: string | null; capacityHit: boolean } {
+): {
+  collected: ItemStack[];
+  latchedUid: string | null;
+  capacityHit: boolean;
+  captured?: RaidCaptureEvent;
+} {
   const radius = SALVAGE_CONFIG.castRadiusMeters;
   const collected: ItemStack[] = [];
   let capacityHit = false;
+
+  // Capture takes priority: a splashing stunned pirate in the claw's catch circle is hoisted
+  // aboard instead of loot.
+  const stunned = runtime.snapshot.pirates
+    .filter(
+      (p) =>
+        p.aiState === 'STUNNED' &&
+        Math.hypot(p.x - cx, p.z - cz) <= PIRATE_CAPTURE_CONFIG.hookCatchRadius
+    )
+    .sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+  if (stunned.length > 0) {
+    const target = stunned[0];
+    const idx = runtime.snapshot.pirates.indexOf(target);
+    if (idx >= 0) runtime.snapshot.pirates.splice(idx, 1);
+    const captured: RaidCaptureEvent = {
+      playerId: player.playerId,
+      teamId: player.teamId,
+      pirateName: target.name,
+      tier: target.tier
+    };
+    runtime.capturedPirates.push(captured);
+    notices.push({
+      playerId: player.playerId,
+      level: 'success',
+      text: `钩爪捞起落水海盗 ${target.name}！已押回庇护所成为免费劳动力。`
+    });
+    return { collected, latchedUid: null, capacityHit, captured };
+  }
+
   const candidates = runtime.snapshot.lootNodes
     .filter((node) => {
       if (node.collected) return false;
@@ -469,6 +577,7 @@ export function firePlayerHook(
       ok: true,
       collected: result.collected,
       notices,
+      captured: result.captured,
       reason: result.capacityHit ? '背包已满' : undefined
     };
   }
@@ -723,8 +832,144 @@ export function applyDamageToPlayer(
   }
 }
 
-export function killPlayerInRaid(
+export interface JettisonResult {
+  ok: boolean;
+  reason?: string;
+  itemId?: ItemId;
+  sharksFed?: number;
+}
+
+/**
+ * 甩货引鲨: throws the cheapest low-value cargo overboard as chum, boosts the boat briefly and
+ * pulls nearby sharks to the drop point for a few seconds.
+ */
+export function jettisonCargo(runtime: SeaRaidRuntime, player: PlayerSimState): JettisonResult {
+  if (!player.alive || player.extracted) return { ok: false, reason: '已经无法甩货了' };
+  if (player.aboardBoat === false) return { ok: false, reason: '必须先回到打捞船上才能甩货' };
+  const candidates = player.inventory.backpack
+    .filter((s) => BOAT_LOAD_CONFIG.dropCandidates.includes(s.itemId) && s.qty > 0)
+    .sort((a, b) => ITEMS[a.itemId].value - ITEMS[b.itemId].value);
+  if (candidates.length === 0) {
+    return { ok: false, reason: '背包里没有可甩的低价值货物（浮木板/塑料捆/鲜鱼）' };
+  }
+  const stack = candidates[0];
+  removeItemFromStacks(player.inventory.backpack, stack.itemId, 1);
+  const dropX = player.x + Math.sin(player.facingAngle) * 2.6;
+  const dropZ = player.z + Math.cos(player.facingAngle) * 2.6;
+  runtime.snapshot.lootBags.push({
+    uid: allocUid(runtime, 'chum'),
+    ownerName: '甩货诱饵',
+    x: dropX,
+    y: 0,
+    z: dropZ,
+    items: [{ itemId: stack.itemId, qty: 1 }],
+    ttlSec: BOAT_LOAD_CONFIG.chumBagTtlSec
+  });
+  player.jettisonBoostSec = BOAT_LOAD_CONFIG.jettisonBoostSec;
+  let sharksFed = 0;
+  for (const shark of runtime.snapshot.sharks) {
+    if (Math.hypot(shark.x - dropX, shark.z - dropZ) > 95) continue;
+    shark.state = 'FEED';
+    shark.feedX = dropX;
+    shark.feedZ = dropZ;
+    shark.feedSec = SHARK_CONFIG.feedSec;
+    shark.targetPlayerId = null;
+    sharksFed++;
+  }
+  return { ok: true, itemId: stack.itemId, sharksFed };
+}
+
+function stepSharksAi(
   runtime: SeaRaidRuntime,
+  dt: number,
+  notices: RaidNotice[],
+  completions: RaidCompletionEvent[]
+): void {
+  const s = runtime.snapshot;
+  for (const shark of s.sharks) {
+    shark.biteCooldownSec = Math.max(0, shark.biteCooldownSec - dt);
+    if (shark.state === 'FEED') {
+      shark.feedSec = Math.max(0, shark.feedSec - dt);
+      const orbit = runtime.elapsedSec * 2.4;
+      shark.x = shark.feedX + Math.cos(orbit) * 2.4;
+      shark.z = shark.feedZ + Math.sin(orbit) * 2.4;
+      shark.angle = orbit + Math.PI / 2;
+      shark.vx = 0;
+      shark.vz = 0;
+      if (shark.feedSec <= 0) {
+        shark.state = 'PATROL';
+        shark.targetPlayerId = null;
+      }
+      continue;
+    }
+
+    let best: PlayerSimState | null = null;
+    let bestD: number = SHARK_CONFIG.detectRadius;
+    for (const p of s.players) {
+      if (!p.alive || p.extracted || p.aboardBoat === false || p.y < -2) continue;
+      if (p.spawnProtectionSec > 0) continue;
+      let safe = false;
+      for (const b of s.beacons) {
+        if (Math.hypot(p.x - b.x, p.z - b.z) < b.interactRadius + 10) {
+          safe = true;
+          break;
+        }
+      }
+      if (safe) continue;
+      const d = Math.hypot(p.x - shark.x, p.z - shark.z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+
+    if (!best) {
+      shark.state = 'PATROL';
+      shark.targetPlayerId = null;
+      shark.angle += Math.sin(runtime.elapsedSec * 0.7 + shark.x * 0.01) * dt * 0.6;
+      shark.x += Math.sin(shark.angle) * 1.2 * dt;
+      shark.z += Math.cos(shark.angle) * 1.2 * dt;
+      shark.vx = 0;
+      shark.vz = 0;
+      continue;
+    }
+
+    shark.state = 'CHASE';
+    shark.targetPlayerId = best.playerId;
+    const dx = best.x - shark.x;
+    const dz = best.z - shark.z;
+    const d = Math.hypot(dx, dz) || 1;
+    shark.angle = Math.atan2(dx, dz);
+    if (d > SHARK_CONFIG.biteRange) {
+      shark.vx = (dx / d) * SHARK_CONFIG.speed;
+      shark.vz = (dz / d) * SHARK_CONFIG.speed;
+      shark.x += shark.vx * dt;
+      shark.z += shark.vz * dt;
+    } else {
+      shark.vx = 0;
+      shark.vz = 0;
+      if (shark.biteCooldownSec <= 0) {
+        shark.biteCooldownSec = SHARK_CONFIG.biteCooldownSec;
+        applyDamageToPlayer(
+          runtime,
+          best,
+          SHARK_CONFIG.biteDamage,
+          shark.uid,
+          '深海鲨鱼撕咬',
+          notices,
+          completions
+        );
+        notices.push({
+          teamId: best.teamId,
+          level: 'danger',
+          text: '🦈 鲨鱼咬住船底！立刻甩货引开它，或加速驶离。'
+        });
+      }
+    }
+  }
+}
+
+export function killPlayerInRaid(  runtime: SeaRaidRuntime,
   player: PlayerSimState,
   reason: string,
   notices: RaidNotice[],
@@ -826,10 +1071,12 @@ export function stepSeaRaidTick(
 ): {
   notices: RaidNotice[];
   completions: RaidCompletionEvent[];
+  captures: RaidCaptureEvent[];
   finished: boolean;
 } {
   const notices: RaidNotice[] = [];
   const completions: RaidCompletionEvent[] = [];
+  const captures: RaidCaptureEvent[] = [];
   const s = runtime.snapshot;
 
   s.tick += 1;
@@ -869,6 +1116,20 @@ export function stepSeaRaidTick(
     s.stormIntensity = Math.max(0, s.stormIntensity - dt * 0.2);
   }
 
+  s.trashTide = s.weatherPhase !== 'CLEAR';
+  s.trashTideSec = s.trashTide ? s.weatherTimerSec : 0;
+  s.fogIntensity =
+    s.weatherPhase === 'STORM_ACTIVE' ? 0.85 : s.weatherPhase === 'STORM_WARNING' ? 0.55 : 0.06;
+  if (s.trashTide && !runtime.trashTideAnnounced) {
+    runtime.trashTideAnnounced = true;
+    notices.push({
+      level: 'warn',
+      text: '🌊 垃圾潮狂热：海面漂浮物密度翻倍，未鉴定密封箱出现率大幅提升！'
+    });
+  } else if (!s.trashTide) {
+    runtime.trashTideAnnounced = false;
+  }
+
   // Periodic loot replenishment
   runtime.lootRespawnTimerSec -= dt;
   if (runtime.lootRespawnTimerSec <= 0) {
@@ -883,6 +1144,16 @@ export function stepSeaRaidTick(
     if (runtime.teachingProtectSec <= 0 && s.pirates.length < PIRATE_SPAWN_CONFIG.targetMaxPirates) {
       const p = spawnPirateInSea(runtime.rng, allocUid(runtime, 'pirate'), s.beacons);
       if (p) s.pirates.push(p);
+    }
+  }
+
+  // Sharks are persistent deep-water threats; jettisoned cargo pulls them away.
+  runtime.sharkRespawnTimerSec -= dt;
+  if (runtime.sharkRespawnTimerSec <= 0) {
+    runtime.sharkRespawnTimerSec = SHARK_CONFIG.respawnIntervalSec;
+    if (!s.teaching && s.sharks.length < SHARK_CONFIG.maxSharks) {
+      const shark = spawnSharkInSea(runtime.rng, allocUid(runtime, 'shark'), s.beacons);
+      if (shark) s.sharks.push(shark);
     }
   }
 
@@ -984,10 +1255,15 @@ export function stepSeaRaidTick(
       continue;
     }
 
-    const overloadMult = calcOverloadSpeedMultiplier(player.inventory);
+    player.jettisonBoostSec = Math.max(0, (player.jettisonBoostSec ?? 0) - dt);
+    const loadMult = player.aboardBoat
+      ? calcBoatLoad(player.inventory).speedMult
+      : calcOverloadSpeedMultiplier(player.inventory);
+    const boostMult =
+      (player.jettisonBoostSec ?? 0) > 0 ? BOAT_LOAD_CONFIG.jettisonBoostMult : 1;
     const stormMoveMult = s.weatherPhase === 'STORM_ACTIVE' ? STORM_CONFIG.moveSpeedMultiplier : 1;
     const baseSpeed = player.aboardBoat ? GEAR_CONFIG.baseBoatSpeed : GEAR_CONFIG.baseSwimSpeed;
-    const effSpeed = baseSpeed * vitalsRes.speedMultiplier * overloadMult * stormMoveMult;
+    const effSpeed = baseSpeed * vitalsRes.speedMultiplier * loadMult * stormMoveMult * boostMult;
 
     player.vx = nx * effSpeed;
     player.vz = nz * effSpeed;
@@ -1099,6 +1375,8 @@ export function stepSeaRaidTick(
     allocUid: (prefix) => allocUid(runtime, prefix)
   });
 
+  stepSharksAi(runtime, dt, notices, completions);
+
   // Step projectiles (pirates vs players & PvP across distinct teams)
   for (let i = s.projectiles.length - 1; i >= 0; i--) {
     const proj = s.projectiles[i];
@@ -1127,6 +1405,21 @@ export function stepSeaRaidTick(
               playerId: proj.ownerId,
               level: 'success',
               text: `击沉 ${pir.name}！残骸物资已漂浮在海面`
+            });
+          } else if (
+            pir.hp <= pir.maxHp * PIRATE_CAPTURE_CONFIG.stunHpPct &&
+            pir.aiState !== 'STUNNED'
+          ) {
+            // Non-lethal threshold: the pirate is knocked into the water instead of sinking.
+            pir.aiState = 'STUNNED';
+            pir.stunSec = PIRATE_CAPTURE_CONFIG.stunSec;
+            pir.vx = 0;
+            pir.vz = 0;
+            pir.targetPlayerId = null;
+            notices.push({
+              playerId: proj.ownerId,
+              level: 'success',
+              text: `${pir.name} 被打到落水昏迷 ${PIRATE_CAPTURE_CONFIG.stunSec} 秒！用打捞钩点击它，即可捞回甲板当俘虏。`
             });
           }
           break;
@@ -1188,9 +1481,11 @@ export function stepSeaRaidTick(
         });
       }
     }
-    return { notices, completions, finished: true };
+    captures.push(...runtime.capturedPirates.splice(0));
+    return { notices, completions, captures, finished: true };
   }
 
   const anyHumanActive = s.players.some((p) => !p.isBot && p.alive && !p.extracted);
-  return { notices, completions, finished: !anyHumanActive };
+  captures.push(...runtime.capturedPirates.splice(0));
+  return { notices, completions, captures, finished: !anyHumanActive };
 }

@@ -1,5 +1,6 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDE_VECTORS, BARRICADE_SIDES } from '../config/barricades.ts';
+import { computeAdjacency } from '../config/adjacency.ts';
 import {
   WALL_DEFS,
   WALL_SIDE_VECTORS,
@@ -16,6 +17,14 @@ import {
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES } from '../config/items.ts';
 import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
 import { stepShelterDefense } from './shelterDefense.ts';
+import {
+  captiveByUid,
+  captiveEfficiency,
+  stepCaptives,
+  stepLightning,
+  stepPowerGrid
+} from './powerSystem.ts';
+import { stepNpcEvents } from './npcEvents.ts';
 import {
   DIVING_CONFIG,
   FIRST_RUN_CONFIG,
@@ -854,10 +863,40 @@ export function stopBuilding(
 /** Harvests every building with stored output, reporting which building produced what. */
 export function collectShelterProductionDetailed(shelter: ShelterState): ShelterProductionPickup[] {
   const collected: ShelterProductionPickup[] = [];
+  const adjacency = computeAdjacency(shelter.buildings);
   for (const b of shelter.buildings) {
     if (b.readyQty <= 0) continue;
     const def = BUILDINGS[b.kind];
     if (!def.producesItemId) continue;
+    // 变异富氧: each harvested fish has a chance to come out as a glowing mutant fish.
+    if (b.kind === 'fish_farm') {
+      const chance = adjacency.glowChance.get(b.uid) ?? 0;
+      let glowQty = 0;
+      for (let i = 0; i < b.readyQty; i++) {
+        if (chance > 0 && Math.random() < chance) glowQty++;
+      }
+      const rawQty = b.readyQty - glowQty;
+      if (rawQty > 0) {
+        addItemToUnlimitedStacks(shelter.storage, 'raw_fish', rawQty);
+        collected.push({
+          buildingUid: b.uid,
+          buildingKind: b.kind,
+          itemId: 'raw_fish',
+          qty: rawQty
+        });
+      }
+      if (glowQty > 0) {
+        addItemToUnlimitedStacks(shelter.storage, 'glow_fish', glowQty);
+        collected.push({
+          buildingUid: b.uid,
+          buildingKind: b.kind,
+          itemId: 'glow_fish',
+          qty: glowQty
+        });
+      }
+      b.readyQty = 0;
+      continue;
+    }
     addItemToUnlimitedStacks(shelter.storage, def.producesItemId, b.readyQty);
     collected.push({
       buildingUid: b.uid,
@@ -891,6 +930,7 @@ export function stepShelterTick(
 ): void {
   shelter.worldTimeSec += dt * TIME_CONFIG.gameSecondsPerRealSecond;
   const daylight = evaluateDaylight(shelter.worldTimeSec);
+  const adjacency = computeAdjacency(shelter.buildings);
 
   // Weather cycle in shelter
   shelter.weatherTimerSec -= dt;
@@ -948,7 +988,15 @@ export function stepShelterTick(
       if (b.runState !== 'RUNNING') continue;
     }
 
-    const rateMult = def.daylightBoost ? 0.6 + daylight * 0.85 : 1.0;
+    let rateMult = def.daylightBoost ? 0.6 + daylight * 0.85 : 1.0;
+    if (b.kind === 'crop_planter') rateMult *= adjacency.cropGrowthMult.get(b.uid) ?? 1;
+    if (b.kind === 'salt_rack') rateMult *= adjacency.saltSpeedMult.get(b.uid) ?? 1;
+    if (b.kind === 'water_purifier') {
+      const worker = (shelter.captives ?? []).find(
+        (c) => c.assignmentUid === b.uid && c.workKind === 'water_purifier'
+      );
+      if (worker) rateMult *= 1 + 0.6 * captiveEfficiency(worker);
+    }
     const stormWaterBoost =
       b.kind === 'water_purifier' && shelter.weatherPhase === 'STORM_ACTIVE' ? 1.5 : 1.0;
     b.progressSec += dt * rateMult * stormWaterBoost;
@@ -961,6 +1009,12 @@ export function stepShelterTick(
       }
     }
   }
+
+  // Grid charging + the 150% overload switch; captive hunger/morale and workstation cleanup.
+  stepPowerGrid(shelter, dt, adjacency);
+  stepCaptives(shelter, dt, adjacency);
+  stepLightning(shelter, shelter.weatherPhase, dt);
+  stepNpcEvents(shelter, dt);
 
   // Post-apocalyptic tower-defense waves run only while the base is attended (core gates this).
   if (opts?.defense) stepShelterDefense(shelter, dt);

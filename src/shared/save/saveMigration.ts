@@ -1,9 +1,13 @@
 import { INITIAL_SHELTER_STORAGE, ITEMS } from '../config/items.ts';
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
-import { getWallSpec, isWallKind } from '../config/walls.ts';import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
+import { getWallSpec, isWallKind } from '../config/walls.ts';
+import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
+import { createInitialPowerState, normalizePowerState } from '../sim/powerSystem.ts';
+import { createInitialNpcState, normalizeNpcState } from '../sim/npcEvents.ts';
 import { DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
+  CaptiveState,
   ItemId,
   ItemStack,
   PlacedBuilding,
@@ -110,6 +114,9 @@ export function createInitialShelterState(roomCode: string): ShelterState {
     totalExtractedValue: 0,
     barricades: [],
     walls: [],
+    power: createInitialPowerState(),
+    captives: [],
+    npcEvents: createInitialNpcState(),
     defense: createInitialShelterDefenseState()
   };
 }
@@ -360,6 +367,38 @@ function normalizeWalls(raw: unknown): RaftWallState[] {
   });
 }
 
+function normalizeCaptives(raw: unknown): CaptiveState[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CaptiveState[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const c = item as Partial<CaptiveState>;
+    if (typeof c.uid !== 'string') continue;
+    const workKind =
+      c.workKind === 'pedal_generator' || c.workKind === 'water_purifier' ? c.workKind : null;
+    out.push({
+      uid: c.uid,
+      name: typeof c.name === 'string' && c.name.length > 0 ? c.name : '海盗俘虏',
+      tier: c.tier === 3 ? 3 : c.tier === 2 ? 2 : 1,
+      morale:
+        typeof c.morale === 'number' && Number.isFinite(c.morale)
+          ? Math.max(0, Math.min(100, c.morale))
+          : 55,
+      hunger:
+        typeof c.hunger === 'number' && Number.isFinite(c.hunger)
+          ? Math.max(0, Math.min(100, c.hunger))
+          : 35,
+      assignmentUid: typeof c.assignmentUid === 'string' && workKind ? c.assignmentUid : null,
+      workKind,
+      capturedAtSec:
+        typeof c.capturedAtSec === 'number' && Number.isFinite(c.capturedAtSec)
+          ? Math.max(0, c.capturedAtSec)
+          : 0
+    });
+  }
+  return out;
+}
+
 function normalizeShelter(
   roomCode: string,
   raw: Record<string, unknown>,
@@ -376,6 +415,9 @@ function normalizeShelter(
     tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles(),
     barricades: normalizeBarricades(raw.barricades),
     walls: normalizeWalls(raw.walls),
+    power: normalizePowerState(raw.power),
+    captives: normalizeCaptives(raw.captives),
+    npcEvents: normalizeNpcState(raw.npcEvents),
     defense: normalizeShelterDefense(raw.defense)
   } as ShelterState & Record<string, unknown>;
   // Drop the legacy numeric tutorial fields so saves only carry the explicit machine.

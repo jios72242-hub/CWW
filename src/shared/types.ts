@@ -15,7 +15,9 @@ export type ItemId =
   | 'salted_fish'
   | 'sea_greens'
   | 'med_gel'
-  | 'oxygen_canister';
+  | 'oxygen_canister'
+  | 'glow_fish'
+  | 'sealed_crate';
 
 export type ItemCategory = 'material' | 'food' | 'drink' | 'medical' | 'oxygen' | 'relic';
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic';
@@ -82,7 +84,14 @@ export type BuildingKind =
   | 'storage_chest'
   | 'gear_bench'
   | 'respawn_beacon'
-  | 'defense_turret';
+  | 'defense_turret'
+  | 'golden_toilet'
+  | 'puffer_oxygen'
+  | 'fish_farm'
+  | 'megaphone'
+  | 'pedal_generator'
+  | 'lightning_rod'
+  | 'wok_radar';
 
 /** Four modular 1x1 defensive walls from the fence-design sheet. */
 export type WallKind =
@@ -166,8 +175,25 @@ export interface ShelterState {
   barricades: RaftBarricadeState[];
   /** Modular defensive walls (deck blocks, half-cell upright walls, floating water obstacles). */
   walls: RaftWallState[];
+  /** Island power grid: battery charge plus the risky 150% overload state. */
+  power: ShelterPowerState;
+  /** Captured pirates put to work on the raft. */
+  captives: CaptiveState[];
+  /** Rotating NPC encounters: one active offer at a time. */
+  npcEvents: ShelterNpcState;
   /** Post-apocalyptic tower-defense wave state (fish raids + rogue waves). */
   defense: ShelterDefenseState;
+}
+
+export type NpcId = 'lao_sui' | 'tao_shen' | 'cen_jie' | 'a_wei';
+
+export interface ShelterNpcState {
+  /** Countdown until the next NPC walks up with an offer. */
+  nextEventSec: number;
+  activeEventId: string | null;
+  activeRemainingSec: number;
+  completed: number;
+  lastEventId: string | null;
 }
 
 export type ShelterDefensePhase = 'LOCKED' | 'PREP' | 'WAVE' | 'CLEAR';
@@ -241,6 +267,49 @@ export interface ShelterWallHit {
   ageSec: number;
 }
 
+/** A facility that caught fire while the grid runs in 150% overload. */
+export interface ShelterBuildingFire {
+  uid: string;
+  ageSec: number;
+}
+
+/**
+ * Island power grid. Generators charge the battery; the overload switch trades durability for
+ * +50% generator output and +50% turret fire rate / damage, setting a random powered facility
+ * on fire every few seconds.
+ */
+export interface ShelterPowerState {
+  charge: number;
+  overload: boolean;
+  overloadSec: number;
+  nextFireSec: number;
+  fires: ShelterBuildingFire[];
+  /** Lifetime kWh-ish counter for stats/debug. */
+  totalGenerated: number;
+  /** Countdown to the next storm lightning strike (Module 4). */
+  nextLightningSec: number;
+  /** Monotonic counter so clients can trigger one bolt FX per strike. */
+  lightningSeq: number;
+  /** Strike target world position (metres). */
+  lightningX: number;
+  lightningZ: number;
+  lightningTargetUid: string | null;
+}
+
+export type CaptiveWorkKind = 'pedal_generator' | 'water_purifier';
+
+/** A captured pirate forced to work the raft (the "black-hearted boss" loop). */
+export interface CaptiveState {
+  uid: string;
+  name: string;
+  tier: PirateTier;
+  morale: number;
+  hunger: number;
+  assignmentUid: string | null;
+  workKind: CaptiveWorkKind | null;
+  capturedAtSec: number;
+}
+
 export interface ShelterTileHit {
   gx: number;
   gz: number;
@@ -274,7 +343,7 @@ export interface ShelterDefenseState {
 
 export type WeatherPhase = 'CLEAR' | 'STORM_WARNING' | 'STORM_ACTIVE';
 export type PirateTier = 1 | 2 | 3;
-export type PirateAiState = 'PATROL' | 'DETECT' | 'CHASE' | 'ATTACK' | 'RETURN';
+export type PirateAiState = 'PATROL' | 'DETECT' | 'CHASE' | 'ATTACK' | 'RETURN' | 'STUNNED';
 
 export interface ReturnBeaconState {
   teamId: string;
@@ -361,6 +430,8 @@ export interface PirateState {
   targetPlayerId: string | null;
   attackCooldownSec: number;
   stateTimerSec: number;
+  /** >0 while the pirate splashes in the water, stunned and hook-capturable. */
+  stunSec?: number;
 }
 
 export type AvatarStyleId = 'orange_diver' | 'cyan_ranger' | 'lime_tinker';
@@ -394,6 +465,8 @@ export interface PlayerSimState {
   hook: HookSimState;
   /** Brief visual pulse after a circular salvage grab (seconds remaining). */
   grabFlashSec?: number;
+  /** Temporary speed boost after tossing cargo to a shark (seconds remaining). */
+  jettisonBoostSec?: number;
   fireCooldownSec: number;
   attackCooldownSec: number;
   extractionProgressSec: number;
@@ -450,7 +523,32 @@ export interface SeaRaidSnapshot {
   lootNodes: WorldLootNode[];
   lootBags: WorldLootBag[];
   pirates: PirateState[];
+  /** Large sharks that chase overloaded salvage boats. */
+  sharks: SeaSharkState[];
   projectiles: ProjectileState[];
+  /** 垃圾潮 window: doubled flotsam + sealed-crate bias. */
+  trashTide: boolean;
+  trashTideSec: number;
+  /** 0..1 fog bank strength; captain radar reveals hidden pirates. */
+  fogIntensity: number;
+  /** The team's raft has a 旧锅盖雷达, so fog no longer hides pirate boats. */
+  radarOwned: boolean;
+}
+
+/** A large shark circling/chasing salvage boats; jettisoned cargo makes it feed. */
+export interface SeaSharkState {
+  uid: string;
+  x: number;
+  z: number;
+  angle: number;
+  state: 'PATROL' | 'CHASE' | 'FEED';
+  targetPlayerId: string | null;
+  feedX: number;
+  feedZ: number;
+  feedSec: number;
+  biteCooldownSec: number;
+  vx: number;
+  vz: number;
 }
 
 export interface AuthoritativeWorldSnapshot {

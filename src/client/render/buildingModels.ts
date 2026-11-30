@@ -703,6 +703,331 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
 }
 
 
+/* ------------------------------------------------------------------ */
+/* 黄金马桶（有机肥力）                                                */
+/* ------------------------------------------------------------------ */
+function buildGoldenToilet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const gold = toonColor(kit, 0xf2c14e);
+  const goldDark = toonColor(kit, 0xb07d1c);
+  const porcelain = toonColor(kit, 0xfff6d8);
+  // Pedestal + bowl
+  add(root, box(0.58, 0.5, 0.44), porcelain, 0, 0.55, 0.12);
+  add(root, cyl(0.32, 0.26, 0.2, 14), porcelain, 0, 0.9, 0.18);
+  add(root, cyl(0.25, 0.2, 0.1, 12), toonColor(kit, 0x0e7490), 0, 0.94, 0.18);
+  add(root, torus(0.29, 0.055, 6, 18), gold, 0, 1.01, 0.18, Math.PI / 2);
+  // Golden cistern + lid + flush button
+  add(root, box(0.62, 0.56, 0.3), gold, 0, 1.12, -0.28);
+  add(root, box(0.66, 0.08, 0.34), goldDark, 0, 1.44, -0.28);
+  add(root, cyl(0.065, 0.065, 0.05, 10), kit.brassGold, 0, 1.5, -0.28);
+  add(root, sphere(0.055, 8, 6), kit.glowYellow, 0, 1.53, -0.28, 0, 0, 0, { noOutline: true });
+  // Feed pipe and valve wheel
+  add(root, cyl(0.05, 0.05, 0.62, 8), kit.steel, 0.3, 0.74, -0.28, 0, 0, 0.22);
+  add(root, torus(0.12, 0.03, 5, 10), kit.copper, 0.4, 0.45, -0.28, Math.PI / 2);
+  add(root, cyl(0.04, 0.04, 0.16, 6), kit.copper, 0.4, 0.45, -0.28, 0, 0, Math.PI / 2);
+  // Fertilizer hose running into the deck
+  add(root, cyl(0.045, 0.045, 0.5, 6), kit.darkSteel, -0.34, 0.6, 0.28, 0.6, 0, 0.25);
+  add(root, sphere(0.06, 8, 6), kit.rustIron, -0.4, 0.36, 0.46);
+  if (level >= 2) {
+    add(root, box(0.5, 0.16, 0.18), kit.brassGold, 0, 0.45, -0.52);
+    add(root, torus(0.18, 0.045, 5, 12), gold, 0, 1.34, 0.18, Math.PI / 2);
+    add(root, cyl(0.08, 0.08, 0.3, 8), kit.copper, -0.36, 1.1, -0.42);
+  }
+  if (level >= 3) {
+    add(root, box(0.7, 0.1, 0.4), gold, 0, 1.7, -0.28);
+    add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.24, 1.62, 0.2, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.045, 8, 6), kit.glowYellow, -0.2, 1.5, 0.36, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.12, 0.16, 0.22, 8), kit.brassGold, 0.38, 1.54, -0.3);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 河豚造氧机（变异富氧）                                              */
+/* ------------------------------------------------------------------ */
+function buildPufferOxygen(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const puffer = toonColor(kit, 0xf6c445);
+  const pufferBelly = toonColor(kit, 0xfff3c4);
+  const pufferDark = toonColor(kit, 0xc98a1e);
+  // Compressor housing
+  add(root, box(0.62, 0.62, 0.52), kit.darkSteel, -0.34, 0.72, -0.1);
+  add(root, box(0.54, 0.1, 0.44), kit.steel, -0.34, 1.06, -0.1);
+  add(root, cyl(0.07, 0.07, 0.2, 8), kit.steel, -0.34, 1.18, -0.1);
+  add(root, torus(0.12, 0.03, 5, 10), kit.copper, -0.34, 1.3, -0.1, Math.PI / 2);
+  // Glass puffer tank
+  add(root, box(0.56, 0.06, 0.56), kit.darkSteel, 0.34, 0.42, 0.06);
+  add(root, sphere(0.32, 12, 9), puffer, 0.34, 0.85, 0.06);
+  const belly = add(root, sphere(0.24, 10, 8), pufferBelly, 0.34, 0.78, 0.18);
+  belly.scale.set(0.95, 0.7, 0.55);
+  // Spikes around the body
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const y = 0.85 + Math.sin(a * 2) * 0.12;
+    const dir = new THREE.Vector3(Math.cos(a), 0.35 * Math.cos(a * 2), Math.sin(a));
+    addDirected(
+      root,
+      cone(0.05, 0.2, 5),
+      pufferDark,
+      new THREE.Vector3(0.34 + Math.cos(a) * 0.31, y, 0.06 + Math.sin(a) * 0.31),
+      dir
+    );
+  }
+  // Eyes + mouth
+  for (const s of [-1, 1]) {
+    add(root, sphere(0.075, 8, 6), kit.ceramicWhite, 0.34 + s * 0.16, 0.98, 0.3);
+    add(root, sphere(0.035, 6, 5), toonColor(kit, 0x111827), 0.34 + s * 0.17, 0.99, 0.36, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  add(root, torus(0.07, 0.02, 5, 10), pufferDark, 0.34, 0.8, 0.36, 0.4);
+  // Oxygen bottle + hoses
+  add(root, cyl(0.11, 0.11, 0.62, 10), kit.glassCyan, 0.62, 0.72, -0.28);
+  add(root, cyl(0.12, 0.12, 0.07, 10), kit.steel, 0.62, 1.06, -0.28);
+  add(root, cyl(0.035, 0.035, 0.5, 6), kit.steel, 0.0, 0.66, -0.34, 0, 0, Math.PI / 2);
+  add(root, torus(0.1, 0.025, 5, 10), kit.portBlue, 0.34, 0.5, 0.36, Math.PI / 2, 0, 0, {
+    noOutline: true
+  });
+  if (level >= 2) {
+    add(root, cyl(0.09, 0.09, 0.5, 8), kit.glassCyan, 0.34, 1.22, 0.06);
+    add(root, torus(0.13, 0.03, 5, 10), kit.brassGold, 0.34, 1.4, 0.06, Math.PI / 2);
+    add(root, box(0.28, 0.22, 0.14), kit.portYellow, -0.34, 0.5, 0.32, 0, 0, 0, { noOutline: true });
+  }
+  if (level >= 3) {
+    add(root, sphere(0.34, 12, 9), kit.glowCyan, 0.34, 0.85, 0.06, 0, 0, 0, {
+      noOutline: true
+    }).scale.set(1.02, 1.02, 1.02);
+    add(root, cyl(0.16, 0.1, 0.3, 10), kit.brassGold, -0.55, 1.2, -0.2);
+    add(root, sphere(0.05, 8, 6), kit.glowYellow, 0.2, 1.42, 0.2, 0, 0, 0, { noOutline: true });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 浮筏养鱼区（变异富氧目标）                                          */
+/* ------------------------------------------------------------------ */
+function buildFishFarm(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const fishBody = toonColor(kit, 0xf59e0b);
+  const fishTail = toonColor(kit, 0xfb923c);
+  const tankBottom = toonColor(kit, 0x0b4a63);
+  // Open tank: dark water bottom, corner posts and top rails keep the fish readable from the
+  // 2.5D camera instead of hiding them behind an opaque water box.
+  add(root, box(1.24, 0.16, 1.24), kit.darkSteel, 0, 0.42, 0);
+  add(root, box(1.16, 0.06, 1.16), tankBottom, 0, 0.53, 0);
+  for (const x of [-0.62, 0.62]) {
+    for (const z of [-0.62, 0.62]) {
+      add(root, box(0.1, 0.56, 0.1), kit.woodTrim, x, 0.72, z);
+      add(root, sphere(0.05, 6, 5), kit.steel, x, 1.0, z, 0, 0, 0, { noOutline: true });
+    }
+  }
+  for (const z of [-0.62, 0.62]) {
+    add(root, box(1.34, 0.08, 0.12), kit.steel, 0, 0.99, z);
+  }
+  for (const x of [-0.62, 0.62]) {
+    add(root, box(0.12, 0.08, 1.34), kit.steel, x, 0.99, 0);
+  }
+  // Waterline strips at the rim keep the open tank readable without hiding the fish.
+  for (const [x, z, w, d] of [
+    [0, -0.58, 1.14, 0.08],
+    [0, 0.58, 1.14, 0.08],
+    [-0.58, 0, 0.08, 1.14],
+    [0.58, 0, 0.08, 1.14]
+  ]) {
+    add(root, box(w, 0.03, d), kit.glassCyan, x, 0.9, z);
+  }
+  add(root, box(1.16, 0.3, 0.02), kit.glassCyan, 0, 0.72, 0.61);
+  const fishCount = level === 1 ? 2 : level === 2 ? 3 : 4;
+  for (let i = 0; i < fishCount; i++) {
+    const fx = -0.42 + (i % 2) * 0.62;
+    const fz = -0.36 + Math.floor(i / 2) * 0.6;
+    const fish = new THREE.Group();
+    fish.name = 'swim';
+    fish.position.set(fx, 0.66, fz);
+    fish.userData.phase = i * 1.7;
+    const body = new THREE.Mesh(sphere(0.17, 9, 7), fishBody);
+    body.scale.set(1.35, 0.72, 0.62);
+    fish.add(body);
+    const tail = new THREE.Mesh(cone(0.12, 0.2, 5), fishTail);
+    tail.rotation.z = -Math.PI / 2;
+    tail.position.x = -0.22;
+    fish.add(tail);
+    const eye = new THREE.Mesh(sphere(0.032, 6, 5), kit.darkSteel);
+    eye.position.set(0.14, 0.05, 0.08);
+    fish.add(eye);
+    root.add(fish);
+  }
+  // Aerator + feed chute
+  add(root, cyl(0.05, 0.05, 0.55, 6), kit.steel, -0.5, 1.15, 0.5);
+  add(root, sphere(0.08, 8, 6), kit.portBlue, -0.5, 1.43, 0.5, 0, 0, 0, { noOutline: true });
+  add(root, box(0.3, 0.24, 0.2), kit.rustIron, 0.5, 1.1, 0.5);
+  add(root, box(0.26, 0.08, 0.16), kit.hazard, 0.5, 1.24, 0.5);
+  if (level >= 2) {
+    add(root, cyl(0.06, 0.06, 0.7, 6), kit.copper, 0.6, 1.2, -0.5);
+    add(root, torus(0.14, 0.03, 5, 10), kit.copper, 0.6, 1.58, -0.5, Math.PI / 2);
+  }
+  if (level >= 3) {
+    add(root, box(0.5, 0.18, 0.22), kit.hazard, 0, 1.06, -0.52);
+    add(root, sphere(0.07, 8, 6), kit.glowCyan, -0.3, 1.02, 0.3, 0, 0, 0, { noOutline: true });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 广场舞声波大喇叭                                                   */
+/* ------------------------------------------------------------------ */
+function buildMegaphone(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const horn = toonColor(kit, 0x7f8c9b);
+  const hornRim = toonColor(kit, 0xb8c4d0);
+  // TV cabinet + CRT screen
+  add(root, box(0.64, 0.5, 0.5), kit.rustIron, -0.18, 0.82, -0.2);
+  add(root, box(0.44, 0.32, 0.04), toonColor(kit, 0x0f2a33), -0.18, 0.84, 0.06);
+  add(root, box(0.36, 0.24, 0.02), kit.glowCyan, -0.18, 0.84, 0.09, 0, 0, 0, {
+    noOutline: true
+  });
+  add(root, box(0.7, 0.08, 0.56), kit.darkSteel, -0.18, 0.52, -0.2);
+  add(root, cyl(0.02, 0.02, 0.4, 5), kit.steel, 0.06, 1.28, -0.2);
+  add(root, cyl(0.02, 0.02, 0.3, 5), kit.steel, 0.14, 1.34, -0.2, 0, 0, -0.5);
+  // Megaphone horn on a wooden stand (wide mouth faces +Z toward the camera/audience).
+  add(root, box(0.1, 0.9, 0.1), kit.woodTrim, 0.5, 0.72, 0.3);
+  const hornCenter = new THREE.Vector3(0.44, 1.36, 0.42);
+  const hornDir = new THREE.Vector3(0.3, 0.18, 0.95);
+  addDirected(root, cyl(0.36, 0.1, 0.86, 16), horn, hornCenter, hornDir);
+  addDirected(
+    root,
+    cyl(0.37, 0.37, 0.07, 16),
+    hornRim,
+    hornCenter.clone().addScaledVector(hornDir, 0.45),
+    hornDir
+  );
+  addDirected(
+    root,
+    cyl(0.3, 0.3, 0.03, 16),
+    kit.darkSteel,
+    hornCenter.clone().addScaledVector(hornDir, 0.49),
+    hornDir
+  );
+  addDirected(
+    root,
+    cyl(0.1, 0.1, 0.18, 8),
+    kit.darkSteel,
+    hornCenter.clone().addScaledVector(hornDir, -0.5),
+    hornDir
+  );
+  add(root, box(0.06, 0.32, 0.06), kit.steel, 0.38, 1.0, 0.24, 0.3, 0, 0.2);
+  // Stool with a morale fish plate
+  add(root, box(0.34, 0.07, 0.34), kit.woodDeck, -0.55, 0.55, 0.5);
+  add(root, box(0.28, 0.05, 0.28), kit.ceramicWhite, -0.55, 0.62, 0.5);
+  add(root, sphere(0.1, 8, 6), toonColor(kit, 0xfb7185), -0.55, 0.68, 0.5).scale.set(1.5, 0.55, 0.7);
+  add(root, cone(0.05, 0.12, 5), kit.copper, -0.68, 0.68, 0.5, 0, 0, -Math.PI / 2);
+  // Musical notes (glow spheres + tails)
+  for (const [nx, ny, nz, c] of [
+    [-0.05, 1.6, 0.55, kit.glowCyan],
+    [0.2, 1.78, 0.65, kit.glowYellow],
+    [-0.3, 1.82, 0.5, toonColor(kit, 0xf472b6)]
+  ] as Array<[number, number, number, THREE.Material]>) {
+    add(root, sphere(0.045, 7, 5), c, nx, ny, nz, 0, 0, 0, { noOutline: true });
+    add(root, box(0.015, 0.12, 0.015), c, nx + 0.04, ny + 0.08, nz, 0, 0, 0, { noOutline: true });
+  }
+  if (level >= 2) {
+    add(root, cyl(0.24, 0.24, 0.04, 12), kit.darkSteel, -0.18, 1.1, -0.2, Math.PI / 2);
+    add(root, box(0.5, 0.16, 0.08), kit.hazard, 0.24, 0.62, 0.3);
+    add(root, sphere(0.055, 8, 6), kit.glowYellow, 0.62, 1.6, 0.4, 0, 0, 0, { noOutline: true });
+  }
+  if (level >= 3) {
+    addDirected(
+      root,
+      cyl(0.22, 0.22, 0.06, 14),
+      kit.hazard,
+      hornCenter.clone().addScaledVector(hornDir, 0.06),
+      hornDir
+    );
+    add(root, box(0.56, 0.3, 0.12), kit.rustIron, -0.18, 0.36, 0.28);
+    add(root, sphere(0.06, 8, 6), kit.portRed, -0.18, 1.18, 0.14, 0, 0, 0, { noOutline: true });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 脚踏发电机（俘虏工位 / 动感单车）                                  */
+/* ------------------------------------------------------------------ */
+function addPirateRider(root: THREE.Group, kit: MaterialKit): void {
+  const shirt = toonColor(kit, 0xf8fafc);
+  const stripe = toonColor(kit, 0x1e3a8a);
+  const skin = toonColor(kit, 0xf1b27a);
+  const bandana = toonColor(kit, 0x1f2937);
+  const rider = new THREE.Group();
+  rider.name = 'rider';
+  // Torso in a striped prisoner/pirate shirt.
+  add(rider, sphere(0.22, 9, 7), shirt, 0, 0.86, 0).scale.set(0.85, 1.15, 0.7);
+  for (const y of [0.78, 0.88, 0.98]) {
+    add(rider, box(0.36, 0.045, 0.3), stripe, 0, y, 0);
+  }
+  // Head + bandana + angry eyes
+  add(rider, sphere(0.14, 9, 7), skin, 0, 1.14, 0.02);
+  add(rider, box(0.26, 0.07, 0.24), bandana, 0, 1.24, 0.02);
+  add(rider, box(0.06, 0.12, 0.02), bandana, -0.12, 1.18, 0.14, 0, 0, 0.4);
+  for (const s of [-1, 1]) {
+    add(rider, sphere(0.022, 6, 5), kit.darkSteel, s * 0.06, 1.16, 0.14, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  // Arms gripping the handlebar.
+  add(rider, cyl(0.035, 0.045, 0.36, 6), skin, 0.18, 0.9, 0.22, 0, 0, -1.0);
+  add(rider, cyl(0.035, 0.045, 0.36, 6), skin, -0.18, 0.9, 0.22, 0, 0, 1.0);
+  // Legs pumping the pedals.
+  add(rider, cyl(0.045, 0.05, 0.34, 6), toonColor(kit, 0x334155), 0.13, 0.55, 0.18, 0.7, 0, -0.2);
+  add(rider, cyl(0.045, 0.05, 0.34, 6), toonColor(kit, 0x334155), -0.13, 0.55, 0.18, -0.7, 0, 0.2);
+  root.add(rider);
+}
+
+function buildPedalGenerator(
+  root: THREE.Group,
+  kit: MaterialKit,
+  level: 1 | 2 | 3,
+  worker: boolean
+): void {
+  const frame = kit.darkSteel;
+  const tire = toonColor(kit, 0x2b3138);
+  // Wheels + spokes in the XY plane (bike seen from the side).
+  for (const x of [-0.44, 0.44]) {
+    const wheel = new THREE.Group();
+    wheel.position.set(x, 0.56, 0.06);
+    if (x < 0) wheel.name = 'pedalWheel';
+    add(wheel, torus(0.29, 0.045, 5, 18), tire, 0, 0, 0);
+    add(wheel, torus(0.24, 0.012, 4, 16), kit.steel, 0, 0, 0);
+    for (let s = 0; s < 6; s++) {
+      add(wheel, box(0.02, 0.5, 0.015), kit.steel, 0, 0, 0, 0, 0, (s / 6) * Math.PI);
+    }
+    root.add(wheel);
+  }
+  // Frame tubes
+  add(root, box(0.8, 0.055, 0.06), frame, 0, 0.78, 0.06, 0, 0, 0.1);
+  add(root, box(0.055, 0.5, 0.06), frame, -0.18, 0.66, 0.06, 0, 0, -0.45);
+  add(root, box(0.055, 0.46, 0.06), frame, 0.3, 0.7, 0.06, 0, 0, 0.3);
+  add(root, cyl(0.035, 0.035, 0.36, 6), frame, 0.2, 0.9, 0.26, 0, 0, Math.PI / 2);
+  add(root, box(0.26, 0.07, 0.2), toonColor(kit, 0x92400e), -0.16, 0.98, 0.06);
+  add(root, box(0.05, 0.3, 0.05), frame, -0.16, 0.84, 0.06, 0, 0, 0.15);
+  add(root, box(0.4, 0.055, 0.05), frame, 0.46, 0.92, 0.3, 0, 0, Math.PI / 2);
+  // Generator drum + drive belt
+  add(root, cyl(0.27, 0.27, 0.28, 14), kit.rustIron, -0.5, 0.62, -0.28, 0, 0, Math.PI / 2);
+  add(root, torus(0.27, 0.025, 5, 16), kit.steel, -0.36, 0.62, -0.28, 0, Math.PI / 2, 0);
+  add(root, box(0.03, 0.5, 0.1), kit.darkSteel, -0.34, 0.5, 0.02, 0, 0, 0.25);
+  // Battery + coiled cables
+  add(root, box(0.36, 0.26, 0.3), kit.hazard, 0.5, 0.58, -0.3);
+  add(root, box(0.4, 0.06, 0.34), kit.darkSteel, 0.5, 0.72, -0.3);
+  add(root, torus(0.12, 0.025, 5, 12), kit.brassGold, 0.5, 0.78, -0.3, Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    add(root, torus(0.09 + i * 0.015, 0.02, 4, 10), kit.copper, 0.34, 0.5, -0.12 + i * 0.03, Math.PI / 2 + i * 0.2);
+  }
+  add(root, cyl(0.022, 0.022, 0.5, 5), kit.copper, 0.24, 0.55, -0.22, 0, 0, 0.7);
+  // Warning lamp + level extras
+  add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.68, 0.82, -0.3, 0, 0, 0, { noOutline: true });
+  if (level >= 2) {
+    add(root, box(0.3, 0.2, 0.24), kit.rustIron, 0.5, 0.85, -0.3);
+    add(root, cyl(0.05, 0.05, 0.5, 6), kit.steel, -0.5, 0.95, -0.28, 0, 0, Math.PI / 2);
+  }
+  if (level >= 3) {
+    add(root, cyl(0.34, 0.34, 0.06, 14), kit.steel, -0.5, 0.62, -0.28, 0, 0, Math.PI / 2);
+    add(root, box(0.5, 0.08, 0.1), kit.hazard, 0, 0.62, 0.4);
+    add(root, sphere(0.07, 8, 6), kit.portRed, -0.6, 1.1, 0.3, 0, 0, 0, { noOutline: true });
+  }
+  if (worker) addPirateRider(root, kit);
+}
+
 /** Shared level dressing: every facility visibly gains scrap/armor/ports as it levels up. */
 function addLevelDressing(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   if (level === 1) return;
@@ -733,10 +1058,115 @@ function addLevelDressing(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3)
   }
 }
 
+function buildLightningRod(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  // Grounding box + ceramic insulator stack
+  add(root, box(0.62, 0.26, 0.52), kit.rustIron, -0.34, 0.39, 0.3);
+  add(root, box(0.48, 0.05, 0.4), kit.hazard, -0.34, 0.53, 0.3);
+  add(root, cyl(0.12, 0.15, 0.2, 8), kit.portBlue, -0.34, 0.63, 0.3);
+  add(root, cyl(0.07, 0.09, 0.18, 8), kit.copper, -0.34, 0.82, 0.3);
+  // Mast
+  add(root, cyl(0.055, 0.075, 2.15, 8), kit.steel, 0, 1.62, 0);
+  add(root, cyl(0.12, 0.12, 0.08, 8), kit.darkSteel, 0, 0.55, 0);
+  // Copper spring coils
+  const coils = level === 1 ? 4 : level === 2 ? 6 : 8;
+  for (let i = 0; i < coils; i++) {
+    add(root, torus(0.14, 0.023, 5, 10), kit.copper, 0, 0.86 + i * 0.17, 0, Math.PI / 2);
+  }
+  add(root, cyl(0.11, 0.11, 0.12, 8), kit.portBlue, 0, 2.28, 0);
+  add(root, cone(0.09, 0.38, 6), kit.copper, 0, 2.63, 0);
+  add(root, sphere(0.06, 8, 6), kit.glowCyan, 0, 2.86, 0, 0, 0, 0, { noOutline: true });
+  // Guy wires
+  const top = new THREE.Vector3(0, 2.45, 0);
+  for (const [x, z] of [
+    [-0.55, -0.52],
+    [0.55, -0.52],
+    [-0.52, 0.55],
+    [0.52, 0.55]
+  ]) {
+    const base = new THREE.Vector3(x, 0.48, z);
+    const dir = base.clone().sub(top);
+    const center = top.clone().add(base).multiplyScalar(0.5);
+    addDirected(root, cyl(0.009, 0.009, dir.length(), 4), kit.darkSteel, center, dir);
+    add(root, sphere(0.045, 6, 5), kit.steel, x, 0.5, z, 0, 0, 0, { noOutline: true });
+  }
+  // Ground cable to the battery box
+  add(root, cyl(0.022, 0.022, 0.7, 5), kit.copper, -0.25, 0.2, 0.34, 0, 0, Math.PI / 2);
+  if (level >= 2) {
+    add(root, torus(0.2, 0.025, 5, 12), kit.copper, 0, 1.35, 0, Math.PI / 2);
+    add(root, box(0.26, 0.22, 0.2), kit.darkSteel, 0.34, 0.48, 0.3);
+    add(root, sphere(0.06, 8, 6), kit.portRed, 0.34, 0.62, 0.3, 0, 0, 0, { noOutline: true });
+  }
+  if (level >= 3) {
+    add(root, cyl(0.02, 0.02, 0.55, 4), kit.copper, 0.2, 2.0, 0.12, 0, 0, 0.35);
+    add(root, sphere(0.07, 8, 6), kit.glowCyan, 0.34, 2.2, 0.2, 0, 0, 0, { noOutline: true });
+    add(root, box(0.14, 0.22, 0.14), kit.hazard, -0.34, 0.42, -0.3);
+  }
+}
+
+function buildWokRadar(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  // Tripod legs
+  for (const [x, z] of [
+    [-0.34, 0.28],
+    [0.34, 0.28],
+    [0, -0.36]
+  ]) {
+    addDirected(
+      root,
+      cyl(0.035, 0.05, 1.0, 6),
+      kit.rustIron,
+      new THREE.Vector3(x * 0.5, 0.75, z * 0.5),
+      new THREE.Vector3(x, -0.75, z)
+    );
+  }
+  add(root, cyl(0.07, 0.09, 1.1, 8), kit.steel, 0, 1.18, 0);
+  add(root, sphere(0.11, 8, 6), kit.darkSteel, 0, 1.72, 0);
+  // Wok/satellite dish tilted to the sky
+  const dishDir = new THREE.Vector3(0.28, 0.93, 0.22);
+  addDirected(root, cyl(0.52, 0.12, 0.22, 16), kit.steel, new THREE.Vector3(0.06, 2.05, 0.04), dishDir);
+  addDirected(
+    root,
+    cyl(0.45, 0.08, 0.1, 16),
+    kit.glassCyan,
+    new THREE.Vector3(0.06, 2.05, 0.04).addScaledVector(dishDir, 0.12),
+    dishDir
+  );
+  // Focus antenna + radio box
+  const focus = new THREE.Vector3(0.06, 2.05, 0.04).addScaledVector(dishDir, 0.5);
+  addDirected(
+    root,
+    cyl(0.018, 0.018, 0.55, 4),
+    kit.copper,
+    new THREE.Vector3(0.06, 2.05, 0.04).addScaledVector(dishDir, 0.25),
+    dishDir
+  );
+  add(root, sphere(0.07, 8, 6), kit.portRed, focus.x, focus.y, focus.z, 0, 0, 0, { noOutline: true });
+  add(root, box(0.5, 0.3, 0.32), kit.rustIron, 0.32, 0.44, 0.32);
+  add(root, box(0.3, 0.17, 0.02), kit.glassCyan, 0.32, 0.5, 0.48);
+  add(root, cyl(0.04, 0.04, 0.06, 6), kit.copper, 0.12, 0.5, 0.48, 0, 0, Math.PI / 2);
+  add(root, cyl(0.04, 0.04, 0.06, 6), kit.copper, 0.52, 0.5, 0.48, 0, 0, Math.PI / 2);
+  add(root, sphere(0.045, 6, 5), kit.portBlue, -0.2, 1.28, 0.28, 0, 0, 0, { noOutline: true });
+  if (level >= 2) {
+    addDirected(
+      root,
+      cyl(0.26, 0.06, 0.14, 12),
+      kit.copper,
+      new THREE.Vector3(-0.32, 1.62, -0.18),
+      new THREE.Vector3(-0.5, 0.8, 0.2)
+    );
+    add(root, cyl(0.02, 0.02, 0.5, 4), kit.steel, -0.32, 1.85, -0.18, 0, 0, -0.3);
+  }
+  if (level >= 3) {
+    add(root, sphere(0.07, 8, 6), kit.glowCyan, 0, 2.75, 0, 0, 0, 0, { noOutline: true });
+    add(root, box(0.4, 0.04, 0.28), kit.hazard, 0, 0.62, 0.32);
+    add(root, cyl(0.02, 0.02, 0.5, 4), kit.copper, 0.44, 1.55, 0.1, 0, 0, 0.3);
+  }
+}
+
 export function createShelterBuildingModel(
   kit: MaterialKit,
   kind: BuildingKind,
-  level: 1 | 2 | 3
+  level: 1 | 2 | 3,
+  opts?: { worker?: boolean }
 ): THREE.Group {
   const root = new THREE.Group();
   addBase(root, kit);
@@ -764,6 +1194,27 @@ export function createShelterBuildingModel(
       break;
     case 'defense_turret':
       buildDefenseTurret(root, kit, level);
+      break;
+    case 'golden_toilet':
+      buildGoldenToilet(root, kit, level);
+      break;
+    case 'puffer_oxygen':
+      buildPufferOxygen(root, kit, level);
+      break;
+    case 'fish_farm':
+      buildFishFarm(root, kit, level);
+      break;
+    case 'megaphone':
+      buildMegaphone(root, kit, level);
+      break;
+    case 'pedal_generator':
+      buildPedalGenerator(root, kit, level, Boolean(opts?.worker));
+      break;
+    case 'lightning_rod':
+      buildLightningRod(root, kit, level);
+      break;
+    case 'wok_radar':
+      buildWokRadar(root, kit, level);
       break;
     default:
       buildStorageChest(root, kit, level);

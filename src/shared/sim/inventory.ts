@@ -1,5 +1,5 @@
 import { ITEMS } from '../config/items.ts';
-import { GEAR_CONFIG } from '../config/timeAndSurvival.ts';
+import { BOAT_LOAD_CONFIG, GEAR_CONFIG } from '../config/timeAndSurvival.ts';
 import type { ItemId, ItemStack, PlayerGear, PlayerInventory } from '../types.ts';
 
 export function calcStacksWeightKg(stacks: readonly ItemStack[]): number {
@@ -28,6 +28,38 @@ export function calcOverloadSpeedMultiplier(inv: PlayerInventory): number {
   const t =
     (clamped - GEAR_CONFIG.overloadStartRatio) / (1 - GEAR_CONFIG.overloadStartRatio);
   return 1 - t * (1 - GEAR_CONFIG.overloadMinSpeedMult);
+}
+
+export interface BoatLoadInfo {
+  loadKg: number;
+  maxKg: number;
+  ratio: number;
+  /** Hull speed multiplier from the draft (1 below 50% load, 0.6 at full load). */
+  speedMult: number;
+  /** How far the hull sinks into the sea, metres. */
+  draftMeters: number;
+  /** True once the load passes the draft line. */
+  overloaded: boolean;
+}
+
+/** Weight/draft curve for the bathtub salvage boat (Module 3). */
+export function calcBoatLoad(inv: PlayerInventory): BoatLoadInfo {
+  const loadKg = calcStacksWeightKg(inv.backpack);
+  const maxKg = inv.maxWeightKg > 0 ? inv.maxWeightKg : GEAR_CONFIG.backpackMaxWeightKg;
+  const ratio = maxKg > 0 ? loadKg / maxKg : 0;
+  const start = BOAT_LOAD_CONFIG.draftStartRatio;
+  if (ratio <= start + 1e-9) {
+    return { loadKg, maxKg, ratio, speedMult: 1, draftMeters: 0, overloaded: false };
+  }
+  const t = Math.max(0, Math.min(1, (ratio - start) / (1 - start)));
+  return {
+    loadKg,
+    maxKg,
+    ratio,
+    speedMult: 1 - t * (1 - BOAT_LOAD_CONFIG.minSpeedMult),
+    draftMeters: t * BOAT_LOAD_CONFIG.maxDraftMeters,
+    overloaded: true
+  };
 }
 
 export function countItemInStacks(stacks: readonly ItemStack[], itemId: ItemId): number {
