@@ -499,7 +499,7 @@ export class ClientHud {
           <button type="button" id="btn-quick-eat" class="btn porthole-btn">
             ${HUD_SVGS.hunger}<span>进食</span>
           </button>
-          <button type="button" id="btn-collect-all" class="btn btn-ok porthole-btn art-btn art-interact2">
+          <button type="button" id="btn-collect-all" data-testid="btn-harvest-fish" class="btn btn-ok porthole-btn art-btn art-interact2">
             ${HUD_SVGS.pickup}<span>收取</span>
           </button>
           <button type="button" id="btn-start-raid" class="btn btn-warm porthole-btn action-primary">
