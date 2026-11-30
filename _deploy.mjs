@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = '13c6429';
+const BASE_LOCAL = 'f096ff1';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,14 +171,11 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: build categories, selectable decks and continuous fish attacks\n\n' +
-        '- working context-menu buttons and empty-deck right-click build catalogue\n' +
-        '- deck/attack/defence/development/built construction categories\n' +
-        '- selectable deck expansion blocked by floating water facilities\n' +
-        '- destructible deck plates must be re-laid before rebuilding\n' +
-        '- 3m deck cells with smoother character and NPC deck collision\n' +
-        '- droplet rain, higher-resolution rendering and cool rim light\n' +
-        '- continuous random fish spawns replace turn-based waves',
+        'feat: slow level-scaled lone spawns and physical projectiles\n\n' +
+        '- one random fish per timer instead of schools/batches\n' +
+        '- spawn interval shortens gradually with captain level\n' +
+        '- broken-deck fish retarget the nearest remaining deck edge\n' +
+        '- turrets fire arrows; special fish throw stones instead of beams',
       tree: newTree.sha,
       parents: [headSha]
     })

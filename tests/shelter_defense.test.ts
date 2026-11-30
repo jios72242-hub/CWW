@@ -69,6 +69,15 @@ describe('Shelter base defense (post-apocalyptic tower-defense waves)', () => {
     });
   });
 
+  it('spawns one random fish at a time, never a batch', () => {
+    const shelter = readyShelter();
+    stepShelterTick(shelter, 0.05, { defense: true });
+    shelter.defense.prepSec = 0;
+    stepShelterTick(shelter, 0.05, { defense: true });
+    expect(shelter.defense.fish).toHaveLength(1);
+    expect(shelter.defense.prepSec).toBeGreaterThan(14);
+  });
+
   it('spawns random fish and turrets auto-fire without round completion', () => {
     const shelter = readyShelter();
     addTurret(shelter, 2, 0, 1);

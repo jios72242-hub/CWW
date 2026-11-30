@@ -2318,8 +2318,8 @@ export class ClientHud {
             this.defPhaseEl.textContent = '随机鱼群袭击';
             this.defHintEl.textContent =
               turretCount === 0
-                ? '⚠ 没有炮台反击！鱼群随机啃咬甲板，甲板碎裂后必须重新铺板。'
-                : '鱼群随机刷新、随机啃咬；炮台自动开火。甲板会碎，碎了要重铺。';
+                ? '⚠ 没有炮台反击！鱼会单条随机靠近并啃咬甲板，甲板碎裂后必须重新铺板。'
+                : '鱼按等级逐条刷新，频率低但不断；炮台自动射箭。甲板会碎，碎了要重铺。';
           }
           this.defTimerEl.textContent = `${def.fish.length} 条 · 下次 ${Math.ceil(Math.max(0, def.prepSec))}s`;
         } else {

@@ -3,6 +3,7 @@ import { BUILDINGS } from '../src/shared/config/buildings.ts';
 import { shelterFishStats } from '../src/shared/config/shelterDefense.ts';
 import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
 import {
+  damageShelterTile,
   startShelterDefenseWaveNow,
   stepShelterDefense
 } from '../src/shared/sim/shelterDefense.ts';
@@ -153,6 +154,16 @@ describe('Combat feedback 路 fish collision and weather elites', () => {
     // A destroyed plate must be re-laid before a building can be placed there again.
     expect(expandRaftTile(deckShelter, 0, 0).ok).toBe(true);
     expect(deckShelter.tiles.some((t) => t.gx === 0 && t.gz === 0)).toBe(true);
+  });
+
+  it('retargets a fish to the nearest remaining deck edge after its plate breaks', () => {
+    const sh = makeShelter();
+    const fish = addFish(sh, 'mutant', 2.2, 0, 0, 0);
+    damageShelterTile(sh, 0, 0, 999, 'fish');
+    expect(sh.tiles.some((t) => t.gx === 0 && t.gz === 0)).toBe(false);
+    stepShelterDefense(sh, 0.2);
+    expect(fish.targetGx === 0 && fish.targetGz === 0).toBe(false);
+    expect(sh.tiles.some((t) => t.gx === fish.targetGx && t.gz === fish.targetGz)).toBe(true);
   });
 });
 

@@ -544,6 +544,75 @@ function spawnFish(shelter: ShelterState, wave: number): void {
   }
 }
 
+/**
+ * Continuous mode: exactly one fish per timer. No schools, no fake "wave cleared" pauses.
+ * Spawn cadence and threat rise with captain level; the base interval stays deliberately slow.
+ */
+function spawnSingleFish(shelter: ShelterState): ShelterFishState | null {
+  const def = shelter.defense;
+  const cfg = SHELTER_DEFENSE_CONFIG;
+  const edges = edgeTiles(shelter);
+  if (edges.length === 0) return null;
+  const { x: cx, z: cz, radius } = raftCenter(shelter);
+  const lvl = shelter.progression?.level ?? 1;
+  const storm = shelter.weatherPhase === 'STORM_ACTIVE';
+  const warning = shelter.weatherPhase === 'STORM_WARNING';
+  const roll = Math.random();
+  let kind: ShelterFishKind = 'darter';
+  if (storm && lvl >= 30 && roll < 0.06) kind = 'frost_hail_whale';
+  else if ((storm || warning) && lvl >= 20 && roll < 0.12) kind = 'vortex_swordfish';
+  else if (storm && lvl >= 12 && roll < 0.2) kind = 'storm_manta';
+  else if (lvl >= 7 && roll < 0.32) kind = 'acid_archerfish';
+  else if (lvl >= 4 && roll < 0.4) kind = 'mine_puffer';
+  else {
+    const basic: ShelterFishKind[] =
+      lvl >= 18
+        ? ['shark', 'armor', 'mutant', 'puffer', 'darter']
+        : lvl >= 10
+          ? ['armor', 'mutant', 'puffer', 'darter']
+          : lvl >= 5
+            ? ['puffer', 'mutant', 'darter']
+            : ['mutant', 'darter', 'darter'];
+    kind = basic[Math.floor(Math.random() * basic.length)];
+  }
+  const threat = Math.max(1, Math.floor(lvl / 3));
+  def.wave = Math.max(def.wave, threat);
+  const stats = shelterFishStats(kind, def.wave, shelter.weatherPhase, enemyPowerMultiplier(shelter));
+  const angle = Math.random() * Math.PI * 2;
+  const r = radius + cfg.spawnRadiusPadding + Math.random() * 4;
+  const target = edges[Math.floor(Math.random() * edges.length)];
+  const fish: ShelterFishState = {
+    uid: `fish_${def.nextFishId++}`,
+    kind,
+    x: cx + Math.cos(angle) * r,
+    y: 0.2,
+    z: cz + Math.sin(angle) * r,
+    angle: Math.atan2(cx - (cx + Math.cos(angle) * r), cz - (cz + Math.sin(angle) * r)),
+    hp: stats.hp,
+    maxHp: stats.hp,
+    speed: stats.speed,
+    targetGx: target.gx,
+    targetGz: target.gz,
+    biteCooldownSec: 0.6,
+    biteFlashSec: 0,
+    collisionRadius: stats.collisionRadius,
+    attackKind: stats.attackKind,
+    attackAnimSec: 0,
+    aiState: 'APPROACH',
+    stateTimerSec: 0,
+    chargeSec: 0,
+    targetUid: null,
+    scale: stats.scale
+  };
+  def.fish.push(fish);
+  if (kind === 'frost_hail_whale') {
+    pushDefenseEvent(def, 'danger', '⚠ 霜雾冰雹鲸来袭！优先集火这只气象 Boss！');
+  } else if (kind === 'storm_manta' || kind === 'vortex_swordfish') {
+    pushDefenseEvent(def, 'warn', '⚠ 气象精英鱼出现：注意雷云 / 水龙卷预警圈！');
+  }
+  return fish;
+}
+
 function beginWave(shelter: ShelterState): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const def = shelter.defense;
@@ -721,7 +790,29 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     if (fish.stateTimerSec === undefined) fish.stateTimerSec = 0;
     if (fish.chargeSec === undefined) fish.chargeSec = 0;
     const tile = shelter.tiles.find((t) => t.gx === fish.targetGx && t.gz === fish.targetGz);
-    const targetIsEdge = Boolean(tile && isEdgeTile(shelter.tiles, tile));
+    if (!tile) {
+      // The target plate was destroyed. Do not keep attacking the empty water where it used
+      // to be: swim to the closest remaining exposed plate before resuming attacks.
+      const candidates = edgeTiles(shelter);
+      if (candidates.length > 0) {
+        let bestTile = candidates[0];
+        let bestDist = Number.POSITIVE_INFINITY;
+        for (const candidate of candidates) {
+          const d = Math.hypot(candidate.gx * step - fish.x, candidate.gz * step - fish.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestTile = candidate;
+          }
+        }
+        fish.targetGx = bestTile.gx;
+        fish.targetGz = bestTile.gz;
+      }
+      fish.aiState = 'APPROACH';
+      fish.biteCooldownSec = Math.max(fish.biteCooldownSec, 0.45);
+      survivors.push(fish);
+      continue;
+    }
+    const targetIsEdge = isEdgeTile(shelter.tiles, tile);
     if (targetIsEdge) clampFishOutsideRaft(fish, shelter, collisionRadius);
     const tx = fish.targetGx * step;
     const tz = fish.targetGz * step;
@@ -1141,7 +1232,7 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   for (const s of def.shatters) s.ageSec += dt;
   def.shatters = def.shatters.filter((s) => s.ageSec < 3);
   for (const shot of def.shots) shot.ageSec += dt;
-  def.shots = def.shots.filter((s) => s.ageSec < 0.28);
+  def.shots = def.shots.filter((s) => s.ageSec < 0.4);
   for (const hit of def.tileHits) hit.ageSec += dt;
   def.tileHits = def.tileHits.filter((h) => h.ageSec < 6);
   if (!Array.isArray(def.wallHits)) def.wallHits = [];
@@ -1158,8 +1249,8 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
     if (shelter.tutorial.completed) {
       def.phase = 'WAVE';
       def.wave = Math.max(1, def.wave);
-      def.prepSec = 5 + Math.random() * 7;
-      pushDefenseEvent(def, 'info', '基地防御系统上线：鱼群不再按回合进攻，会随机刷新、随机啃咬！');
+      def.prepSec = 14 + Math.random() * 9;
+      pushDefenseEvent(def, 'info', '基地防御系统上线：鱼群会按船长等级逐步提高刷新频率，每次只来一条，不再分批次。');
     }
     return;
   }
@@ -1178,11 +1269,17 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   stepFish(shelter, def, dt);
   stepTurretFire(shelter, def, dt);
   def.prepSec -= dt;
-  if (def.prepSec <= 0 && def.fish.length < cfg.maxFishAlive) {
-    def.wave += 1;
-    spawnFish(shelter, def.wave);
-    def.prepSec = 12 + Math.random() * 14;
-    pushDefenseEvent(def, 'danger', `🌊 鱼群随机刷新：${def.fish.length} 条正在靠近（威胁等级 ${def.wave}）`);
+  if (def.prepSec <= 0) {
+    const lvl = shelter.progression?.level ?? 1;
+    const camp = shelter.progression?.campLevel ?? 1;
+    if (def.fish.length < cfg.maxFishAlive) {
+      const spawned = spawnSingleFish(shelter);
+      if (spawned) {
+        pushDefenseEvent(def, 'danger', `🌊 一条${isHostileFishKind(spawned.kind) ? HOSTILE_FISH[spawned.kind]?.name : '鱼'}正在靠近（威胁 ${def.wave}）`);
+      }
+    }
+    const base = Math.max(16, 40 - lvl * 0.36 - (camp - 1) * 1.2);
+    def.prepSec = base * (0.85 + Math.random() * 0.3);
   }
   recalcIntegrity(shelter);
 }

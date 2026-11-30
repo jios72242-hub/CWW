@@ -107,6 +107,7 @@ export class InstancedPools {
   public readonly barricadeMesh: THREE.InstancedMesh;
   public readonly shelterFishMesh: THREE.InstancedMesh;
   public readonly shelterTracerMesh: THREE.InstancedMesh;
+  public readonly shelterStoneMesh: THREE.InstancedMesh;
   private fishRender = new Map<string, { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind }>();
   private lastProjectiles = new Map<string, { x: number; y: number; z: number; color: number }>();
   private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
@@ -327,12 +328,38 @@ export class InstancedPools {
     this.shelterFishMesh.count = 0;
     this.shelterFishMesh.frustumCulled = false;
 
-    const tracerGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 6);
-    const tracerMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9 });
-    this.shelterTracerMesh = new THREE.InstancedMesh(tracerGeo, tracerMat, 32);
+    // Turret arrows and hostile thrown stones. These are physical projectiles, not beams.
+    const arrowParts: Array<[THREE.BufferGeometry, number]> = [];
+    const shaft = new THREE.CylinderGeometry(0.03, 0.03, 0.58, 5);
+    shaft.translate(0, 0.02, 0);
+    arrowParts.push([shaft, 0xb98554]);
+    const head = new THREE.ConeGeometry(0.095, 0.22, 5);
+    head.translate(0, 0.4, 0);
+    arrowParts.push([head, 0xcbd5e1]);
+    for (const rot of [0, Math.PI / 2]) {
+      const fletch = new THREE.BoxGeometry(0.18, 0.15, 0.022);
+      fletch.translate(0, -0.25, 0);
+      fletch.rotateY(rot);
+      arrowParts.push([fletch, 0xef4444]);
+    }
+    const arrowGeo = mergedColored(arrowParts)!;
+    const arrowMat = new THREE.MeshToonMaterial({
+      vertexColors: true,
+      gradientMap: kit.toonGradient
+    });
+    this.shelterTracerMesh = new THREE.InstancedMesh(arrowGeo, arrowMat, 32);
     this.shelterTracerMesh.count = 0;
     this.shelterTracerMesh.frustumCulled = false;
-    this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh);
+
+    const stoneGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    const stoneMat = new THREE.MeshToonMaterial({
+      color: 0xffffff,
+      gradientMap: kit.toonGradient
+    });
+    this.shelterStoneMesh = new THREE.InstancedMesh(stoneGeo, stoneMat, 32);
+    this.shelterStoneMesh.count = 0;
+    this.shelterStoneMesh.frustumCulled = false;
+    this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
 
     // 6. Storm rain streaks
     const rainGeo = new THREE.CapsuleGeometry(0.085, 0.2, 3, 6);
@@ -1153,29 +1180,50 @@ export class InstancedPools {
     if (this.shelterFishMesh.instanceColor) this.shelterFishMesh.instanceColor.needsUpdate = true;
 
     let tracerIdx = 0;
+    let stoneIdx = 0;
     const up = new THREE.Vector3(0, 1, 0);
     const dir = new THREE.Vector3();
     const quat = new THREE.Quaternion();
     for (const shot of def.shots) {
-      if (tracerIdx >= 32) break;
       dir.set(shot.toX - shot.fromX, shot.toY - shot.fromY, shot.toZ - shot.fromZ);
       const len = dir.length();
       if (len < 0.01) continue;
       dir.multiplyScalar(1 / len);
-      quat.setFromUnitVectors(up, dir);
-      const alpha = Math.max(0, 1 - shot.ageSec / 0.28);
-      this.dummy.position.set((shot.fromX + shot.toX) / 2, (shot.fromY + shot.toY) / 2, (shot.fromZ + shot.toZ) / 2);
-      this.dummy.quaternion.copy(quat);
-      this.dummy.scale.set(alpha, len, alpha);
-      this.dummy.updateMatrix();
-      this.shelterTracerMesh.setMatrixAt(tracerIdx, this.dummy.matrix);
-      this.tmpColor.setHex(shot.color ?? (shot.hostile ? 0xf87171 : 0xfde047));
-      this.shelterTracerMesh.setColorAt(tracerIdx, this.tmpColor);
-      tracerIdx++;
+      const t = Math.max(0, Math.min(1, shot.ageSec / 0.4));
+      const px = shot.fromX + (shot.toX - shot.fromX) * t;
+      const py = shot.fromY + (shot.toY - shot.fromY) * t + Math.sin(t * Math.PI) * 0.35;
+      const pz = shot.fromZ + (shot.toZ - shot.fromZ) * t;
+      const fade = Math.min(1, Math.max(0.2, (1 - t) * 3));
+      if (shot.hostile) {
+        if (stoneIdx >= 32) continue;
+        quat.setFromEuler(new THREE.Euler(t * 9, t * 7, t * 5));
+        this.dummy.position.set(px, py, pz);
+        this.dummy.quaternion.copy(quat);
+        this.dummy.scale.setScalar(fade);
+        this.dummy.updateMatrix();
+        this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
+        this.tmpColor.setHex(shot.color ?? 0xf87171);
+        this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
+        stoneIdx++;
+      } else {
+        if (tracerIdx >= 32) continue;
+        quat.setFromUnitVectors(up, dir);
+        this.dummy.position.set(px, py, pz);
+        this.dummy.quaternion.copy(quat);
+        this.dummy.scale.set(1.25, 1.25, 1.25);
+        this.dummy.updateMatrix();
+        this.shelterTracerMesh.setMatrixAt(tracerIdx, this.dummy.matrix);
+        this.tmpColor.setHex(shot.color ?? 0xffffff);
+        this.shelterTracerMesh.setColorAt(tracerIdx, this.tmpColor);
+        tracerIdx++;
+      }
     }
     this.shelterTracerMesh.count = tracerIdx;
     this.shelterTracerMesh.instanceMatrix.needsUpdate = true;
     if (this.shelterTracerMesh.instanceColor) this.shelterTracerMesh.instanceColor.needsUpdate = true;
+    this.shelterStoneMesh.count = stoneIdx;
+    this.shelterStoneMesh.instanceMatrix.needsUpdate = true;
+    if (this.shelterStoneMesh.instanceColor) this.shelterStoneMesh.instanceColor.needsUpdate = true;
   }
 
   /** Spawns an expanding flat ring (splash / electric pulse / sonic wave). */

@@ -562,7 +562,7 @@ async function main() {
     await page.waitForFunction(
       () => (window.__GAME__?.shelter?.defense?.fish?.length ?? 0) > 0,
       null,
-      { timeout: 20000 }
+      { timeout: 45000 }
     );
     const defenseWave = await page.evaluate(() => {
       const d = window.__GAME__.shelter.defense;
