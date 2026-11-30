@@ -6,6 +6,7 @@ import {
   startShelterDefenseWaveNow,
   stepShelterDefense
 } from '../src/shared/sim/shelterDefense.ts';
+import { expandRaftTile } from '../src/shared/sim/shelterSim.ts';
 import type { PlacedBuilding, ShelterFishKind, ShelterFishState, ShelterState } from '../src/shared/types.ts';
 
 function makeShelter(): ShelterState {
@@ -32,7 +33,7 @@ function addFish(
     x,
     y: 0.2,
     z,
-    angle: Math.atan2(targetGx * 2.6 - x, targetGz * 2.6 - z),
+    angle: Math.atan2(targetGx * 3.0 - x, targetGz * 3.0 - z),
     hp: stats.hp,
     maxHp: stats.hp,
     speed: stats.speed,
@@ -66,14 +67,14 @@ function addBuilding(sh: ShelterState, hp = 1): PlacedBuilding {
   return b;
 }
 
-describe('Combat feedback · fish collision and weather elites', () => {
+describe('Combat feedback 路 fish collision and weather elites', () => {
   it('keeps a fish body outside the deck footprint instead of clipping through it', () => {
     const sh = makeShelter();
     const fish = addFish(sh, 'mutant', 0.4, 0.2);
     for (let i = 0; i < 30; i++) stepShelterDefense(sh, 0.1);
-    // The tile is 2.6m wide; the fish must be at least half-tile + body radius away.
+    // The tile is 3.0m wide; the fish must be at least half-tile + body radius away.
     const dist = Math.hypot(fish.x, fish.z);
-    expect(dist).toBeGreaterThan(1.3 + fish.collisionRadius - 0.06);
+    expect(dist).toBeGreaterThan(1.5 + fish.collisionRadius - 0.06);
   });
 
   it('gives weather elites more HP, higher damage and a different attack mode', () => {
@@ -136,7 +137,7 @@ describe('Combat feedback · fish collision and weather elites', () => {
   it('queues a shatter burst at zero durability for a facility and for the deck', () => {
     const facilityShelter = makeShelter();
     addBuilding(facilityShelter, 1);
-    addFish(facilityShelter, 'mutant', 1.9, 0);
+    addFish(facilityShelter, 'mutant', 2.15, 0);
     stepShelterDefense(facilityShelter, 0.2);
     expect(facilityShelter.buildings).toHaveLength(0);
     expect(facilityShelter.defense.shatters.some((s) => s.kind === 'building')).toBe(true);
@@ -144,9 +145,14 @@ describe('Combat feedback · fish collision and weather elites', () => {
     const deckShelter = makeShelter();
     const targetTile = deckShelter.tiles.find((t) => t.gx === 0 && t.gz === 0)!;
     targetTile.hp = 1;
-    addFish(deckShelter, 'mutant', 1.9, 0);
+    addFish(deckShelter, 'mutant', 2.15, 0);
     stepShelterDefense(deckShelter, 0.2);
     expect(targetTile.hp).toBe(0);
+    expect(deckShelter.tiles.some((t) => t.gx === 0 && t.gz === 0)).toBe(false);
     expect(deckShelter.defense.shatters.some((s) => s.kind === 'tile')).toBe(true);
+    // A destroyed plate must be re-laid before a building can be placed there again.
+    expect(expandRaftTile(deckShelter, 0, 0).ok).toBe(true);
+    expect(deckShelter.tiles.some((t) => t.gx === 0 && t.gz === 0)).toBe(true);
   });
 });
+

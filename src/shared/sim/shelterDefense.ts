@@ -417,7 +417,24 @@ function damageTileAndBuilding(
   tile.hp = Math.max(0, tile.hp - dealt);
   if (hadHp && tile.hp <= 0) {
     pushShatter(shelter, tile.gx * step, tile.gz * step, 'tile', '#b45309');
-    pushDefenseEvent(def, 'danger', '💥 一块甲板耐久归零，木板碎裂！点击甲板可修复。');
+    // Decks are structural, not repairable HP sponges: a broken plate is removed and must
+    // be re-laid before anything can be built in that cell again.
+    if (shelter.tiles.length > 1) {
+      const tileIdx = shelter.tiles.findIndex((t) => t.gx === tile.gx && t.gz === tile.gz);
+      if (tileIdx >= 0) shelter.tiles.splice(tileIdx, 1);
+      const brokenBuilding = buildingAt(shelter, tile.gx, tile.gz);
+      if (brokenBuilding) {
+        const bi = shelter.buildings.indexOf(brokenBuilding);
+        if (bi >= 0) shelter.buildings.splice(bi, 1);
+        pushShatter(shelter, tile.gx * step, tile.gz * step, 'building', BUILDINGS[brokenBuilding.kind]?.color ?? '#f59e0b');
+      }
+      pushDefenseEvent(def, 'danger', '💥 一块甲板碎裂落海！需要在原位置重新铺设甲板才能再建造。');
+    } else {
+      tile.hp = 1;
+      pushDefenseEvent(def, 'danger', '💥 最后一块甲板濒临碎裂，先补铺甲板！');
+    }
+    recalcIntegrity(shelter);
+    return;
   }
   pushTileHit(shelter, tile);
   if (!b || b.hp <= 0) return;
@@ -556,7 +573,13 @@ export function startShelterDefenseWaveNow(shelter: ShelterState): { ok: boolean
   const def = shelter.defense;
   if (!def) return { ok: false, reason: '防御系统尚未初始化' };
   if (def.phase === 'LOCKED') return { ok: false, reason: '完成新手教学后才会解锁基地防御' };
-  if (def.phase === 'WAVE') return { ok: false, reason: '鱼群已经来袭' };
+  if (def.phase === 'WAVE') {
+    // Kept as a debug/test trigger: request an immediate extra random school.
+    def.wave += 1;
+    def.prepSec = 12 + Math.random() * 14;
+    if (def.fish.length < SHELTER_DEFENSE_CONFIG.maxFishAlive) spawnFish(shelter, def.wave);
+    return { ok: true };
+  }
   if (def.phase === 'CLEAR') return { ok: false, reason: '正在清理战场' };
   def.prepSec = 0;
   beginWave(shelter);
@@ -1133,43 +1156,33 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
 
   if (def.phase === 'LOCKED') {
     if (shelter.tutorial.completed) {
-      def.phase = 'PREP';
-      def.prepSec = cfg.unlockDelaySec;
-      pushDefenseEvent(def, 'info', '基地防御系统上线：炮台会自动迎击鱼群，提前建好防御与加固外圈！');
+      def.phase = 'WAVE';
+      def.wave = Math.max(1, def.wave);
+      def.prepSec = 5 + Math.random() * 7;
+      pushDefenseEvent(def, 'info', '基地防御系统上线：鱼群不再按回合进攻，会随机刷新、随机啃咬！');
     }
     return;
   }
 
-  if (def.phase === 'PREP') {
-    def.prepSec -= dt;
-    if (def.prepSec <= 0) beginWave(shelter);
-    return;
+  // Legacy saves may still be sitting in a prep/clear countdown. Fold them into the
+  // continuous random-attack mode instead of keeping the old turn-based loop.
+  if (def.phase === 'PREP' || def.phase === 'CLEAR') {
+    def.phase = 'WAVE';
+    def.prepSec = Math.min(def.prepSec > 0 && def.prepSec < 60 ? def.prepSec : 6, 12);
+    def.clearHoldSec = 0;
   }
 
-  if (def.phase === 'CLEAR') {
-    def.clearHoldSec -= dt;
-    if (def.clearHoldSec <= 0) {
-      def.phase = 'PREP';
-      def.prepSec = cfg.nextPrepSec;
-      def.wave += 1;
-      def.surgeTimerSec = cfg.surgeIntervalSec;
-      def.surgeWarnSec = 0;
-      pushDefenseEvent(def, 'info', `准备阶段：${cfg.nextPrepSec.toFixed(0)} 秒后迎击第 ${def.wave} 波。`);
-    }
-    return;
-  }
-
-  // WAVE
+  // WAVE: no round completion, no fixed countdown-to-next-wave. A random spawn timer keeps
+  // pressure on the base; clearing the current fish only gives a short breather.
   stepSurge(shelter, dt);
   stepFish(shelter, def, dt);
   stepTurretFire(shelter, def, dt);
-
-  if (def.fish.length === 0) {
-    def.phase = 'CLEAR';
-    def.clearHoldSec = cfg.clearHoldSec;
-    def.wavesCleared += 1;
-    const rewardText = grantWaveRewards(shelter, def.wave);
-    pushDefenseEvent(def, 'success', `波次清空！${rewardText}`);
+  def.prepSec -= dt;
+  if (def.prepSec <= 0 && def.fish.length < cfg.maxFishAlive) {
+    def.wave += 1;
+    spawnFish(shelter, def.wave);
+    def.prepSec = 12 + Math.random() * 14;
+    pushDefenseEvent(def, 'danger', `🌊 鱼群随机刷新：${def.fish.length} 条正在靠近（威胁等级 ${def.wave}）`);
   }
   recalcIntegrity(shelter);
 }

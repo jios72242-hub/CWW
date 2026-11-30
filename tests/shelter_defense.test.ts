@@ -53,7 +53,7 @@ describe('Shelter base defense (post-apocalyptic tower-defense waves)', () => {
 
     const shelter = readyShelter();
     stepShelterTick(shelter, 0.05, { defense: true });
-    expect(shelter.defense.phase).toBe('PREP');
+    expect(shelter.defense.phase).toBe('WAVE');
     expect(shelter.defense.prepSec).toBeGreaterThan(0);
   });
 
@@ -69,26 +69,24 @@ describe('Shelter base defense (post-apocalyptic tower-defense waves)', () => {
     });
   });
 
-  it('spawns a fish wave and turrets auto-fire until the wave is cleared', () => {
+  it('spawns random fish and turrets auto-fire without round completion', () => {
     const shelter = readyShelter();
     addTurret(shelter, 2, 0, 1);
     addTurret(shelter, -2, 0, 1);
     stepShelterTick(shelter, 0.05, { defense: true });
-    expect(shelter.defense.phase).toBe('PREP');
+    expect(shelter.defense.phase).toBe('WAVE');
 
     const res = startShelterDefenseWaveNow(shelter);
     expect(res.ok).toBe(true);
     expect(shelter.defense.phase).toBe('WAVE');
     expect(shelter.defense.fish.length).toBeGreaterThanOrEqual(3);
-    const fishCount = shelter.defense.fish.length;
-    const rawFishBefore = shelter.storage.find((s) => s.itemId === 'raw_fish')?.qty ?? 0;
+    const waveBefore = shelter.defense.wave;
 
     step(shelter, 35, true);
-    expect(shelter.defense.kills).toBeGreaterThanOrEqual(fishCount);
-    expect(shelter.defense.wavesCleared).toBeGreaterThanOrEqual(1);
-    expect(shelter.defense.phase === 'PREP' || shelter.defense.phase === 'CLEAR').toBe(true);
-    const rawFishAfter = shelter.storage.find((s) => s.itemId === 'raw_fish')?.qty ?? 0;
-    expect(rawFishAfter).toBeGreaterThan(rawFishBefore);
+    expect(shelter.defense.kills).toBeGreaterThanOrEqual(1);
+    expect(shelter.defense.wave).toBeGreaterThanOrEqual(waveBefore);
+    // Continuous mode never stops to celebrate a cleared wave.
+    expect(shelter.defense.phase).toBe('WAVE');
   });
 
   it('fish bite the raft when no turret protects it (base takes real damage)', () => {
@@ -97,7 +95,9 @@ describe('Shelter base defense (post-apocalyptic tower-defense waves)', () => {
     expect(startShelterDefenseWaveNow(shelter).ok).toBe(true);
     step(shelter, 14, true);
     expect(shelter.defense.integrity).toBeLessThan(100);
-    expect(shelter.tiles.some((t) => t.hp < t.maxHp)).toBe(true);
+    expect(
+      shelter.tiles.some((t) => t.hp < t.maxHp) || shelter.tiles.length < 16
+    ).toBe(true);
   });
 
   it('rogue waves damage the perimeter on surge waves', () => {

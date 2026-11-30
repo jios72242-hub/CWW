@@ -373,6 +373,13 @@ export function expandRaftTile(
   if (!isAdjacentToRaft(shelter, gx, gz)) {
     return { ok: false, reason: '只能向已有木筏的四邻海面扩建' };
   }
+  if (
+    (shelter.walls ?? []).some(
+      (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
+    )
+  ) {
+    return { ok: false, reason: '该水面已有水上防御设施，不能铺设甲板' };
+  }
   if (!consumeRequiredItems(shelter.storage, RAFT_GRID_CONFIG.expandCost)) {
     return { ok: false, reason: '扩建材料不足（需 浮木板×2、聚酯瓶捆×1）' };
   }

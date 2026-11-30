@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { ITEMS } from '../../shared/config/items.ts';
@@ -86,7 +86,7 @@ export class InstancedPools {
   private tmpColor = new THREE.Color();
   private lastTileTopologyKey = '';
   private particles: BurstParticle[] = [];
-  private rainDrops: Array<{ x: number; y: number; z: number; spd: number }> = [];
+  private rainDrops: Array<{ x: number; y: number; z: number; spd: number; size: number }> = [];
   private ambientTime = 0;
   private barrelBases: Array<{ x: number; z: number; phase: number }> = [];
   private junkPieces: JunkPiece[] = [];
@@ -335,11 +335,11 @@ export class InstancedPools {
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh);
 
     // 6. Storm rain streaks
-    const rainGeo = new THREE.BoxGeometry(0.06, 2.0, 0.06);
+    const rainGeo = new THREE.CapsuleGeometry(0.085, 0.2, 3, 6);
     const rainMat = new THREE.MeshBasicMaterial({
-      color: 0xd5e6e4,
+      color: 0xe6fbf8,
       transparent: true,
-      opacity: 0.6
+      opacity: 0.78
     });
     this.rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, 160);
     this.rainMesh.count = 0;
@@ -349,7 +349,8 @@ export class InstancedPools {
         x: ((i * 37) % 54) - 27,
         y: (i * 19) % 24,
         z: ((i * 53) % 54) - 27,
-        spd: 24 + (i % 7) * 2.5
+        spd: 13 + (i % 7) * 1.8,
+        size: 0.7 + (i % 5) * 0.12
       });
     }
 
@@ -1275,14 +1276,14 @@ export class InstancedPools {
       for (let i = 0; i < activeRain; i++) {
         const r = this.rainDrops[i];
         r.y -= r.spd * dt;
-        r.x -= 4.5 * dt;
+        r.x -= 1.4 * dt;
         if (r.y < -1) {
           r.y = 22;
           r.x = ((i * 37) % 54) - 27;
         }
         this.dummy.position.set(camCenterX + r.x, r.y, camCenterZ + r.z);
-        this.dummy.rotation.set(0, 0, 0.16);
-        this.dummy.scale.set(1, 1, 1);
+        this.dummy.rotation.set(0, 0, 0.07);
+        this.dummy.scale.set(r.size, 1.15 + (i % 3) * 0.18, r.size);
         this.dummy.updateMatrix();
         this.rainMesh.setMatrixAt(i, this.dummy.matrix);
       }

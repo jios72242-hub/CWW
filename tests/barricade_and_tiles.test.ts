@@ -4,6 +4,7 @@ import { BARRICADE_CONFIG } from '../src/shared/config/barricades.ts';
 import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
 import {
   demolishBuilding,
+  expandRaftTile,
   isExposedBarricadeSide,
   placeBarricade,
   placeBuilding,
@@ -111,6 +112,23 @@ describe('Edge barricades + edge-deck durability', () => {
     // salt_rack build cost: driftwood 3 -> 90% = 2, scrap_alloy 1 -> 1
     expect(countItemInStacks(shelter.storage, 'driftwood')).toBe(woodBefore + 2);
     expect(countItemInStacks(shelter.storage, 'scrap_alloy')).toBe(alloyBefore + 1);
+  });
+
+  it('will not lay a deck tile under a floating water obstacle', () => {
+    const shelter = makeShelter();
+    shelter.walls.push({
+      uid: 'w_water',
+      kind: 'water_boom',
+      gx: 2,
+      gz: 0,
+      side: 'W',
+      level: 1,
+      hp: 200,
+      maxHp: 200
+    });
+    const blocked = expandRaftTile(shelter, 2, 0);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toContain('水上');
   });
 
   it('barricade config survives save normalization shape', () => {

@@ -64,7 +64,7 @@ function addFish(
     x,
     y: 0.2,
     z,
-    angle: Math.atan2(targetGx * 2.6 - x, targetGz * 2.6 - z),
+    angle: Math.atan2(targetGx * 3.0 - x, targetGz * 3.0 - z),
     hp: stats.hp,
     maxHp: stats.hp,
     speed: stats.speed,

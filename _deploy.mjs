@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = 'fe51522';
+const BASE_LOCAL = '13c6429';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,15 +171,14 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: bare start, camp core, fish collision and defence polish\n\n' +
-        '- lobby export/load/delete save plus a level-10 test account\n' +
-        '- new games start with boat and deck only; buildable floating camp core\n' +
-        '- union raft collision stops fish slipping through deck seams\n' +
-        '- bite/ram animations for basic fish; ranged attacks stay special-only\n' +
-        '- lighter plank deck with grain, fewer patches and brighter rails\n' +
-        '- turret right-click circular range preview scaling with level/damage\n' +
-        '- NPCs wander the deck and event labels follow them\n' +
-        '- near-range auto aim respects weapon range and targets sharks',
+        'feat: build categories, selectable decks and continuous fish attacks\n\n' +
+        '- working context-menu buttons and empty-deck right-click build catalogue\n' +
+        '- deck/attack/defence/development/built construction categories\n' +
+        '- selectable deck expansion blocked by floating water facilities\n' +
+        '- destructible deck plates must be re-laid before rebuilding\n' +
+        '- 3m deck cells with smoother character and NPC deck collision\n' +
+        '- droplet rain, higher-resolution rendering and cool rim light\n' +
+        '- continuous random fish spawns replace turn-based waves',
       tree: newTree.sha,
       parents: [headSha]
     })

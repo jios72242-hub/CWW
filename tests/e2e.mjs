@@ -460,7 +460,7 @@ async function main() {
     const placementTarget = await page.evaluate(() => {
       const g = window.__GAME__;
       const sh = g.shelter;
-      const step = window.__GAME__.tileSize ?? 2.6;
+      const step = window.__GAME__.tileSize ?? 3.0;
       const occupied = new Set(sh.buildings.map((b) => `${b.gx},${b.gz}`));
       for (const t of sh.tiles) {
         if (occupied.has(`${t.gx},${t.gz}`)) continue;
@@ -493,8 +493,10 @@ async function main() {
     assert.equal(purifier.state, 'OFF', 'P1-4: new purifier must start OFF');
     step('P1-4 purifier placed', purifier);
 
-    // Reopen the build drawer (placement mode closed it) to start the new machine.
+    // Reopen the build drawer (placement mode closed it) and switch to the built-facilities
+    // category to start the new machine.
     await page.click('#btn-tab-build');
+    await page.click('[data-act="build-category"][data-cat="built"]');
     await page.waitForSelector('[data-act="start-machine"]', { state: 'visible', timeout: 5000 });
     const startBtn = await page.$('[data-act="start-machine"]');
     assert.ok(startBtn, 'P1-4: start button must exist');
@@ -549,30 +551,29 @@ async function main() {
     step('SAVE-01 reload', { purifier: purifierReloaded, tutorial: s.tutorial.step });
     assert.deepEqual(report.consoleErrors, [], `unexpected console errors: ${report.consoleErrors.join('; ')}`);
 
-    // DEFENSE-01: post-apocalyptic tower-defense waves unlock after the tutorial and can be
-    // started early from the HUD; authoritative fish waves must show up on the next snapshot.
+    // DEFENSE-01: continuous random attacks. The defense panel stays in WAVE mode and fish
+    // arrive on a random timer; there is no manual "start wave" button any more.
     await page.waitForFunction(
-      () => window.__GAME__?.shelter?.defense?.phase === 'PREP',
+      () => window.__GAME__?.shelter?.defense?.phase === 'WAVE',
       null,
       { timeout: 15000 }
     );
     assert.equal(await page.isVisible('#defense-panel'), true, 'DEFENSE-01: defense panel must be visible in shelter');
-    await page.click('#btn-defense-start');
     await page.waitForFunction(
-      () => window.__GAME__?.shelter?.defense?.phase === 'WAVE',
+      () => (window.__GAME__?.shelter?.defense?.fish?.length ?? 0) > 0,
       null,
-      { timeout: 8000 }
+      { timeout: 20000 }
     );
     const defenseWave = await page.evaluate(() => {
       const d = window.__GAME__.shelter.defense;
       return { phase: d.phase, wave: d.wave, fish: d.fish.length, integrity: d.integrity, events: d.events.length };
     });
-    assert.equal(defenseWave.phase, 'WAVE', 'DEFENSE-01: wave should be active');
-    assert.ok(defenseWave.fish >= 3, `DEFENSE-01: expected fish wave, got ${defenseWave.fish}`);
-    assert.ok(defenseWave.events > 0, 'DEFENSE-01: wave should emit HUD events');
+    assert.equal(defenseWave.phase, 'WAVE', 'DEFENSE-01: random attacks should be active');
+    assert.ok(defenseWave.fish >= 1, `DEFENSE-01: expected random fish, got ${defenseWave.fish}`);
+    assert.ok(defenseWave.events > 0, 'DEFENSE-01: random attacks should emit HUD events');
     await sleep(1600);
     await page.screenshot({ path: path.join(SHOTS, '09-defense-wave.png') });
-    step('DEFENSE-01 fish wave', defenseWave);
+    step('DEFENSE-01 random fish', defenseWave);
     await ctx.close();
 
     // ======================= RESPONSIVE-LANDSCAPE-01: mobile landscape + rotation =======================

@@ -623,6 +623,21 @@ body {
   z-index: 24;
 }
 
+.build-cat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding-bottom: 5px;
+  border-bottom: 2px dashed rgba(15, 58, 68, 0.35);
+}
+.build-cat-tabs .btn {
+  flex: 1 1 auto;
+  min-width: 92px;
+  font-size: 10px;
+  padding: 4px 7px;
+}
+
 .drawer-head {
   display: flex;
   justify-content: space-between;
@@ -1884,6 +1899,7 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
   font-size: 11px;
   font-weight: 700;
+  pointer-events: auto;
 }
 .bcm-head {
   display: flex;
@@ -2351,20 +2367,20 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   inset: -20%;
   display: block;
   background-image:
-    repeating-linear-gradient(104deg, transparent 0 58px, rgba(230, 246, 246, 0.38) 59px 60px, transparent 61px 126px),
-    repeating-linear-gradient(104deg, transparent 0 91px, rgba(205, 231, 234, 0.22) 92px 93px, transparent 94px 196px);
-  background-size: 250px 250px, 390px 390px;
-  animation: sky-rain-fall 0.9s linear infinite;
-  will-change: transform;
+    radial-gradient(ellipse 3px 7px at center, rgba(235, 252, 250, 0.68) 0 38%, rgba(235, 252, 250, 0) 72%),
+    radial-gradient(ellipse 1.8px 4.4px at center, rgba(208, 240, 240, 0.5) 0 42%, rgba(208, 240, 240, 0) 76%);
+  background-size: 94px 148px, 151px 231px;
+  animation: sky-rain-fall 1.35s linear infinite;
+  will-change: background-position;
 }
 #sky-rain span:nth-child(2) {
-  opacity: 0.45;
-  animation-duration: 1.3s;
-  animation-delay: -0.4s;
+  opacity: 0.42;
+  animation-duration: 1.9s;
+  animation-delay: -0.55s;
 }
 @keyframes sky-rain-fall {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(-36px, 120px, 0); }
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 9px 148px, -7px 231px; }
 }
 @media (max-width: 540px) {
   #sky-rain { opacity: 0.24; }

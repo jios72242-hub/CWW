@@ -1,4 +1,4 @@
-import { BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { ADJACENCY_RULES } from '../../shared/config/adjacency.ts';
@@ -124,6 +124,8 @@ export class ClientHud {
   private machineHoldCleanup: (() => void) | null = null;
 
   private activeDrawer: DrawerKind = 'none';
+  public deckPlacementMode = false;
+  private buildCategory: 'deck' | 'attack' | 'defense' | 'development' | 'built' = 'development';
   private inLobby = true;
   private chosenAvatar: AvatarStyleId = 'orange_diver';
   private chosenSlot = '1';
@@ -684,6 +686,11 @@ export class ClientHud {
       if (!(target instanceof HTMLElement)) return;
       const act = target.dataset.menuAct;
       const uid = target.dataset.uid;
+      if (act === 'close') {
+        this.audio.playUiClick();
+        this.closeBuildingMenu();
+        return;
+      }
       if (!uid) return;
       this.audio.unlock();
       this.audio.playBuild();
@@ -1347,7 +1354,20 @@ export class ClientHud {
       const act = btn.dataset.act;
       this.audio.playUiClick();
 
-      if (act === 'close-drawer') {
+      if (act === 'build-category') {
+        const cat = btn.dataset.cat;
+        if (
+          cat === 'deck' ||
+          cat === 'attack' ||
+          cat === 'defense' ||
+          cat === 'development' ||
+          cat === 'built'
+        ) {
+          this.buildCategory = cat;
+          this.lastDrawerSig = '';
+          if (this.latestSnap) this.renderDrawer(this.latestSnap);
+        }
+      } else if (act === 'close-drawer') {
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
         this.selectedBuildKind = null;
@@ -1451,6 +1471,8 @@ export class ClientHud {
         this.cb.onSelectBuildKind(this.selectedBuildKind);
         this.syncBuildPlacementBar();
         this.audio.playUiClick();
+      } else if (act === 'start-deck-placement') {
+        this.startDeckPlacement();
       } else if (act === 'expand-tile') {
         this.audio.playBuild();
         this.cb.onSend({
@@ -2277,30 +2299,33 @@ export class ClientHud {
           'todo-badge-alert',
           captives.some((c) => c.morale < 20 || c.hunger > 80)
         );
-        this.defStartBtn.style.display = def.phase === 'PREP' ? 'inline-flex' : 'none';
+        this.defStartBtn.style.display = 'none';
         this.defensePanelEl.classList.toggle('wave-active', def.phase === 'WAVE');
         this.defensePanelEl.classList.toggle('surge-warning', def.surgeWarnSec > 0);
         if (def.phase === 'LOCKED') {
-          this.defPhaseEl.textContent = '防御系统待解锁';
+          this.defPhaseEl.textContent = '随机袭击待激活';
           this.defTimerEl.textContent = '完成教学';
-          this.defHintEl.textContent = '完成新手教学后，鱼群会开始袭击基地；提前建造防卫炮台。';
+          this.defHintEl.textContent = '完成新手教学后，鱼群会随机刷新、随机进攻；不再有固定回合。';
         } else if (def.phase === 'PREP') {
-          this.defPhaseEl.textContent = '准备阶段';
+          this.defPhaseEl.textContent = '海面观察中';
           this.defTimerEl.textContent = `${Math.ceil(Math.max(0, def.prepSec))}s`;
-          this.defHintEl.textContent = `下一波：第 ${def.wave + 1} 波鱼群 · ${turretCount === 0 ? '⚠ 当前没有防卫炮台，鱼群会直接啃咬甲板！' : '炮台会自动迎击，可提前迎击抢时间。'}`;
+          this.defHintEl.textContent = `鱼群随机出没 · ${turretCount === 0 ? '⚠ 当前没有防卫炮台，鱼会直接啃咬甲板！' : '炮台会自动迎击。'}`;
         } else if (def.phase === 'WAVE') {
           if (def.surgeWarnSec > 0) {
             this.defPhaseEl.textContent = `巨浪预警 ${Math.ceil(def.surgeWarnSec)}s`;
-            this.defHintEl.textContent = '巨浪将拍击外圈甲板！赶紧修复或升级炮台减伤。';
+            this.defHintEl.textContent = '巨浪将拍击外圈甲板！用炮台减伤，别让甲板碎裂。';
           } else {
-            this.defPhaseEl.textContent = '鱼群来袭';
-            this.defHintEl.textContent = turretCount === 0 ? '⚠ 没有炮台反击！鱼群正在啃咬甲板，尽快建造防卫炮台。' : '鱼群啃咬外圈甲板与设施；炮台自动开火，可边打边抢修。';
+            this.defPhaseEl.textContent = '随机鱼群袭击';
+            this.defHintEl.textContent =
+              turretCount === 0
+                ? '⚠ 没有炮台反击！鱼群随机啃咬甲板，甲板碎裂后必须重新铺板。'
+                : '鱼群随机刷新、随机啃咬；炮台自动开火。甲板会碎，碎了要重铺。';
           }
-          this.defTimerEl.textContent = `${def.fish.length} 条`;
+          this.defTimerEl.textContent = `${def.fish.length} 条 · 下次 ${Math.ceil(Math.max(0, def.prepSec))}s`;
         } else {
-          this.defPhaseEl.textContent = '战场清理中';
+          this.defPhaseEl.textContent = '海面暂静';
           this.defTimerEl.textContent = `${Math.ceil(Math.max(0, def.clearHoldSec))}s`;
-          this.defHintEl.textContent = '波次已清空，战利品自动入库，准备下一波。';
+          this.defHintEl.textContent = '下一群鱼会随机刷新。';
         }
       }
     }
@@ -2450,6 +2475,19 @@ export class ClientHud {
     this.cb.onBuildingInspect?.(b.kind, b.level, b.gx, b.gz);
   }
 
+  /** Right-clicked empty deck: open the construction catalogue on the development tab. */
+  public openBuildFromDeck(): void {
+    this.closeBuildingMenu();
+    this.activeDrawer = 'build';
+    this.buildCategory = 'development';
+    this.lastDrawerSig = '';
+    this.selectedBuildKind = null;
+    this.deckPlacementMode = false;
+    this.cb.onSelectBuildKind(null);
+    if (this.latestSnap) this.renderDrawer(this.latestSnap);
+    this.drawerEl.style.display = 'block';
+  }
+
   public closeBuildingMenu(): boolean {
     if (!this.buildingMenuEl || this.buildingMenuEl.style.display === 'none') return false;
     this.buildingMenuEl.style.display = 'none';
@@ -2527,16 +2565,39 @@ export class ClientHud {
   }
 
   public cancelBuildPlacement(): void {
-    if (this.selectedBuildKind === null) return;
+    if (this.selectedBuildKind === null && !this.deckPlacementMode) return;
     this.selectedBuildKind = null;
+    this.deckPlacementMode = false;
     this.cb.onSelectBuildKind(null);
     this.syncBuildPlacementBar();
     this.lastDrawerSig = '';
     if (this.latestSnap && this.activeDrawer !== 'none') this.renderDrawer(this.latestSnap);
   }
 
+  /** Starts selectable deck expansion: highlight valid water cells instead of auto-picking one. */
+  public startDeckPlacement(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+    this.selectedBuildKind = null;
+    this.deckPlacementMode = true;
+    this.activeDrawer = 'none';
+    this.drawerEl.style.display = 'none';
+    this.cb.onSelectBuildKind(null);
+    this.syncBuildPlacementBar();
+  }
+
   private syncBuildPlacementBar(): void {
     if (!this.buildPlacementBarEl) return;
+    const snap0 = this.latestSnap;
+    if (this.deckPlacementMode && snap0 && snap0.mode === 'SHELTER') {
+      const cost = RAFT_GRID_CONFIG.expandCost
+        .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap0.shelter.storage, c.itemId)}/${c.qty}`)
+        .join(' · ');
+      this.buildPlacementTitleEl.textContent = '🪵 选位扩建甲板';
+      this.buildPlacementCostEl.textContent = `点击水面绿色高亮铺一块甲板 · ${cost} · 有水上设施的格子不能铺`;
+      this.buildPlacementBarEl.style.display = 'flex';
+      return;
+    }
     const kind = this.selectedBuildKind;
     const snap = this.latestSnap;
     if (!kind || !snap || snap.mode !== 'SHELTER') {
@@ -2609,6 +2670,7 @@ export class ClientHud {
     if (this.drawerInteracting) return;
     const sig = JSON.stringify({
       d: this.activeDrawer,
+      cat: this.buildCategory,
       mode: snap.mode,
       b: snap.selfInventory.backpack,
       p: snap.selfInventory.securePod,
@@ -2709,7 +2771,10 @@ export class ClientHud {
         upgradeableTile && (upgradeableTile.tier === 1 ? canUpgradeLv2 : canUpgradeLv3)
       );
 
-      const buildingCards = BUILDING_ORDER.map((kind) => {
+      const buildingCards = BUILDING_ORDER.filter(
+        (kind) => BUILDING_CATEGORY[kind] === this.buildCategory
+      )
+        .map((kind) => {
         const def = BUILDINGS[kind];
         const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
         const unlocked = isBuildingUnlocked(kind, progression);
@@ -2919,46 +2984,75 @@ export class ClientHud {
           <b>🔨 木筏扩建与设施建造 (${snap.shelter.tiles.length} 块甲板)</b>
           <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
         </div>
-        <div class="row-btns" style="margin-bottom:8px">
-          ${nextExpand ? `<button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="expand-tile" data-gx="${nextExpand.gx}" data-gz="${nextExpand.gz}"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" class="comic-sprite-icon" /> 扩建一块木筏 (${nextExpand.gx},${nextExpand.gz})</button>` : ''}
-          ${
-            upgradeableTile
-              ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
-              : ''
-          }
-          ${damagedTile ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-tile" data-gx="${damagedTile.gx}" data-gz="${damagedTile.gz}">修补甲板</button>` : ''}
+        <div class="build-cat-tabs">
+          <button type="button" class="btn btn-sm ${this.buildCategory === 'deck' ? 'btn-warm' : ''}" data-act="build-category" data-cat="deck">🪵 甲板</button>
+          <button type="button" class="btn btn-sm ${this.buildCategory === 'attack' ? 'btn-warm' : ''}" data-act="build-category" data-cat="attack">⚔ 攻击</button>
+          <button type="button" class="btn btn-sm ${this.buildCategory === 'defense' ? 'btn-warm' : ''}" data-act="build-category" data-cat="defense">🛡 防御</button>
+          <button type="button" class="btn btn-sm ${this.buildCategory === 'development' ? 'btn-warm' : ''}" data-act="build-category" data-cat="development">🏗 发展</button>
+          <button type="button" class="btn btn-sm ${this.buildCategory === 'built' ? 'btn-warm' : ''}" data-act="build-category" data-cat="built">📋 已建设施 (${snap.shelter.buildings.length + (snap.shelter.walls ?? []).length})</button>
         </div>
-        ${anyUpgradeAffordable || tileUpgradeAffordable ? `<div class="upgrade-banner"><b>升级可用 / STAGE UP!</b><span>材料已就绪：点击下方 ⬆ 升级，设施与平台会切换成下一等级的重装形态</span></div>` : ''}
-        <div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 拆除返还 90% 材料）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
-        <div class="drawer-sec"><b>🧱 围墙防御系统（${(snap.shelter.walls ?? []).length} 座 · 自带耐久/碰撞/反伤）</b>${
-          wallRows ||
-          '<div class="dim">暂无围墙。鱼群会优先啃咬外缘围墙，带尖刺的围墙会把伤害反弹给鱼群。</div>'
-        }</div>
-        <div class="drawer-sec"><b>建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
-        <div class="drawer-sec"><b>建造新设施</b>${buildingCards}</div>
-        <div class="drawer-sec"><b>🔗 1×1 荒诞相邻组合（上下左右 4 邻域）</b>
-          ${ADJACENCY_RULES.map(
-            (r) => `<div class="dim combo-rule">【${r.name}】${r.description}</div>`
-          ).join('')}
-          <div class="dim">提示：摆放/升级设施后组合会自动检测，场景中会出现绿色浮空标签。</div>
-        </div>
-        <div class="drawer-sec"><b>简易甲板边缘护板（旧式 · 不占甲板格）</b>
-          <div class="drawer-row">
-            <div class="row-item-title">
-              ${renderItemIconHtml('scrap_alloy', 38)}
-              <div>
-                <b>🛡 ${BARRICADE_CONFIG.name}</b>
-                <div class="dim">耐久 ${BARRICADE_CONFIG.maxHp} · 优先承受攻击 · 不占甲板格</div>
-                <div class="dim">${BARRICADE_CONFIG.buildCosts
-                  .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
-                  .join(' · ')}</div>
+        ${
+          this.buildCategory === 'deck'
+            ? `<div class="row-btns" style="margin-bottom:8px">
+                <button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="start-deck-placement"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" class="comic-sprite-icon" /> 选位扩建甲板</button>
+                ${
+                  upgradeableTile
+                    ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
+                    : ''
+                }
               </div>
-            </div>
-            <div class="row-btns">
-              <button type="button" class="btn btn-sm btn-primary" data-act="select-barricade">🛡 选位装墙</button>
-            </div>
-          </div>
-        </div>
+              <div class="drawer-sec"><b>甲板规则</b>
+                <div class="dim">甲板不再显示耐久。被鱼群/巨浪击碎后会整块消失，必须重新铺板才能在原位建造。</div>
+                <div class="dim">有水上拒马/水雷等水面设施的格子不能铺甲板；先拆除水面设施。</div>
+                <div class="dim">${nextExpand ? `下一块可选水面：例如 (${nextExpand.gx},${nextExpand.gz})；点击「选位扩建甲板」后再点绿色高亮。` : '当前没有可扩建的水面格。'}</div>
+              </div>`
+            : ''
+        }
+        ${
+          this.buildCategory === 'built'
+            ? `<div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 点击建筑可右键检查/升级/拆除）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
+               <div class="drawer-sec"><b>🧱 已建围墙（${(snap.shelter.walls ?? []).length} 座）</b>${wallRows || '<div class="dim">暂无围墙</div>'}</div>`
+            : ''
+        }
+        ${
+          this.buildCategory === 'defense'
+            ? `<div class="drawer-sec"><b>建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
+               <div class="drawer-sec"><b>简易甲板边缘护板（旧式 · 不占甲板格）</b>
+                 <div class="drawer-row">
+                   <div class="row-item-title">
+                     ${renderItemIconHtml('scrap_alloy', 38)}
+                     <div>
+                       <b>🛡 ${BARRICADE_CONFIG.name}</b>
+                       <div class="dim">优先承受攻击 · 不占甲板格</div>
+                       <div class="dim">${BARRICADE_CONFIG.buildCosts
+                         .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
+                         .join(' · ')}</div>
+                     </div>
+                   </div>
+                   <div class="row-btns">
+                     <button type="button" class="btn btn-sm btn-primary" data-act="select-barricade">🛡 选位装墙</button>
+                   </div>
+                 </div>
+               </div>`
+            : ''
+        }
+        ${
+          this.buildCategory === 'attack' || this.buildCategory === 'development'
+            ? `<div class="drawer-sec"><b>${this.buildCategory === 'attack' ? '⚔ 攻击建筑' : '🏗 发展建筑'}</b>${
+                buildingCards || '<div class="dim">此分类暂无可建造项目</div>'
+              }</div>`
+            : ''
+        }
+        ${
+          this.buildCategory === 'development'
+            ? `<div class="drawer-sec"><b>🔗 1×1 荒诞相邻组合（上下左右 4 邻域）</b>
+                 ${ADJACENCY_RULES.map(
+                   (r) => `<div class="dim combo-rule">【${r.name}】${r.description}</div>`
+                 ).join('')}
+                 <div class="dim">提示：摆放/升级设施后组合会自动检测，场景中会出现绿色浮空标签。</div>
+               </div>`
+            : ''
+        }
       `;
       return;
     }

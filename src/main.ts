@@ -427,7 +427,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (hud.closeBuildingMenu()) return;
-    if (hud.selectedBuildKind) {
+    if (hud.selectedBuildKind || hud.deckPlacementMode) {
       hud.cancelBuildPlacement();
       return;
     }
@@ -620,6 +620,15 @@ window.addEventListener('contextmenu', (e) => {
         hud.openBuildingMenu(target, e.clientX, e.clientY);
       }
     } else {
+      const deckHit = hitDeck;
+      if (deckHit) {
+        const cell = renderer.worldToRaftGrid(deckHit.x, deckHit.z);
+        if (latestSnap.shelter.tiles.some((t) => t.gx === cell.gx && t.gz === cell.gz)) {
+          audio.playUiClick();
+          hud.openBuildFromDeck();
+          return;
+        }
+      }
       hud.closeBuildingMenu();
     }
     return;
@@ -797,7 +806,7 @@ canvas.addEventListener('dblclick', (e) => {
   if (!renderer || latestSnap?.mode !== 'SHELTER' || paused || hud.isOverlayOpen()) return;
   e.preventDefault();
   const shown = renderer.toggleDurabilityBars(6);
-  hud.pushToast(shown ? '耐久已显示（再次双击关闭）' : '耐久条已关闭', 'info');
+  hud.pushToast(shown ? '甲板不再显示耐久；建筑耐久请右键建筑查看' : '耐久显示已关闭', 'info');
 });
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -816,7 +825,7 @@ canvas.addEventListener('pointerdown', (e) => {
       Math.hypot(e.clientX - lastDurabilityTapX, e.clientY - lastDurabilityTapY) < 34
     ) {
       const shown = renderer.toggleDurabilityBars(6);
-      hud.pushToast(shown ? '耐久已显示（再次双击关闭）' : '耐久条已关闭', 'info');
+      hud.pushToast(shown ? '甲板不再显示耐久；建筑耐久请右键建筑查看' : '耐久显示已关闭', 'info');
       lastDurabilityTapAt = 0;
     } else {
       lastDurabilityTapAt = now;
@@ -884,6 +893,32 @@ canvas.addEventListener('pointerdown', (e) => {
         uid: targetUid
       });
     }
+  } else if (latestSnap.mode === 'SHELTER' && hud.deckPlacementMode) {
+    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.24);
+    if (!hit) return;
+    const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
+    if (!isAdjacentToRaft(latestSnap.shelter, gx, gz)) {
+      audio.playUiClick();
+      hud.pushToast('只能贴着已有甲板的四邻水面铺设', 'warn');
+      return;
+    }
+    const waterBlocked = (latestSnap.shelter.walls ?? []).some(
+      (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
+    );
+    if (waterBlocked) {
+      audio.playUiClick();
+      hud.pushToast('该水面有水上防御设施，先拆除才能铺甲板', 'warn');
+      return;
+    }
+    audio.playBuild();
+    transport.send({
+      type: 'BUILD_ACTION',
+      protocolVersion: PROTOCOL_VERSION,
+      action: 'EXPAND_TILE',
+      gx,
+      gz
+    });
+    hud.cancelBuildPlacement();
   } else if (latestSnap.mode === 'SHELTER' && hud.selectedBuildKind) {
     const selection = hud.selectedBuildKind;
     // Modular walls: click the rim (or an adjacent water cell) and the facing side auto-picks.
@@ -956,21 +991,6 @@ canvas.addEventListener('pointerdown', (e) => {
           });
         }
         hud.cancelBuildPlacement();
-      }
-    }
-  } else if (latestSnap.mode === 'SHELTER' && hud.isBuildDrawerOpen()) {
-    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
-    if (hit) {
-      const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
-      if (isAdjacentToRaft(latestSnap.shelter, gx, gz)) {
-        audio.playBuild();
-        transport.send({
-          type: 'BUILD_ACTION',
-          protocolVersion: PROTOCOL_VERSION,
-          action: 'EXPAND_TILE',
-          gx,
-          gz
-        });
       }
     }
   }
@@ -1061,9 +1081,10 @@ function frame(nowMs: number): void {
     latestSnap,
     interpolator,
     realDt,
-    hud.selectedBuildKind !== null || hud.isBuildDrawerOpen(),
+    hud.selectedBuildKind !== null || hud.isBuildDrawerOpen() || hud.deckPlacementMode,
     hud.demolishMode,
-    hud.selectedBuildKind
+    hud.selectedBuildKind,
+    hud.deckPlacementMode
   );
   hud.update(latestSnap);
 

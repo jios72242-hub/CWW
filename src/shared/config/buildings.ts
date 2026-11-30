@@ -3,7 +3,7 @@ import type { BuildingKind, ItemId, ItemStack } from '../types.ts';
 export const RAFT_GRID_CONFIG = {
   minCoord: -7,
   maxCoord: 6,
-  tileSizeMeters: 2.6,
+  tileSizeMeters: 3.0,
   initialMin: -2,
   initialMax: 1,
   tileMaxHpLv1: 100,
@@ -617,8 +617,28 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   }
 };
 
-export const BUILDING_ORDER: BuildingKind[] = [
-  'camp_core',
+export type BuildingCategory = 'attack' | 'defense' | 'development';
+
+export const BUILDING_CATEGORY: Record<BuildingKind, BuildingCategory> = {
+  camp_core: 'development',
+  water_purifier: 'development',
+  fishing_net: 'development',
+  crop_planter: 'development',
+  salt_rack: 'development',
+  storage_chest: 'development',
+  gear_bench: 'development',
+  respawn_beacon: 'development',
+  defense_turret: 'attack',
+  lightning_rod: 'defense',
+  megaphone: 'defense',
+  golden_toilet: 'development',
+  puffer_oxygen: 'development',
+  fish_farm: 'development',
+  pedal_generator: 'development',
+  wok_radar: 'development'
+};
+
+export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'water_purifier',
   'fishing_net',
   'crop_planter',

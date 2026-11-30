@@ -3,6 +3,7 @@ import { RAFT_GRID_CONFIG, BUILDINGS } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import {
+  isAdjacentToRaft,
   isExposedBarricadeSide,
   validateBarricadePlacement,
   validateBuildingPlacement,
@@ -174,6 +175,7 @@ export class SceneRenderer {
   private prevGrabFlash = new Map<string, number>();
   private cameraFollow = new THREE.Vector3();
   private cameraLook = new THREE.Vector3();
+  private playerVisual = new THREE.Vector3(Number.NaN, 0, Number.NaN);
   private cameraVelX = { value: 0 };
   private cameraVelY = { value: 0 };
   private cameraVelZ = { value: 0 };
@@ -265,7 +267,9 @@ export class SceneRenderer {
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x0e7490, 1.05);
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
     this.sunLight.position.set(28, 48, 22);
-    this.scene.add(this.hemiLight, this.sunLight);
+    const rimLight = new THREE.DirectionalLight(0x8fe3ff, 0.32);
+    rimLight.position.set(-30, 16, -26);
+    this.scene.add(this.hemiLight, this.sunLight, rimLight);
     const boltGeo = new THREE.BufferGeometry().setFromPoints(
       Array.from({ length: 9 }, () => new THREE.Vector3())
     );
@@ -468,8 +472,8 @@ export class SceneRenderer {
     // HD gives phones a visibly sharper canvas (cap 1.75 instead of the old 1.25); the
     // in-lobby quality toggle can drop to 1.0 for weak devices.
     const cap = this.qualityMode === 'smooth'
-      ? (coarsePointer ? 1.0 : 1.15)
-      : (coarsePointer ? 1.75 : 1.5);
+      ? (coarsePointer ? 1.15 : 1.3)
+      : (coarsePointer ? 1.95 : 2.0);
     this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, cap);
     this.renderer.setPixelRatio(this.targetPixelRatio);
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
@@ -579,7 +583,8 @@ export class SceneRenderer {
     dt: number,
     showBuildHints: boolean,
     demolishMode = false,
-    buildPlacementKind: BuildingKind | 'barricade' | WallKind | null = null
+    buildPlacementKind: BuildingKind | 'barricade' | WallKind | null = null,
+    deckPlacement = false
   ): void {
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
@@ -698,7 +703,7 @@ export class SceneRenderer {
     if (this.skyRainEl) {
       this.skyRainEl.style.opacity = submerged
         ? '0'
-        : (0.2 + Math.min(0.1, storm * 0.1)).toFixed(3);
+        : (0.32 + Math.min(0.12, storm * 0.12)).toFixed(3);
     }
     if (!submerged) {
       this.rainSplashTimer -= dt;
@@ -725,7 +730,7 @@ export class SceneRenderer {
     if (inRaid && snap.raid) {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
-      this.syncShelterScene(snap, interpolator, alpha, selfPos, dt, showBuildHints, demolishMode, buildPlacementKind);
+      this.syncShelterScene(snap, interpolator, alpha, selfPos, dt, showBuildHints, demolishMode, buildPlacementKind, deckPlacement);
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
@@ -993,101 +998,10 @@ export class SceneRenderer {
     }
   }
 
-  private updateTileDurabilityBars(snap: AuthoritativeWorldSnapshot | null, inRaid: boolean): void {
+  private updateTileDurabilityBars(_snap: AuthoritativeWorldSnapshot | null, _inRaid: boolean): void {
     if (!this.tileHpLayer) return;
-    if (inRaid || !snap || snap.mode !== 'SHELTER') {
-      for (const el of this.tileHpBars.values()) el.style.display = 'none';
-      return;
-    }
-    if (performance.now() > this.durabilityRevealUntilMs) {
-      for (const el of this.tileHpBars.values()) el.style.display = 'none';
-      return;
-    }
-    const shelter = snap.shelter;
-    const def = shelter.defense;
-    const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    const entries: Array<{ key: string; x: number; y: number; z: number; label: string; pct: number; color: string }> = [];
-    const seen = new Set<string>();
-    if (def) {
-      for (const tile of shelter.tiles) {
-        const key = `t:${tile.gx},${tile.gz}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const building = shelter.buildings.find((b) => b.gx === tile.gx && b.gz === tile.gz);
-        const pct = Math.max(0, Math.min(100, (tile.hp / Math.max(1, tile.maxHp)) * 100));
-        entries.push({
-          key,
-          x: tile.gx * step,
-          y: 1.12,
-          z: tile.gz * step,
-          label: building ? BUILDINGS[building.kind]?.name ?? '甲板' : '甲板',
-          pct,
-          color: pct > 60 ? '#22c55e' : pct > 30 ? '#f59e0b' : '#ef4444'
-        });
-      }
-      for (const w of shelter.barricades) {
-        const dx = w.side === 'E' ? 1 : w.side === 'W' ? -1 : 0;
-        const dz = w.side === 'N' ? -1 : w.side === 'S' ? 1 : 0;
-        const pct = Math.max(0, Math.min(100, (w.hp / Math.max(1, w.maxHp)) * 100));
-        entries.push({
-          key: `w:${w.uid}`,
-          x: w.gx * step + dx * (step * 0.5),
-          y: 1.35,
-          z: w.gz * step + dz * (step * 0.5),
-          label: '防护墙',
-          pct,
-          color: pct > 50 ? '#38bdf8' : '#f97316'
-        });
-      }
-      // Modular walls: show every wall while the inspector is open.
-      for (const w of shelter.walls ?? []) {
-        const blueprint = WALL_DEFS[w.kind];
-        if (!blueprint) continue;
-        const water = blueprint.footprint === 'water_cell';
-        const pct = Math.max(0, Math.min(100, (w.hp / Math.max(1, w.maxHp)) * 100));
-        const center = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
-        entries.push({
-          key: `mw:${w.uid}`,
-          x: center.x,
-          y: blueprint.barHeight,
-          z: center.z,
-          label: `${blueprint.shortName} Lv${w.level}`,
-          pct,
-          color: water ? '#fb923c' : pct > 60 ? '#a3e635' : pct > 30 ? '#f59e0b' : '#ef4444'
-        });
-      }
-    }
-    const activeKeys = new Set<string>();
-    for (const entry of entries.slice(0, 64)) {
-      activeKeys.add(entry.key);
-      let el = this.tileHpBars.get(entry.key);
-      if (!el) {
-        el = document.createElement('div');
-        el.className = 'tile-hp-bar';
-        el.innerHTML =
-          '<span class="tile-hp-name"></span><div class="tile-hp-track"><i></i></div>';
-        this.tileHpLayer.appendChild(el);
-        this.tileHpBars.set(entry.key, el);
-      }
-      const screen = this.worldToScreen(entry.x, entry.y, entry.z);
-      if (!screen || screen.x < -80 || screen.x > window.innerWidth + 80 || screen.y < 0 || screen.y > window.innerHeight + 40) {
-        el.style.display = 'none';
-        continue;
-      }
-      el.style.display = 'flex';
-      el.style.left = `${screen.x}px`;
-      el.style.top = `${screen.y}px`;
-      const label = el.querySelector('.tile-hp-name') as HTMLElement;
-      const fill = el.querySelector('.tile-hp-track i') as HTMLElement;
-      if (label) label.textContent = entry.label;
-      if (fill) {
-        fill.style.width = `${entry.pct}%`;
-        fill.style.background = entry.color;
-      }
-    }
-    for (const [key, el] of this.tileHpBars) {
-      if (!activeKeys.has(key)) el.style.display = 'none';
-    }
+    // Decks no longer expose a durability bar; they visibly shatter and vanish instead.
+    for (const el of this.tileHpBars.values()) el.style.display = 'none';
   }
 
   /** Hides projected world labels while a HUD drawer would cover them. */
@@ -1753,19 +1667,26 @@ export class SceneRenderer {
   private syncNpcActors(activeEventId: string | null, dt: number, shelter: ShelterState): void {
     const activeNpc = findNpcEvent(activeEventId)?.npc ?? null;
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    let minX = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let minZ = Number.POSITIVE_INFINITY;
-    let maxZ = Number.NEGATIVE_INFINITY;
-    for (const t of shelter.tiles) {
-      minX = Math.min(minX, t.gx * step);
-      maxX = Math.max(maxX, t.gx * step);
-      minZ = Math.min(minZ, t.gz * step);
-      maxZ = Math.max(maxZ, t.gz * step);
+    const tileKeys = new Set(shelter.tiles.map((t) => `${t.gx},${t.gz}`));
+    const buildingCells = new Set(shelter.buildings.map((b) => `${b.gx},${b.gz}`));
+    const blockedCells = new Set<string>();
+    for (const w of shelter.walls ?? []) {
+      if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') blockedCells.add(`${w.gx},${w.gz}`);
     }
-    if (!Number.isFinite(minX)) return;
-    const margin = step * 0.34;
-    const occupied = new Set(shelter.buildings.map((b) => `${b.gx},${b.gz}`));
+    const freeCell = (gx: number, gz: number): boolean =>
+      tileKeys.has(`${gx},${gz}`) &&
+      !buildingCells.has(`${gx},${gz}`) &&
+      !blockedCells.has(`${gx},${gz}`);
+    const cellCenter = (gx: number, gz: number): { x: number; z: number } => ({
+      x: gx * step,
+      z: gz * step
+    });
+    const neighbors: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
     for (const id of Object.keys(NPC_POS) as NpcId[]) {
       let actor = this.npcActors.get(id);
       if (!actor) {
@@ -1776,33 +1697,63 @@ export class SceneRenderer {
       let wander = this.npcWander.get(id);
       if (!wander) {
         const home = NPC_POS[id];
-        wander = { x: home.x, z: home.z, tx: home.x, tz: home.z, timer: 0.4 };
+        wander = { x: home.x, z: home.z, tx: home.x, tz: home.z, timer: 0.3 };
         this.npcWander.set(id, wander);
+      }
+      // Snap a legacy/overlapping spawn to the nearest walkable tile centre.
+      let curGx = Math.round(wander.x / step);
+      let curGz = Math.round(wander.z / step);
+      if (!freeCell(curGx, curGz)) {
+        let best = Number.POSITIVE_INFINITY;
+        let bestGx = curGx;
+        let bestGz = curGz;
+        for (const t of shelter.tiles) {
+          if (!freeCell(t.gx, t.gz)) continue;
+          const d = Math.hypot(t.gx * step - wander.x, t.gz * step - wander.z);
+          if (d < best) {
+            best = d;
+            bestGx = t.gx;
+            bestGz = t.gz;
+          }
+        }
+        const c = cellCenter(bestGx, bestGz);
+        wander.x = c.x;
+        wander.z = c.z;
+        wander.tx = c.x;
+        wander.tz = c.z;
+        curGx = bestGx;
+        curGz = bestGz;
       }
       wander.timer -= dt;
       const dist = Math.hypot(wander.tx - wander.x, wander.tz - wander.z);
-      if (wander.timer <= 0 || dist < 0.12) {
-        let tx = wander.x;
-        let tz = wander.z;
-        for (let attempt = 0; attempt < 10; attempt++) {
-          tx = minX + margin + Math.random() * Math.max(0.1, maxX - minX - margin * 2);
-          tz = minZ + margin + Math.random() * Math.max(0.1, maxZ - minZ - margin * 2);
-          const cellX = Math.round(tx / step);
-          const cellZ = Math.round(tz / step);
-          if (!occupied.has(`${cellX},${cellZ}`)) break;
+      if (dist < 0.06 && wander.timer <= 0) {
+        const options = neighbors
+          .map(([dx, dz]) => [curGx + dx, curGz + dz] as [number, number])
+          .filter(([gx, gz]) => freeCell(gx, gz));
+        if (options.length > 0) {
+          const [gx, gz] = options[Math.floor(Math.random() * options.length)];
+          const c = cellCenter(gx, gz);
+          wander.tx = c.x;
+          wander.tz = c.z;
         }
-        wander.tx = tx;
-        wander.tz = tz;
-        wander.timer = 2.2 + Math.random() * 3.4;
+        wander.timer = 2.0 + Math.random() * 3.5;
       }
       const dx = wander.tx - wander.x;
       const dz = wander.tz - wander.z;
       const d = Math.hypot(dx, dz);
       if (d > 0.02) {
-        const move = Math.min(d, dt * 0.62);
+        const move = Math.min(d, dt * 0.9);
         wander.x += (dx / d) * move;
         wander.z += (dz / d) * move;
         actor.rotation.y = Math.atan2(dx, dz);
+      }
+      // Hard guarantee: no NPC may leave the laid deck.
+      const finalGx = Math.round(wander.x / step);
+      const finalGz = Math.round(wander.z / step);
+      if (!tileKeys.has(`${finalGx},${finalGz}`)) {
+        const c = cellCenter(curGx, curGz);
+        wander.x = c.x;
+        wander.z = c.z;
       }
       actor.position.set(
         wander.x,
@@ -1825,7 +1776,8 @@ export class SceneRenderer {
     dt: number,
     showBuildHints: boolean,
     demolishMode: boolean,
-    buildPlacementKind: BuildingKind | 'barricade' | WallKind | null
+    buildPlacementKind: BuildingKind | 'barricade' | WallKind | null,
+    deckPlacement: boolean
   ): void {
     this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null, dt, snap.shelter);
     const buildingAdjacency = computeAdjacency(snap.shelter.buildings);
@@ -1840,7 +1792,19 @@ export class SceneRenderer {
     );
     this.pools.syncBarricades(snap.shelter.barricades ?? []);
     this.syncWalls(snap.shelter);
-    if (buildPlacementKind === 'barricade') {
+    if (deckPlacement) {
+      const spots: Array<{ gx: number; gz: number }> = [];
+      for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
+        for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
+          if (!isAdjacentToRaft(snap.shelter, gx, gz)) continue;
+          const blocked = (snap.shelter.walls ?? []).some(
+            (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
+          );
+          if (!blocked) spots.push({ gx, gz });
+        }
+      }
+      this.pools.syncBuildHints(spots);
+    } else if (buildPlacementKind === 'barricade') {
       const spots: Array<{ gx: number; gz: number }> = [];
       for (const t of snap.shelter.tiles) {
         const okSide = BARRICADE_SIDES.some(
@@ -2062,7 +2026,14 @@ export class SceneRenderer {
       actor.hookLine.visible = false;
       actor.clawMesh.visible = false;
       if (m.playerId === snap.youPlayerId) {
-        actor.root.position.set(selfPos.x, 0.51, selfPos.z);
+        if (!Number.isFinite(this.playerVisual.x) || Math.hypot(selfPos.x - this.playerVisual.x, selfPos.z - this.playerVisual.z) > 1.8) {
+          this.playerVisual.set(selfPos.x, 0, selfPos.z);
+        } else {
+          const k = 1 - Math.exp(-Math.min(0.1, this.lastRenderDt) * 24);
+          this.playerVisual.x += (selfPos.x - this.playerVisual.x) * k;
+          this.playerVisual.z += (selfPos.z - this.playerVisual.z) * k;
+        }
+        actor.root.position.set(this.playerVisual.x, 0.51, this.playerVisual.z);
         actor.root.scale.setScalar(1.12);
         actor.root.rotation.y = selfPos.facingAngle;
         updatePlayerActorPose(actor, {
