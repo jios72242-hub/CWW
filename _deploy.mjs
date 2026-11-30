@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = '4063f79';
+const BASE_LOCAL = 'b57dee1';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,13 +171,13 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: fish 2.0 species, hostile AI and micro-weather\n\n' +
-        '- eight-species fish catalog, codex, farm mutation and species drops\n' +
-        '- golden koi / neon angler / volt eel adjacency and storm mutations\n' +
-        '- six hostile fish with distinct 3D models and AI state machine\n' +
-        '- chainsaw, mine, acid, thundercloud, waterspout and frost abilities\n' +
-        '- lightning rod, megaphone interrupt and wok radar counters\n' +
-        '- boss alert banner, boss HP labels and fish codex UI',
+        'feat: flood-cel base sea and pulled-back camera\n\n' +
+        '- muted cyan cel water with broken foam contours and rain rings\n' +
+        '- remove sun glitter, sparkles and screen-wide specular glare\n' +
+        '- overcast sky, distant haze and lower-contrast lighting\n' +
+        '- floating flood debris with faint foam collars\n' +
+        '- pull the base camera back slightly while keeping the 3/4 angle\n' +
+        '- keep the clearer legacy water in raid/dive for loot readability',
       tree: newTree.sha,
       parents: [headSha]
     })

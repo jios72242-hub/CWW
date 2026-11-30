@@ -42,6 +42,7 @@ import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 import { calcBoatLoad } from '../../shared/sim/inventory.ts';
 import { createNpcModel } from './npcModels.ts';
 import { createHostileFishModel } from './fishModels.ts';
+import { createFloodDebris } from './floodDebris.ts';
 import { isHostileFishKind, HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
 import { previewFarmFishSpecies } from '../../shared/config/fishCatalog.ts';
 import { NPC_DEFS, findNpcEvent } from '../../shared/config/npcEvents.ts';
@@ -93,12 +94,14 @@ export class SceneRenderer {
 
   private oceanMat: THREE.ShaderMaterial;
   private oceanMesh: THREE.Mesh;
+  private shelterSeaStyle = 4;
   private seabedMesh: THREE.Mesh;
   private skyGroup: THREE.Group;
   private clouds: THREE.Group[] = [];
 
   private shelterGroup = new THREE.Group();
   private raidGroup = new THREE.Group();
+  private floodDebris: THREE.Group | null = null;
   private shelterWorkshop: THREE.Group;
   private shelterBoat: THREE.Group;
 
@@ -275,11 +278,18 @@ export class SceneRenderer {
     this.clouds = sky.clouds;
     this.scene.add(this.skyGroup);
 
-    // Refined "anime-realism" ocean is now the default; ?sea=current restores the old water,
-    // ?sea=anime remains available as the brighter comparison style.
+    // Flood-apocalypse cel water is now the default; ?sea=current / anime / cinematic keep
+    // the earlier comparisons available for debugging.
     const seaStyleParam = new URLSearchParams(window.location.search).get('sea');
     const seaStyle =
-      seaStyleParam === 'current' ? 0 : seaStyleParam === 'cinematic' ? 2 : 1;
+      seaStyleParam === 'current'
+        ? 0
+        : seaStyleParam === 'anime'
+          ? 1
+          : seaStyleParam === 'cinematic'
+            ? 2
+            : 4;
+    this.shelterSeaStyle = seaStyle;
     this.oceanMat = createOceanShaderMaterial(seaStyle);
     this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 112, 112), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
@@ -382,6 +392,8 @@ export class SceneRenderer {
     );
 
     // Bursts are used in both modes (salvage splashes at sea, facility drips in the shelter).
+    this.floodDebris = createFloodDebris(this.kit);
+    this.shelterGroup.add(this.floodDebris);
     this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
   }
 
@@ -532,6 +544,10 @@ export class SceneRenderer {
       c.position.x += dt * 0.55;
       if (c.position.x > 220) c.position.x = -220;
     }
+    if (this.floodDebris) {
+      this.floodDebris.position.y = Math.sin(this.animTime * 0.45) * 0.025;
+      this.floodDebris.rotation.z = Math.sin(this.animTime * 0.18) * 0.006;
+    }
 
     if (!snap) {
       this.shelterGroup.visible = true;
@@ -559,6 +575,9 @@ export class SceneRenderer {
       this.updateLightningFx(snap, dt);
     }
     this.oceanMat.uniforms.uShowRaftFoam.value = inRaid ? 0 : 1;
+    // The flood-cel water is tuned for the visible base sea. Keep the older, more legible
+    // water while sailing/diving so underwater loot and seabed silhouettes stay readable.
+    this.oceanMat.uniforms.uStyle.value = inRaid ? 1 : this.shelterSeaStyle;
 
     const daylight = snap.raid ? snap.raid.daylight : 0.9;
     const storm = snap.raid ? snap.raid.stormIntensity : snap.shelter.weatherPhase === 'STORM_ACTIVE' ? 0.85 : 0;
@@ -567,9 +586,9 @@ export class SceneRenderer {
     this.oceanMat.uniforms.uStormFactor.value = storm;
 
     this.tmpColor.setRGB(
-      0.16 + 0.45 * daylight * (1 - storm * 0.45),
-      0.34 + 0.52 * daylight * (1 - storm * 0.4),
-      0.48 + 0.5 * daylight * (1 - storm * 0.35)
+      0.40 + 0.14 * daylight * (1 - storm * 0.28),
+      0.50 + 0.15 * daylight * (1 - storm * 0.26),
+      0.52 + 0.13 * daylight * (1 - storm * 0.24)
     );
     (this.scene.background as THREE.Color).copy(this.tmpColor);
     this.fog.color.copy(this.tmpColor);
@@ -595,13 +614,13 @@ export class SceneRenderer {
       this.fog.color.copy(this.tmpColor);
     } else {
       this.fog.density =
-        0.002 +
-        storm * 0.0055 +
+        0.0032 +
+        storm * 0.006 +
         (inRaid ? (snap.raid?.fogIntensity ?? 0) * 0.013 : 0);
     }
 
-    this.sunLight.intensity = 0.72 + daylight * 0.9 * (1 - storm * 0.42);
-    this.hemiLight.intensity = 0.65 + daylight * 0.45;
+    this.sunLight.intensity = 0.72 + daylight * 0.66 * (1 - storm * 0.4);
+    this.hemiLight.intensity = 0.62 + daylight * 0.36;
 
     const alpha = interpolator.getAlpha();
 
@@ -646,29 +665,29 @@ export class SceneRenderer {
       : 0;
     const baseHeight = inRaid
       ? THREE.MathUtils.lerp(
-          isPortrait ? 17.0 : 11.8,
-          isPortrait ? 10.5 : 7.8,
+          isPortrait ? 17.8 : 12.5,
+          isPortrait ? 10.8 : 8.1,
           diveT
         )
       : isPortrait
-        ? 14.2
-        : 9.6;
+        ? 15.2
+        : 10.3;
     const baseDistZ = inRaid
       ? THREE.MathUtils.lerp(
-          isPortrait ? 22.0 : 19.2,
-          isPortrait ? 14.0 : 11.4,
+          isPortrait ? 23.2 : 20.4,
+          isPortrait ? 14.6 : 12.0,
           diveT
         )
       : isPortrait
-        ? 22.8
-        : 19.4;
-    const lookAheadZ = inRaid ? -4.0 : -2.1;
+        ? 24.4
+        : 21.2;
+    const lookAheadZ = inRaid ? -4.0 : -2.3;
     const lookHeight = inRaid ? 1.25 : 1.45;
     const camHeight = baseHeight * this.zoomFactor;
     const camDistZ = baseDistZ * this.zoomFactor;
     // Three-quarter key-art camera: lower pitch plus a lateral offset so the raft reads as a
     // chunky isometric diorama instead of a straight top-down board.
-    const camOffsetX = (isPortrait ? 5.4 : 6.4) * this.zoomFactor;
+    const camOffsetX = (isPortrait ? 5.8 : 6.8) * this.zoomFactor;
 
     // Camera stability: follow the locally predicted boat position (continuous, full frame
     // rate) whose server-reconciliation error is bled in smoothly instead of snapping at

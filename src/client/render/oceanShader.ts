@@ -7,8 +7,8 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
     depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
-      uShallowColor: { value: new THREE.Color('#3de4ee') },
-      uDeepColor: { value: new THREE.Color('#139ac5') },
+      uShallowColor: { value: new THREE.Color('#6faaa4') },
+      uDeepColor: { value: new THREE.Color('#15464d') },
       uStormFactor: { value: 0 },
       uDaylight: { value: 1 },
       uShowRaftFoam: { value: 1 },
@@ -86,8 +86,8 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
         float broken = smoothstep(0.05, 0.72, sin(uv.y * 0.63 - uv.x * 0.08 + uTime * 0.35));
         col = mix(col, vec3(0.86, 0.99, 1.0), inkWave * broken * 0.32 * uDaylight * (1.0 - uStormFactor * 0.45));
 
-        // Experimental anime+realism water styles (preview only: ?sea=anime / ?sea=cinematic).
-        if (uStyle > 0.5) {
+        // Legacy anime / cinematic preview styles.
+        if (uStyle > 0.5 && uStyle < 2.5) {
           float turb = sin(uv.x * 0.52 + uTime * 1.25) * 0.50
                      + cos(uv.y * 0.58 - uTime * 1.05) * 0.35
                      + sin((uv.x + uv.y) * 0.27 + uTime * 0.55) * 0.25;
@@ -124,6 +124,101 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
           col = mix(col, a, 0.92);
         }
 
+        // Flood-apocalypse water: flat cel bands, drifting dark currents, sparse foam and rain
+        // rings. No sun path, no high-frequency glitter, no big white specular patches.
+        if (uStyle > 2.5) {
+          float waveA = sin(uv.x * 0.185 + uTime * 0.52 + sin(uv.y * 0.135 - uTime * 0.34) * 1.1);
+          float waveB = cos(uv.y * 0.215 - uTime * 0.40 + sin(uv.x * 0.115 + uTime * 0.26) * 0.9);
+          float field = waveA * 0.56 + waveB * 0.44 + vWaveHeight * 0.55;
+          float band = smoothstep(-0.60, 0.62, field);
+          float shelf = smoothstep(
+            0.16,
+            0.74,
+            sin(uv.x * 0.061 - uv.y * 0.048 + uTime * 0.10) * 0.5 + 0.5
+          );
+          vec3 deepFlood = vec3(0.055, 0.330, 0.455);
+          vec3 midFlood = vec3(0.100, 0.505, 0.630);
+          vec3 lightFlood = vec3(0.270, 0.690, 0.775);
+          vec3 flood = mix(deepFlood, midFlood, smoothstep(0.08, 0.72, band));
+          flood = mix(flood, lightFlood, shelf * 0.40);
+
+          // A touch of small chop breaks up the large bands without becoming glitter.
+          float chop = sin(uv.x * 0.62 + uTime * 0.82) * 0.5
+                     + cos(uv.y * 0.74 - uTime * 0.66) * 0.5;
+          flood = mix(flood, lightFlood, smoothstep(-0.35, 0.55, chop) * 0.06);
+
+          // Slow dark current / oil-slick patches, deliberately low contrast.
+          float current = smoothstep(
+            0.64,
+            0.97,
+            sin(uv.x * 0.105 + uv.y * 0.068 - uTime * 0.10) * 0.5 + 0.5
+          );
+          flood = mix(flood, vec3(0.045, 0.225, 0.310), current * 0.035);
+          float slick = smoothstep(
+            0.88,
+            0.99,
+            sin(uv.x * 0.054 - uv.y * 0.041 + uTime * 0.045) * 0.5 + 0.5
+          );
+          flood = mix(flood, vec3(0.045, 0.165, 0.225), slick * 0.025);
+
+          // Hand-drawn broken wave contours and sparse caps. The mask keeps them from
+          // becoming a solid bright ribbon or a screen-wide glare patch.
+          float contour = 1.0 - smoothstep(0.0, 0.038, abs(field));
+          float contour2 = 1.0 - smoothstep(0.0, 0.028, abs(field + 0.34));
+          float visible = smoothstep(
+            0.48,
+            0.86,
+            sin(uv.x * 0.075 + uv.y * 0.052 + uTime * 0.09) * 0.5 + 0.5
+          );
+          flood = mix(flood, vec3(0.855, 0.945, 0.920), contour * visible * 0.48);
+          flood = mix(flood, vec3(0.790, 0.910, 0.885), contour2 * visible * 0.18);
+          float cap = smoothstep(0.72, 0.96, band) * smoothstep(0.55, 0.92, visible);
+          flood = mix(flood, vec3(0.780, 0.900, 0.875), cap * 0.18);
+
+          // Fine hand-painted ripple strokes, matching the reference's ink water without
+          // introducing any sparkle or broad specular glare.
+          float ripple = 1.0 - smoothstep(
+            0.0,
+            0.022,
+            abs(sin(uv.y * 0.64 + sin(uv.x * 0.28 + uTime * 0.38) * 0.85 - uTime * 0.36))
+          );
+          flood = mix(flood, vec3(0.640, 0.820, 0.800), ripple * visible * 0.12);
+          float fineLine = 1.0 - smoothstep(
+            0.0,
+            0.016,
+            abs(sin(uv.y * 1.12 + sin(uv.x * 0.44 + uTime * 0.50) * 0.75 - uTime * 0.58))
+          );
+          flood = mix(flood, vec3(0.710, 0.850, 0.840), fineLine * visible * 0.07);
+
+          // Rain impact rings. Sparse, muted, only slightly brighter than the water.
+          vec2 rainP = uv * 1.45 + vec2(uTime * 0.08, uTime * 0.22);
+          vec2 rainCell = floor(rainP);
+          vec2 rainF = fract(rainP) - 0.5;
+          float rainRnd = hash21(rainCell);
+          float rainPhase = fract(uTime * 0.26 + rainRnd);
+          float rainRing = smoothstep(0.035, 0.0, abs(length(rainF) - rainPhase * 0.40))
+                        * step(rainPhase, 0.46)
+                        * (1.0 - rainPhase);
+          flood = mix(
+            flood,
+            vec3(0.680, 0.800, 0.780),
+            rainRing * (0.045 + uStormFactor * 0.09)
+          );
+
+          vec3 stormFlood = vec3(0.100, 0.235, 0.300);
+          flood = mix(flood, stormFlood, uStormFactor * 0.22);
+          flood *= 0.86 + 0.14 * uDaylight;
+
+          // Distance haze matches the light overcast flood horizon.
+          float haze = smoothstep(
+            8.0,
+            62.0,
+            length(vWorldPos.xz - cameraPosition.xz)
+          );
+          flood = mix(flood, vec3(0.625, 0.735, 0.720), haze * 0.14);
+          col = flood;
+        }
+
         // Clean cartoon shoreline foam ring outside the shelter raft perimeter only
         if (uShowRaftFoam > 0.5) {
           vec2 center = (uRaftBounds.xy + uRaftBounds.zw) * 0.5;
@@ -131,7 +226,7 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
           float distOut = length(max(abs(uv - center) - halfExt, 0.0));
           float pulse = 0.16 + 0.12 * sin(uTime * 2.2 + uv.x * 0.45 + uv.y * 0.45);
           if (distOut > 0.0 && distOut < 0.95 + pulse) {
-            col = mix(col, vec3(0.96, 0.99, 1.0), 0.72);
+            col = mix(col, vec3(0.820, 0.920, 0.885), 0.50);
           }
         }
 
@@ -154,8 +249,8 @@ export function createSkyBackdrop(): {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uTopColor: { value: new THREE.Color('#2794e8') },
-      uHorizonColor: { value: new THREE.Color('#e0f7ff') },
+      uTopColor: { value: new THREE.Color('#6ba5b4') },
+      uHorizonColor: { value: new THREE.Color('#d4e3df') },
       uSunDir: { value: new THREE.Vector3(0.42, 0.58, -0.68).normalize() }
     },
     vertexShader: /* glsl */ `
@@ -175,7 +270,8 @@ export function createSkyBackdrop(): {
         float h = clamp(dir.y * 1.4, 0.0, 1.0);
         vec3 col = mix(uHorizonColor, uTopColor, pow(max(0.0001, h), 0.68));
         float sunAmt = max(0.0, dot(dir, uSunDir));
-        col += vec3(1.0, 0.95, 0.76) * pow(max(0.0001, sunAmt), 18.0) * 0.42;
+        // Overcast flood sky: only a faint warm haze, no glaring sun disc.
+        col += vec3(0.92, 0.88, 0.74) * pow(max(0.0001, sunAmt), 10.0) * 0.05;
         gl_FragColor = vec4(col, 1.0);
       }
     `
@@ -183,7 +279,7 @@ export function createSkyBackdrop(): {
   group.add(new THREE.Mesh(skyGeo, skyMat));
 
   // Fluffy cel-shaded comic cloud clusters
-  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xeef0e8 });
   const puffGeo = new THREE.SphereGeometry(1, 10, 8);
   const clouds: THREE.Group[] = [];
   for (const [cx, cy, cz, scale] of [
@@ -193,7 +289,9 @@ export function createSkyBackdrop(): {
     [-160, 40, 90, 4.9],
     // Two lower banks sit near the horizon so the new three-quarter camera catches them.
     [-85, 17, -165, 4.4],
-    [70, 20, -155, 5.0]
+    [70, 20, -155, 5.0],
+    [-12, 13, -150, 3.4],
+    [145, 26, -140, 4.0]
   ]) {
     const c = new THREE.Group();
     const p1 = new THREE.Mesh(puffGeo, cloudMat);
