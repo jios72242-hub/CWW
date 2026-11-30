@@ -481,6 +481,25 @@ export class ClientHud {
     // Do not rebuild the drawer DOM in the middle of a tap: the 20 Hz production updates used
     // to replace the upgrade button between pointerdown and click, swallowing the action.
     this.drawerEl.addEventListener('pointerdown', () => { this.drawerInteracting = true; }, true);
+    // Tapping outside an open drawer closes it. Capture phase and stopPropagation ensure the
+    // same tap does not also cast a hook / place a building underneath the closing menu.
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.activeDrawer === 'none') return;
+        const target = e.target instanceof Node ? e.target : null;
+        if (!target) return;
+        if (this.drawerEl.contains(target)) return;
+        if (target instanceof Element && target.closest('.drawer-tabs')) return;
+        e.stopPropagation();
+        this.activeDrawer = 'none';
+        this.drawerEl.style.display = 'none';
+        this.lastDrawerSig = '';
+        this.selectedBuildKind = null;
+        this.cb.onSelectBuildKind(null);
+      },
+      true
+    );
     const endDrawerInteraction = () => {
       if (!this.drawerInteracting) return;
       this.drawerInteracting = false;
@@ -1172,6 +1191,12 @@ export class ClientHud {
       this.cb.onExitToLobby();
     });
     this.helpEl.querySelector('#btn-help-close')?.addEventListener('click', () => this.closeHelp());
+    this.helpEl.addEventListener('pointerdown', (e) => {
+      if (e.target === this.helpEl) this.closeHelp();
+    });
+    this.pauseMenuEl.addEventListener('pointerdown', (e) => {
+      if (e.target === this.pauseMenuEl) this.cb.onResumeFromPause();
+    });
 
     this.controlsEl.querySelector('#btn-sprint')?.addEventListener('click', () => {
       this.touchSprint = !this.touchSprint;

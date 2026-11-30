@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = '14518b4';
+const BASE_LOCAL = '6b83d01';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -171,12 +171,10 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: shark combat, refined rain and sunken city\n\n' +
-        '- shark bite damage 13 to 5 and slower bite cadence\n' +
-        '- shark HP, weapon hit feedback, kill loot and XP\n' +
-        '- sparse atmospheric screen rain plus 3D streaks and splashes\n' +
-        '- merged sunken city blocks with windows, roads and street props\n' +
-        '- underwater ruins follow the diver and stay in the background',
+        'feat: click outside menus to close them\n\n' +
+        '- drawer closes on outside tap without casting or building underneath\n' +
+        '- help and pause modals close on backdrop tap\n' +
+        '- building inspector and upgrade todo already used the same rule',
       tree: newTree.sha,
       parents: [headSha]
     })
