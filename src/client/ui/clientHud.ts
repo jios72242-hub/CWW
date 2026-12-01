@@ -90,6 +90,7 @@ export interface HudCallbacks {
   onCreateTestAccount?: (name: string, avatar: AvatarStyleId, slot: string) => void;
   onBuildingInspect?: (kind: string, level: number, gx: number, gz: number) => void;
   onBuildingInspectEnd?: () => void;
+  onShelterStrikeAction?: () => void;
 }
 
 function compassArrow(dx: number, dz: number): string {
@@ -246,6 +247,8 @@ export class ClientHud {
   private raidControlGroup!: HTMLElement;
   private shelterControlGroup!: HTMLElement;
   private weaponBtnImg!: HTMLImageElement;
+  private shelterStrikeBtn!: HTMLButtonElement;
+  private shelterWeaponBtnImg!: HTMLImageElement;
   private lastModeRendered = '';
 
   constructor(
@@ -563,6 +566,10 @@ export class ClientHud {
         </div>
 
         <div id="shelter-actions" class="action-cluster interactive">
+          <button type="button" id="btn-shelter-strike" class="btn btn-danger porthole-btn" title="点击或按 F 键驱赶来袭敌鱼">
+            <img id="shelter-weapon-btn-img" src="${WEAPON_ICON_URLS[1]}" alt="驱鱼" width="28" height="28" draggable="false" class="comic-sprite-icon" />
+            <span>驱鱼</span>
+          </button>
           <button type="button" id="btn-quick-drink" class="btn porthole-btn">
             ${HUD_SVGS.thirst}<span>喝水</span>
           </button>
@@ -852,6 +859,8 @@ export class ClientHud {
     this.raidControlGroup = this.controlsEl.querySelector('#raid-actions')!;
     this.returnHoldBtn = this.controlsEl.querySelector('#btn-return-hold')!;
     this.weaponBtnImg = this.controlsEl.querySelector('#weapon-btn-img')!;
+    this.shelterStrikeBtn = this.controlsEl.querySelector('#btn-shelter-strike')!;
+    this.shelterWeaponBtnImg = this.controlsEl.querySelector('#shelter-weapon-btn-img')!;
 
     this.bindStaticEvents();
     this.highlightSelectedSlot();
@@ -1207,6 +1216,12 @@ export class ClientHud {
     this.controlsEl.querySelector('#btn-fire-weapon')?.addEventListener('click', () => {
       this.audio.unlock();
       this.cb.onFireWeaponAction();
+    });
+
+    this.shelterStrikeBtn.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.cb.onShelterStrikeAction?.();
     });
 
     this.controlsEl.querySelector('#btn-pickup')?.addEventListener('click', () => {
@@ -2063,7 +2078,9 @@ export class ClientHud {
 
     if (this.lastWeaponLv !== snap.selfGear.weaponLevel) {
       this.lastWeaponLv = snap.selfGear.weaponLevel;
-      this.weaponBtnImg.src = WEAPON_ICON_URLS[snap.selfGear.weaponLevel];
+      const iconUrl = WEAPON_ICON_URLS[snap.selfGear.weaponLevel];
+      this.weaponBtnImg.src = iconUrl;
+      if (this.shelterWeaponBtnImg) this.shelterWeaponBtnImg.src = iconUrl;
     }
 
     const onlineCount = snap.members.filter((m) => m.online).length;
@@ -2407,6 +2424,14 @@ export class ClientHud {
         this.defStartBtn.style.display = 'none';
         this.defensePanelEl.classList.toggle('wave-active', def.phase === 'WAVE');
         this.defensePanelEl.classList.toggle('surge-warning', def.surgeWarnSec > 0);
+        if (this.shelterStrikeBtn) {
+          this.shelterStrikeBtn.style.display = '';
+          this.shelterStrikeBtn.classList.toggle('strike-active', def.fish.length > 0);
+          this.shelterStrikeBtn.title =
+            def.fish.length > 0
+              ? '点击或按 F 键攻击附近敌鱼'
+              : '点击或按 F 键驱赶来袭敌鱼（当前附近无敌鱼）';
+        }
         if (def.phase === 'LOCKED') {
           this.defPhaseEl.textContent = '随机袭击待激活';
           this.defTimerEl.textContent = '完成教学';

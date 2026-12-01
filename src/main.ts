@@ -334,6 +334,18 @@ const hud = new ClientHud(
     onBuildingInspectEnd: () => {
       renderer?.clearBuildingAttackRange();
     },
+    onShelterStrikeAction: () => {
+      const snap = latestSnap;
+      if (!snap || snap.mode !== 'SHELTER' || !transport || paused) return;
+      audio.playHarpoonFire();
+      transport.send({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'SHELTER_STRIKE',
+        gx: 0,
+        gz: 0
+      });
+    },
     onSaveNow: () => {      if (!transport) return;
       if (transport.kind !== 'local') {
         hud.pushToast('联机海域由服务器自动存档，无需手动保存', 'info');
@@ -462,7 +474,12 @@ window.addEventListener('keydown', (e) => {
   if (code) codesDown.add(code);
   if (k && k !== 'process' && k !== 'unidentified') keysDown.add(k);
 
-  if (latestSnap?.mode === 'SEA_RAID') {
+  if (latestSnap?.mode === 'SHELTER') {
+    if (code === 'KeyF' || k === 'f') {
+      if (e.repeat) return;
+      (document.getElementById('btn-shelter-strike') as HTMLButtonElement | null)?.click();
+    }
+  } else if (latestSnap?.mode === 'SEA_RAID') {
     if (code === 'KeyE' || k === 'e') {
       if (e.repeat) return;
       transport?.send({ type: 'PICKUP_NEARBY', protocolVersion: PROTOCOL_VERSION });

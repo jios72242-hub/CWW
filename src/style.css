@@ -1038,9 +1038,14 @@ body {
   color: #f2fff6;
   background: radial-gradient(circle at 34% 26%, #9be8b4, #3fae72 46%, #1d7a4c 100%);
 }
-#btn-fire-weapon {
+#btn-fire-weapon,
+#btn-shelter-strike {
   color: #fff;
   background: radial-gradient(circle at 34% 26%, #ff9d7a, #d9553c 46%, #a3311f 100%);
+}
+#btn-shelter-strike.strike-active {
+  box-shadow: 0 0 0 3px #fde047, 0 5px 0 var(--ink);
+  animation: g-hazard-pulse 0.9s ease-in-out infinite;
 }
 #btn-fire-hook {
   color: #2c1b04;
@@ -1246,7 +1251,8 @@ body {
 
 /* ---- HUD action buttons from the shared reference sheet (image 1) ---- */
 .action-cluster { grid-template-columns: repeat(2, 72px); justify-content: end; }
-#raid-actions { grid-template-columns: repeat(3, 72px); }
+#raid-actions,
+#shelter-actions { grid-template-columns: repeat(3, 72px); }
 .porthole-btn { width: 72px; height: 72px; min-width: 72px; min-height: 72px; padding: 0; }
 .porthole-btn > span { font-size: 10px; line-height: 1.1; }
 .art-btn {
@@ -1318,7 +1324,8 @@ body {
 
 @media (max-height: 700px) {
   .action-cluster { grid-template-columns: repeat(2, 64px); }
-  #raid-actions { grid-template-columns: repeat(3, 64px); }
+  #raid-actions,
+  #shelter-actions { grid-template-columns: repeat(3, 64px); }
   .porthole-btn { width: 64px; height: 64px; min-width: 64px; min-height: 64px; }
 }
 
@@ -1483,7 +1490,8 @@ body.hook-aiming .toast { opacity: 0.35; }
 .joy-base { width: 96px; height: 96px; }
 .joy-knob { left: 22px; top: 22px; }
 .action-cluster { grid-template-columns: repeat(2, 64px); gap: 5px; }
-#raid-actions { grid-template-columns: repeat(3, 64px); }
+#raid-actions,
+#shelter-actions { grid-template-columns: repeat(3, 64px); }
 .porthole-btn { width: 64px; height: 64px; min-width: 64px; min-height: 64px; }
 #btn-sprint.art-accel { width: 52px; height: 52px; min-width: 52px; min-height: 52px; }
 #btn-return-hold.art-emergency { width: 128px; min-width: 128px; height: 58px; min-height: 58px; }
@@ -1503,7 +1511,8 @@ body.hook-aiming .toast { opacity: 0.35; }
   .joy-base { width: 86px; height: 86px; }
   .joy-knob { left: 17px; top: 17px; }
   .action-cluster { grid-template-columns: repeat(2, 58px); }
-  #raid-actions { grid-template-columns: repeat(3, 58px); }
+  #raid-actions,
+  #shelter-actions { grid-template-columns: repeat(3, 58px); }
   .porthole-btn { width: 58px; height: 58px; min-width: 58px; min-height: 58px; }
 }
 
@@ -1617,7 +1626,8 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   #btn-sprint.art-accel { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 
   .action-cluster { grid-template-columns: repeat(2, 52px); gap: 5px; }
-  #raid-actions { grid-template-columns: repeat(3, 52px); gap: 5px; }
+  #raid-actions,
+  #shelter-actions { grid-template-columns: repeat(3, 52px); gap: 5px; }
   .porthole-btn { width: 52px; height: 52px; min-width: 52px; min-height: 52px; }
   .porthole-btn:not(.art-btn) { flex-direction: column; gap: 1px; padding: 3px; }
   .porthole-btn:not(.art-btn) > img,

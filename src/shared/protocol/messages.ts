@@ -79,7 +79,8 @@ export type ClientMessage =
         | 'REPAIR_WALL'
         | 'DEMOLISH_WALL'
         | 'TOGGLE_OVERLOAD'
-        | 'EXTINGUISH_FIRE';
+        | 'EXTINGUISH_FIRE'
+        | 'SHELTER_STRIKE';
       gx: number;
       gz: number;
       kind?: BuildingKind;
@@ -333,7 +334,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'REPAIR_WALL',
         'DEMOLISH_WALL',
         'TOGGLE_OVERLOAD',
-        'EXTINGUISH_FIRE'
+        'EXTINGUISH_FIRE',
+        'SHELTER_STRIKE'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };

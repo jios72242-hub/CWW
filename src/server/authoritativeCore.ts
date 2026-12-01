@@ -79,7 +79,7 @@ import {
 } from '../shared/sim/shelterSim.ts';
 import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
 import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
-import { startShelterDefenseWaveNow } from '../shared/sim/shelterDefense.ts';
+import { startShelterDefenseWaveNow, strikeShelterFish } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -790,6 +790,22 @@ export class AuthoritativeServerCore {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;
           resultMsg = r.ok ? '已拆除并返还 90% 材料' : (r.reason ?? '拆除失败');
+        } else if (msg.action === 'SHELTER_STRIKE') {
+          const r = strikeShelterFish(
+            sh,
+            session.shelterPos.x,
+            session.shelterPos.z,
+            session.profile.gear.weaponLevel
+          );
+          ok = r.ok;
+          if (r.ok && r.killed) {
+            this.awardRoomXp(room, XP_REWARD.fishKill);
+          }
+          resultMsg = r.ok
+            ? r.killed
+              ? `🎯 击退敌鱼（造成 ${r.damage} 伤害，战利品已入库）`
+              : `⚡ 命中敌鱼（造成 ${r.damage} 伤害）`
+            : (r.reason ?? '附近没有可攻击目标');
         } else if (msg.action === 'UPGRADE_CAMP') {
           const r = sh.buildings.some((b) => b.kind === 'camp_core')
             ? campUpgrade(sh)

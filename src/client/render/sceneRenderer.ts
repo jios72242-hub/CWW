@@ -115,6 +115,8 @@ export class SceneRenderer {
   private attackRangeGroup: THREE.Group | null = null;
   private shelterWorkshop: THREE.Group;
   private shelterBoat: THREE.Group;
+  private lastCanvasW = 0;
+  private lastCanvasH = 0;
 
   private playerActors = new Map<
     string,
@@ -479,11 +481,15 @@ export class SceneRenderer {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     this.renderer.setSize(w, h, false);
+    this.lastCanvasW = w;
+    this.lastCanvasH = h;
   }
 
   public resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    this.lastCanvasW = w;
+    this.lastCanvasH = h;
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 52 : 46;
     this.camera.updateProjectionMatrix();
@@ -586,6 +592,13 @@ export class SceneRenderer {
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null = null,
     deckPlacement = false
   ): void {
+    if (this.renderer) {
+      const cw = Math.max(1, this.canvas.clientWidth || window.innerWidth);
+      const ch = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+      if (cw !== this.lastCanvasW || ch !== this.lastCanvasH) {
+        this.resize();
+      }
+    }
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
     this.updateSalvageHookCast(dt);
@@ -1900,11 +1913,16 @@ export class SceneRenderer {
               golden: (buildingAdjacency.koiChance.get(b.uid) ?? 0) > 0
             })
           : undefined;
-      const sig = `${b.kind}:${b.level}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
+      const visualLevel = (
+        b.kind === 'camp_core'
+          ? Math.min(3, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1))
+          : b.level
+      ) as 1 | 2 | 3;
+      const sig = `${b.kind}:${visualLevel}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
       const existing = this.buildingMeshes.get(b.uid);
       if (!existing || existing.sig !== sig) {
         if (existing) this.shelterGroup.remove(existing.mesh);
-        const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, b.level, {
+        const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, visualLevel, {
           worker,
           fishSpecies
         });
@@ -1928,12 +1946,11 @@ export class SceneRenderer {
       const entry = this.buildingMeshes.get(b.uid)!;
       const bc = buildingCenter(b.gx, b.gz, b.kind, step);
       entry.mesh.position.set(bc.x, 0.29, bc.z);
-      if (b.kind === 'camp_core') entry.mesh.scale.set(3.5, 1.3, 3.5);
-      else entry.mesh.scale.setScalar(1);
+      entry.mesh.scale.setScalar(1);
       entry.demolishRing.visible = demolishMode;
       if (demolishMode) {
         const dScale = 1 + Math.sin(this.animTime * 8) * 0.1;
-        entry.demolishRing.scale.setScalar(dScale);
+        entry.demolishRing.scale.setScalar(b.kind === 'camp_core' ? dScale * 3.1 : dScale);
       }
 
       const spin = entry.mesh.getObjectByName('spinner');
@@ -1959,6 +1976,14 @@ export class SceneRenderer {
       if (arc) {
         arc.rotation.y = this.animTime * 1.8;
         arc.scale.setScalar(0.85 + Math.abs(Math.sin(this.animTime * 11)) * 0.35);
+      }
+      const turbine = entry.mesh.getObjectByName('turbine');
+      if (turbine) {
+        turbine.rotation.z = -this.animTime * 4.6;
+      }
+      const radar = entry.mesh.getObjectByName('radar');
+      if (radar) {
+        radar.rotation.y = this.animTime * 1.45;
       }
       const pedalWheel = entry.mesh.getObjectByName('pedalWheel');
       const pedalWheelR = entry.mesh.getObjectByName('pedalWheelR');
@@ -2018,6 +2043,16 @@ export class SceneRenderer {
           fxNext = this.animTime + 1.9;
         } else if (b.kind === 'pedal_generator') {
           this.pools.spawnBurst(bx + 0.5, 0.8, bz - 0.3, 0xfde047, 1);
+          fxNext = this.animTime + 1.6;
+        } else if (b.kind === 'camp_core') {
+          const coreLv = Math.min(3, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1));
+          this.pools.spawnBurst(
+            bx + (coreLv >= 3 ? 1.64 : 0.78),
+            coreLv >= 3 ? 1.55 : 5.45,
+            bz + (coreLv >= 3 ? 1.24 : -1.04),
+            coreLv >= 3 ? 0x22d3ee : 0xfde047,
+            2
+          );
           fxNext = this.animTime + 1.6;
         } else {
           fxNext = this.animTime + 2.5;

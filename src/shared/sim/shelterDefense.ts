@@ -11,6 +11,7 @@ import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefen
 import { HOSTILE_FISH, isHostileFishKind } from '../config/hostileFish.ts';
 import { enemyPowerMultiplier } from '../config/progression.ts';
 import { POWER_CONFIG } from '../config/power.ts';
+import { GEAR_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   BarricadeSide,
   MicroWeatherZone,
@@ -1295,4 +1296,76 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
     def.prepSec = base * (0.85 + Math.random() * 0.3);
   }
   recalcIntegrity(shelter);
+}
+
+/**
+ * Player manual auto-lock strike against nearby hostile fish in the shelter.
+ * Interrupts vortex swordfish telegraphing and grants fish/alloy loot on kill.
+ */
+export function strikeShelterFish(
+  shelter: ShelterState,
+  playerX: number,
+  playerZ: number,
+  weaponLevel: 1 | 2 | 3
+): { ok: boolean; killed?: boolean; damage?: number; targetKind?: ShelterFishKind; reason?: string } {
+  const def = shelter.defense;
+  if (!def || def.fish.length === 0) {
+    return { ok: false, reason: '附近没有来袭敌鱼' };
+  }
+  const maxRange = 16;
+  let best: ShelterFishState | null = null;
+  let bestD = maxRange;
+  for (const f of def.fish) {
+    if (f.hp <= 0) continue;
+    const d = Math.hypot(f.x - playerX, f.z - playerZ);
+    if (d <= bestD) {
+      bestD = d;
+      best = f;
+    }
+  }
+  if (!best) {
+    return { ok: false, reason: `射程 ${maxRange}m 内没有敌鱼` };
+  }
+
+  let rawDmg = GEAR_CONFIG.weaponByLevel[weaponLevel].damage * 1.15;
+  if (weaponLevel >= 2 && shelter.weatherPhase === 'STORM_ACTIVE') {
+    rawDmg *= 1.35;
+  }
+  if (weaponLevel >= 3 && best.kind === 'frost_hail_whale') {
+    rawDmg *= 1.35;
+  }
+  const damage = Math.round(rawDmg);
+  best.hp -= damage;
+  best.biteFlashSec = 0.32;
+  if (best.kind === 'vortex_swordfish' && best.aiState === 'TELEGRAPH') {
+    best.aiState = 'STUNNED';
+    best.stateTimerSec = 4;
+    best.chargeSec = 0;
+  }
+  def.shots.push({
+    id: def.nextShotId++,
+    fromX: playerX,
+    fromY: 1.0,
+    fromZ: playerZ,
+    toX: best.x,
+    toY: best.y,
+    toZ: best.z,
+    ageSec: 0,
+    color: weaponLevel >= 3 ? 0xfb923c : weaponLevel === 2 ? 0x38bdf8 : 0x7fe7ff
+  });
+  if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
+
+  let killed = false;
+  if (best.hp <= 0) {
+    killed = true;
+    def.kills += 1;
+    const kind = normalizeFishKind(best.kind);
+    addItemToUnlimitedStacks(shelter.storage, 'raw_fish', 1);
+    if (kind === 'shark' || isHostileFishKind(kind)) {
+      addItemToUnlimitedStacks(shelter.storage, 'scrap_alloy', 1);
+    }
+    def.fish = def.fish.filter((f) => f.uid !== best!.uid);
+  }
+  recalcIntegrity(shelter);
+  return { ok: true, killed, damage, targetKind: normalizeFishKind(best.kind) };
 }

@@ -27,6 +27,8 @@ const OUTLINE_THICKNESS = 0.018;
 
 const geometryCache = new Map<string, THREE.BufferGeometry>();
 const toonCache = new WeakMap<MaterialKit, Map<number, THREE.MeshToonMaterial>>();
+const vertexToonCache = new WeakMap<MaterialKit, THREE.MeshToonMaterial>();
+const vertexBasicCache = new WeakMap<MaterialKit, THREE.MeshBasicMaterial>();
 const UP = new THREE.Vector3(0, 1, 0);
 const TMP_DIR = new THREE.Vector3();
 
@@ -52,6 +54,43 @@ export const dodeca = (r: number, detail = 0) =>
   cachedGeo(`dod:${r}:${detail}`, () => new THREE.DodecahedronGeometry(r, detail));
 export const octa = (r: number, detail = 0) =>
   cachedGeo(`oct:${r}:${detail}`, () => new THREE.OctahedronGeometry(r, detail));
+const gableWall = (w: number, h: number, d: number) =>
+  cachedGeo(`gable:${w}:${h}:${d}`, () => {
+    const s = new THREE.Shape();
+    s.moveTo(-w * 0.5, 0);
+    s.lineTo(w * 0.5, 0);
+    s.lineTo(0, h);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
+    g.translate(0, 0, -d * 0.5);
+    g.clearGroups();
+    g.computeVertexNormals();
+    return g;
+  });
+const wokDish = (scale = 1) =>
+  cachedGeo(`wokDish:${scale}`, () => {
+    const pts = [
+      new THREE.Vector2(0.002 * scale, 0.0),
+      new THREE.Vector2(0.28 * scale, 0.05 * scale),
+      new THREE.Vector2(0.56 * scale, 0.17 * scale),
+      new THREE.Vector2(0.76 * scale, 0.36 * scale),
+      new THREE.Vector2(0.81 * scale, 0.41 * scale),
+      new THREE.Vector2(0.76 * scale, 0.44 * scale),
+      new THREE.Vector2(0.71 * scale, 0.39 * scale),
+      new THREE.Vector2(0.51 * scale, 0.21 * scale),
+      new THREE.Vector2(0.24 * scale, 0.09 * scale),
+      new THREE.Vector2(0.002 * scale, 0.055 * scale)
+    ];
+    const g = new THREE.LatheGeometry(pts, 18);
+    g.computeVertexNormals();
+    return g;
+  });
+const curvedPipe = (key: string, points: THREE.Vector3[], radius: number) =>
+  cachedGeo(`pipe:${key}`, () => {
+    const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 12, radius, 7, false);
+    g.clearGroups();
+    return g;
+  });
 
 export function toonColor(kit: MaterialKit, color: number): THREE.MeshToonMaterial {
   let byColor = toonCache.get(kit);
@@ -62,6 +101,7 @@ export function toonColor(kit: MaterialKit, color: number): THREE.MeshToonMateri
   const hit = byColor.get(color);
   if (hit) return hit;
   const mat = new THREE.MeshToonMaterial({ color, gradientMap: kit.toonGradient });
+  mat.userData.sharedMat = true;
   byColor.set(color, mat);
   return mat;
 }
@@ -158,12 +198,12 @@ function addBoltRow(root: THREE.Group, kit: MaterialKit, axis: 'x' | 'z', fixed:
   }
 }
 
-function addOutlineShells(root: THREE.Group, kit: MaterialKit): void {
+function addOutlineShells(root: THREE.Group, kit: MaterialKit, thickness = OUTLINE_THICKNESS): void {
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    if (obj.userData.isOutline || obj.userData.noOutline) return;
+    if (obj.userData.isOutline || obj.userData.noOutline || obj.userData.hasMergedOutline) return;
     if (obj.children.some((child) => child instanceof THREE.Mesh && child.userData.isOutline)) return;
-    const shell = new THREE.Mesh(expandNormals(obj.geometry, OUTLINE_THICKNESS), kit.outlineMat);
+    const shell = new THREE.Mesh(expandNormals(obj.geometry, thickness), kit.outlineMat);
     shell.userData.isOutline = true;
     obj.add(shell);
   });
@@ -189,25 +229,107 @@ function mergeChildMeshes(parent: THREE.Object3D): void {
   }
 }
 
-function finalize(root: THREE.Group, kit: MaterialKit): void {
+function getVertexToonMat(kit: MaterialKit): THREE.MeshToonMaterial {
+  const hit = vertexToonCache.get(kit);
+  if (hit) return hit;
+  const mat = new THREE.MeshToonMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    gradientMap: kit.toonGradient
+  });
+  mat.userData.sharedMat = true;
+  vertexToonCache.set(kit, mat);
+  return mat;
+}
+
+function getVertexBasicMat(kit: MaterialKit): THREE.MeshBasicMaterial {
+  const hit = vertexBasicCache.get(kit);
+  if (hit) return hit;
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    vertexColors: true
+  });
+  mat.userData.sharedMat = true;
+  vertexBasicCache.set(kit, mat);
+  return mat;
+}
+
+function finalize(root: THREE.Group, kit: MaterialKit, outlineThickness = OUTLINE_THICKNESS): void {
   root.updateMatrixWorld(true);
   const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const staticOutlines: THREE.BufferGeometry[] = [];
+  const vertexToon = getVertexToonMat(kit);
+  const vertexBasic = getVertexBasicMat(kit);
+
   for (const child of [...root.children]) {
-    if (!(child instanceof THREE.Mesh) || child.name || child.userData.noOutline) continue;
+    if (!(child instanceof THREE.Mesh) || child.name) continue;
     // mergeGeometries requires a consistent index state across inputs; normalise to non-indexed.
     const src = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
     src.applyMatrix4(child.matrix);
-    const list = buckets.get(child.material as THREE.Material) ?? [];
+    src.clearGroups();
+    for (const key of Object.keys(src.attributes)) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+        src.deleteAttribute(key);
+      }
+    }
+    if (!src.getAttribute('normal')) src.computeVertexNormals();
+    const pos = src.getAttribute('position');
+    if (!src.getAttribute('uv') && pos) {
+      src.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+    }
+    if (!child.userData.noOutline) {
+      staticOutlines.push(expandNormals(src, outlineThickness));
+    }
+
+    const srcMat = child.material as THREE.Material;
+    let bucketMat = srcMat;
+    if (
+      srcMat instanceof THREE.MeshToonMaterial &&
+      !srcMat.map &&
+      !srcMat.transparent &&
+      srcMat.emissive.getHex() === 0 &&
+      pos
+    ) {
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        arr[i * 3] = srcMat.color.r;
+        arr[i * 3 + 1] = srcMat.color.g;
+        arr[i * 3 + 2] = srcMat.color.b;
+      }
+      src.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      bucketMat = vertexToon;
+    } else if (srcMat instanceof THREE.MeshBasicMaterial && !srcMat.map && !srcMat.transparent && pos) {
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        arr[i * 3] = srcMat.color.r;
+        arr[i * 3 + 1] = srcMat.color.g;
+        arr[i * 3 + 2] = srcMat.color.b;
+      }
+      src.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      bucketMat = vertexBasic;
+    }
+
+    const list = buckets.get(bucketMat) ?? [];
     list.push(src);
-    buckets.set(child.material as THREE.Material, list);
+    buckets.set(bucketMat, list);
     root.remove(child);
   }
   for (const [mat, geos] of buckets) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
     if (!merged) continue;
-    root.add(new THREE.Mesh(merged, mat));
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.userData.hasMergedOutline = true;
+    root.add(mesh);
   }
-  addOutlineShells(root, kit);
+  if (staticOutlines.length > 0) {
+    const mergedInk = staticOutlines.length === 1 ? staticOutlines[0] : mergeGeometries(staticOutlines, false);
+    if (mergedInk) {
+      const inkMesh = new THREE.Mesh(mergedInk, kit.outlineMat);
+      inkMesh.userData.isOutline = true;
+      root.add(inkMesh);
+    }
+  }
+  addOutlineShells(root, kit, outlineThickness);
 }
 
 /* ------------------------------------------------------------------ */
@@ -421,42 +543,243 @@ function buildSaltRack(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
 }
 
 /* ------------------------------------------------------------------ */
-/* 密封箱                                                              */
+/* 2x2 蓝顶双层大本营（1:1 实寸多级演变：双层总部 -> 电气化 -> 钢铁要塞）     */
 /* ------------------------------------------------------------------ */
 function buildCampCore(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  // The blue two-storey headquarters from the reference image. It replaces the old wooden
-  // "camp" model, which is now the dormitory below.
   const teal = toonColor(kit, 0x16879c);
   const tealDark = toonColor(kit, 0x0d586a);
-  add(root, box(1.48, 0.18, 1.3), kit.darkSteel, 0, 0.34, 0);
-  add(root, box(1.26, 0.94, 1.08), tealDark, 0, 0.86, 0);
-  add(root, box(1.2, 0.9, 1.02), teal, 0, 1.66, 0);
-  add(root, box(1.34, 0.08, 1.14), kit.darkSteel, 0, 1.22, 0);
-  // Scrap shopfront and doorway.
-  add(root, box(1.2, 0.5, 0.04), kit.rustIron, 0, 1.02, 0.55);
-  add(root, box(0.42, 0.58, 0.06), kit.darkSteel, -0.28, 1.05, 0.57);
-  add(root, box(0.32, 0.4, 0.04), kit.portBlue, -0.28, 1.08, 0.61, 0, 0, 0, { noOutline: true });
-  // Blue windows.
-  for (const x of [-0.34, 0.04, 0.4]) {
-    add(root, box(0.26, 0.28, 0.04), kit.portBlue, x, 1.72, 0.53, 0, 0, 0, { noOutline: true });
+  const cloth = toonColor(kit, 0xf1d69c);
+  const woodLight = toonColor(kit, 0xdca45f);
+  const tireMat = toonColor(kit, 0x232830);
+  const solarBlue = toonColor(kit, 0x1d4ed8);
+  const dark = toonColor(kit, 0x15242c);
+
+  // Shared 2x2 heavy deck foundation (native 5.0m x 4.9m footprint inside collision bounds)
+  add(root, box(4.86, 0.24, 4.76), kit.darkSteel, 0, 0.22, 0);
+  add(root, box(4.56, 0.12, 4.46), kit.woodDeck, 0, 0.36, 0);
+  for (const z of [-2.36, 2.36]) add(root, box(4.82, 0.14, 0.14), kit.steel, 0, 0.34, z);
+  for (const x of [-2.4, 2.4]) add(root, box(0.14, 0.14, 4.72), kit.steel, x, 0.34, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.38, 0.26, 0.38), kit.darkSteel, sx * 2.26, 0.3, sz * 2.22);
+      add(root, torus(0.26, 0.085, 6, 12), tireMat, sx * 2.22, 0.28, sz * 2.18, Math.PI / 2);
+    }
   }
-  // Wooden roof + rooftop water tank.
-  add(root, box(1.34, 0.1, 0.7), kit.rustIron, 0, 1.94, -0.2, -0.16, 0, 0);
-  add(root, box(1.34, 0.1, 0.7), kit.woodTrim, 0, 1.94, 0.2, 0.16, 0, 0);
-  add(root, cyl(0.28, 0.3, 0.55, 12), kit.portBlue, 0.28, 2.18, -0.24);
-  add(root, cyl(0.29, 0.29, 0.08, 12), kit.steel, 0.28, 2.48, -0.24);
-  // Hazard beam, ladder and roof antenna.
-  add(root, box(1.22, 0.1, 0.08), kit.hazard, 0, 1.33, 0.48);
-  for (const y of [0.8, 1.2, 1.6]) add(root, box(0.06, 0.04, 0.4), kit.steel, 0.66, y, 0.3);
-  add(root, cyl(0.03, 0.04, 0.9, 5), kit.darkSteel, -0.5, 2.36, -0.28);
-  add(root, box(0.34, 0.18, 0.03), kit.hazard, -0.32, 2.56, -0.28);
+  // Front stepped boarding threshold + hazard curbs + mooring bollards + port strip
+  add(root, box(1.36, 0.1, 0.44), kit.woodTrim, -0.45, 0.3, 2.34);
+  add(root, box(1.32, 0.08, 0.3), kit.woodDeck, -0.45, 0.38, 2.18);
+  for (const hx of [-1.62, 1.08]) add(root, box(1.15, 0.12, 0.12), kit.hazard, hx, 0.42, 2.36);
+  for (const bx of [-1.22, 0.32]) {
+    add(root, cyl(0.11, 0.12, 0.56, 8), kit.woodTrim, bx, 0.54, 2.22);
+    add(root, torus(0.125, 0.028, 5, 10), kit.ropeTan, bx, 0.64, 2.22, Math.PI / 2);
+  }
+  add(root, box(0.22, 0.18, 0.16), kit.portRed, -1.62, 0.48, 2.32, 0, 0, 0, { noOutline: true });
+  add(root, box(0.22, 0.18, 0.16), kit.portBlue, -1.32, 0.48, 2.32, 0, 0, 0, { noOutline: true });
+  add(root, box(0.22, 0.18, 0.16), kit.portYellow, 1.38, 0.48, 2.32, 0, 0, 0, { noOutline: true });
+
+  // Ground floor (deep ocean-teal corrugated workshop + I-beam columns + shopfront)
+  const bx = -0.18;
+  const bz = -0.22;
+  add(root, box(3.56, 1.78, 2.98), tealDark, bx, 1.31, bz);
+  for (const cx of [-1.76, -0.6, 0.6, 1.76]) {
+    add(root, box(0.16, 1.84, 0.16), kit.darkSteel, bx + cx, 1.33, bz + 1.49);
+    add(root, box(0.16, 1.84, 0.16), kit.darkSteel, bx + cx, 1.33, bz - 1.49);
+  }
+  for (let i = 0; i < 8; i++) {
+    add(root, box(0.1, 1.68, 0.07), teal, bx - 1.45 + i * 0.42, 1.32, bz + 1.5);
+    add(root, box(0.07, 1.68, 0.1), teal, bx + 1.79, 1.32, bz - 1.2 + i * 0.34);
+  }
+  // Rust-iron shopfront apron + recessed armored doorway + overhead caged lamp
+  add(root, box(3.46, 0.64, 0.08), kit.rustIron, bx, 0.86, bz + 1.5);
+  add(root, box(1.02, 1.48, 0.12), kit.darkSteel, bx - 0.78, 1.18, bz + 1.5);
+  add(root, box(0.84, 1.32, 0.09), teal, bx - 0.78, 1.14, bz + 1.55);
+  add(root, box(0.46, 0.56, 0.06), kit.portBlue, bx - 0.78, 1.36, bz + 1.59, 0, 0, 0, { noOutline: true });
+  add(root, sphere(0.055, 7, 5), kit.brassGold, bx - 0.48, 1.12, bz + 1.62);
+  add(root, box(0.28, 0.12, 0.18), kit.glowYellow, bx - 0.78, 1.98, bz + 1.58, 0, 0, 0, { noOutline: true });
+
+  // Ground-floor wide bay window + warm interior glow + striped awning + supply drums/crates
+  add(root, box(1.18, 0.74, 0.1), dark, bx + 0.68, 1.44, bz + 1.5);
+  add(root, box(0.98, 0.56, 0.07), kit.glassCyan, bx + 0.68, 1.44, bz + 1.54);
+  add(root, box(0.76, 0.18, 0.05), kit.glowYellow, bx + 0.68, 1.32, bz + 1.52, 0, 0, 0, { noOutline: true });
+  add(root, box(1.36, 0.1, 0.56), cloth, bx + 0.68, 1.9, bz + 1.74, 0.25, 0, 0);
+  add(root, box(0.42, 0.09, 0.57), teal, bx + 0.68, 1.91, bz + 1.74, 0.25, 0, 0);
+  add(root, cyl(0.24, 0.24, 0.62, 10), kit.barrelBlue, -2.06, 0.72, 1.36);
+  add(root, cyl(0.22, 0.22, 0.54, 10), kit.barrelYellow, -1.62, 0.68, 1.56);
+  add(root, box(0.68, 0.52, 0.58), kit.hazard, 1.35, 0.68, 1.55, 0, -0.15, 0);
+
+  // Exterior angled steel staircase on the right flank climbing to the 2nd-floor catwalk
+  for (const sz of [0.16, 0.78]) {
+    add(root, box(0.1, 0.12, 2.35), kit.darkSteel, 1.9, 1.35, bz + sz + 0.35, -0.78, 0, 0);
+    add(root, box(0.06, 0.06, 2.35), kit.steel, 1.9, 1.78, bz + sz + 0.35, -0.78, 0, 0);
+  }
+  for (let s = 0; s < 6; s++) {
+    add(root, box(0.56, 0.07, 0.18), kit.steel, 1.9, 0.62 + s * 0.32, bz + 1.15 - s * 0.28);
+  }
+
+  // Second floor: cantilevered catwalk balcony, hazard trim, safety rails, and blue upper cabin
+  add(root, box(3.96, 0.16, 3.38), kit.darkSteel, bx + 0.1, 2.24, bz + 0.08);
+  add(root, box(4.0, 0.11, 0.1), kit.hazard, bx + 0.1, 2.27, bz + 1.78);
+  for (const rx of [-1.82, -0.9, 0.05, 1.0, 1.96]) {
+    add(root, cyl(0.035, 0.035, 0.56, 6), kit.steel, bx + rx, 2.58, bz + 1.72);
+  }
+  add(root, cyl(0.036, 0.036, 3.84, 6), kit.steel, bx + 0.08, 2.86, bz + 1.72, 0, 0, Math.PI / 2);
+
+  add(root, box(3.16, 1.52, 2.58), teal, bx - 0.04, 3.04, bz - 0.08);
+  for (const px of [-1.54, 0, 1.54]) {
+    add(root, box(0.14, 1.56, 0.14), kit.darkSteel, bx - 0.04 + px, 3.04, bz + 1.21);
+  }
+  // Three bright command windows across the upper front facade
+  for (const wx of [-0.94, 0, 0.94]) {
+    add(root, box(0.68, 0.52, 0.09), dark, bx - 0.04 + wx, 3.12, bz + 1.22);
+    add(root, box(0.54, 0.38, 0.06), level >= 2 ? kit.glowCyan : kit.portBlue, bx - 0.04 + wx, 3.12, bz + 1.26, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  add(root, box(3.1, 0.1, 0.34), kit.darkSteel, bx - 0.04, 3.46, bz + 1.32, 0.2, 0, 0);
+
+  // Filled ExtrudeGeometry gable wall + dual-slope pitched timber & rust-iron roof + ridge cap
+  add(root, gableWall(3.18, 0.88, 2.58), teal, bx - 0.04, 3.8, bz - 0.08);
+  add(root, box(2.08, 0.13, 3.04), kit.woodTrim, bx - 0.84, 4.12, bz - 0.08, 0, 0, 0.52);
+  add(root, box(2.08, 0.13, 3.04), kit.rustIron, bx + 0.76, 4.12, bz - 0.08, 0, 0, -0.52);
+  add(root, box(0.95, 0.055, 1.1), kit.woodDeck, bx - 0.88, 4.2, bz + 0.38, 0, 0, 0.52);
+  add(root, cyl(0.11, 0.11, 3.14, 8), kit.woodTrim, bx - 0.04, 4.66, bz - 0.08, Math.PI / 2);
+
+  // Rooftop blue rainwater cistern tank + curved blue supply pipe down left flank
+  add(root, box(0.96, 0.24, 0.86), kit.darkSteel, bx - 0.92, 4.46, bz - 0.45);
+  add(root, cyl(0.42, 0.44, 0.92, 12), kit.barrelBlue, bx - 0.92, 5.02, bz - 0.45);
+  for (const ty of [4.76, 5.28]) {
+    add(root, torus(0.44, 0.032, 5, 12), kit.darkSteel, bx - 0.92, ty, bz - 0.45, Math.PI / 2);
+  }
+  add(
+    root,
+    curvedPipe(
+      `camp_water_${level}`,
+      [
+        new THREE.Vector3(bx - 1.28, 4.82, bz - 0.35),
+        new THREE.Vector3(-2.12, 4.2, bz + 0.15),
+        new THREE.Vector3(-2.14, 2.3, bz + 0.85),
+        new THREE.Vector3(-1.95, 0.85, bz + 1.25)
+      ],
+      0.075
+    ),
+    kit.portBlue
+  );
+
+  // Chimney + radio mast + animated swaying banner
+  add(root, cyl(0.12, 0.14, 1.05, 8), kit.rustIron, bx + 0.96, 4.78, bz - 0.82);
+  add(root, cyl(0.18, 0.18, 0.1, 8), kit.darkSteel, bx + 0.96, 5.34, bz - 0.82);
+  add(root, cyl(0.04, 0.055, 1.38, 7), kit.darkSteel, bx + 1.05, 5.18, bz + 0.28);
+  add(root, sphere(0.08, 7, 5), level >= 3 ? kit.portRed : kit.glowYellow, bx + 1.05, 5.9, bz + 0.28, 0, 0, 0, {
+    noOutline: true
+  });
+  const banner = new THREE.Group();
+  banner.name = 'sway';
+  banner.position.set(bx + 1.05, 5.62, bz + 0.28);
+  add(banner, box(0.62, 0.3, 0.03), kit.hazard, 0.32, 0, 0);
+  root.add(banner);
+
   if (level >= 2) {
-    add(root, box(1.0, 0.08, 0.5), kit.steel, 0, 1.15, 0.2);
-    add(root, box(0.1, 0.8, 0.1), kit.steel, 0, 1.55, 0.2);
+    // Lv2 Electrical upgrade: tilted blue solar array, spinning rooftop wind turbine & catenary yellow power cable
+    add(root, box(1.24, 0.08, 0.92), solarBlue, bx + 0.58, 4.54, bz - 0.12, 0.24, 0, -0.45);
+    add(root, cyl(0.055, 0.075, 1.15, 8), kit.steel, bx + 0.32, 4.92, bz + 0.62);
+    add(root, cyl(0.11, 0.11, 0.32, 8), kit.copper, bx + 0.32, 5.5, bz + 0.7, Math.PI / 2);
+    const turbine = new THREE.Group();
+    turbine.name = 'turbine';
+    turbine.position.set(bx + 0.32, 5.5, bz + 0.88);
+    add(turbine, sphere(0.11, 8, 6), kit.hazard, 0, 0, 0);
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      add(turbine, box(0.15, 0.68, 0.035), i === 0 ? kit.hazard : kit.steel, -Math.sin(a) * 0.38, Math.cos(a) * 0.38, 0, 0, 0, a);
+    }
+    root.add(turbine);
+
+    // Front-right electrical breaker manifold + curved yellow catenary power cable
+    add(root, box(0.42, 0.48, 0.32), kit.darkSteel, 1.62, 0.74, 1.98);
+    add(root, box(0.44, 0.09, 0.34), kit.hazard, 1.62, 1.01, 1.98);
+    add(root, sphere(0.13, 8, 6), kit.portYellow, 1.62, 0.76, 2.16, 0, 0, 0, { noOutline: true });
+    add(
+      root,
+      curvedPipe(
+        `camp_pwr_${level}`,
+        [
+          new THREE.Vector3(bx + 0.32, 5.32, bz + 0.66),
+          new THREE.Vector3(1.58, 3.85, 1.15),
+          new THREE.Vector3(1.86, 2.15, 1.68),
+          new THREE.Vector3(1.62, 0.96, 1.98)
+        ],
+        0.048
+      ),
+      kit.portYellow
+    );
   }
+
   if (level >= 3) {
-    add(root, torus(0.2, 0.03, 5, 12), kit.glowCyan, 0.28, 2.5, -0.24, Math.PI / 2, 0, 0, { noOutline: true });
-    add(root, box(0.65, 0.18, 0.08), kit.hazard, 0, 2.28, 0.4);
+    // Lv3 Sea Citadel upgrade: dual curved exhausts, Neon Industrial Core, drydock crane & rotating parabolic wok-radar
+    for (const dz of [-0.45, 0.25]) {
+      add(
+        root,
+        curvedPipe(
+          `camp_exh_${dz}`,
+          [
+            new THREE.Vector3(bx - 1.78, 1.35, bz + dz),
+            new THREE.Vector3(bx - 2.04, 1.72, bz + dz),
+            new THREE.Vector3(bx - 2.04, 2.78, bz + dz)
+          ],
+          0.085
+        ),
+        kit.rustIron
+      );
+      add(root, cyl(0.12, 0.12, 0.14, 8), kit.darkSteel, bx - 2.04, 2.84, bz + dz);
+    }
+
+    // Front-right Hero Neon Industrial Core
+    const cx = 1.64;
+    const cz = 1.24;
+    add(root, cyl(0.46, 0.54, 0.38, 8), kit.darkSteel, cx, 0.61, cz);
+    add(root, cyl(0.44, 0.44, 0.2, 8), kit.darkSteel, cx, 1.62, cz);
+    add(root, torus(0.44, 0.04, 6, 14), kit.copper, cx, 0.82, cz, Math.PI / 2);
+    add(root, torus(0.44, 0.04, 6, 14), kit.copper, cx, 1.52, cz, Math.PI / 2);
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3 + 0.4;
+      add(root, cyl(0.036, 0.036, 0.86, 6), kit.copper, cx + Math.cos(a) * 0.38, 1.18, cz + Math.sin(a) * 0.38);
+    }
+    add(root, cyl(0.34, 0.34, 0.74, 12), kit.glassCyan, cx, 1.18, cz);
+    add(root, cyl(0.22, 0.22, 0.72, 10), kit.glowCyan, cx, 1.18, cz, 0, 0, 0, {
+      name: 'pulse',
+      noOutline: true
+    });
+
+    // Starboard trussed drydock gantry crane (kept inside 2.75m Lv3 collision width)
+    const gx = 2.02;
+    const gz = -0.35;
+    for (const dx of [-0.12, 0.12]) {
+      for (const dz of [-0.12, 0.12]) {
+        add(root, box(0.075, 2.38, 0.075), kit.hazard, gx + dx, 1.62, gz + dz);
+      }
+    }
+    for (const dy of [0.9, 1.75, 2.55]) add(root, box(0.32, 0.08, 0.32), kit.darkSteel, gx, dy, gz);
+    add(root, box(0.95, 0.15, 0.24), kit.hazard, gx + 0.32, 2.86, gz, 0, 0, 0.14);
+    add(root, cyl(0.14, 0.14, 0.28, 9), kit.copper, gx + 0.04, 2.98, gz, Math.PI / 2);
+    add(root, cyl(0.025, 0.025, 0.78, 6), kit.steel, gx + 0.64, 2.45, gz);
+    add(root, box(0.18, 0.16, 0.14), kit.hazard, gx + 0.64, 2.02, gz);
+
+    // Tier-3 armored cupola + rotating closed-thickness LatheGeometry wok-lid radar dish
+    add(root, box(1.36, 0.76, 1.24), kit.darkSteel, bx - 0.04, 5.02, bz - 0.08);
+    add(root, box(1.48, 0.12, 1.36), kit.steel, bx - 0.04, 5.42, bz - 0.08);
+    const radar = new THREE.Group();
+    radar.name = 'radar';
+    radar.position.set(bx - 0.04, 5.5, bz - 0.08);
+    add(radar, cyl(0.1, 0.14, 0.36, 8), kit.steel, 0, 0.18, 0);
+    const dishTilt = new THREE.Group();
+    dishTilt.position.set(0, 0.46, 0.05);
+    dishTilt.rotation.x = 0.72;
+    add(dishTilt, wokDish(0.75), kit.steel, 0, 0, 0);
+    add(dishTilt, torus(0.09, 0.024, 5, 10, Math.PI), kit.darkSteel, -0.62, 0.32, 0, 0, 0, Math.PI * 0.5);
+    add(dishTilt, torus(0.09, 0.024, 5, 10, Math.PI), kit.darkSteel, 0.62, 0.32, 0, 0, 0, -Math.PI * 0.5);
+    add(dishTilt, cyl(0.02, 0.02, 0.54, 6), kit.copper, 0, 0.32, 0);
+    add(dishTilt, sphere(0.09, 7, 5), kit.portRed, 0, 0.6, 0, 0, 0, 0, { noOutline: true });
+    radar.add(dishTilt);
+    root.add(radar);
   }
 }
 
@@ -1336,7 +1659,7 @@ export function createShelterBuildingModel(
   opts?: { worker?: boolean; fishSpecies?: FishSpeciesId }
 ): THREE.Group {
   const root = new THREE.Group();
-  addBase(root, kit);
+  if (kind !== 'camp_core') addBase(root, kit);
   switch (kind) {
     case 'camp_core':
       buildCampCore(root, kit, level);
@@ -1393,7 +1716,7 @@ export function createShelterBuildingModel(
       buildStorageChest(root, kit, level);
       break;
   }
-  if (kind !== 'defense_turret') addLevelDressing(root, kit, level);
-  finalize(root, kit);
+  if (kind !== 'defense_turret' && kind !== 'camp_core') addLevelDressing(root, kit, level);
+  finalize(root, kit, kind === 'camp_core' ? 0.025 : OUTLINE_THICKNESS);
   return root;
 }
