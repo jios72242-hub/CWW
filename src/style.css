@@ -665,6 +665,10 @@ body {
 .captive-row .row-btns { flex: 0 0 auto; max-width: 240px; justify-content: flex-end; align-content: flex-start; }
 .captive-row .captive-portrait { width: 32px; height: 32px; font-size: 16px; overflow: hidden; }
 .captive-row .row-item-title > div:last-child { min-width: 0; flex: 1; }
+.drawer-panel.drawer-captives { max-height: 60vh; bottom: 150px !important; }
+.drawer-panel.drawer-captives .captive-meter { margin-top: 1px; }
+.drawer-panel.drawer-captives .captive-stats { margin: 1px 0; }
+.drawer-panel.drawer-captives .drawer-row { padding: 5px 7px; margin-bottom: 4px; }
 .captive-stats { font-size: 9px; color: #475569; margin: 2px 0; font-weight: 700; }
 
 .drawer-head {

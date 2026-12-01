@@ -2793,6 +2793,7 @@ export class ClientHud {
       this.drawerEl.style.display = 'none';
       return;
     }
+    this.drawerEl.classList.toggle('drawer-captives', this.activeDrawer === 'captives');
 
     if (this.drawerInteracting) return;
     const sig = JSON.stringify({
