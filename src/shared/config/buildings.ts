@@ -62,11 +62,10 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     color: '#22d3ee',
     requiresEdgeWater: false,
     buildCosts: [
-      { itemId: 'driftwood', qty: 8 },
-      { itemId: 'scrap_alloy', qty: 4 },
-      { itemId: 'polymer_scrap', qty: 3 }
+      { itemId: 'driftwood', qty: 6 },
+      { itemId: 'polymer_scrap', qty: 2 }
     ],
-    comboHint: '先放大本营，再围绕它铺甲板和宿舍。',
+    comboHint: '新档开局资源刚好够建大本营，先放它再发展。',
     levels: {
       1: { level: 1, upgradeCosts: [], maxHp: 320 },
       2: {
@@ -669,6 +668,34 @@ export const BUILDING_CATEGORY: Record<BuildingKind, BuildingCategory> = {
   pedal_generator: 'development',
   wok_radar: 'development'
 };
+
+/** Grid footprint of a facility. The camp is the only 2x2 structure. */
+export function buildingFootprint(kind: BuildingKind): 1 | 2 {
+  return kind === 'camp_core' ? 2 : 1;
+}
+
+export function buildingCells(gx: number, gz: number, kind: BuildingKind): Array<{ gx: number; gz: number }> {
+  const n = buildingFootprint(kind);
+  const cells: Array<{ gx: number; gz: number }> = [];
+  for (let dx = 0; dx < n; dx++) {
+    for (let dz = 0; dz < n; dz++) cells.push({ gx: gx + dx, gz: gz + dz });
+  }
+  return cells;
+}
+
+/** World-space centre of a building anchor (camp anchor is its top-left cell). */
+export function buildingCenter(
+  gx: number,
+  gz: number,
+  kind: BuildingKind,
+  tileSize: number
+): { x: number; z: number } {
+  const n = buildingFootprint(kind);
+  return {
+    x: (gx + (n - 1) * 0.5) * tileSize,
+    z: (gz + (n - 1) * 0.5) * tileSize
+  };
+}
 
 export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'dormitory',

@@ -77,7 +77,12 @@ export function captiveCapacity(shelter: ShelterState): number {
     if (b.kind === 'respawn_beacon' && b.hp > 0) beaconLevel = Math.max(beaconLevel, b.level);
   }
   // The beacon gives an emergency floor of one bed; the dormitory is the real housing.
-  return Math.max(dormCapacity, POWER_CONFIG.captiveCapacityByBeaconLevel[beaconLevel as 1 | 2 | 3] ?? 1);
+  // The camp itself adds one extra bed per camp tier, representing shared quarters/space.
+  const campBonusBeds = Math.max(0, (shelter.progression?.campLevel ?? 1) - 1);
+  return (
+    Math.max(dormCapacity, POWER_CONFIG.captiveCapacityByBeaconLevel[beaconLevel as 1 | 2 | 3] ?? 1) +
+    campBonusBeds
+  );
 }
 
 export function dormitoryRestingCapacity(shelter: ShelterState): number {

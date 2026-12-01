@@ -227,17 +227,17 @@ export function createLevel10TestSave(roomCode: string, authToken: string): Room
     { itemId: 'oxygen_canister', qty: 10 }
   ];
   const plan: Array<[BuildingKind, number, number, 1 | 2 | 3]> = [
-    ['camp_core', 0, 0, 2],
+    ['camp_core', -2, -2, 2],
     ['water_purifier', -1, 0, 2],
     ['storage_chest', 1, 0, 2],
-    ['gear_bench', -1, -1, 2],
+    ['gear_bench', -2, 0, 2],
     ['fishing_net', 0, -1, 2],
     ['crop_planter', 1, -1, 2],
     ['defense_turret', 0, 1, 2],
     ['salt_rack', -1, 1, 2],
     ['respawn_beacon', 1, 1, 2],
-    ['fish_farm', -2, 0, 1],
-    ['dormitory', -2, 1, 2]
+    ['fish_farm', -2, 1, 1],
+    ['dormitory', 0, 0, 2]
   ];
   sh.buildings = plan.map(([kind, gx, gz, level], i) => {
     const spec = BUILDINGS[kind].levels[level];

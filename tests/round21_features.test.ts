@@ -12,7 +12,8 @@ import {
 } from '../src/shared/sim/powerSystem.ts';
 import {
   startBuildingConstruction,
-  stepConstructionSites
+  stepConstructionSites,
+  placeBuilding
 } from '../src/shared/sim/shelterSim.ts';
 import type { PlacedBuilding, ShelterState } from '../src/shared/types.ts';
 
@@ -50,6 +51,8 @@ describe('Round 21 · camp dormitory, captive labour and construction', () => {
     expect(a.captive?.specialty).toBeDefined();
     expect(a.captive?.stamina).toBeGreaterThan(0);
     expect(a.captive?.intelligence).toBeGreaterThan(0);
+    sh.progression.campLevel = 2;
+    expect(captiveCapacity(sh)).toBe(5);
   });
 
   it('salvage produces storage goods and raises extraction risk', () => {
@@ -71,6 +74,19 @@ describe('Round 21 · camp dormitory, captive labour and construction', () => {
     c.diseaseSec = 60;
     expect(treatCaptive(sh, c.uid).ok).toBe(true);
     expect(c.disease).toBeNull();
+  });
+
+  it('camp occupies a 2x2 footprint and grants population bonus', () => {
+    const sh = createInitialShelterState('CAMP2X2');
+    sh.buildings = [];
+    sh.storage.push({ itemId: 'driftwood', qty: 40 }, { itemId: 'polymer_scrap', qty: 20 });
+    const camp = placeBuilding(sh, 'camp_core', 0, 0);
+    expect(camp.ok).toBe(true);
+    const blocked = placeBuilding(sh, 'water_purifier', 1, 1);
+    expect(blocked.ok).toBe(false);
+    // No dorm yet, but camp Lv2 progression adds one shared bed.
+    sh.progression.campLevel = 2;
+    expect(captiveCapacity(sh)).toBeGreaterThanOrEqual(1);
   });
 
   it('caps each generator at three powered devices', () => {

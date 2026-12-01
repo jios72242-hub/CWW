@@ -28,6 +28,7 @@ import {
   maxDurabilityForCamp,
   XP_REWARD
 } from '../shared/config/progression.ts';
+import { BUILDINGS } from '../shared/config/buildings.ts';
 import { awardShelterXp, campUpgrade } from '../shared/sim/progression.ts';
 import {
   captiveExtractionFailureChance,
@@ -795,10 +796,17 @@ export class AuthoritativeServerCore {
             : { ok: false, reason: '请先在甲板上建造「浮动大本营」，再升级大本营等级' };
           ok = r.ok;
           resultMsg = r.ok
-            ? `🏕 大本营升到 Lv.${(r as { newCampLevel?: number }).newCampLevel}！工具耐久上限提升，敌人也变强了`
+            ? `🏕 大本营升到 Lv.${(r as { newCampLevel?: number }).newCampLevel}！建筑生产与人口上限获得加持，工具耐久提升，敌人也变强了`
             : (r.reason ?? '大本营升级失败');
           if (r.ok) {
             const newCamp = (r as { newCampLevel?: number }).newCampLevel ?? sh.progression.campLevel;
+            const campBuilding = sh.buildings.find((b) => b.kind === 'camp_core');
+            if (campBuilding) {
+              campBuilding.level = Math.min(3, Math.max(1, newCamp)) as 1 | 2 | 3;
+              const campSpec = BUILDINGS.camp_core.levels[campBuilding.level];
+              campBuilding.maxHp = campSpec.maxHp;
+              campBuilding.hp = campSpec.maxHp;
+            }
             const maxDurability = maxDurabilityForCamp(newCamp);
             for (const pid of room.memberIds) {
               const s = this.sessionsByPlayerId.get(pid);

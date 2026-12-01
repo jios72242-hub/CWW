@@ -1,4 +1,4 @@
-import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCells } from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDES, BARRICADE_SIDE_VECTORS } from '../config/barricades.ts';
 import {
   OPPOSITE_WALL_SIDE,
@@ -248,7 +248,11 @@ function edgeTiles(shelter: ShelterState): RaftTile[] {
 }
 
 function buildingAt(shelter: ShelterState, gx: number, gz: number): PlacedBuilding | undefined {
-  return shelter.buildings.find((b) => b.gx === gx && b.gz === gz);
+  return shelter.buildings.find(
+    (b) =>
+      (b.gx === gx && b.gz === gz) ||
+      buildingCells(b.gx, b.gz, b.kind).some((cell) => cell.gx === gx && cell.gz === gz)
+  );
 }
 
 function tierDamageMult(tile: RaftTile): number {

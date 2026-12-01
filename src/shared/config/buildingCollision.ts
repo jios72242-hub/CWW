@@ -18,9 +18,9 @@ const DEFAULT_BOX: Record<1 | 2 | 3, BuildingCollisionBox> = {
 
 export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, BuildingCollisionBox>> = {
   camp_core: {
-    1: { halfX: 0.86, halfZ: 0.82 },
-    2: { halfX: 0.9, halfZ: 0.86 },
-    3: { halfX: 0.92, halfZ: 0.88 }
+    1: { halfX: 2.55, halfZ: 2.55 },
+    2: { halfX: 2.65, halfZ: 2.65 },
+    3: { halfX: 2.75, halfZ: 2.75 }
   },
   dormitory: {
     1: { halfX: 0.84, halfZ: 0.8 },

@@ -28,7 +28,7 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
   if (kind === 'respawn_beacon') {
     lines.push({ label: '归航加速', value: `+${Math.round((level - 1) * 20)}%` });
   } else if (kind === 'camp_core') {
-    lines.push({ label: '营地', value: '大本营升级资格' });
+    lines.push({ label: '营地', value: '大本营升级资格' }, { label: '加持', value: '每级生产+8% / 人口+1' });
   } else if (kind === 'dormitory') {
     lines.push({ label: '居住', value: `+${level * 2}人` }, { label: '休息', value: '低体力俘虏自动回屋' });
   } else if (kind === 'gear_bench') {

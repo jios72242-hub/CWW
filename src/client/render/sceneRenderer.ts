@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAFT_GRID_CONFIG, BUILDINGS } from '../../shared/config/buildings.ts';
+import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import {
@@ -1165,12 +1165,13 @@ export class SceneRenderer {
       for (const fire of snap.shelter.power?.fires ?? []) {
         const b = snap.shelter.buildings.find((it) => it.uid === fire.uid);
         if (!b) continue;
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
         entries.push({
           key: `fire:${fire.uid}`,
           text: `🔥 起火 ${Math.ceil(fire.ageSec)}s · 点击抢修`,
-          x: b.gx * step,
+          x: bc.x,
           y: 1.95,
-          z: b.gz * step,
+          z: bc.z,
           cls: 'floating-fire'
         });
       }
@@ -1668,14 +1669,19 @@ export class SceneRenderer {
     const activeNpc = findNpcEvent(activeEventId)?.npc ?? null;
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
     const tileKeys = new Set(shelter.tiles.map((t) => `${t.gx},${t.gz}`));
-    const buildingCells = new Set(shelter.buildings.map((b) => `${b.gx},${b.gz}`));
+    const buildingCellOccupancy = new Set<string>();
+    for (const b of shelter.buildings) {
+      for (const cell of buildingCells(b.gx, b.gz, b.kind)) {
+        buildingCellOccupancy.add(`${cell.gx},${cell.gz}`);
+      }
+    }
     const blockedCells = new Set<string>();
     for (const w of shelter.walls ?? []) {
       if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') blockedCells.add(`${w.gx},${w.gz}`);
     }
     const freeCell = (gx: number, gz: number): boolean =>
       tileKeys.has(`${gx},${gz}`) &&
-      !buildingCells.has(`${gx},${gz}`) &&
+      !buildingCellOccupancy.has(`${gx},${gz}`) &&
       !blockedCells.has(`${gx},${gz}`);
     const cellCenter = (gx: number, gz: number): { x: number; z: number } => ({
       x: gx * step,
@@ -1918,7 +1924,10 @@ export class SceneRenderer {
         this.buildingMeshes.set(b.uid, { sig, mesh, demolishRing });
       }
       const entry = this.buildingMeshes.get(b.uid)!;
-      entry.mesh.position.set(b.gx * step, 0.29, b.gz * step);
+      const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+      entry.mesh.position.set(bc.x, 0.29, bc.z);
+      if (b.kind === 'camp_core') entry.mesh.scale.set(3.5, 1.3, 3.5);
+      else entry.mesh.scale.setScalar(1);
       entry.demolishRing.visible = demolishMode;
       if (demolishMode) {
         const dScale = 1 + Math.sin(this.animTime * 8) * 0.1;

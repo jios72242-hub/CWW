@@ -133,6 +133,7 @@ export class ClientHud {
   private quickBuildAnchor: { gx: number; gz: number } | null = null;
   private buildWorkerUid: string | null = null;
   private selectedCaptives = new Set<string>();
+  private campIntroShown = false;
   private buildCategory: 'deck' | 'attack' | 'defense' | 'development' | 'built' = 'development';
   private inLobby = true;
   private chosenAvatar: AvatarStyleId = 'orange_diver';
@@ -2010,6 +2011,10 @@ export class ClientHud {
     const campReq = campUpgradeRequirement(progression.campLevel);
     const campReady = canUpgradeCamp(progression);
     const hasCampCore = snap.shelter.buildings.some((b) => b.kind === 'camp_core');
+    if (!hasCampCore && !this.campIntroShown) {
+      this.campIntroShown = true;
+      this.pushToast('开局目标：先在 4 格甲板上建造 2×2 大本营，再围绕它扩建', 'info');
+    }
     const campCosts = campUpgradeCost(progression.campLevel);
     const campAffordable = campCosts.every(
       (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
@@ -2920,7 +2925,7 @@ export class ClientHud {
           <div class="row-item-title">
             ${renderBuildingIconHtml(kind, 1, 40)}
             <div>
-              <b>${def.name}</b> ${def.requiresEdgeWater ? '<span class="chip">需临海</span>' : ''}
+              <b>${def.name}</b> ${kind === 'camp_core' ? '<span class="chip chip-gold">占 2×2</span>' : ''} ${def.requiresEdgeWater ? '<span class="chip">需临海</span>' : ''}
               ${unlocked ? '' : `<span class="chip chip-locked">🔒 ${buildingUnlockText(kind)}</span>`}
               ${def.comboHint ? `<div class="dim combo-hint">🔗 ${def.comboHint}</div>` : ''}
               <div class="dim">${costTxt}</div>

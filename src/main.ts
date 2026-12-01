@@ -11,7 +11,7 @@ import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { createLevel10TestSave } from './shared/save/saveMigration.ts';
-import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
+import { RAFT_GRID_CONFIG, buildingCenter } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { WALL_DEFS, WALL_SIDE_VECTORS, isWallKind, wallCollisionCenter } from './shared/config/walls.ts';
 import {
@@ -596,7 +596,8 @@ window.addEventListener('contextmenu', (e) => {
     for (const h of [hitBody, hitDeck]) {
       if (!h) continue;
       for (const b of latestSnap.shelter.buildings) {
-        const d = Math.hypot(h.x - b.gx * step, h.z - b.gz * step);
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+        const d = Math.hypot(h.x - bc.x, h.z - bc.z);
         if (d < best) {
           best = d;
           target = b.uid;
@@ -852,7 +853,8 @@ canvas.addEventListener('pointerdown', (e) => {
     let bestDist = 1.6;
     for (const h of candidates) {
       for (const b of latestSnap.shelter.buildings) {
-        const d = Math.hypot(h.x - b.gx * step, h.z - b.gz * step);
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+        const d = Math.hypot(h.x - bc.x, h.z - bc.z);
         if (d < bestDist) {
           bestDist = d;
           targetUid = b.uid;

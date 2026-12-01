@@ -1,4 +1,10 @@
-import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import {
+  BUILDINGS,
+  RAFT_GRID_CONFIG,
+  buildingCells,
+  buildingCenter,
+  buildingFootprint
+} from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDE_VECTORS, BARRICADE_SIDES } from '../config/barricades.ts';
 import { computeAdjacency } from '../config/adjacency.ts';
 import {
@@ -450,9 +456,26 @@ export function validateBuildingPlacement(
 ): { ok: boolean; reason?: string } {
   const def = BUILDINGS[kind];
   if (!def) return { ok: false, reason: '未知建筑类型' };
-  if (!hasTileAt(shelter, gx, gz)) return { ok: false, reason: '请先在此处扩建木筏甲板' };
-  if (shelter.buildings.some((b) => b.gx === gx && b.gz === gz)) {
-    return { ok: false, reason: '该甲板格已有其他设施' };
+  const cells = buildingCells(gx, gz, kind);
+  for (const cell of cells) {
+    if (!hasTileAt(shelter, cell.gx, cell.gz)) {
+      return { ok: false, reason: kind === 'camp_core' ? '大本营需要完整的 2×2 甲板' : '请先在此处扩建木筏甲板' };
+    }
+  }
+  const occupied = new Set<string>();
+  for (const b of shelter.buildings) {
+    for (const cell of buildingCells(b.gx, b.gz, b.kind)) occupied.add(`${cell.gx},${cell.gz}`);
+  }
+  for (const cell of cells) {
+    if (occupied.has(`${cell.gx},${cell.gz}`)) {
+      return { ok: false, reason: '该区域已有其他设施' };
+    }
+    if ((shelter.walls ?? []).some((w) => w.gx === cell.gx && w.gz === cell.gz)) {
+      return { ok: false, reason: '该区域已有围墙' };
+    }
+    if ((shelter.barricades ?? []).some((w) => w.gx === cell.gx && w.gz === cell.gz)) {
+      return { ok: false, reason: '该区域已有护板' };
+    }
   }
   if (def.requiresEdgeWater && !isEdgeWaterTile(shelter, gx, gz)) {
     return { ok: false, reason: `${def.name}必须建在临海边缘甲板上` };
@@ -460,14 +483,16 @@ export function validateBuildingPlacement(
   // Solid facility volumes must never interpenetrate or entomb a player.
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   const newBox = getBuildingCollisionBox(kind, 1);
+  const newCenter = buildingCenter(gx, gz, kind, step);
   for (const other of shelter.buildings) {
     const otherBox = getBuildingCollisionBox(other.kind, other.level);
-    if (buildingBoxesOverlap(gx * step, gz * step, newBox, other.gx * step, other.gz * step, otherBox)) {
+    const otherCenter = buildingCenter(other.gx, other.gz, other.kind, step);
+    if (buildingBoxesOverlap(newCenter.x, newCenter.z, newBox, otherCenter.x, otherCenter.z, otherBox)) {
       return { ok: false, reason: '与相邻设施碰撞体积重叠，请留出一点空隙' };
     }
   }
   for (const p of opts?.avoidPoints ?? []) {
-    if (pointIntersectsFacilityBox(p.x, p.z, p.radius ?? SHELTER_PLAYER_RADIUS, gx * step, gz * step, newBox)) {
+    if (pointIntersectsFacilityBox(p.x, p.z, p.radius ?? SHELTER_PLAYER_RADIUS, newCenter.x, newCenter.z, newBox)) {
       return { ok: false, reason: '有玩家站在该位置，无法建造（会卡进建筑）' };
     }
   }
@@ -1153,6 +1178,8 @@ export function stepShelterTick(
     }
 
     let rateMult = def.daylightBoost ? 0.6 + daylight * 0.85 : 1.0;
+    // Camp tier is a global production buff for every facility.
+    rateMult *= 1 + Math.max(0, (shelter.progression?.campLevel ?? 1) - 1) * 0.08;
     if (b.kind === 'crop_planter') rateMult *= adjacency.cropGrowthMult.get(b.uid) ?? 1;
     if (b.kind === 'salt_rack') rateMult *= adjacency.saltSpeedMult.get(b.uid) ?? 1;
     if (b.kind === 'fish_farm') rateMult *= adjacency.fishGrowthMult.get(b.uid) ?? 1;
