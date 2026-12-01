@@ -79,23 +79,20 @@ export type ClientMessage =
         | 'REPAIR_WALL'
         | 'DEMOLISH_WALL'
         | 'TOGGLE_OVERLOAD'
-        | 'EXTINGUISH_FIRE'
-        | 'TOGGLE_LINK'
-        | 'SHELTER_STRIKE';
+        | 'EXTINGUISH_FIRE';
       gx: number;
       gz: number;
       kind?: BuildingKind;
       wallKind?: WallKind;
+      /** Optional captive assigned to build/construct this facility. */
+      builderUid?: string;
       uid?: string;
-      targetUid?: string;
-      linkKind?: 'power' | 'water';
-      rotation?: 0 | 90 | 180 | 270;
       side?: 'N' | 'E' | 'S' | 'W';
     }
   | {
       type: 'CAPTIVE_ACTION';
       protocolVersion: number;
-      action: 'FEED' | 'ASSIGN' | 'UNASSIGN';
+      action: 'FEED' | 'ASSIGN' | 'UNASSIGN' | 'ABANDON' | 'TREAT' | 'ASSIGN_SALVAGE';
       captiveUid: string;
       buildingUid?: string;
     }
@@ -336,16 +333,13 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'REPAIR_WALL',
         'DEMOLISH_WALL',
         'TOGGLE_OVERLOAD',
-        'EXTINGUISH_FIRE',
-        'TOGGLE_LINK',
-        'SHELTER_STRIKE'
+        'EXTINGUISH_FIRE'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };
       }
       const gx = isFiniteNum(raw.gx) ? Math.round(raw.gx) : 0;
       const gz = isFiniteNum(raw.gz) ? Math.round(raw.gz) : 0;
-      const rot = raw.rotation === 90 || raw.rotation === 180 || raw.rotation === 270 ? raw.rotation : 0;
       return {
         ok: true,
         msg: {
@@ -356,10 +350,9 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           gz,
           kind: typeof raw.kind === 'string' ? (raw.kind as BuildingKind) : undefined,
           wallKind: typeof raw.wallKind === 'string' ? (raw.wallKind as WallKind) : undefined,
+          builderUid:
+            typeof raw.builderUid === 'string' ? raw.builderUid.slice(0, 48) : undefined,
           uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined,
-          targetUid: typeof raw.targetUid === 'string' ? raw.targetUid.slice(0, 48) : undefined,
-          linkKind: raw.linkKind === 'power' || raw.linkKind === 'water' ? raw.linkKind : undefined,
-          rotation: rot,
           side:
             raw.side === 'N' || raw.side === 'E' || raw.side === 'S' || raw.side === 'W'
               ? raw.side
@@ -368,7 +361,14 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
       };
     }
     case 'CAPTIVE_ACTION': {
-      if (raw.action !== 'FEED' && raw.action !== 'ASSIGN' && raw.action !== 'UNASSIGN') {
+      if (
+        raw.action !== 'FEED' &&
+        raw.action !== 'ASSIGN' &&
+        raw.action !== 'UNASSIGN' &&
+        raw.action !== 'ABANDON' &&
+        raw.action !== 'TREAT' &&
+        raw.action !== 'ASSIGN_SALVAGE'
+      ) {
         return { ok: false, reason: 'Invalid CAPTIVE_ACTION action' };
       }
       if (typeof raw.captiveUid !== 'string' || raw.captiveUid.length === 0) {

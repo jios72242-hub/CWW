@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = 'd489b1b';
+const BASE_LOCAL = '9c577a8';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -105,7 +105,7 @@ async function main() {
   const conflicts = [];
   for (const { status, path } of nameStatus) {
     if (status === 'D') {
-      conflicts.push(`${path}: deletion is not handled`);
+      changes.push({ path, content: Buffer.alloc(0), how: 'delete', deletion: true });
       continue;
     }
     const local = readFileSync(`${REPO_DIR}/${path}`);
@@ -157,6 +157,10 @@ async function main() {
 
   const blobs = [];
   for (const c of changes) {
+    if (c.deletion) {
+      blobs.push({ path: c.path, mode: '100644', type: 'blob', sha: null });
+      continue;
+    }
     const blob = await api('/git/blobs', {
       method: 'POST',
       body: JSON.stringify({ content: c.content.toString('base64'), encoding: 'base64' })
@@ -171,13 +175,16 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: direct deck build, continuous expansion and cracked decks\n\n' +
-        '- right-click deck quick-builds while normal menu keeps select-placement\n' +
-        '- deck expansion stays active for multiple taps until cancelled\n' +
-        '- solid walls on water auto-lay a deck and consume both materials\n' +
-        '- floating water obstacles remain deck-free\n' +
-        '- Minecraft-style crack overlays replace deck durability bars\n' +
-        '- turrets throw grey stones instead of arrows or beams',
+        'feat: entity camp, dormitory and captive labour\n\n' +
+        '- blue two-storey camp entity with collision, HP and construction\n' +
+        '- dormitory replaces old camp model and sets captive housing capacity\n' +
+        '- captives have gender, stamina, intelligence, specialties and diseases\n' +
+        '- bulk captive feed / abandon / salvage UI with extraction risk\n' +
+        '- salvage death chance, medical treatment and auto dorm rest\n' +
+        '- worker choice and construction time for placed buildings\n' +
+        '- generators capped at three powered links\n' +
+        '- fixed filter drum and pedal wheel spin axes\n' +
+        '- deck destruction removes wall/barricade collisions with the plate',
       tree: newTree.sha,
       parents: [headSha]
     })

@@ -1,5 +1,5 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
-import { CAPTIVE_FEED_ITEMS, POWER_CONFIG } from '../config/power.ts';
+import { CAPTIVE_CONFIG, CAPTIVE_FEED_ITEMS, POWER_CONFIG } from '../config/power.ts';
 import type { AdjacencySnapshot } from '../config/adjacency.ts';
 import type {
   CaptiveState,
@@ -10,7 +10,7 @@ import type {
   ShelterState,
   WeatherPhase
 } from '../types.ts';
-import { countItemInStacks, removeItemFromStacks } from './inventory.ts';
+import { addItemToUnlimitedStacks, countItemInStacks, removeItemFromStacks } from './inventory.ts';
 import { pushDefenseEvent, pushShatter } from './shelterDefense.ts';
 
 export function createInitialPowerState(): ShelterPowerState {
@@ -66,25 +66,125 @@ function buildingByUid(shelter: ShelterState, uid: string): PlacedBuilding | und
   return shelter.buildings.find((b) => b.uid === uid);
 }
 
-/** Best respawn beacon decides how many captives the raft can hold. */
+/** Dormitory levels decide how many captives can live on the raft. */
 export function captiveCapacity(shelter: ShelterState): number {
+  let dormCapacity = 0;
   let beaconLevel = 1;
   for (const b of shelter.buildings) {
+    if (b.kind === 'dormitory' && b.hp > 0 && (b.constructionSec ?? 0) <= 0) {
+      dormCapacity += POWER_CONFIG.captiveCapacityByDormLevel[b.level as 1 | 2 | 3] ?? 0;
+    }
     if (b.kind === 'respawn_beacon' && b.hp > 0) beaconLevel = Math.max(beaconLevel, b.level);
   }
-  return POWER_CONFIG.captiveCapacityByBeaconLevel[beaconLevel as 1 | 2 | 3] ?? 1;
+  // The beacon gives an emergency floor of one bed; the dormitory is the real housing.
+  return Math.max(dormCapacity, POWER_CONFIG.captiveCapacityByBeaconLevel[beaconLevel as 1 | 2 | 3] ?? 1);
 }
 
-/** Starving / miserable captives work slower. */
-export function captiveEfficiency(captive: CaptiveState): number {
+export function dormitoryRestingCapacity(shelter: ShelterState): number {
+  return Math.max(0, captiveCapacity(shelter));
+}
+
+/** Starving / miserable / sick captives work slower; specialty matching the job is faster. */
+export function captiveEfficiency(captive: CaptiveState, workKey?: string): number {
   let mult = 1;
   if (captive.hunger > 70) mult *= POWER_CONFIG.captiveHungryEfficiency;
   if (captive.morale < 20) mult *= POWER_CONFIG.captiveLowMoraleEfficiency;
+  if ((captive.stamina ?? 100) < 20) mult *= 0.55;
+  if (captive.disease) mult *= 0.62;
+  if ((captive.health ?? 100) < 40) mult *= 0.7;
+  if (workKey) {
+    const bonus = CAPTIVE_CONFIG.specialtyWorkBonus[captive.specialty ?? '']?.[workKey] ?? 1;
+    mult *= bonus;
+  }
   return mult;
+}
+
+export function captiveExtractionFailureChance(shelter: ShelterState): number {
+  const salvagers = (shelter.captives ?? []).filter(
+    (c) => c.workKind === 'salvage'
+  ).length;
+  const sick = (shelter.captives ?? []).filter((c) => c.disease).length;
+  return Math.min(
+    CAPTIVE_CONFIG.extractionFailMax,
+    salvagers * CAPTIVE_CONFIG.extractionFailPerSalvager + sick * 0.015
+  );
+}
+
+export function assignCaptiveToSalvage(
+  shelter: ShelterState,
+  captiveUid: string
+): { ok: boolean; reason?: string } {
+  const c = captiveByUid(shelter, captiveUid);
+  if (!c) return { ok: false, reason: '未找到该俘虏' };
+  if (c.disease) return { ok: false, reason: '带病俘虏不能下海打捞，先治疗' };
+  c.assignmentUid = null;
+  c.workKind = 'salvage';
+  c.salvageProgressSec = 0;
+  return { ok: true };
+}
+
+export function treatCaptive(
+  shelter: ShelterState,
+  captiveUid: string
+): { ok: boolean; reason?: string; disease?: string } {
+  const c = captiveByUid(shelter, captiveUid);
+  if (!c) return { ok: false, reason: '未找到该俘虏' };
+  if (!c.disease) return { ok: false, reason: '该俘虏没有疾病' };
+  if (countItemInStacks(shelter.storage, 'med_gel') <= 0) {
+    return { ok: false, reason: '仓库没有医疗凝胶' };
+  }
+  removeItemFromStacks(shelter.storage, 'med_gel', 1);
+  const disease = c.disease;
+  c.disease = null;
+  c.diseaseSec = 0;
+  c.health = Math.min(100, (c.health ?? 60) + 30);
+  c.morale = Math.min(100, c.morale + 8);
+  return { ok: true, disease };
+}
+
+export function abandonCaptive(
+  shelter: ShelterState,
+  captiveUid: string
+): { ok: boolean; reason?: string } {
+  return removeCaptive(shelter, captiveUid) ? { ok: true } : { ok: false, reason: '未找到该俘虏' };
 }
 
 export function captiveByUid(shelter: ShelterState, uid: string): CaptiveState | undefined {
   return (shelter.captives ?? []).find((c) => c.uid === uid);
+}
+
+/** Maximum powered facilities a generator can connect to. */
+export function syncGeneratorLinks(shelter: ShelterState): void {
+  const consumers = shelter.buildings.filter(
+    (b) =>
+      b.hp > 0 &&
+      (b.kind === 'defense_turret' || b.kind === 'water_purifier')
+  );
+  for (const gen of shelter.buildings) {
+    if (gen.kind !== 'pedal_generator' || gen.hp <= 0) continue;
+    const already = (gen.linkedPowerUids ?? []).filter((uid) =>
+      consumers.some((b) => b.uid === uid)
+    );
+    const candidates = consumers
+      .filter((b) => !already.includes(b.uid))
+      .map((b) => ({
+        uid: b.uid,
+        d: Math.abs(b.gx - gen.gx) + Math.abs(b.gz - gen.gz)
+      }))
+      .sort((a, b) => a.d - b.d);
+    const links = [...already];
+    for (const c of candidates) {
+      if (links.length >= POWER_CONFIG.maxGeneratorLinks) break;
+      links.push(c.uid);
+    }
+    gen.linkedPowerUids = links.slice(0, POWER_CONFIG.maxGeneratorLinks);
+  }
+}
+
+/** Counts generator links for the facility inspector. */
+export function generatorLinkCount(shelter: ShelterState, generatorUid: string): number {
+  const gen = shelter.buildings.find((b) => b.uid === generatorUid);
+  return Math.min(POWER_CONFIG.maxGeneratorLinks, gen?.linkedPowerUids?.length ?? 0);
 }
 
 /** Per-building power output (before the overload multiplier). */
@@ -134,6 +234,7 @@ export function stepPowerGrid(
   adjacency: AdjacencySnapshot
 ): void {
   if (!shelter.power) shelter.power = createInitialPowerState();
+  syncGeneratorLinks(shelter);
   const power = shelter.power;
   const outputs = generatorOutputs(shelter, adjacency);
   let output = 0;
@@ -333,8 +434,28 @@ export function stepCaptives(
   adjacency: AdjacencySnapshot
 ): void {
   const captives = shelter.captives ?? [];
+  const dormCapacity = captiveCapacity(shelter);
   for (const c of captives) {
     c.hunger = Math.max(0, Math.min(100, c.hunger + POWER_CONFIG.captiveHungerPerSec * dt));
+    const working = Boolean(c.workKind);
+    c.stamina = Math.max(
+      0,
+      Math.min(
+        100,
+        (c.stamina ?? 70) +
+          (working ? -CAPTIVE_CONFIG.staminaDrainWorkPerSec : CAPTIVE_CONFIG.staminaRegenPerSec) * dt
+      )
+    );
+    // Exhausted workers automatically return to the dormitory to rest.
+    if ((c.stamina ?? 100) < 20 && c.workKind) {
+      c.assignmentUid = null;
+      c.workKind = null;
+      c.morale = Math.max(0, c.morale - 1);
+    }
+    if (!c.workKind && dormCapacity > 0) {
+      c.stamina = Math.min(100, (c.stamina ?? 70) + 0.06 * dt);
+      c.morale = Math.min(100, c.morale + 0.05 * dt);
+    }
     const hungry = c.hunger > 70;
     let moraleDelta =
       hungry ? -POWER_CONFIG.captiveMoraleHungryDecayPerSec : -POWER_CONFIG.captiveMoraleDecayPerSec;
@@ -342,17 +463,67 @@ export function stepCaptives(
     if (adjacency.hasGoldenToilet) moraleDelta += POWER_CONFIG.captiveMoraleToiletAura;
     c.morale = Math.max(0, Math.min(100, c.morale + moraleDelta * dt));
 
+    if (c.disease) {
+      c.diseaseSec = Math.max(0, (c.diseaseSec ?? 0) - dt);
+      c.health = Math.max(0, (c.health ?? 100) - 0.12 * dt);
+      if (c.diseaseSec <= 0 && Math.random() < 0.3) {
+        c.disease = null;
+        c.health = Math.min(100, (c.health ?? 50) + 15);
+      }
+    } else if (Math.random() < CAPTIVE_CONFIG.diseaseChancePerMinute * (dt / 60)) {
+      const roll = Math.random();
+      c.disease =
+        c.hunger > 65 ? (roll < 0.45 ? 'gastro' : roll < 0.75 ? 'flu' : 'scurvy') : roll < 0.5 ? 'flu' : roll < 0.8 ? 'gastro' : 'scurvy';
+      c.diseaseSec = CAPTIVE_CONFIG.diseaseDurationSec;
+    }
+
+    if ((c.health ?? 100) <= 0) continue;
+
+    if (c.workKind === 'salvage') {
+      c.salvageProgressSec = (c.salvageProgressSec ?? 0) + dt * captiveEfficiency(c, 'salvage');
+      if ((c.salvageProgressSec ?? 0) >= CAPTIVE_CONFIG.salvageIntervalSec) {
+        c.salvageProgressSec = 0;
+        const intel = c.intelligence ?? 50;
+        const qty = Math.max(
+          1,
+          Math.round(CAPTIVE_CONFIG.salvageBaseYield + intel / 55 + (c.specialty === 'exploration' ? 1 : 0))
+        );
+        const loot = ['driftwood', 'polymer_scrap', 'scrap_alloy', 'raw_fish'][
+          Math.floor(Math.random() * 4)
+        ] as ItemId;
+        addItemToUnlimitedStacks(shelter.storage, loot, qty);
+        const deathChance =
+          CAPTIVE_CONFIG.salvageDeathChance +
+          (c.disease ? 0.02 : 0) +
+          (c.hunger > 70 ? 0.02 : 0) +
+          ((c.health ?? 100) < 40 ? 0.02 : 0);
+        if (Math.random() < deathChance) {
+          c.health = 0;
+          pushDefenseEvent(shelter.defense!, 'danger', `☠ 俘虏 ${c.name} 在打捞中落水身亡。`);
+        }
+      }
+    }
+
     if (c.assignmentUid) {
       const b = buildingByUid(shelter, c.assignmentUid);
       const kindOk =
         b &&
         b.hp > 0 &&
         ((c.workKind === 'pedal_generator' && b.kind === 'pedal_generator') ||
-          (c.workKind === 'water_purifier' && b.kind === 'water_purifier'));
+          (c.workKind === 'water_purifier' && b.kind === 'water_purifier') ||
+          (c.workKind === 'construction' && (b.constructionSec ?? 0) > 0));
       if (!kindOk) {
         c.assignmentUid = null;
         c.workKind = null;
       }
+    }
+  }
+  // A captive with zero health is removed after the cycle and announced.
+  for (let i = captives.length - 1; i >= 0; i--) {
+    if ((captives[i].health ?? 100) > 0) continue;
+    const [dead] = captives.splice(i, 1);
+    if (shelter.defense) {
+      pushDefenseEvent(shelter.defense, 'danger', `☠ 俘虏 ${dead.name} 因疾病/过劳死亡。`);
     }
   }
 }
@@ -436,11 +607,21 @@ export function tryAddCaptive(
   const captive: CaptiveState = {
     uid: `cap_${shelter.nextUid++}`,
     name: pirateName || '海盗俘虏',
+    gender: Math.random() < 0.5 ? 'female' : 'male',
     tier,
     morale: 58,
     hunger: 32,
+    stamina: 45 + Math.round(Math.random() * 50),
+    intelligence: 20 + Math.round(Math.random() * 75),
+    specialty: (['defense', 'construction', 'exploration', 'technology'] as const)[
+      Math.floor(Math.random() * 4)
+    ],
+    health: 100,
+    disease: null,
+    diseaseSec: 0,
     assignmentUid: null,
     workKind: null,
+    salvageProgressSec: 0,
     capturedAtSec: shelter.worldTimeSec
   };
   shelter.captives.push(captive);

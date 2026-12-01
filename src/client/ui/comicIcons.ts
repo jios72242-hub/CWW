@@ -194,6 +194,15 @@ export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40)
          <circle cx="23" cy="6" r="2" fill="#fde047" stroke="#1b242c" stroke-width="1.4"/>`,
         size
       );
+    case 'dormitory':
+      return makeComicSvg(
+        `<path d="M5 27h22M7 24l9-8 9 8" fill="#b45309" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
+         <rect x="9" y="13" width="14" height="11" fill="#e7c89b" stroke="#1b242c" stroke-width="2"/>
+         <rect x="12" y="17" width="3" height="4" fill="#0f3a44" stroke="#1b242c" stroke-width="1.2"/>
+         <rect x="18" y="17" width="3" height="4" fill="#0f3a44" stroke="#1b242c" stroke-width="1.2"/>
+         <path d="M8 13l8-6 8 6" fill="#ef4444" stroke="#1b242c" stroke-width="2" stroke-linejoin="round"/>`,
+        size
+      );
     case 'fishing_net':
       return makeComicSvg(
         `<path d="M6 8v17M26 8v17M5 9h22" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M7 11l18 11M25 11L7 22M16 11v11" stroke="#38bdf8" stroke-width="2"/><circle cx="16" cy="10" r="2.6" fill="#fb923c" stroke="#1b242c" stroke-width="1.8"/>`,

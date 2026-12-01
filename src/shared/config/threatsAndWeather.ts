@@ -1,4 +1,3 @@
-import { PIRATE_TIER_BALANCE, SHARK_BALANCE } from '../../data/balanceConfig.ts';
 import type { ItemId, PirateFaction, PirateTier } from '../types.ts';
 
 export interface PirateFactionConfig {
@@ -44,7 +43,64 @@ export interface PirateTierConfig {
   drops: Array<{ itemId: ItemId; minQty: number; maxQty: number; weight: number }>;
 }
 
-export const PIRATE_TIERS: Record<PirateTier, PirateTierConfig> = PIRATE_TIER_BALANCE;
+export const PIRATE_TIERS: Record<PirateTier, PirateTierConfig> = {
+  1: {
+    tier: 1,
+    name: '黑鳍斥候艇',
+    maxHp: 60,
+    speed: 7.4,
+    detectRadius: 28,
+    chaseMaxRadius: 56,
+    attackRadius: 19,
+    attackDamage: 8,
+    attackCooldownSec: 2.2,
+    projectileSpeed: 24,
+    minBeaconDist: 60,
+    drops: [
+      { itemId: 'scrap_alloy', minQty: 1, maxQty: 2, weight: 40 },
+      { itemId: 'polymer_scrap', minQty: 1, maxQty: 2, weight: 30 },
+      { itemId: 'dried_fish', minQty: 1, maxQty: 1, weight: 30 }
+    ]
+  },
+  2: {
+    tier: 2,
+    name: '铁锈劫掠艇',
+    maxHp: 105,
+    speed: 8.4,
+    detectRadius: 34,
+    chaseMaxRadius: 68,
+    attackRadius: 23,
+    attackDamage: 13,
+    attackCooldownSec: 1.9,
+    projectileSpeed: 28,
+    minBeaconDist: 130,
+    drops: [
+      { itemId: 'copper_coil', minQty: 1, maxQty: 2, weight: 35 },
+      { itemId: 'scrap_alloy', minQty: 2, maxQty: 3, weight: 30 },
+      { itemId: 'med_gel', minQty: 1, maxQty: 1, weight: 20 },
+      { itemId: 'titanium_frame', minQty: 1, maxQty: 1, weight: 15 }
+    ]
+  },
+  3: {
+    tier: 3,
+    name: '裂浪重炮艇',
+    maxHp: 170,
+    speed: 9.2,
+    detectRadius: 40,
+    chaseMaxRadius: 80,
+    attackRadius: 27,
+    attackDamage: 19,
+    attackCooldownSec: 1.6,
+    projectileSpeed: 32,
+    minBeaconDist: 205,
+    drops: [
+      { itemId: 'titanium_frame', minQty: 1, maxQty: 2, weight: 35 },
+      { itemId: 'blueprint_chip', minQty: 1, maxQty: 1, weight: 30 },
+      { itemId: 'treasure_cask', minQty: 1, maxQty: 1, weight: 20 },
+      { itemId: 'oxygen_canister', minQty: 1, maxQty: 1, weight: 15 }
+    ]
+  }
+};
 
 export const PIRATE_SPAWN_CONFIG = {
   targetMaxPirates: 6,
@@ -66,7 +122,20 @@ export const PIRATE_CAPTURE_CONFIG = {
 } as const;
 
 /** Large sharks that patrol deep water and chase overloaded salvage boats (Module 3). */
-export const SHARK_CONFIG = SHARK_BALANCE;
+export const SHARK_CONFIG = {
+  /** Total sharks maintained per raid (non-teaching). */
+  maxSharks: 2,
+  maxHp: 180,
+  speed: 7.2,
+  detectRadius: 72,
+  biteRange: 5.4,
+  biteCooldownSec: 5.0,
+  biteDamage: 3,
+  feedSec: 5,
+  feedingRadius: 4,
+  minBeaconDist: 70,
+  respawnIntervalSec: 40
+} as const;
 
 export const STORM_CONFIG = {
   /** At remaining <= 180s (after 5 min), storm warning begins */

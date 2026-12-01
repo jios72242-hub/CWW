@@ -127,6 +127,7 @@ export function xpForPirateKill(tier: number): number {
  */
 export const BUILDING_UNLOCKS: Record<BuildingKind, { level: number; campLevel: number }> = {
   camp_core: { level: 1, campLevel: 1 },
+  dormitory: { level: 1, campLevel: 1 },
   water_purifier: { level: 1, campLevel: 1 },
   crop_planter: { level: 1, campLevel: 1 },
   storage_chest: { level: 1, campLevel: 1 },

@@ -3,8 +3,6 @@ import { RAFT_GRID_CONFIG, BUILDINGS } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import {
-  canLinkBuildings,
-  getBuildingUtilityPorts,
   isAdjacentToRaft,
   isExposedBarricadeSide,
   validateBarricadePlacement,
@@ -35,17 +33,14 @@ import {
 } from './entityModels.ts';
 import { createShelterBuildingModel } from './buildingModels.ts';
 import { createRaftWallModel } from './wallModels.ts';
-import { getShelterStage } from '../../data/balanceConfig.ts';
-import { createMooredBoatModel } from './sceneryModels.ts';
-import { ShelterBaseRig, type ShelterBaseStage } from './shelterBaseModel.ts';
+import { createMooredBoatModel, createShelterWorkshopModel } from './sceneryModels.ts';
 import { InstancedPools } from './instancedPools.ts';
 import {
   createOceanShaderMaterial,
   createSkyBackdrop,
   createSunkenCityScenery
 } from './oceanShader.ts';
-import { addComicOutline, createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
-import { ModelAssetManager } from './modelLoader.ts';
+import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 import { calcBoatLoad } from '../../shared/sim/inventory.ts';
 import { createNpcModel } from './npcModels.ts';
 import { createHostileFishModel } from './fishModels.ts';
@@ -64,26 +59,20 @@ function hashNoise(n: number): number {
   return x - Math.floor(x);
 }
 
-function expDamp(current: number, target: number, lambda: number, dt: number): number {
-  const diff = target - current;
-  if (Math.abs(diff) <= 1e-4) return target;
-  return current + diff * (1 - Math.exp(-lambda * dt));
-}
-
-function disposeObject3D(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
-      if (obj.geometry && !obj.geometry.userData?.sharedGeo) {
-        obj.geometry.dispose();
-      }
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of mats) {
-        if (m && !m.userData?.sharedMat) {
-          m.dispose();
-        }
-      }
-    }
-  });
+function smoothDamp(
+  current: number,
+  target: number,
+  velocity: { value: number },
+  smoothTime: number,
+  dt: number
+): number {
+  const omega = 2 / Math.max(0.0001, smoothTime);
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const temp = (velocity.value + omega * change) * dt;
+  velocity.value = (velocity.value - omega * temp) * exp;
+  return target + (change + temp) * exp;
 }
 
 const NPC_POS: Record<NpcId, { x: number; z: number }> = {
@@ -110,7 +99,6 @@ export class SceneRenderer {
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.FogExp2;
   private kit: MaterialKit;
-  private modelManager = new ModelAssetManager(import.meta.env.BASE_URL || './');
   private pools: InstancedPools;
 
   private oceanMat: THREE.ShaderMaterial;
@@ -125,9 +113,7 @@ export class SceneRenderer {
   private floodDebris: THREE.Group | null = null;
   private underwaterRuins: THREE.Group | null = null;
   private attackRangeGroup: THREE.Group | null = null;
-  private shelterBaseRig: ShelterBaseRig;
-  private baseStageInitialized = false;
-  private onBaseStageUpgraded: ((stage: ShelterBaseStage) => void) | null = null;
+  private shelterWorkshop: THREE.Group;
   private shelterBoat: THREE.Group;
 
   private playerActors = new Map<
@@ -144,6 +130,17 @@ export class SceneRenderer {
   private hostileFishLastPos = new Map<string, { x: number; z: number; kind: string }>();
   private microWeatherActors = new Map<string, THREE.Group>();
   private lastShatterId = -1;
+  private shatterDebris: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    spinX: number;
+    spinY: number;
+    spinZ: number;
+    life: number;
+    maxLife: number;
+  }> = [];
   private lightningBolt: THREE.Line;
   private lightningLight: THREE.PointLight;
   private lightningPillar: THREE.Mesh;
@@ -179,18 +176,13 @@ export class SceneRenderer {
   private cameraFollow = new THREE.Vector3();
   private cameraLook = new THREE.Vector3();
   private playerVisual = new THREE.Vector3(Number.NaN, 0, Number.NaN);
-  private resolvedSelfVisual = { x: 0, y: 0, z: 0 };
+  private cameraVelX = { value: 0 };
+  private cameraVelY = { value: 0 };
+  private cameraVelZ = { value: 0 };
+  private cameraLookVelX = { value: 0 };
+  private cameraLookVelY = { value: 0 };
+  private cameraLookVelZ = { value: 0 };
   private cameraFollowReady = false;
-  private frameTimesMs: number[] = [];
-  private cachedAdjSig = '';
-  private cachedAdjSnapshot = computeAdjacency([]);
-  private demolishRingGeo = new THREE.RingGeometry(0.72, 1.02, 20);
-  private demolishRingMat = new THREE.MeshBasicMaterial({
-    color: 0xef4444,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.85
-  });
   private aimReticleMesh: THREE.Mesh;
   private aimMarkerGroup: THREE.Group;
   private hookCastClaw!: THREE.Group;
@@ -213,15 +205,6 @@ export class SceneRenderer {
   private wallHitSeen = new Map<string, number>();
   private ghostWallKind: WallKind | null = null;
   private ghostWallMesh: THREE.Group | null = null;
-  private ghostBuildingKind: BuildingKind | 'deck' | null = null;
-  private ghostBuildingMesh: THREE.Group | null = null;
-  private wireLinksGroup = new THREE.Group();
-  private wirePortsGroup = new THREE.Group();
-  private lastWireLinkSig = '';
-  private lastWirePortSig = '';
-  private wireLinkCount = 0;
-  private powerLineMat = new THREE.LineBasicMaterial({ color: 0xfacc15 });
-  private waterLineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8 });
   private ghostWallMat = new THREE.MeshBasicMaterial({
     color: 0x4ade80,
     transparent: true,
@@ -234,10 +217,6 @@ export class SceneRenderer {
   private bagMeshes = new Map<string, THREE.Group>();
 
   private raycaster = new THREE.Raycaster();
-  private rayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private rayHitVec = new THREE.Vector3();
-  private hookTmpVec = new THREE.Vector3();
-  private projTmpVec = new THREE.Vector3();
   private ndc = new THREE.Vector2();
   private tmpVec = new THREE.Vector3();
   private tmpColor = new THREE.Color();
@@ -282,7 +261,7 @@ export class SceneRenderer {
     this.shipHpLayer = document.createElement('div');
     this.shipHpLayer.className = 'ship-hp-layer';
     document.body.appendChild(this.shipHpLayer);
-    this.shelterBaseRig = new ShelterBaseRig(this.kit);
+    this.shelterWorkshop = createShelterWorkshopModel(this.kit);
     this.shelterBoat = createMooredBoatModel(this.kit);
 
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x0e7490, 1.05);
@@ -388,7 +367,7 @@ export class SceneRenderer {
       this.pools.expandHintsMesh,
       this.pools.buildHintsMesh,
       this.pools.barricadeMesh,
-      this.shelterBaseRig.root,
+      this.shelterWorkshop,
       this.shelterBoat
     );
 
@@ -470,13 +449,8 @@ export class SceneRenderer {
     );
 
     // Bursts are used in both modes (salvage splashes at sea, facility drips in the shelter).
-    this.demolishRingGeo.userData.sharedGeo = true;
-    this.demolishRingMat.userData.sharedMat = true;
-    this.powerLineMat.userData.sharedMat = true;
-    this.waterLineMat.userData.sharedMat = true;
-    this.ghostWallMat.userData.sharedMat = true;
     this.floodDebris = createFloodDebris(this.kit);
-    this.shelterGroup.add(this.floodDebris, this.pools.shatterMesh, this.wireLinksGroup, this.wirePortsGroup);
+    this.shelterGroup.add(this.floodDebris);
     this.underwaterRuins = createUnderwaterRuins(this.kit);
     this.scene.add(this.underwaterRuins);
     this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
@@ -524,8 +498,9 @@ export class SceneRenderer {
       -((clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(this.ndc, this.camera);
-    this.rayPlane.constant = -planeY;
-    return this.raycaster.ray.intersectPlane(this.rayPlane, this.rayHitVec) ? this.rayHitVec : null;
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
+    const out = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(plane, out) ? out : null;
   }
 
   public worldToRaftGrid(wx: number, wz: number): { gx: number; gz: number } {
@@ -590,33 +565,14 @@ export class SceneRenderer {
     this.zoomFactor = Math.max(0.65, Math.min(1.65, this.zoomFactor + delta));
   }
 
-  public setOnBaseStageUpgraded(cb: ((stage: ShelterBaseStage) => void) | null): void {
-    this.onBaseStageUpgraded = cb;
-  }
-
   public getDiagnostics(): {
     webglActive: boolean;
     drawCalls: number;
-    fps: number;
-    avgFrameMs: number;
-    p95FrameMs: number;
-    shelterBaseStage: ShelterBaseStage;
-    wireLinkCount: number;
     camera: { x: number; y: number; z: number };
   } {
-    let sum = 0;
-    for (let i = 0; i < this.frameTimesMs.length; i++) sum += this.frameTimesMs[i];
-    const avgFrameMs = this.frameTimesMs.length > 0 ? sum / this.frameTimesMs.length : 16.67;
-    const sorted = this.frameTimesMs.length > 0 ? [...this.frameTimesMs].sort((a, b) => a - b) : [16.67];
-    const p95FrameMs = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
     return {
       webglActive: this.renderer !== null,
       drawCalls: this.lastDrawCalls,
-      fps: avgFrameMs > 0.1 ? Math.round(1000 / avgFrameMs) : 60,
-      avgFrameMs: Math.round(avgFrameMs * 100) / 100,
-      p95FrameMs: Math.round(p95FrameMs * 100) / 100,
-      shelterBaseStage: this.shelterBaseRig.getStage(),
-      wireLinkCount: this.wireLinkCount,
       camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
     };
   }
@@ -628,15 +584,11 @@ export class SceneRenderer {
     showBuildHints: boolean,
     demolishMode = false,
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null = null,
-    deckPlacement = false,
-    wireMode = false,
-    wireSourceUid: string | null = null
+    deckPlacement = false
   ): void {
-    const renderStartMs = performance.now();
-    const clampedDt = Math.max(0.001, Math.min(0.05, dt));
-    this.animTime += clampedDt;
-    this.lastRenderDt = clampedDt;
-    this.updateSalvageHookCast(clampedDt);
+    this.animTime += dt;
+    this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
+    this.updateSalvageHookCast(dt);
     if (!this.warmupDone) {
       this.warmupDone = true;
       // Compile the projectile/burst/ring shaders once, after the first visible frame, so the
@@ -658,10 +610,8 @@ export class SceneRenderer {
     }
 
     if (!snap) {
-      this.baseStageInitialized = false;
       this.shelterGroup.visible = true;
       this.raidGroup.visible = false;
-      this.shelterBaseRig.update(this.animTime, clampedDt);
       this.oceanMat.uniforms.uShowRaftFoam.value = 1;
       this.cameraFollowReady = false;
       this.camera.position.set(Math.sin(this.animTime * 0.14) * 16, 19, 21);
@@ -776,18 +726,15 @@ export class SceneRenderer {
     this.hemiLight.intensity = 0.62 + daylight * 0.36;
 
     const alpha = interpolator.getAlpha();
-    this.resolvedSelfVisual.x = selfPos.x;
-    this.resolvedSelfVisual.y = selfPos.y;
-    this.resolvedSelfVisual.z = selfPos.z;
 
     if (inRaid && snap.raid) {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
-      this.syncShelterScene(snap, interpolator, alpha, selfPos, clampedDt, showBuildHints, demolishMode, buildPlacementKind, deckPlacement, wireMode, wireSourceUid);
+      this.syncShelterScene(snap, interpolator, alpha, selfPos, dt, showBuildHints, demolishMode, buildPlacementKind, deckPlacement);
       const def = snap.shelter.defense;
       if (def) {
-        this.pools.syncShelterDefense(def, clampedDt, this.animTime);
-        this.syncHostileFishModels(def, clampedDt);
+        this.pools.syncShelterDefense(def, dt, this.animTime);
+        this.syncHostileFishModels(def, dt);
         this.syncMicroWeather(def);
         if (this.lastSurgeSeq === -1) {
           this.lastSurgeSeq = def.surgeSeq;
@@ -811,7 +758,7 @@ export class SceneRenderer {
       }
     }
 
-    this.pools.stepEffects(clampedDt, selfPos.x, selfPos.z, inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8));
+    this.pools.stepEffects(dt, selfPos.x, selfPos.z, inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8));
 
     const isPortrait = this.camera.aspect < 0.95;
     // Blend the camera rig continuously by actual depth instead of switching rigs at y=-0.6.
@@ -852,9 +799,10 @@ export class SceneRenderer {
       this.camera.updateProjectionMatrix();
     }
 
-    // Camera stability: follow the exact rendered self entity position after entities are updated
-    // in this same frame, using frame-rate-independent exponential decay (`1 - Math.exp(-k * dt)`).
-    const camPose = this.resolvedSelfVisual;
+    // Camera stability: follow the locally predicted boat position (continuous, full frame
+    // rate) whose server-reconciliation error is bled in smoothly instead of snapping at
+    // 20 Hz. A light follow filter removes residual sub-centimetre corrections.
+    const camPose = interpolator.getPredictedSelfPos();
     const desiredX = camPose.x + camOffsetX;
     const desiredY = camPose.y + camHeight;
     const desiredZ = camPose.z + camDistZ;
@@ -866,14 +814,34 @@ export class SceneRenderer {
     if (!this.cameraFollowReady || teleportDist > 60) {
       this.cameraFollow.set(desiredX, desiredY, desiredZ);
       this.cameraLook.set(camPose.x, camPose.y + lookHeight, camPose.z + lookAheadZ);
+      this.cameraVelX.value = 0;
+      this.cameraVelY.value = 0;
+      this.cameraVelZ.value = 0;
+      this.cameraLookVelX.value = 0;
+      this.cameraLookVelY.value = 0;
+      this.cameraLookVelZ.value = 0;
       this.cameraFollowReady = true;
     } else {
-      this.cameraFollow.x = expDamp(this.cameraFollow.x, desiredX, 16, clampedDt);
-      this.cameraFollow.y = expDamp(this.cameraFollow.y, desiredY, 12, clampedDt);
-      this.cameraFollow.z = expDamp(this.cameraFollow.z, desiredZ, 16, clampedDt);
-      this.cameraLook.x = expDamp(this.cameraLook.x, camPose.x, 22, clampedDt);
-      this.cameraLook.z = expDamp(this.cameraLook.z, camPose.z + lookAheadZ, 22, clampedDt);
-      this.cameraLook.y = expDamp(this.cameraLook.y, camPose.y + lookHeight, 15, clampedDt);
+      // Critically damped follow absorbs a 100ms frame hitch instead of teleporting the view.
+      // The boat position itself is predicted at display rate; this only filters camera motion.
+      this.cameraFollow.x = smoothDamp(this.cameraFollow.x, desiredX, this.cameraVelX, 0.11, dt);
+      this.cameraFollow.y = smoothDamp(this.cameraFollow.y, desiredY, this.cameraVelY, 0.14, dt);
+      this.cameraFollow.z = smoothDamp(this.cameraFollow.z, desiredZ, this.cameraVelZ, 0.11, dt);
+      this.cameraLook.x = smoothDamp(this.cameraLook.x, camPose.x, this.cameraLookVelX, 0.06, dt);
+      this.cameraLook.z = smoothDamp(
+        this.cameraLook.z,
+        camPose.z + lookAheadZ,
+        this.cameraLookVelZ,
+        0.06,
+        dt
+      );
+      this.cameraLook.y = smoothDamp(
+        this.cameraLook.y,
+        camPose.y + lookHeight,
+        this.cameraLookVelY,
+        0.1,
+        dt
+      );
     }
     this.camera.position.copy(this.cameraFollow);
     this.camera.lookAt(this.cameraLook.x, this.cameraLook.y, this.cameraLook.z);
@@ -886,9 +854,6 @@ export class SceneRenderer {
       this.renderer.render(this.scene, this.camera);
       this.lastDrawCalls = this.renderer.info.render.calls;
     }
-    const elapsedMs = Math.max(0.1, performance.now() - renderStartMs);
-    this.frameTimesMs.push(elapsedMs);
-    if (this.frameTimesMs.length > 60) this.frameTimesMs.shift();
   }
 
   /** Local fishing-hook flight + line animation when the player casts a salvage hook. */
@@ -920,7 +885,7 @@ export class SceneRenderer {
     const outDur = 0.46;
     const backDur = 0.36;
     state.t += dt;
-    const hookPos = this.hookTmpVec;
+    const hookPos = new THREE.Vector3();
     if (state.t <= outDur) {
       const p = Math.min(1, state.t / outDur);
       hookPos.lerpVectors(state.from, state.to, p);
@@ -942,18 +907,19 @@ export class SceneRenderer {
     }
     this.hookCastClaw.position.copy(hookPos);
     this.hookCastClaw.rotation.set(0.3, this.animTime * 5.5, 0.2);
-    const posAttr = this.hookCastLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const segs = posAttr.count - 1;
-    for (let i = 0; i <= segs; i++) {
-      const u = i / segs;
-      posAttr.setXYZ(
-        i,
-        state.from.x + (hookPos.x - state.from.x) * u,
-        state.from.y + (hookPos.y - state.from.y) * u - Math.sin(u * Math.PI) * 0.32,
-        state.from.z + (hookPos.z - state.from.z) * u
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < 14; i++) {
+      const u = i / 13;
+      pts.push(
+        new THREE.Vector3(
+          state.from.x + (hookPos.x - state.from.x) * u,
+          state.from.y + (hookPos.y - state.from.y) * u - Math.sin(u * Math.PI) * 0.32,
+          state.from.z + (hookPos.z - state.from.z) * u
+        )
       );
     }
-    posAttr.needsUpdate = true;
+    this.hookCastLine.geometry.setFromPoints(pts);
+    (this.hookCastLine.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   /** Floating durability bars over recently attacked edge tiles and damaged barricades. */
@@ -1097,22 +1063,9 @@ export class SceneRenderer {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (!width || !height) return null;
-    const v = this.projTmpVec.set(x, y, z).project(this.camera);
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
     if (v.z < -1 || v.z > 1) return null;
     return { x: (v.x * 0.5 + 0.5) * width, y: (-v.y * 0.5 + 0.5) * height };
-  }
-
-  private getAdjacencyCached(buildings: ShelterState['buildings']): ReturnType<typeof computeAdjacency> {
-    let sig = '';
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      sig += `${b.uid}:${b.kind}:${b.gx},${b.gz}:${b.level}:${b.hp > 0 ? 1 : 0};`;
-    }
-    if (sig !== this.cachedAdjSig) {
-      this.cachedAdjSig = sig;
-      this.cachedAdjSnapshot = computeAdjacency(buildings);
-    }
-    return this.cachedAdjSnapshot;
   }
 
   public clearBuildingAttackRange(): void {
@@ -1198,7 +1151,7 @@ export class SceneRenderer {
         });
       }
     } else {
-      const adjacency = this.getAdjacencyCached(snap.shelter.buildings);
+      const adjacency = computeAdjacency(snap.shelter.buildings);
       adjacency.bonuses.forEach((bonus, idx) => {
         entries.push({
           key: `combo:${bonus.rule.id}:${bonus.targetUid}`,
@@ -1284,9 +1237,7 @@ export class SceneRenderer {
       if (el.className !== `floating-label ${entry.cls}`) {
         el.className = `floating-label ${entry.cls}`;
       }
-      if (el.textContent !== entry.text) {
-        el.textContent = entry.text;
-      }
+      el.textContent = entry.text;
       const screen = this.worldToScreen(entry.x, entry.y, entry.z);
       if (
         !screen ||
@@ -1299,7 +1250,8 @@ export class SceneRenderer {
         continue;
       }
       el.style.display = 'block';
-      el.style.transform = `translate3d(${screen.x.toFixed(1)}px, ${screen.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      el.style.left = `${screen.x}px`;
+      el.style.top = `${screen.y}px`;
     }
     for (const [key, el] of this.floatingLabels) {
       if (!active.has(key)) el.style.display = 'none';
@@ -1332,7 +1284,7 @@ export class SceneRenderer {
     }
   }
 
-  private updateShatterFx(snap: AuthoritativeWorldSnapshot, _dt: number): void {
+  private updateShatterFx(snap: AuthoritativeWorldSnapshot, dt: number): void {
     const shatters = snap.shelter.defense?.shatters ?? [];
     if (this.lastShatterId < 0) {
       this.lastShatterId = shatters.reduce((max, s) => Math.max(max, s.id), 0);
@@ -1340,13 +1292,56 @@ export class SceneRenderer {
     for (const shatter of shatters) {
       if (shatter.id <= this.lastShatterId) continue;
       this.lastShatterId = shatter.id;
-      this.tmpColor.set(shatter.color || '#b45309');
-      const colorHex = this.tmpColor.getHex();
+      const color = new THREE.Color(shatter.color || '#b45309');
       const pieceCount = shatter.kind === 'tile' ? 10 : 8;
-      this.pools.spawnShatterDebris(shatter.x, shatter.z, colorHex, pieceCount);
+      for (let i = 0; i < pieceCount; i++) {
+        const size = 0.12 + Math.random() * 0.22;
+        const geo = new THREE.BoxGeometry(size, size * 0.55, size * 0.8);
+        const mat = new THREE.MeshToonMaterial({
+          color,
+          gradientMap: this.kit.toonGradient,
+          transparent: true,
+          opacity: 1
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(shatter.x + (Math.random() - 0.5) * 0.9, 0.55, shatter.z + (Math.random() - 0.5) * 0.9);
+        mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+        this.shelterGroup.add(mesh);
+        this.shatterDebris.push({
+          mesh,
+          vx: (Math.random() - 0.5) * 5,
+          vy: 2.4 + Math.random() * 3.2,
+          vz: (Math.random() - 0.5) * 5,
+          spinX: (Math.random() - 0.5) * 12,
+          spinY: (Math.random() - 0.5) * 12,
+          spinZ: (Math.random() - 0.5) * 12,
+          life: 1.25 + Math.random() * 0.45,
+          maxLife: 1.7
+        });
+      }
       this.pools.spawnBurst(shatter.x, 0.55, shatter.z, 0xfef3c7, 20);
-      this.pools.spawnBurst(shatter.x, 0.4, shatter.z, colorHex, 24);
+      this.pools.spawnBurst(shatter.x, 0.4, shatter.z, color.getHex(), 24);
       this.pools.spawnRing(shatter.x, 0.18, shatter.z, 0x7dd3fc, 2.2, 0.45);
+    }
+
+    for (let i = this.shatterDebris.length - 1; i >= 0; i--) {
+      const d = this.shatterDebris[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        this.shelterGroup.remove(d.mesh);
+        d.mesh.geometry.dispose();
+        (d.mesh.material as THREE.Material).dispose();
+        this.shatterDebris.splice(i, 1);
+        continue;
+      }
+      d.vy -= 10 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y = Math.max(0.15, d.mesh.position.y + d.vy * dt);
+      d.mesh.position.z += d.vz * dt;
+      d.mesh.rotation.x += d.spinX * dt;
+      d.mesh.rotation.y += d.spinY * dt;
+      d.mesh.rotation.z += d.spinZ * dt;
+      (d.mesh.material as THREE.MeshToonMaterial).opacity = Math.min(1, d.life / 0.4);
     }
   }
 
@@ -1362,13 +1357,14 @@ export class SceneRenderer {
       window.setTimeout(() => this.lightningFlashEl.classList.remove('on'), 280);
       this.lightningPillar.position.set(power.lightningX, 8.5, power.lightningZ);
       this.lightningPillar.visible = true;
-      const posAttr = this.lightningBolt.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const points: THREE.Vector3[] = [];
       for (let i = 0; i <= 8; i++) {
         const t = i / 8;
         const jitter = i === 0 || i === 8 ? 0 : (Math.random() - 0.5) * 1.1;
-        posAttr.setXYZ(i, power.lightningX + jitter, 17 * (1 - t), power.lightningZ + jitter * 0.5);
+        points.push(new THREE.Vector3(power.lightningX + jitter, 17 * (1 - t), power.lightningZ + jitter * 0.5));
       }
-      posAttr.needsUpdate = true;
+      this.lightningBolt.geometry.dispose();
+      this.lightningBolt.geometry = new THREE.BufferGeometry().setFromPoints(points);
       this.lightningBolt.visible = true;
       this.lightningLight.position.set(power.lightningX, 6, power.lightningZ);
       this.pools.spawnBurst(power.lightningX, 0.6, power.lightningZ, 0xe0f2fe, 24);
@@ -1391,72 +1387,44 @@ export class SceneRenderer {
   private ensureSharkActor(uid: string): THREE.Group {
     const existing = this.sharkActors.get(uid);
     if (existing) return existing;
-    const group = this.modelManager.loadOrFallback(
-      'scrap_shark',
-      () => {
-        const g = new THREE.Group();
-        const skin = new THREE.MeshToonMaterial({
-          color: 0x475569,
-          gradientMap: this.kit.toonGradient
-        });
-        skin.userData.sharedMat = true;
-        const belly = new THREE.MeshToonMaterial({
-          color: 0xcbd5e1,
-          gradientMap: this.kit.toonGradient
-        });
-        belly.userData.sharedMat = true;
-        const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), skin);
-        body.scale.set(2.35, 0.72, 1.0);
-        g.add(body);
-        const bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 6), belly);
-        bellyMesh.scale.set(2.05, 0.42, 0.9);
-        bellyMesh.position.y = -0.16;
-        g.add(bellyMesh);
-        // Notched scrap-metal dorsal fin ("缺鳍废钢鲨")
-        const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.85, 4), this.kit.rustIron);
-        dorsal.position.set(-0.08, 0.54, 0);
-        dorsal.rotation.z = -0.18;
-        g.add(dorsal);
-        const armorBand = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.96), this.kit.hazard);
-        armorBand.position.set(0.24, 0.24, 0);
-        g.add(armorBand);
-        const snoutPlate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.22, 0.52), this.kit.steel);
-        snoutPlate.position.set(0.82, 0.12, 0);
-        g.add(snoutPlate);
-        for (const r of [-0.3, 0.3]) {
-          const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), this.kit.brassGold);
-          rivet.position.set(0.24, 0.34, r);
-          g.add(rivet);
-        }
-        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.85, 4), skin);
-        tail.position.set(-1.38, 0.14, 0);
-        tail.rotation.z = Math.PI / 2;
-        g.add(tail);
-        for (const z of [-0.44, 0.44]) {
-          const fin = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.62, 4), skin);
-          fin.position.set(0.22, -0.05, z);
-          fin.rotation.x = z > 0 ? -0.9 : 0.9;
-          g.add(fin);
-        }
-        // Sharp teeth + glowing red cybernetic eye
-        const toothMat = this.kit.ceramicWhite;
-        for (let i = 0; i < 4; i++) {
-          const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.12, 4), toothMat);
-          tooth.position.set(0.75 + i * 0.12, -0.12, i % 2 === 0 ? 0.18 : -0.18);
-          tooth.rotation.z = Math.PI;
-          g.add(tooth);
-        }
-        for (const z of [-0.3, 0.3]) {
-          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), this.kit.portRed);
-          eye.userData.noOutline = true;
-          eye.position.set(0.92, 0.1, z);
-          g.add(eye);
-        }
-        addComicOutline(g, this.kit.outlineMat, 1.045);
-        return g;
-      },
-      this.kit
-    );
+    const group = new THREE.Group();
+    const skin = new THREE.MeshToonMaterial({
+      color: 0x475569,
+      gradientMap: this.kit.toonGradient
+    });
+    const belly = new THREE.MeshToonMaterial({
+      color: 0x94a3b8,
+      gradientMap: this.kit.toonGradient
+    });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), skin);
+    body.scale.set(2.3, 0.7, 1.0);
+    group.add(body);
+    const bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), belly);
+    bellyMesh.scale.set(2.0, 0.42, 0.9);
+    bellyMesh.position.y = -0.16;
+    group.add(bellyMesh);
+    const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 4), skin);
+    dorsal.position.set(-0.05, 0.5, 0);
+    dorsal.rotation.z = -0.12;
+    group.add(dorsal);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.75, 4), skin);
+    tail.position.set(-1.32, 0.12, 0);
+    tail.rotation.z = Math.PI / 2;
+    group.add(tail);
+    for (const z of [-0.42, 0.42]) {
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 4), skin);
+      fin.position.set(0.25, -0.05, z);
+      fin.rotation.x = z > 0 ? -0.9 : 0.9;
+      group.add(fin);
+    }
+    for (const z of [-0.28, 0.28]) {
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.055, 6, 5),
+        new THREE.MeshBasicMaterial({ color: 0x0f172a })
+      );
+      eye.position.set(0.92, 0.08, z);
+      group.add(eye);
+    }
     group.scale.setScalar(1.25);
     this.raidGroup.add(group);
     this.sharkActors.set(uid, group);
@@ -1495,10 +1463,7 @@ export class SceneRenderer {
       seen.add(fish.uid);
       let actor = this.hostileFishActors.get(fish.uid);
       if (!actor || actor.kind !== fish.kind) {
-        if (actor) {
-          this.shelterGroup.remove(actor.group);
-          disposeObject3D(actor.group);
-        }
+        if (actor) this.shelterGroup.remove(actor.group);
         const group = createHostileFishModel(this.kit, fish.kind);
         this.shelterGroup.add(group);
         actor = { group, kind: fish.kind };
@@ -1581,7 +1546,6 @@ export class SceneRenderer {
     for (const [uid, actor] of this.hostileFishActors) {
       if (!seen.has(uid)) {
         this.shelterGroup.remove(actor.group);
-        disposeObject3D(actor.group);
         this.hostileFishActors.delete(uid);
         this.hostileFishFxAt.delete(uid);
         const last = this.hostileFishLastPos.get(uid);
@@ -1695,7 +1659,6 @@ export class SceneRenderer {
     for (const [id, group] of this.microWeatherActors) {
       if (!seen.has(id)) {
         this.shelterGroup.remove(group);
-        disposeObject3D(group);
         this.microWeatherActors.delete(id);
       }
     }
@@ -1814,13 +1777,10 @@ export class SceneRenderer {
     showBuildHints: boolean,
     demolishMode: boolean,
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null,
-    deckPlacement: boolean,
-    wireMode = false,
-    wireSourceUid: string | null = null
+    deckPlacement: boolean
   ): void {
     this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null, dt, snap.shelter);
-    this.syncUtilityLinks(snap.shelter, wireMode, wireSourceUid);
-    const buildingAdjacency = this.getAdjacencyCached(snap.shelter.buildings);
+    const buildingAdjacency = computeAdjacency(snap.shelter.buildings);
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
     this.salvageReticle.visible = false;
@@ -1910,25 +1870,8 @@ export class SceneRenderer {
         (maxGx + 0.5) * step,
         (maxGz + 0.5) * step
       );
-      const baseX = (minGx + 0.25) * step;
-      const baseZ = (minGz - 1.25) * step;
-      this.shelterBaseRig.root.position.set(baseX, 0.27, baseZ);
-      this.shelterBaseRig.root.visible = true;
-      const stage = getShelterStage(snap.shelter);
-      const prevStage = this.shelterBaseRig.getStage();
-      if (!this.baseStageInitialized) {
-        this.shelterBaseRig.setStage(stage, false);
-        this.baseStageInitialized = true;
-      } else {
-        const changed = this.shelterBaseRig.setStage(stage, stage > prevStage);
-        if (changed && stage > prevStage) {
-          this.pools.spawnBurst(baseX, 1.4, baseZ, 0xfde047, 18);
-          this.pools.spawnBurst(baseX, 0.9, baseZ, 0xe2e8f0, 14);
-          this.pools.spawnRing(baseX, 0.35, baseZ, 0xfacc15, 5.2, 0.75);
-          this.onBaseStageUpgraded?.(stage);
-        }
-      }
-      this.shelterBaseRig.update(this.animTime, dt);
+      this.shelterWorkshop.position.set((minGx + 0.25) * step, 0.27, (minGz - 1.25) * step);
+      this.shelterWorkshop.visible = false;
       this.shelterBoat.position.set((maxGx + 1.25) * step, Math.sin(this.animTime * 1.9) * 0.07, ((minGz + maxGz) * 0.5) * step);
       this.shelterBoat.rotation.set(Math.sin(this.animTime * 1.35) * 0.018, -0.22, Math.sin(this.animTime * 1.7) * 0.025);
     }
@@ -1952,15 +1895,20 @@ export class SceneRenderer {
       const sig = `${b.kind}:${b.level}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
       const existing = this.buildingMeshes.get(b.uid);
       if (!existing || existing.sig !== sig) {
-        if (existing) {
-          this.shelterGroup.remove(existing.mesh);
-          disposeObject3D(existing.mesh);
-        }
+        if (existing) this.shelterGroup.remove(existing.mesh);
         const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, b.level, {
           worker,
           fishSpecies
         });
-        const demolishRing = new THREE.Mesh(this.demolishRingGeo, this.demolishRingMat);
+        const demolishRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.72, 1.02, 20),
+          new THREE.MeshBasicMaterial({
+            color: 0xef4444,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85
+          })
+        );
         demolishRing.userData.noOutline = true;
         demolishRing.rotation.x = -Math.PI / 2;
         demolishRing.position.y = 0.49;
@@ -1971,7 +1919,6 @@ export class SceneRenderer {
       }
       const entry = this.buildingMeshes.get(b.uid)!;
       entry.mesh.position.set(b.gx * step, 0.29, b.gz * step);
-      entry.mesh.rotation.y = ((b.rotation ?? 0) * Math.PI) / 180;
       entry.demolishRing.visible = demolishMode;
       if (demolishMode) {
         const dScale = 1 + Math.sin(this.animTime * 8) * 0.1;
@@ -1979,7 +1926,9 @@ export class SceneRenderer {
       }
 
       const spin = entry.mesh.getObjectByName('spinner');
-      if (spin) spin.rotation.z = this.animTime * 4.5;
+      // The filter drum is a horizontal cylinder: spin it around its own long axis (local Y),
+      // not around Z (which made it wobble like a coin).
+      if (spin) spin.rotation.y = this.animTime * 4.5;
       const pulse = entry.mesh.getObjectByName('pulse');
       if (pulse) {
         const sc = 1 + Math.sin(this.animTime * 4.5) * 0.14;
@@ -2001,7 +1950,11 @@ export class SceneRenderer {
         arc.scale.setScalar(0.85 + Math.abs(Math.sin(this.animTime * 11)) * 0.35);
       }
       const pedalWheel = entry.mesh.getObjectByName('pedalWheel');
-      if (pedalWheel) pedalWheel.rotation.x = this.animTime * 7;
+      const pedalWheelR = entry.mesh.getObjectByName('pedalWheelR');
+      // Bike wheels lie in the XY plane; their axle is Z. Spin both around Z in the same
+      // direction so the bicycle reads as rolling forward.
+      if (pedalWheel) pedalWheel.rotation.z = -this.animTime * 7;
+      if (pedalWheelR) pedalWheelR.rotation.z = -this.animTime * 7;
       const rider = entry.mesh.getObjectByName('rider');
       if (rider) {
         rider.position.y = Math.sin(this.animTime * 7 + b.gx) * 0.015;
@@ -2064,7 +2017,6 @@ export class SceneRenderer {
     for (const [uid, entry] of this.buildingMeshes) {
       if (!activeB.has(uid)) {
         this.shelterGroup.remove(entry.mesh);
-        disposeObject3D(entry.mesh);
         this.buildingMeshes.delete(uid);
         this.buildingFxNext.delete(uid);
       }
@@ -2085,13 +2037,10 @@ export class SceneRenderer {
         if (!Number.isFinite(this.playerVisual.x) || Math.hypot(selfPos.x - this.playerVisual.x, selfPos.z - this.playerVisual.z) > 1.8) {
           this.playerVisual.set(selfPos.x, 0, selfPos.z);
         } else {
-          const k = 1 - Math.exp(-Math.min(0.05, this.lastRenderDt) * 24);
+          const k = 1 - Math.exp(-Math.min(0.1, this.lastRenderDt) * 24);
           this.playerVisual.x += (selfPos.x - this.playerVisual.x) * k;
           this.playerVisual.z += (selfPos.z - this.playerVisual.z) * k;
         }
-        this.resolvedSelfVisual.x = this.playerVisual.x;
-        this.resolvedSelfVisual.y = 0;
-        this.resolvedSelfVisual.z = this.playerVisual.z;
         actor.root.position.set(this.playerVisual.x, 0.51, this.playerVisual.z);
         actor.root.scale.setScalar(1.12);
         actor.root.rotation.y = selfPos.facingAngle;
@@ -2240,177 +2189,6 @@ export class SceneRenderer {
     this.ghostWallMat.opacity = valid ? 0.42 : 0.3;
   }
 
-  /**
-   * Translucent placement preview for buildings / deck expansion tiles on mobile & desktop:
-   * shows the exact building silhouette with green/red validity tint and current rotation.
-   */
-  public setBuildingGhost(
-    kind: BuildingKind | 'deck' | null,
-    gx = 0,
-    gz = 0,
-    rotation: 0 | 90 | 180 | 270 = 0,
-    valid = true
-  ): void {
-    if (!kind) {
-      this.ghostBuildingKind = null;
-      if (this.ghostBuildingMesh) {
-        this.shelterGroup.remove(this.ghostBuildingMesh);
-        disposeObject3D(this.ghostBuildingMesh);
-        this.ghostBuildingMesh = null;
-      }
-      return;
-    }
-    if (this.ghostBuildingKind !== kind || !this.ghostBuildingMesh) {
-      this.ghostBuildingKind = kind;
-      if (this.ghostBuildingMesh) {
-        this.shelterGroup.remove(this.ghostBuildingMesh);
-        disposeObject3D(this.ghostBuildingMesh);
-      }
-      let model: THREE.Group;
-      if (kind === 'deck') {
-        model = new THREE.Group();
-        const s = RAFT_GRID_CONFIG.tileSizeMeters * 0.92;
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(s, 0.24, s), this.ghostWallMat);
-        slab.position.y = 0.2;
-        model.add(slab);
-      } else {
-        model = createShelterBuildingModel(this.kit, kind, 1);
-        model.traverse((obj) => {
-          if (!(obj instanceof THREE.Mesh)) return;
-          if (obj.userData.isOutline) {
-            obj.visible = false;
-            return;
-          }
-          obj.material = this.ghostWallMat;
-        });
-      }
-      model.userData.isGhost = true;
-      this.ghostBuildingMesh = model;
-      this.shelterGroup.add(model);
-    }
-    const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    this.ghostBuildingMesh.position.set(gx * step, kind === 'deck' ? 0.24 : 0.29, gz * step);
-    this.ghostBuildingMesh.rotation.y = (rotation * Math.PI) / 180;
-    this.ghostWallMat.color.setHex(valid ? 0x4ade80 : 0xef4444);
-    this.ghostWallMat.opacity = valid ? 0.48 : 0.34;
-  }
-
-  private syncUtilityLinks(
-    shelter: ShelterState,
-    wireMode: boolean,
-    selectedSourceUid: string | null
-  ): void {
-    const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    const links = shelter.links ?? [];
-    this.wireLinkCount = links.length;
-
-    let linkSig = '';
-    for (let i = 0; i < links.length; i++) {
-      const l = links[i];
-      const a = shelter.buildings.find((b) => b.uid === l.fromUid);
-      const b = shelter.buildings.find((it) => it.uid === l.toUid);
-      if (a && b) linkSig += `${l.id}:${l.kind}:${a.gx},${a.gz}->${b.gx},${b.gz};`;
-    }
-    if (linkSig !== this.lastWireLinkSig) {
-      this.lastWireLinkSig = linkSig;
-      while (this.wireLinksGroup.children.length > 0) {
-        const ch = this.wireLinksGroup.children[0];
-        this.wireLinksGroup.remove(ch);
-        disposeObject3D(ch);
-      }
-      for (const l of links) {
-        const a = shelter.buildings.find((b) => b.uid === l.fromUid && b.hp > 0);
-        const b = shelter.buildings.find((it) => it.uid === l.toUid && it.hp > 0);
-        if (!a || !b) continue;
-        const ax = a.gx * step;
-        const az = a.gz * step;
-        const bx = b.gx * step;
-        const bz = b.gz * step;
-        const pts: THREE.Vector3[] = [];
-        for (let s = 0; s <= 12; s++) {
-          const u = s / 12;
-          const sag = Math.sin(u * Math.PI) * 0.42;
-          pts.push(
-            new THREE.Vector3(
-              ax + (bx - ax) * u,
-              1.05 - sag + (l.kind === 'water' ? -0.18 : 0.08),
-              az + (bz - az) * u
-            )
-          );
-        }
-        const geo = new THREE.BufferGeometry().setFromPoints(pts);
-        const line = new THREE.Line(geo, l.kind === 'power' ? this.powerLineMat : this.waterLineMat);
-        this.wireLinksGroup.add(line);
-      }
-    }
-
-    let portSig = wireMode ? `1|${selectedSourceUid ?? ''}|` : '0';
-    if (wireMode) {
-      for (const b of shelter.buildings) {
-        portSig += `${b.uid}:${b.gx},${b.gz}:${b.hp > 0 ? 1 : 0};`;
-      }
-    }
-    if (portSig !== this.lastWirePortSig) {
-      this.lastWirePortSig = portSig;
-      while (this.wirePortsGroup.children.length > 0) {
-        const ch = this.wirePortsGroup.children[0];
-        this.wirePortsGroup.remove(ch);
-        disposeObject3D(ch);
-      }
-      if (wireMode) {
-        for (const b of shelter.buildings) {
-          if (b.hp <= 0) continue;
-          const ports = getBuildingUtilityPorts(b.kind);
-          const hasAnyPort =
-            ports.powerSource || ports.powerConsumer || ports.waterSource || ports.waterConsumer;
-          if (!hasAnyPort) continue;
-
-          let colorHex = 0x94a3b8;
-          let ringScale = 1.0;
-          if (selectedSourceUid) {
-            if (b.uid === selectedSourceUid) {
-              colorHex = 0x4ade80;
-              ringScale = 1.18;
-            } else {
-              const check = canLinkBuildings(shelter, selectedSourceUid, b.uid);
-              if (!check.ok) continue;
-              colorHex = check.kind === 'power' ? 0xfacc15 : 0x38bdf8;
-              ringScale = 1.14;
-            }
-          } else {
-            colorHex =
-              ports.powerSource || ports.powerConsumer
-                ? ports.waterSource || ports.waterConsumer
-                  ? 0xe879f9
-                  : 0xfacc15
-                : 0x38bdf8;
-          }
-
-          const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.85, 1.08, 24),
-            new THREE.MeshBasicMaterial({
-              color: colorHex,
-              side: THREE.DoubleSide,
-              transparent: true,
-              opacity: 0.9,
-              depthWrite: false
-            })
-          );
-          ring.rotation.x = -Math.PI / 2;
-          ring.position.set(b.gx * step, 0.56, b.gz * step);
-          ring.scale.setScalar(ringScale);
-          this.wirePortsGroup.add(ring);
-        }
-      }
-    }
-    if (wireMode && this.wirePortsGroup.children.length > 0) {
-      const pulse = 1 + Math.sin(this.animTime * 6) * 0.08;
-      for (const ch of this.wirePortsGroup.children) {
-        ch.scale.setScalar(pulse);
-      }
-    }
-  }
-
   private syncRaidScene(
     snap: AuthoritativeWorldSnapshot,
     interpolator: SnapshotInterpolator,
@@ -2475,7 +2253,6 @@ export class SceneRenderer {
     for (const [tid, bm] of this.beaconMeshes) {
       if (!activeBeacons.has(tid)) {
         this.raidGroup.remove(bm);
-        disposeObject3D(bm);
         this.beaconMeshes.delete(tid);
       }
     }
@@ -2494,7 +2271,6 @@ export class SceneRenderer {
     for (const [uid, bm] of this.bagMeshes) {
       if (!activeBags.has(uid)) {
         this.raidGroup.remove(bm);
-        disposeObject3D(bm);
         this.bagMeshes.delete(uid);
       }
     }
@@ -2518,7 +2294,6 @@ export class SceneRenderer {
     for (const [uid, pm] of this.pirateMeshes) {
       if (!activePirates.has(uid)) {
         this.raidGroup.remove(pm);
-        disposeObject3D(pm);
         this.pirateMeshes.delete(uid);
       }
     }

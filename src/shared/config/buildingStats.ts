@@ -29,6 +29,8 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
     lines.push({ label: '归航加速', value: `+${Math.round((level - 1) * 20)}%` });
   } else if (kind === 'camp_core') {
     lines.push({ label: '营地', value: '大本营升级资格' });
+  } else if (kind === 'dormitory') {
+    lines.push({ label: '居住', value: `+${level * 2}人` }, { label: '休息', value: '低体力俘虏自动回屋' });
   } else if (kind === 'gear_bench') {
     lines.push({ label: '修理量', value: `+${50 + (level - 1) * 15}` });
   } else if (kind === 'defense_turret') {
@@ -38,7 +40,8 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
   } else if (kind === 'pedal_generator') {
     lines.push(
       { label: '空转发电', value: `${spec.powerPerSec ?? 0}/s` },
-      { label: '俘虏发电', value: `+${spec.captivePowerBonus ?? 0}/s` }
+      { label: '俘虏发电', value: `+${spec.captivePowerBonus ?? 0}/s` },
+      { label: '连线上限', value: `${POWER_CONFIG.maxGeneratorLinks}台` }
     );
   } else if (kind === 'fish_farm') {
     lines.push({ label: '变异富氧', value: '相邻造氧机 35%' });

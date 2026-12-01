@@ -8,18 +8,15 @@ import {
   type GameTransport
 } from './client/net/transport.ts';
 import { SceneRenderer } from './client/render/sceneRenderer.ts';
-import { ClientHud, type BuildSelection } from './client/ui/clientHud.ts';
+import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { createLevel10TestSave } from './shared/save/saveMigration.ts';
-import { BUILDINGS, RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
+import { RAFT_GRID_CONFIG } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { WALL_DEFS, WALL_SIDE_VECTORS, isWallKind, wallCollisionCenter } from './shared/config/walls.ts';
 import {
-  canLinkBuildings,
-  getBuildingUtilityPorts,
   isAdjacentToRaft,
   isExposedBarricadeSide,
-  validateBuildingPlacement,
   validateWallPlacement,
   wallPlacementSides
 } from './shared/sim/shelterSim.ts';
@@ -81,24 +78,6 @@ let pendingExtractTap = false;
 let lastDurabilityTapAt = 0;
 let lastDurabilityTapX = 0;
 let lastDurabilityTapY = 0;
-/** Dynamic floating virtual joystick tracking on lower-left canvas touch. */
-let dynamicJoyPointerId: number | null = null;
-let dynamicJoyOriginX = 0;
-let dynamicJoyOriginY = 0;
-let dynamicJoyMoveX = 0;
-let dynamicJoyMoveZ = 0;
-/** Touch 1x1 placement preview state + shared rotation angle. */
-type PlacementRotation = 0 | 90 | 180 | 270;
-interface PendingPlacement {
-  kind: BuildSelection | 'deck';
-  gx: number;
-  gz: number;
-  rotation: PlacementRotation;
-  side?: BarricadeSide;
-  valid: boolean;
-}
-let currentPlacementRotation: PlacementRotation = 0;
-let pendingPlacement: PendingPlacement | null = null;
 let lastBuiltInput: ClientInputState = {
   seq: 0,
   moveX: 0,
@@ -334,110 +313,7 @@ const hud = new ClientHud(
       );
     },
     onSelectBuildKind: (kind) => {
-      pendingPlacement = null;
-      hud.showPlacementConfirmBar(false);
-      if (!kind) {
-        renderer?.setWallGhost(null);
-        renderer?.setBuildingGhost(null);
-      }
-    },
-    onToggleWireMode: (active) => {
-      if (!active) hud.setWireSource(null);
-    },
-    onRotatePlacement: () => {
-      if (!pendingPlacement) {
-        currentPlacementRotation = (((currentPlacementRotation + 90) % 360) as PlacementRotation);
-        return;
-      }
-      if (isWallKind(pendingPlacement.kind) && latestSnap?.mode === 'SHELTER') {
-        const sides = wallPlacementSides(
-          latestSnap.shelter,
-          pendingPlacement.kind,
-          pendingPlacement.gx,
-          pendingPlacement.gz
-        );
-        const order: BarricadeSide[] = sides.length > 0 ? sides : ['N', 'E', 'S', 'W'];
-        const curIdx = pendingPlacement.side ? order.indexOf(pendingPlacement.side) : -1;
-        pendingPlacement.side = order[(curIdx + 1) % order.length];
-        pendingPlacement.valid = validateWallPlacement(
-          latestSnap.shelter,
-          pendingPlacement.kind,
-          pendingPlacement.gx,
-          pendingPlacement.gz,
-          pendingPlacement.side,
-          { checkCosts: false }
-        ).ok;
-      } else if (pendingPlacement.kind === 'barricade' && latestSnap?.mode === 'SHELTER') {
-        const order: BarricadeSide[] = ['N', 'E', 'S', 'W'];
-        const curIdx = pendingPlacement.side ? order.indexOf(pendingPlacement.side) : -1;
-        pendingPlacement.side = order[(curIdx + 1) % order.length];
-        pendingPlacement.valid = isExposedBarricadeSide(
-          latestSnap.shelter,
-          pendingPlacement.gx,
-          pendingPlacement.gz,
-          pendingPlacement.side
-        );
-      } else {
-        pendingPlacement.rotation = (((pendingPlacement.rotation + 90) % 360) as PlacementRotation);
-        currentPlacementRotation = pendingPlacement.rotation;
-      }
-      refreshPendingPlacementPreview();
-    },
-    onConfirmPlacement: () => {
-      if (!pendingPlacement) return;
-      executeConfirmedPlacement(pendingPlacement);
-    },
-    onCancelPlacement: () => {
-      clearPendingPlacement();
-    },
-    onShelterStrikeAction: () => {
-      const snap = latestSnap;
-      if (!snap || snap.mode !== 'SHELTER' || !transport || paused) return;
-      audio.playHarpoonFire();
-      transport.send({
-        type: 'BUILD_ACTION',
-        protocolVersion: PROTOCOL_VERSION,
-        action: 'SHELTER_STRIKE',
-        gx: 0,
-        gz: 0
-      });
-    },
-    onHookDragAim: (dx, dz) => {
-      const snap = latestSnap;
-      if (!renderer || !snap || snap.mode !== 'SEA_RAID' || paused) return;
-      const target = computeDragAimTarget(snap, dx, dz);
-      if (target) {
-        renderer.setSalvageTarget({
-          x: target.x,
-          y: target.y,
-          z: target.z,
-          radius: SALVAGE_CONFIG.castRadiusMeters,
-          valid: true
-        });
-      }
-    },
-    onHookDragCast: (dx, dz) => {
-      const snap = latestSnap;
-      if (!renderer || !snap || snap.mode !== 'SEA_RAID' || !transport || paused) return;
-      const me = snap.raid?.players.find((pl) => pl.playerId === snap.youPlayerId);
-      if (me?.hook.active) return;
-      const target = computeDragAimTarget(snap, dx, dz);
-      if (!target) return;
-      audio.playHookFire();
-      renderer.setSalvageTarget({
-        x: target.x,
-        y: target.y,
-        z: target.z,
-        radius: SALVAGE_CONFIG.castRadiusMeters,
-        valid: true
-      });
-      transport.send({
-        type: 'FIRE_HOOK',
-        protocolVersion: PROTOCOL_VERSION,
-        aimX: target.x,
-        aimY: target.y,
-        aimZ: target.z
-      });
+      if (!kind) renderer?.setWallGhost(null);
     },
     onDisconnect: () => {
       unsubscribeMsg?.();
@@ -445,9 +321,6 @@ const hud = new ClientHud(
       transport = null;
       latestSnap = null;
       paused = false;
-      clearDynamicJoystick();
-      clearPendingPlacement();
-      hud.setWireMode(false);
       disarmHook(false);
       hud.setPaused(false);
     },
@@ -495,11 +368,6 @@ const hud = new ClientHud(
 
 if (!renderer) {
   showRenderFailurePanel(lastRenderError ?? 'unknown WebGL error');
-} else {
-  renderer.setOnBaseStageUpgraded((stage) => {
-    audio.playBuild();
-    hud.showBaseUpgradeBanner(stage);
-  });
 }
 
 const codesDown = new Set<string>();
@@ -561,10 +429,6 @@ window.addEventListener('keydown', (e) => {
     if (hud.closeBuildingMenu()) return;
     if (hud.selectedBuildKind || hud.deckPlacementMode) {
       hud.cancelBuildPlacement();
-      return;
-    }
-    if (hud.wireMode) {
-      hud.setWireMode(false);
       return;
     }
     if (hookArmed && latestSnap?.mode === 'SEA_RAID') {
@@ -651,159 +515,7 @@ function castSmartSalvage(): boolean {
   return true;
 }
 
-function clearDynamicJoystick(): void {
-  dynamicJoyPointerId = null;
-  dynamicJoyMoveX = 0;
-  dynamicJoyMoveZ = 0;
-  hud.setDynamicJoystickState(false);
-}
-
-function clearPendingPlacement(): void {
-  pendingPlacement = null;
-  renderer?.setWallGhost(null);
-  renderer?.setBuildingGhost(null);
-  hud.showPlacementConfirmBar(false);
-}
-
-function getPlacementLabel(kind: BuildSelection | 'deck'): string {
-  if (kind === 'deck') return '木筏甲板';
-  if (kind === 'barricade') return '木栏栅';
-  if (isWallKind(kind)) return WALL_DEFS[kind].name;
-  return BUILDINGS[kind]?.name ?? String(kind);
-}
-
-function refreshPendingPlacementPreview(): void {
-  if (!pendingPlacement || !renderer) {
-    hud.showPlacementConfirmBar(false);
-    return;
-  }
-  const p = pendingPlacement;
-  if (isWallKind(p.kind)) {
-    renderer.setBuildingGhost(null);
-    renderer.setWallGhost(p.kind, p.gx, p.gz, p.side ?? 'N', p.valid);
-  } else {
-    renderer.setWallGhost(null);
-    renderer.setBuildingGhost(
-      p.kind === 'barricade' ? null : p.kind,
-      p.gx,
-      p.gz,
-      p.rotation,
-      p.valid
-    );
-  }
-  const label = getPlacementLabel(p.kind);
-  const status = p.valid ? '✓ 可建造' : '✕ 位置不可用';
-  const dir = p.side ? `朝向:${p.side}` : `${p.rotation}°`;
-  hud.showPlacementConfirmBar(true, `${label} (${p.gx},${p.gz}) · ${dir} · ${status}`);
-}
-
-function executeConfirmedPlacement(p: PendingPlacement): void {
-  if (!transport || !latestSnap || latestSnap.mode !== 'SHELTER') return;
-  if (!p.valid) {
-    audio.playUiClick();
-    hud.pushToast('当前预览位置不可放置，请点选其他格子或点击旋转', 'warn');
-    return;
-  }
-  audio.playBuild();
-  if (p.kind === 'deck') {
-    transport.send({
-      type: 'BUILD_ACTION',
-      protocolVersion: PROTOCOL_VERSION,
-      action: 'EXPAND_TILE',
-      gx: p.gx,
-      gz: p.gz
-    });
-  } else if (isWallKind(p.kind)) {
-    transport.send({
-      type: 'BUILD_ACTION',
-      protocolVersion: PROTOCOL_VERSION,
-      action: 'PLACE_WALL',
-      gx: p.gx,
-      gz: p.gz,
-      wallKind: p.kind,
-      side: p.side ?? 'N'
-    });
-  } else if (p.kind === 'barricade') {
-    transport.send({
-      type: 'BUILD_ACTION',
-      protocolVersion: PROTOCOL_VERSION,
-      action: 'PLACE_BARRICADE',
-      gx: p.gx,
-      gz: p.gz,
-      side: p.side ?? 'N'
-    });
-  } else {
-    transport.send({
-      type: 'BUILD_ACTION',
-      protocolVersion: PROTOCOL_VERSION,
-      action: 'PLACE',
-      gx: p.gx,
-      gz: p.gz,
-      kind: p.kind,
-      rotation: p.rotation
-    });
-  }
-  clearPendingPlacement();
-  if (p.kind !== 'deck') hud.cancelBuildPlacement();
-}
-
-function findConeSnappedLoot(
-  snap: AuthoritativeWorldSnapshot,
-  px: number,
-  py: number,
-  pz: number,
-  dirX: number,
-  dirZ: number,
-  range: number
-): { x: number; y: number; z: number; tooDeep: boolean } | null {
-  const dirLen = Math.hypot(dirX, dirZ);
-  if (dirLen < 1e-4) return null;
-  const ux = dirX / dirLen;
-  const uz = dirZ / dirLen;
-  let bestScore = Infinity;
-  let chosen: { x: number; y: number; z: number; tooDeep: boolean } | null = null;
-  for (const node of snap.raid?.lootNodes ?? []) {
-    if (node.collected) continue;
-    const vx = node.x - px;
-    const vz = node.z - pz;
-    const dist = Math.hypot(vx, vz);
-    if (dist > range || dist < 0.4) continue;
-    const dot = (vx * ux + vz * uz) / dist;
-    if (dot < 0.78) continue;
-    const score = dist * (1.25 - 0.35 * dot);
-    if (score < bestScore) {
-      bestScore = score;
-      chosen = {
-        x: node.x,
-        y: node.y,
-        z: node.z,
-        tooDeep: Math.abs(node.y - py) > SALVAGE_CONFIG.verticalToleranceMeters
-      };
-    }
-  }
-  return chosen;
-}
-
-function computeDragAimTarget(
-  snap: AuthoritativeWorldSnapshot,
-  dx: number,
-  dz: number
-): { x: number; y: number; z: number } | null {
-  const p = interpolator.getInterpolatedSelfPos();
-  const range = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel].range;
-  const snapped = findConeSnappedLoot(snap, p.x, p.y, p.z, dx, dz, range);
-  if (snapped && !snapped.tooDeep) {
-    return { x: snapped.x, y: snapped.y, z: snapped.z };
-  }
-  const aimDist = Math.min(range * 0.85, 16);
-  return {
-    x: p.x + dx * aimDist,
-    y: Math.min(0, p.y),
-    z: p.z + dz * aimDist
-  };
-}
-
-function castSalvageAt(clientX: number, clientY: number, isTouch = false): boolean {
+function castSalvageAt(clientX: number, clientY: number): boolean {
   if (
     !renderer ||
     !latestSnap ||
@@ -819,11 +531,11 @@ function castSalvageAt(clientX: number, clientY: number, isTouch = false): boole
   // One hook in flight at a time; keep the tool armed but ignore clicks until it returns.
   if (me?.hook.active) return false;
   const aimPlaneY = Math.min(0, p.y);
-  const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
-  // Prefer the loot icon under the cursor/finger: enlarged 72px snap radius on touch.
+  // Prefer the loot icon under the cursor: clicking a floating icon must target that exact
+  // item (and its depth), not the sea plane further away — this was why moving casts missed.
   let lootTarget: { x: number; y: number; z: number } | null = null;
   let lootTooDeep = false;
-  let bestPx = isTouch ? 72 : 32;
+  let bestPx = 30;
   for (const node of latestSnap.raid?.lootNodes ?? []) {
     if (node.collected) continue;
     const screen = renderer.worldToScreen(node.x, node.y, node.z);
@@ -834,28 +546,13 @@ function castSalvageAt(clientX: number, clientY: number, isTouch = false): boole
     lootTarget = { x: node.x, y: node.y, z: node.z };
     lootTooDeep = Math.abs(node.y - p.y) > SALVAGE_CONFIG.verticalToleranceMeters;
   }
-  const seaHit = renderer.screenToSeaPoint(clientX, clientY, aimPlaneY);
-  if (!lootTarget && seaHit) {
-    const snapped = findConeSnappedLoot(
-      latestSnap,
-      p.x,
-      p.y,
-      p.z,
-      seaHit.x - p.x,
-      seaHit.z - p.z,
-      range
-    );
-    if (snapped) {
-      lootTarget = { x: snapped.x, y: snapped.y, z: snapped.z };
-      lootTooDeep = snapped.tooDeep;
-    }
-  }
-  const hit = lootTarget ?? seaHit;
+  const hit = lootTarget ?? renderer.screenToSeaPoint(clientX, clientY, aimPlaneY);
   if (!hit) return false;
   if (lootTooDeep) {
     hud.pushToast('物资在深处：按住 C 下潜贴近后再抛钩。', 'warn');
     return false;
   }
+  const range = GEAR_CONFIG.hookByLevel[latestSnap.selfGear.hookLevel].range;
   const valid = Math.hypot(hit.x - p.x, hit.z - p.z) <= range;
   if (!valid) {
     renderer.setSalvageTarget({
@@ -960,7 +657,7 @@ window.addEventListener(
     ) {
       return;
     }
-    if (castSalvageAt(e.clientX, e.clientY, e.pointerType === 'touch')) {
+    if (castSalvageAt(e.clientX, e.clientY)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -968,7 +665,6 @@ window.addEventListener(
   true
 );
 
-let lastHookMoveMs = 0;
 window.addEventListener(
   'pointermove',
   (e) => {
@@ -982,9 +678,6 @@ window.addEventListener(
     ) {
       return;
     }
-    const now = performance.now();
-    if (now - lastHookMoveMs < 32) return;
-    lastHookMoveMs = now;
     const eventTarget = e.target instanceof Element ? e.target : null;
     if (
       eventTarget?.closest(
@@ -1065,37 +758,7 @@ function pickWallSide(
   return best;
 }
 
-/** Prevent browser pinch/gesture zoom & canvas contextmenu on mobile touch. */
-window.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
-window.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-/** Dynamic floating left joystick move/up/cancel tracking. */
-window.addEventListener('pointermove', (e) => {
-  if (dynamicJoyPointerId !== e.pointerId) return;
-  const maxR = 44;
-  const dx = e.clientX - dynamicJoyOriginX;
-  const dy = e.clientY - dynamicJoyOriginY;
-  const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, maxR);
-  const scale = dist > 0.001 ? clamped / dist : 0;
-  const kx = dx * scale;
-  const ky = dy * scale;
-  dynamicJoyMoveX = Math.max(-1, Math.min(1, kx / maxR));
-  dynamicJoyMoveZ = Math.max(-1, Math.min(1, ky / maxR));
-  hud.setDynamicJoystickState(true, dynamicJoyOriginX, dynamicJoyOriginY, kx, ky);
-});
-
-const stopDynamicJoystick = (e: PointerEvent) => {
-  if (dynamicJoyPointerId === e.pointerId) {
-    clearDynamicJoystick();
-  }
-};
-window.addEventListener('pointerup', stopDynamicJoystick);
-window.addEventListener('pointercancel', stopDynamicJoystick);
-
-/** Hover preview for wall, deck, and building placement modes: exact model + green/red validity. */
-let lastBuildMoveMs = 0;
+/** Hover preview for the wall placement mode: exact model, real side, green/red validity. */
 window.addEventListener(
   'pointermove',
   (e) => {
@@ -1103,78 +766,38 @@ window.addEventListener(
     const snap = latestSnap;
     if (!snap || snap.mode !== 'SHELTER' || paused || hud.isOverlayOpen()) {
       renderer.setWallGhost(null);
-      if (!pendingPlacement) renderer.setBuildingGhost(null);
       return;
     }
-    if (pendingPlacement) return;
     const selection = hud.selectedBuildKind;
-    const isDeck = hud.deckPlacementMode;
-    if (!selection && !isDeck) {
+    if (!selection || !isWallKind(selection)) {
       renderer.setWallGhost(null);
-      renderer.setBuildingGhost(null);
       return;
     }
-    const now = performance.now();
-    if (now - lastBuildMoveMs < 32) return;
-    lastBuildMoveMs = now;
     const target = e.target instanceof Element ? e.target : null;
     if (
       target?.closest(
-        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .build-placement-bar, .placement-confirm-bar'
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .build-placement-bar'
       )
     ) {
       renderer.setWallGhost(null);
-      renderer.setBuildingGhost(null);
       return;
     }
-    if (isDeck) {
+    const water = WALL_DEFS[selection].footprint === 'water_cell';
+    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, water ? 0.12 : 0.51);
+    if (!hit) {
       renderer.setWallGhost(null);
-      const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.24);
-      if (!hit) {
-        renderer.setBuildingGhost(null);
-        return;
-      }
-      const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
-      const waterBlocked = (snap.shelter.walls ?? []).some(
-        (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
-      );
-      const valid = isAdjacentToRaft(snap.shelter, gx, gz) && !waterBlocked;
-      renderer.setBuildingGhost('deck', gx, gz, 0, valid);
       return;
     }
-    if (selection && isWallKind(selection)) {
-      renderer.setBuildingGhost(null);
-      const water = WALL_DEFS[selection].footprint === 'water_cell';
-      const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, water ? 0.12 : 0.51);
-      if (!hit) {
-        renderer.setWallGhost(null);
-        return;
-      }
-      const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
-      const side = pickWallSide(selection, gx, gz, hit.x, hit.z, snap.shelter);
-      if (!side) {
-        renderer.setWallGhost(null);
-        return;
-      }
-      const valid = validateWallPlacement(snap.shelter, selection, gx, gz, side, {
-        checkCosts: false
-      }).ok;
-      renderer.setWallGhost(selection, gx, gz, side, valid);
-      return;
-    }
-    if (selection && selection !== 'barricade') {
+    const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
+    const side = pickWallSide(selection, gx, gz, hit.x, hit.z, snap.shelter);
+    if (!side) {
       renderer.setWallGhost(null);
-      const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
-      if (!hit) {
-        renderer.setBuildingGhost(null);
-        return;
-      }
-      const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
-      const valid = validateBuildingPlacement(snap.shelter, selection, gx, gz, {
-        checkCosts: false
-      }).ok;
-      renderer.setBuildingGhost(selection, gx, gz, currentPlacementRotation, valid);
+      return;
     }
+    const valid = validateWallPlacement(snap.shelter, selection, gx, gz, side, {
+      checkCosts: false
+    }).ok;
+    renderer.setWallGhost(selection, gx, gz, side, valid);
   },
   { passive: true }
 );
@@ -1213,85 +836,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!latestSnap || !transport || e.button !== 0 || paused || hud.isOverlayOpen()) return;
   if (!renderer) return;
 
-  const isTouch = e.pointerType === 'touch';
-  if (
-    isTouch &&
-    e.clientX < window.innerWidth * 0.48 &&
-    e.clientY > window.innerHeight * 0.32 &&
-    !hud.selectedBuildKind &&
-    !hud.deckPlacementMode &&
-    !hud.demolishMode &&
-    !hud.wireMode &&
-    !hookArmed
-  ) {
-    dynamicJoyPointerId = e.pointerId;
-    dynamicJoyOriginX = e.clientX;
-    dynamicJoyOriginY = e.clientY;
-    dynamicJoyMoveX = 0;
-    dynamicJoyMoveZ = 0;
-    hud.setDynamicJoystickState(true, e.clientX, e.clientY, 0, 0);
-    return;
-  }
-
   if (latestSnap.mode === 'SEA_RAID') {
     // Capture-phase handles clicks on HUD panels (click-through); a direct canvas press is
     // handled here so a normal click casts exactly one hook.
-    if (hookArmed) castSalvageAt(e.clientX, e.clientY, isTouch);
-    return;
-  } else if (latestSnap.mode === 'SHELTER' && hud.wireMode) {
-    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
-    const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
-    const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    const candidates = [hitBody, hitDeck].filter(
-      (h): h is NonNullable<typeof h> => h !== null
-    );
-    let picked = null as (typeof latestSnap.shelter.buildings)[number] | null;
-    let bestDist = 1.9;
-    for (const h of candidates) {
-      for (const b of latestSnap.shelter.buildings) {
-        if (b.hp <= 0) continue;
-        const d = Math.hypot(h.x - b.gx * step, h.z - b.gz * step);
-        if (d < bestDist) {
-          bestDist = d;
-          picked = b;
-        }
-      }
-    }
-    if (!picked) return;
-    const ports = getBuildingUtilityPorts(picked.kind);
-    if (!ports.powerSource && !ports.powerConsumer && !ports.waterSource && !ports.waterConsumer) {
-      audio.playUiClick();
-      hud.pushToast(`${BUILDINGS[picked.kind]?.name ?? picked.kind} 不支持水电连线`, 'warn');
-      return;
-    }
-    if (!hud.wireSourceUid) {
-      audio.playUiClick();
-      hud.setWireSource(picked.uid, BUILDINGS[picked.kind]?.name);
-      return;
-    }
-    if (hud.wireSourceUid === picked.uid) {
-      audio.playUiClick();
-      hud.setWireSource(null);
-      return;
-    }
-    const check = canLinkBuildings(latestSnap.shelter, hud.wireSourceUid, picked.uid);
-    if (!check.ok || !check.kind) {
-      audio.playUiClick();
-      hud.pushToast(check.reason ?? '两个设施水电端口不匹配，无法连线', 'warn');
-      return;
-    }
-    audio.playBuild();
-    transport.send({
-      type: 'BUILD_ACTION',
-      protocolVersion: PROTOCOL_VERSION,
-      action: 'TOGGLE_LINK',
-      uid: hud.wireSourceUid,
-      targetUid: picked.uid,
-      linkKind: check.kind,
-      gx: 0,
-      gz: 0
-    });
-    hud.setWireSource(null);
+    if (hookArmed) castSalvageAt(e.clientX, e.clientY);
     return;
   } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
     const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
@@ -1349,27 +897,14 @@ canvas.addEventListener('pointerdown', (e) => {
     const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.24);
     if (!hit) return;
     const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
-    const waterBlocked = (latestSnap.shelter.walls ?? []).some(
-      (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
-    );
-    const adjacent = isAdjacentToRaft(latestSnap.shelter, gx, gz);
-    if (isTouch) {
-      audio.playUiClick();
-      pendingPlacement = {
-        kind: 'deck',
-        gx,
-        gz,
-        rotation: 0,
-        valid: adjacent && !waterBlocked
-      };
-      refreshPendingPlacementPreview();
-      return;
-    }
-    if (!adjacent) {
+    if (!isAdjacentToRaft(latestSnap.shelter, gx, gz)) {
       audio.playUiClick();
       hud.pushToast('只能贴着已有甲板的四邻水面铺设', 'warn');
       return;
     }
+    const waterBlocked = (latestSnap.shelter.walls ?? []).some(
+      (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
+    );
     if (waterBlocked) {
       audio.playUiClick();
       hud.pushToast('该水面有水上防御设施，先拆除才能铺甲板', 'warn');
@@ -1393,27 +928,8 @@ canvas.addEventListener('pointerdown', (e) => {
       const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.24);
       if (!hit) return;
       const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
-      const pickedSide = pickWallSide(selection, gx, gz, hit.x, hit.z, latestSnap.shelter);
-      const side = pickedSide ?? 'N';
-      const check = pickedSide
-        ? validateWallPlacement(latestSnap.shelter, selection, gx, gz, side, {
-            checkCosts: false
-          })
-        : { ok: false, reason: '此处无法部署围墙' };
-      if (isTouch) {
-        audio.playUiClick();
-        pendingPlacement = {
-          kind: selection,
-          gx,
-          gz,
-          rotation: 0,
-          side,
-          valid: check.ok
-        };
-        refreshPendingPlacementPreview();
-        return;
-      }
-      if (!pickedSide) {
+      const side = pickWallSide(selection, gx, gz, hit.x, hit.z, latestSnap.shelter);
+      if (!side) {
         audio.playUiClick();
         hud.pushToast(
           water
@@ -1423,6 +939,9 @@ canvas.addEventListener('pointerdown', (e) => {
         );
         return;
       }
+      const check = validateWallPlacement(latestSnap.shelter, selection, gx, gz, side, {
+        checkCosts: false
+      });
       if (!check.ok) {
         audio.playUiClick();
         hud.pushToast(check.reason ?? '此处无法部署围墙', 'warn');
@@ -1446,28 +965,15 @@ canvas.addEventListener('pointerdown', (e) => {
     if (hit) {
       const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
       const hasDeck = latestSnap.shelter.tiles.some((t) => t.gx === gx && t.gz === gz);
-      if (hud.selectedBuildKind === 'barricade') {
-        const step = RAFT_GRID_CONFIG.tileSizeMeters;
-        const dx = hit.x - gx * step;
-        const dz = hit.z - gz * step;
-        const preferred = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : (dz > 0 ? 'S' : 'N');
-        const sides = [preferred, 'N', 'E', 'S', 'W'] as const;
-        const side = sides.find((s) => isExposedBarricadeSide(latestSnap!.shelter, gx, gz, s)) ?? 'N';
-        if (isTouch) {
-          audio.playUiClick();
-          pendingPlacement = {
-            kind: 'barricade',
-            gx,
-            gz,
-            rotation: 0,
-            side,
-            valid: hasDeck && isExposedBarricadeSide(latestSnap.shelter, gx, gz, side)
-          };
-          refreshPendingPlacementPreview();
-          return;
-        }
-        if (hasDeck) {
-          audio.playBuild();
+      if (hasDeck) {
+        audio.playBuild();
+        if (hud.selectedBuildKind === 'barricade') {
+          const step = RAFT_GRID_CONFIG.tileSizeMeters;
+          const dx = hit.x - gx * step;
+          const dz = hit.z - gz * step;
+          const preferred = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : (dz > 0 ? 'S' : 'N');
+          const sides = [preferred, 'N', 'E', 'S', 'W'] as const;
+          const side = sides.find((side) => isExposedBarricadeSide(latestSnap!.shelter, gx, gz, side)) ?? 'N';
           transport.send({
             type: 'BUILD_ACTION',
             protocolVersion: PROTOCOL_VERSION,
@@ -1476,40 +982,17 @@ canvas.addEventListener('pointerdown', (e) => {
             gz,
             side
           });
-          hud.cancelBuildPlacement();
+        } else {
+          transport.send({
+            type: 'BUILD_ACTION',
+            protocolVersion: PROTOCOL_VERSION,
+            action: 'PLACE',
+            gx,
+            gz,
+            kind: hud.selectedBuildKind as BuildingKind,
+            builderUid: hud.getBuildWorkerUid() ?? undefined
+          });
         }
-        return;
-      }
-      const valid = validateBuildingPlacement(
-        latestSnap.shelter,
-        hud.selectedBuildKind as BuildingKind,
-        gx,
-        gz,
-        { checkCosts: false }
-      ).ok;
-      if (isTouch) {
-        audio.playUiClick();
-        pendingPlacement = {
-          kind: hud.selectedBuildKind as BuildingKind,
-          gx,
-          gz,
-          rotation: currentPlacementRotation,
-          valid
-        };
-        refreshPendingPlacementPreview();
-        return;
-      }
-      if (hasDeck) {
-        audio.playBuild();
-        transport.send({
-          type: 'BUILD_ACTION',
-          protocolVersion: PROTOCOL_VERSION,
-          action: 'PLACE',
-          gx,
-          gz,
-          kind: hud.selectedBuildKind as BuildingKind,
-          rotation: currentPlacementRotation
-        });
         hud.cancelBuildPlacement();
       }
     }
@@ -1532,7 +1015,6 @@ let netSendAccum = 0;
 function buildCurrentInput(): ClientInputState {
   if (paused) {
     hud.extractHoldInput = false;
-    clearDynamicJoystick();
     return {
       seq: inputSeq,
       moveX: 0,
@@ -1542,8 +1024,8 @@ function buildCurrentInput(): ClientInputState {
       extractHold: false
     };
   }
-  let mx = hud.touchMoveX + dynamicJoyMoveX;
-  let mz = hud.touchMoveZ + dynamicJoyMoveZ;
+  let mx = hud.touchMoveX;
+  let mz = hud.touchMoveZ;
   if (isPressed('KeyW', 'w') || isPressed('ArrowUp', 'arrowup')) mz -= 1;
   if (isPressed('KeyS', 's') || isPressed('ArrowDown', 'arrowdown')) mz += 1;
   if (isPressed('KeyA', 'a') || isPressed('ArrowLeft', 'arrowleft')) mx -= 1;
@@ -1570,17 +1052,16 @@ function buildCurrentInput(): ClientInputState {
 }
 
 function frame(nowMs: number): void {
-  const rawDt = Math.max(0.001, (nowMs - prevFrameMs) / 1000);
-  const simDt = Math.min(0.1, rawDt);
-  const renderDt = Math.min(0.05, rawDt);
+  const realDt = Math.min(0.1, Math.max(0.001, (nowMs - prevFrameMs) / 1000));
   prevFrameMs = nowMs;
 
   const inp = buildCurrentInput();
   lastBuiltInput = inp;
+  if (!paused) interpolator.stepLocalPrediction(inp, realDt);
 
-  netSendAccum += simDt;
+  netSendAccum += realDt;
   if (!paused && transport && netSendAccum >= 0.05) {
-    netSendAccum = Math.min(0.05, netSendAccum - 0.05);
+    netSendAccum = 0;
     inputSeq += 1;
     inp.seq = inputSeq;
     lastBuiltInput = inp;
@@ -1592,27 +1073,21 @@ function frame(nowMs: number): void {
     pendingExtractTap = false;
   }
 
-  transport?.stepLocal?.(simDt);
-  if (!paused) interpolator.stepLocalPrediction(inp, simDt);
+  transport?.stepLocal?.(realDt);
 
-  if (!pendingPlacement && (!hud.selectedBuildKind || !isWallKind(hud.selectedBuildKind))) {
+  if (!hud.selectedBuildKind || !isWallKind(hud.selectedBuildKind)) {
     renderer?.setWallGhost(null);
-  }
-  if (!pendingPlacement && !hud.selectedBuildKind && !hud.deckPlacementMode) {
-    renderer?.setBuildingGhost(null);
   }
   renderer?.setFloatingLabelsVisible(!hud.isDrawerOpen());
 
   renderer?.render(
     latestSnap,
     interpolator,
-    renderDt,
+    realDt,
     hud.selectedBuildKind !== null || hud.isBuildDrawerOpen() || hud.deckPlacementMode,
     hud.demolishMode,
     hud.selectedBuildKind,
-    hud.deckPlacementMode,
-    hud.wireMode,
-    hud.wireSourceUid
+    hud.deckPlacementMode
   );
   hud.update(latestSnap);
 

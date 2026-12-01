@@ -80,6 +80,7 @@ export interface PlayerInventory {
 
 export type BuildingKind =
   | 'camp_core'
+  | 'dormitory'
   | 'water_purifier'
   | 'fishing_net'
   | 'crop_planter'
@@ -136,8 +137,14 @@ export interface PlacedBuilding {
   runState?: MachineRunState;
   /** Acid archer rust: turret cooldown penalty while >0. */
   rustedSec?: number;
+  /** Pedal generator: at most three powered facilities wired to this generator. */
+  linkedPowerUids?: string[];
   /** Frost whale freeze: production/server effects while >0. */
   frozenSec?: number;
+  /** Remaining construction time; >0 means the facility is a construction site. */
+  constructionSec?: number;
+  constructionTotalSec?: number;
+  builderCaptiveUid?: string | null;
 }
 
 /** Explicit first-run tutorial state machine (authoritative, persisted per room). */
@@ -202,13 +209,6 @@ export interface ShelterProgression {
   campLevel: number;
 }
 
-export interface FacilityLink {
-  id: string;
-  kind: 'power' | 'water';
-  fromUid: string;
-  toUid: string;
-}
-
 export interface ShelterState {
   roomCode: string;
   worldTimeSec: number;
@@ -225,8 +225,6 @@ export interface ShelterState {
   barricades: RaftBarricadeState[];
   /** Modular defensive walls (deck blocks, half-cell upright walls, floating water obstacles). */
   walls: RaftWallState[];
-  /** Point-to-point power/water utility connections between facilities. */
-  links?: FacilityLink[];
   /** Island power grid: battery charge plus the risky 150% overload state. */
   power: ShelterPowerState;
   /** Captured pirates put to work on the raft. */
@@ -329,8 +327,6 @@ export interface ShelterFishState {
   stateTimerSec?: number;
   /** Mine fuse / swordfish telegraph timer. */
   chargeSec?: number;
-  /** Remaining soaked/wet duration (doubles incoming electric damage). */
-  wetSec?: number;
   /** Target building for acid/lightning, when applicable. */
   targetUid?: string | null;
   scale: number;
@@ -419,17 +415,34 @@ export interface ShelterPowerState {
   lightningTargetUid: string | null;
 }
 
-export type CaptiveWorkKind = 'pedal_generator' | 'water_purifier';
+export type CaptiveWorkKind =
+  | 'pedal_generator'
+  | 'water_purifier'
+  | 'salvage'
+  | 'construction';
+
+export type CaptiveGender = 'male' | 'female';
+export type CaptiveSpecialty = 'defense' | 'construction' | 'exploration' | 'technology';
+export type CaptiveDisease = 'flu' | 'gastro' | 'scurvy';
 
 /** A captured pirate forced to work the raft (the "black-hearted boss" loop). */
 export interface CaptiveState {
   uid: string;
   name: string;
+  gender?: CaptiveGender;
   tier: PirateTier;
   morale: number;
   hunger: number;
+  stamina?: number;
+  intelligence?: number;
+  specialty?: CaptiveSpecialty;
+  health?: number;
+  disease?: CaptiveDisease | null;
+  diseaseSec?: number;
   assignmentUid: string | null;
   workKind: CaptiveWorkKind | null;
+  /** Salvage job accumulator. */
+  salvageProgressSec?: number;
   capturedAtSec: number;
 }
 

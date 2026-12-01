@@ -605,6 +605,7 @@ describe('P1-6 · First water milestone and SAVE compatibility', () => {
     shelter.tutorial.step = 'AWAIT_FIRST_WATER';
     core.handleRawPacket(pid, { type: 'BUILD_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'PLACE', gx: 1, gz: 0, kind: 'water_purifier' });
     const purifier = shelter.buildings.find((b) => b.kind === 'water_purifier')!;
+    tickSeconds(core, Math.ceil(purifier.constructionTotalSec ?? 5) + 2);
     core.handleRawPacket(pid, { type: 'BUILD_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'START_MACHINE', gx: 0, gz: 0, uid: purifier.uid });
     tickSeconds(core, 27);
     core.handleRawPacket(pid, { type: 'BUILD_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'COLLECT_ALL', gx: 0, gz: 0 });
@@ -632,6 +633,7 @@ describe('P1-6 · First water milestone and SAVE compatibility', () => {
       shelter.tutorial.step = 'AWAIT_FIRST_WATER';
       core.handleRawPacket(pid, { type: 'BUILD_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'PLACE', gx: 1, gz: 0, kind: 'water_purifier' });
       const purifier = shelter.buildings.find((b) => b.kind === 'water_purifier')!;
+      tickSeconds(core, Math.ceil(purifier.constructionTotalSec ?? 5) + 2);
       core.handleRawPacket(pid, { type: 'BUILD_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'START_MACHINE', gx: 0, gz: 0, uid: purifier.uid });
       tickSeconds(core, 27);
       core.handleRawPacket(pid, { type: 'BUILD_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'COLLECT_ALL', gx: 0, gz: 0 });

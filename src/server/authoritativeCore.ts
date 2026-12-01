@@ -30,9 +30,13 @@ import {
 } from '../shared/config/progression.ts';
 import { awardShelterXp, campUpgrade } from '../shared/sim/progression.ts';
 import {
+  captiveExtractionFailureChance,
+  abandonCaptive,
   assignCaptive,
+  assignCaptiveToSalvage,
   extinguishFire,
   feedCaptive,
+  treatCaptive,
   toggleOverload,
   tryAddCaptive,
   unassignCaptive
@@ -61,6 +65,7 @@ import {
   demolishBuilding,
   expandRaftTile,
   placeBuilding,
+  startBuildingConstruction,
   reinforceRaftTile,
   repairGearAtBench,
   repairRaftTile,
@@ -68,13 +73,12 @@ import {
   startBuilding,
   stepShelterTick,
   stopBuilding,
-  toggleFacilityLink,
   upgradeBuilding,
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
 import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
 import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
-import { startShelterDefenseWaveNow, strikeShelterFish } from '../shared/sim/shelterDefense.ts';
+import { startShelterDefenseWaveNow } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -647,13 +651,14 @@ export class AuthoritativeServerCore {
             }
           }
           const r = isBuildingUnlocked(msg.kind, sh.progression)
-            ? placeBuilding(sh, msg.kind, msg.gx, msg.gz, {
-                avoidPoints: playerPoints,
-                rotation: msg.rotation
-              })
+            ? startBuildingConstruction(sh, msg.kind, msg.gx, msg.gz, msg.builderUid ?? null)
             : { ok: false, reason: `尚未解锁：${buildingUnlockText(msg.kind)}` };
           ok = r.ok;
-          resultMsg = r.ok ? '设施建造完成' : (r.reason ?? '建造失败');
+          resultMsg = r.ok
+            ? msg.builderUid
+              ? '俘虏已开始建造，完成前不能做其他工作'
+              : '设施正在建造，基础建筑很快完成'
+            : (r.reason ?? '建造失败');
           if (r.ok) {
             for (const pid of room.memberIds) {
               const ms = this.sessionsByPlayerId.get(pid);
@@ -784,33 +789,6 @@ export class AuthoritativeServerCore {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;
           resultMsg = r.ok ? '已拆除并返还 90% 材料' : (r.reason ?? '拆除失败');
-        } else if (msg.action === 'TOGGLE_LINK' && msg.uid && msg.targetUid) {
-          const r = toggleFacilityLink(sh, msg.uid, msg.targetUid, msg.linkKind);
-          ok = r.ok;
-          resultMsg = r.ok
-            ? r.action === 'connected'
-              ? `${r.kind === 'power' ? '⚡ 已自动接线' : '💧 已自动接水管'}`
-              : `${r.kind === 'power' ? '⚡ 已断开电缆' : '💧 已断开水管'}`
-            : (r.reason ?? '连线失败');
-        } else if (msg.action === 'SHELTER_STRIKE') {
-          const r = strikeShelterFish(
-            sh,
-            session.shelterPos.x,
-            session.shelterPos.z,
-            session.profile.gear.weaponLevel
-          );
-          ok = r.ok;
-          if (r.ok && r.killed) {
-            const xpRes = awardShelterXp(sh, XP_REWARD.fishKill);
-            if (xpRes.levelsGained > 0) {
-              this.sendRoomNotice(room, 'success', `✨ 船长升至 Lv.${xpRes.levelAfter}！`);
-            }
-          }
-          resultMsg = r.ok
-            ? r.killed
-              ? `🎯 击退敌鱼（造成 ${r.damage} 伤害，战利品已入库）`
-              : `⚡ 命中敌鱼（造成 ${r.damage} 伤害）`
-            : (r.reason ?? '附近没有可攻击目标');
         } else if (msg.action === 'UPGRADE_CAMP') {
           const r = sh.buildings.some((b) => b.kind === 'camp_core')
             ? campUpgrade(sh)
@@ -889,6 +867,18 @@ export class AuthoritativeServerCore {
           resultMsg = r.ok
             ? `已投喂 ${r.foodId ? ITEMS[r.foodId].name : '食物'}：俘虏士气 +35、饥饿 -45`
             : (r.reason ?? '投喂失败');
+        } else if (msg.action === 'TREAT') {
+          const r = treatCaptive(sh, msg.captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok ? `已治疗${r.disease ?? ''}，消耗医疗凝胶×1` : (r.reason ?? '治疗失败');
+        } else if (msg.action === 'ABANDON') {
+          const r = abandonCaptive(sh, msg.captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok ? '已将俘虏放逐下海' : (r.reason ?? '放逐失败');
+        } else if (msg.action === 'ASSIGN_SALVAGE') {
+          const r = assignCaptiveToSalvage(sh, msg.captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok ? '俘虏已下海打捞，产物会自动入库' : (r.reason ?? '安排打捞失败');
         } else if (msg.action === 'ASSIGN') {
           if (!msg.buildingUid) {
             ok = false;
@@ -1438,7 +1428,17 @@ export class AuthoritativeServerCore {
         const room = this.rooms.get(s.roomCode);
         if (room) {
           if (comp.outcome === 'EXTRACTED') {
-            const banked = [...comp.extractedItems, ...comp.securedItems];
+            let banked = [...comp.extractedItems, ...comp.securedItems];
+            const captiveRisk = captiveExtractionFailureChance(room.save.shelter);
+            const failed = captiveRisk > 0 && Math.random() < captiveRisk;
+            if (failed) {
+              banked = [];
+              this.sendNotice(
+                s.playerId,
+                'danger',
+                `⚠ 撤离失败：打捞俘虏拖累返航（${Math.round(captiveRisk * 100)}% 风险），本船物资全部散落！`
+              );
+            }
             for (const item of banked) {
               addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
             }

@@ -34,7 +34,6 @@ function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferG
   const hit = geometryCache.get(key);
   if (hit) return hit;
   const geo = make();
-  geo.userData.sharedGeo = true;
   geometryCache.set(key, geo);
   return geo;
 }
@@ -63,7 +62,6 @@ export function toonColor(kit: MaterialKit, color: number): THREE.MeshToonMateri
   const hit = byColor.get(color);
   if (hit) return hit;
   const mat = new THREE.MeshToonMaterial({ color, gradientMap: kit.toonGradient });
-  mat.userData.sharedMat = true;
   byColor.set(color, mat);
   return mat;
 }
@@ -426,7 +424,44 @@ function buildSaltRack(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
 /* 密封箱                                                              */
 /* ------------------------------------------------------------------ */
 function buildCampCore(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  // A compact floating headquarters: stilted hut, radio mast and a yellow survivor banner.
+  // The blue two-storey headquarters from the reference image. It replaces the old wooden
+  // "camp" model, which is now the dormitory below.
+  const teal = toonColor(kit, 0x16879c);
+  const tealDark = toonColor(kit, 0x0d586a);
+  add(root, box(1.48, 0.18, 1.3), kit.darkSteel, 0, 0.34, 0);
+  add(root, box(1.26, 0.94, 1.08), tealDark, 0, 0.86, 0);
+  add(root, box(1.2, 0.9, 1.02), teal, 0, 1.66, 0);
+  add(root, box(1.34, 0.08, 1.14), kit.darkSteel, 0, 1.22, 0);
+  // Scrap shopfront and doorway.
+  add(root, box(1.2, 0.5, 0.04), kit.rustIron, 0, 1.02, 0.55);
+  add(root, box(0.42, 0.58, 0.06), kit.darkSteel, -0.28, 1.05, 0.57);
+  add(root, box(0.32, 0.4, 0.04), kit.portBlue, -0.28, 1.08, 0.61, 0, 0, 0, { noOutline: true });
+  // Blue windows.
+  for (const x of [-0.34, 0.04, 0.4]) {
+    add(root, box(0.26, 0.28, 0.04), kit.portBlue, x, 1.72, 0.53, 0, 0, 0, { noOutline: true });
+  }
+  // Wooden roof + rooftop water tank.
+  add(root, box(1.34, 0.1, 0.7), kit.rustIron, 0, 1.94, -0.2, -0.16, 0, 0);
+  add(root, box(1.34, 0.1, 0.7), kit.woodTrim, 0, 1.94, 0.2, 0.16, 0, 0);
+  add(root, cyl(0.28, 0.3, 0.55, 12), kit.portBlue, 0.28, 2.18, -0.24);
+  add(root, cyl(0.29, 0.29, 0.08, 12), kit.steel, 0.28, 2.48, -0.24);
+  // Hazard beam, ladder and roof antenna.
+  add(root, box(1.22, 0.1, 0.08), kit.hazard, 0, 1.33, 0.48);
+  for (const y of [0.8, 1.2, 1.6]) add(root, box(0.06, 0.04, 0.4), kit.steel, 0.66, y, 0.3);
+  add(root, cyl(0.03, 0.04, 0.9, 5), kit.darkSteel, -0.5, 2.36, -0.28);
+  add(root, box(0.34, 0.18, 0.03), kit.hazard, -0.32, 2.56, -0.28);
+  if (level >= 2) {
+    add(root, box(1.0, 0.08, 0.5), kit.steel, 0, 1.15, 0.2);
+    add(root, box(0.1, 0.8, 0.1), kit.steel, 0, 1.55, 0.2);
+  }
+  if (level >= 3) {
+    add(root, torus(0.2, 0.03, 5, 12), kit.glowCyan, 0.28, 2.5, -0.24, Math.PI / 2, 0, 0, { noOutline: true });
+    add(root, box(0.65, 0.18, 0.08), kit.hazard, 0, 2.28, 0.4);
+  }
+}
+
+function buildDormitory(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  // Old floating camp silhouette, now housing captives.
   add(root, box(1.42, 0.14, 1.36), kit.darkSteel, 0, 0.32, 0);
   for (const x of [-0.58, 0.58]) {
     for (const z of [-0.54, 0.54]) add(root, box(0.1, 0.34, 0.1), kit.rustIron, x, 0.16, z);
@@ -1081,7 +1116,7 @@ function buildPedalGenerator(
   for (const x of [-0.44, 0.44]) {
     const wheel = new THREE.Group();
     wheel.position.set(x, 0.56, 0.06);
-    if (x < 0) wheel.name = 'pedalWheel';
+    wheel.name = x < 0 ? 'pedalWheel' : 'pedalWheelR';
     add(wheel, torus(0.29, 0.045, 5, 18), tire, 0, 0, 0);
     add(wheel, torus(0.24, 0.012, 4, 16), kit.steel, 0, 0, 0);
     for (let s = 0; s < 6; s++) {
@@ -1305,6 +1340,9 @@ export function createShelterBuildingModel(
   switch (kind) {
     case 'camp_core':
       buildCampCore(root, kit, level);
+      break;
+    case 'dormitory':
+      buildDormitory(root, kit, level);
       break;
     case 'water_purifier':
       buildWaterPurifier(root, kit, level);

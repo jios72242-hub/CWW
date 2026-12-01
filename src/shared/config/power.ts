@@ -11,6 +11,8 @@ export const POWER_CONFIG = {
   overloadChargePerShot: 6,
   /** The switch refuses to engage below this charge. */
   overloadMinCharge: 8,
+  /** Each generator can wire at most this many powered facilities. */
+  maxGeneratorLinks: 3,
   /** A powered facility catches fire this often while overloaded. */
   overloadFireIntervalSec: 5,
   /** Fire damage as a share of the building's max HP per second. */
@@ -39,8 +41,54 @@ export const POWER_CONFIG = {
   /** Work efficiency when morale is miserable. */
   captiveLowMoraleEfficiency: 0.55,
   /** Capacity is keyed by the best respawn beacon level (1/2/3). */
-  captiveCapacityByBeaconLevel: { 1: 1, 2: 3, 3: 5 } as Record<1 | 2 | 3, number>
+  captiveCapacityByBeaconLevel: { 1: 1, 2: 3, 3: 5 } as Record<1 | 2 | 3, number>,
+  captiveCapacityByDormLevel: { 1: 2, 2: 4, 3: 6 } as Record<1 | 2 | 3, number>
 } as const;
 
 /** Food the captives accept, cheapest first. */
 export const CAPTIVE_FEED_ITEMS = ['sea_greens', 'dried_fish', 'raw_fish', 'salted_fish', 'glow_fish'] as const;
+
+/** Captive labour, disease and salvage tuning. */
+export const CAPTIVE_CONFIG = {
+  salvageIntervalSec: 42,
+  salvageBaseYield: 1,
+  /** Per salvage cycle, modified by health / disease / hunger. */
+  salvageDeathChance: 0.028,
+  /** Each captive on salvage slightly raises extraction failure. */
+  extractionFailPerSalvager: 0.035,
+  extractionFailMax: 0.32,
+  diseaseChancePerMinute: 0.012,
+  diseaseDurationSec: 180,
+  staminaDrainWorkPerSec: 0.025,
+  staminaRegenPerSec: 0.035,
+  buildBaseSec: 4,
+  buildCostSec: 0.55,
+  specialtyEfficiency: {
+    defense: 1.0,
+    construction: 1.0,
+    exploration: 1.0,
+    technology: 1.0
+  } as Record<'defense' | 'construction' | 'exploration' | 'technology', number>,
+  specialtyWorkBonus: {
+    defense: { defense: 1.45 },
+    construction: { construction: 1.5 },
+    exploration: { salvage: 1.55, exploration: 1.4 },
+    technology: { technology: 1.45, water_purifier: 1.3, pedal_generator: 1.25 }
+  } as Record<string, Record<string, number>>
+} as const;
+
+export const CAPTIVE_DISEASE_LABELS: Record<'flu' | 'gastro' | 'scurvy', string> = {
+  flu: '流感',
+  gastro: '肠胃病',
+  scurvy: '坏血症'
+};
+
+export const CAPTIVE_SPECIALTY_LABELS: Record<
+  'defense' | 'construction' | 'exploration' | 'technology',
+  string
+> = {
+  defense: '防御',
+  construction: '建设',
+  exploration: '探索',
+  technology: '科技'
+};

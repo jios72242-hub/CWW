@@ -122,7 +122,6 @@ export function createInitialShelterState(roomCode: string, includeStarterBuildi
     totalExtractedValue: 0,
     barricades: [],
     walls: [],
-    links: [],
     power: createInitialPowerState(),
     captives: [],
     npcEvents: createInitialNpcState(),
@@ -237,7 +236,8 @@ export function createLevel10TestSave(roomCode: string, authToken: string): Room
     ['defense_turret', 0, 1, 2],
     ['salt_rack', -1, 1, 2],
     ['respawn_beacon', 1, 1, 2],
-    ['fish_farm', -2, 0, 1]
+    ['fish_farm', -2, 0, 1],
+    ['dormitory', -2, 1, 2]
   ];
   sh.buildings = plan.map(([kind, gx, gz, level], i) => {
     const spec = BUILDINGS[kind].levels[level];
@@ -255,6 +255,62 @@ export function createLevel10TestSave(roomCode: string, authToken: string): Room
     };
   });
   sh.nextUid = 100;
+  sh.captives = [
+    {
+      uid: 'test_cap_1',
+      name: '阿岚',
+      gender: 'female',
+      tier: 1,
+      morale: 64,
+      hunger: 38,
+      stamina: 72,
+      intelligence: 76,
+      specialty: 'technology',
+      health: 96,
+      disease: null,
+      diseaseSec: 0,
+      assignmentUid: null,
+      workKind: null,
+      salvageProgressSec: 0,
+      capturedAtSec: 0
+    },
+    {
+      uid: 'test_cap_2',
+      name: '铁头',
+      gender: 'male',
+      tier: 2,
+      morale: 52,
+      hunger: 62,
+      stamina: 81,
+      intelligence: 44,
+      specialty: 'construction',
+      health: 100,
+      disease: null,
+      diseaseSec: 0,
+      assignmentUid: null,
+      workKind: null,
+      salvageProgressSec: 0,
+      capturedAtSec: 0
+    },
+    {
+      uid: 'test_cap_3',
+      name: '小满',
+      gender: 'female',
+      tier: 1,
+      morale: 47,
+      hunger: 74,
+      stamina: 28,
+      intelligence: 88,
+      specialty: 'exploration',
+      health: 82,
+      disease: 'flu',
+      diseaseSec: 90,
+      assignmentUid: null,
+      workKind: null,
+      salvageProgressSec: 0,
+      capturedAtSec: 0
+    }
+  ];
   sh.fishCaught = createEmptyFishCaught();
   sh.fishCaught.striped_bream = 12;
   sh.fishCaught.bottle_cap_puffer = 7;
@@ -468,10 +524,20 @@ function normalizeCaptives(raw: unknown): CaptiveState[] {
     const c = item as Partial<CaptiveState>;
     if (typeof c.uid !== 'string') continue;
     const workKind =
-      c.workKind === 'pedal_generator' || c.workKind === 'water_purifier' ? c.workKind : null;
+      c.workKind === 'pedal_generator' ||
+      c.workKind === 'water_purifier' ||
+      c.workKind === 'salvage' ||
+      c.workKind === 'construction'
+        ? c.workKind
+        : null;
+    let seed = 0;
+    for (const ch of c.uid) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    const norm = (v: number) => ((seed = (seed * 1664525 + 1013904223) >>> 0) % 1000) / 1000 * v;
+    const specialties = ['defense', 'construction', 'exploration', 'technology'] as const;
     out.push({
       uid: c.uid,
       name: typeof c.name === 'string' && c.name.length > 0 ? c.name : '海盗俘虏',
+      gender: c.gender === 'female' ? 'female' : c.gender === 'male' ? 'male' : norm(1) > 0.5 ? 'female' : 'male',
       tier: c.tier === 3 ? 3 : c.tier === 2 ? 2 : 1,
       morale:
         typeof c.morale === 'number' && Number.isFinite(c.morale)
@@ -481,8 +547,39 @@ function normalizeCaptives(raw: unknown): CaptiveState[] {
         typeof c.hunger === 'number' && Number.isFinite(c.hunger)
           ? Math.max(0, Math.min(100, c.hunger))
           : 35,
-      assignmentUid: typeof c.assignmentUid === 'string' && workKind ? c.assignmentUid : null,
+      stamina:
+        typeof c.stamina === 'number' && Number.isFinite(c.stamina)
+          ? Math.max(0, Math.min(100, c.stamina))
+          : Math.round(45 + norm(55)),
+      intelligence:
+        typeof c.intelligence === 'number' && Number.isFinite(c.intelligence)
+          ? Math.max(1, Math.min(100, c.intelligence))
+          : Math.round(20 + norm(75)),
+      specialty:
+        c.specialty && specialties.includes(c.specialty)
+          ? c.specialty
+          : specialties[Math.floor(norm(3.99))],
+      health:
+        typeof c.health === 'number' && Number.isFinite(c.health)
+          ? Math.max(0, Math.min(100, c.health))
+          : 100,
+      disease:
+        c.disease === 'flu' || c.disease === 'gastro' || c.disease === 'scurvy'
+          ? c.disease
+          : null,
+      diseaseSec:
+        typeof c.diseaseSec === 'number' && Number.isFinite(c.diseaseSec)
+          ? Math.max(0, c.diseaseSec)
+          : 0,
+      assignmentUid:
+        typeof c.assignmentUid === 'string' && workKind && workKind !== 'salvage'
+          ? c.assignmentUid
+          : null,
       workKind,
+      salvageProgressSec:
+        typeof c.salvageProgressSec === 'number' && Number.isFinite(c.salvageProgressSec)
+          ? Math.max(0, c.salvageProgressSec)
+          : 0,
       capturedAtSec:
         typeof c.capturedAtSec === 'number' && Number.isFinite(c.capturedAtSec)
           ? Math.max(0, c.capturedAtSec)
@@ -540,17 +637,6 @@ function normalizeShelter(
     tiles: Array.isArray(raw.tiles) ? (raw.tiles as RaftTile[]) : createInitialRaftTiles(),
     barricades: normalizeBarricades(raw.barricades),
     walls: normalizeWalls(raw.walls),
-    links: Array.isArray(raw.links)
-      ? raw.links.filter(
-          (l): l is NonNullable<ShelterState['links']>[number] =>
-            typeof l === 'object' &&
-            l !== null &&
-            typeof (l as { id?: unknown }).id === 'string' &&
-            ((l as { kind?: unknown }).kind === 'power' || (l as { kind?: unknown }).kind === 'water') &&
-            typeof (l as { fromUid?: unknown }).fromUid === 'string' &&
-            typeof (l as { toUid?: unknown }).toUid === 'string'
-        )
-      : [],
     power: normalizePowerState(raw.power),
     captives: normalizeCaptives(raw.captives),
     npcEvents: normalizeNpcState(raw.npcEvents),

@@ -34,8 +34,6 @@ function mergeByMaterial(root: THREE.Group): void {
   for (const [mat, geos] of buckets) {
     const merged = mergeGeometries(geos, false);
     if (!merged) continue;
-    merged.userData.sharedGeo = true;
-    mat.userData.sharedMat = true;
     const mesh = new THREE.Mesh(merged, mat);
     mesh.frustumCulled = false;
     root.add(mesh);
@@ -44,12 +42,9 @@ function mergeByMaterial(root: THREE.Group): void {
   // outline as the rest of the comic art without adding an outline per primitive.
   const mergedAll = mergeGeometries(all, false);
   if (mergedAll) {
-    mergedAll.userData.sharedGeo = true;
-    const outlineMat = new THREE.MeshBasicMaterial({ color: 0x0b1119, side: THREE.BackSide });
-    outlineMat.userData.sharedMat = true;
     const outline = new THREE.Mesh(
       mergedAll,
-      outlineMat
+      new THREE.MeshBasicMaterial({ color: 0x0b1119, side: THREE.BackSide })
     );
     outline.scale.setScalar(1.028);
     outline.frustumCulled = false;

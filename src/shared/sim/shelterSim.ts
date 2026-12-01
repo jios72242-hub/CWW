@@ -1,4 +1,3 @@
-import { COUNTER_MULTIPLIERS } from '../../data/balanceConfig.ts';
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDE_VECTORS, BARRICADE_SIDES } from '../config/barricades.ts';
 import { computeAdjacency } from '../config/adjacency.ts';
@@ -17,6 +16,7 @@ import {
 } from '../config/buildingCollision.ts';
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES } from '../config/items.ts';
 import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
+import { CAPTIVE_CONFIG } from '../config/power.ts';
 import { stepShelterDefense } from './shelterDefense.ts';
 import {
   captiveByUid,
@@ -198,11 +198,9 @@ export function clampToNearestShelterDeckPos(
   return { x: bestX, z: bestZ };
 }
 
-const FACILITY_SEPARATION_MARGIN = 0.028;
-
 /**
  * Removes residual overlap with facility volumes by pushing along the shallowest axis.
- * Uses a slightly larger separation margin than the collision skin to avoid edge jitter.
+ * Used as a corner-assist during movement so the diver does not snag on building corners.
  */
 function pushOutOfFacilities(
   shelter: ShelterState,
@@ -219,8 +217,8 @@ function pushOutOfFacilities(
       const box = getBuildingCollisionBox(b.kind, b.level);
       const bx = b.gx * step;
       const bz = b.gz * step;
-      const ex = box.halfX + radius + FACILITY_SEPARATION_MARGIN;
-      const ez = box.halfZ + radius + FACILITY_SEPARATION_MARGIN;
+      const ex = box.halfX + radius + 0.02;
+      const ez = box.halfZ + radius + 0.02;
       const dx = px - bx;
       const dz = pz - bz;
       if (Math.abs(dx) >= ex || Math.abs(dz) >= ez) continue;
@@ -233,8 +231,8 @@ function pushOutOfFacilities(
     for (const w of shelter.walls ?? []) {
       if (WALL_DEFS[w.kind]?.footprint === 'water_cell') continue;
       const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
-      const ex = box.halfX + radius + FACILITY_SEPARATION_MARGIN;
-      const ez = box.halfZ + radius + FACILITY_SEPARATION_MARGIN;
+      const ex = box.halfX + radius + 0.02;
+      const ez = box.halfZ + radius + 0.02;
       const dx = px - box.x;
       const dz = pz - box.z;
       if (Math.abs(dx) >= ex || Math.abs(dz) >= ez) continue;
@@ -268,7 +266,7 @@ export function resolveShelterDeckMove(
   const totalDx = targetX - px;
   const totalDz = targetZ - pz;
   const dist = Math.hypot(totalDx, totalDz);
-  if (dist <= 0.0015) return { x: px, z: pz };
+  if (dist <= 1e-6) return { x: px, z: pz };
 
   const subSteps = Math.max(1, Math.ceil(dist / 0.1));
   const sx = totalDx / subSteps;
@@ -827,10 +825,7 @@ export function placeBuilding(
   kind: BuildingKind,
   gx: number,
   gz: number,
-  opts?: {
-    avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }>;
-    rotation?: 0 | 90 | 180 | 270;
-  }
+  opts?: { avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }> }
 ): { ok: boolean; building?: PlacedBuilding; reason?: string } {
   const validation = validateBuildingPlacement(shelter, kind, gx, gz, {
     avoidPoints: opts?.avoidPoints,
@@ -849,7 +844,7 @@ export function placeBuilding(
     gx,
     gz,
     level: 1,
-    rotation: opts?.rotation ?? 0,
+    rotation: 0,
     progressSec: 0,
     readyQty: 0,
     hp: maxHp,
@@ -860,6 +855,81 @@ export function placeBuilding(
   shelter.buildings.push(created);
   return { ok: true, building: created };
 }
+
+export function startBuildingConstruction(
+  shelter: ShelterState,
+  kind: BuildingKind,
+  gx: number,
+  gz: number,
+  builderUid: string | null
+): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  const builder = builderUid ? captiveByUid(shelter, builderUid) : undefined;
+  if (builderUid && !builder) return { ok: false, reason: '未找到建造俘虏' };
+  if (builder?.workKind) return { ok: false, reason: '该俘虏正在做其他工作' };
+  const validation = validateBuildingPlacement(shelter, kind, gx, gz, { checkCosts: true });
+  if (!validation.ok) return { ok: false, reason: validation.reason };
+  const def = BUILDINGS[kind];
+  if (!consumeRequiredItems(shelter.storage, def.buildCosts)) {
+    return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
+  }
+  const costQty = def.buildCosts.reduce((n, c) => n + c.qty, 0);
+  const eff = builder ? Math.max(0.35, captiveEfficiency(builder, 'construction')) : 1;
+  // Player builds are shorter; captive construction scales with materials and specialty.
+  const totalSec = ((CAPTIVE_CONFIG.buildBaseSec + costQty * CAPTIVE_CONFIG.buildCostSec) / eff) *
+    (builder ? 1 : 0.55);
+  const maxHp = def.levels[1].maxHp;
+  const created: PlacedBuilding = {
+    uid: `b_${shelter.nextUid++}`,
+    kind,
+    gx,
+    gz,
+    level: 1,
+    rotation: 0,
+    progressSec: 0,
+    readyQty: 0,
+    hp: maxHp,
+    maxHp,
+    runState: kind === 'water_purifier' ? 'OFF' : undefined,
+    constructionSec: totalSec,
+    constructionTotalSec: totalSec,
+    builderCaptiveUid: builder?.uid ?? null
+  };
+  shelter.buildings.push(created);
+  if (builder) {
+    builder.assignmentUid = created.uid;
+    builder.workKind = 'construction';
+  }
+  return { ok: true, building: created };
+}
+
+export function startBuildingWithCaptive(
+  shelter: ShelterState,
+  kind: BuildingKind,
+  gx: number,
+  gz: number,
+  builderUid: string
+): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  return startBuildingConstruction(shelter, kind, gx, gz, builderUid);
+}
+
+export function stepConstructionSites(shelter: ShelterState, dt: number): void {
+  for (const b of shelter.buildings) {
+    if ((b.constructionSec ?? 0) <= 0) continue;
+    const builder = b.builderCaptiveUid ? captiveByUid(shelter, b.builderCaptiveUid) : undefined;
+    const speed = builder ? Math.max(0.4, captiveEfficiency(builder, 'construction')) : 1.0;
+    b.constructionSec = Math.max(0, (b.constructionSec ?? 0) - dt * speed);
+    if ((b.constructionSec ?? 0) > 0) continue;
+    b.constructionSec = 0;
+    b.constructionTotalSec = 0;
+    if (builder) {
+      builder.assignmentUid = null;
+      builder.workKind = null;
+      builder.stamina = Math.max(0, (builder.stamina ?? 70) - 12);
+    }
+    b.builderCaptiveUid = null;
+  }
+}
+
 
 export function upgradeBuilding(
   shelter: ShelterState,
@@ -903,113 +973,7 @@ export function demolishBuilding(
     }
   }
   shelter.buildings.splice(idx, 1);
-  if (Array.isArray(shelter.links)) {
-    shelter.links = shelter.links.filter((l) => l.fromUid !== uid && l.toUid !== uid);
-  }
   return { ok: true };
-}
-
-export interface BuildingUtilityPorts {
-  powerSource: boolean;
-  powerConsumer: boolean;
-  waterSource: boolean;
-  waterConsumer: boolean;
-}
-
-const POWER_SOURCES = new Set<BuildingKind>(['pedal_generator', 'lightning_rod', 'camp_core']);
-const POWER_CONSUMERS = new Set<BuildingKind>([
-  'defense_turret',
-  'wok_radar',
-  'respawn_beacon',
-  'megaphone',
-  'puffer_oxygen',
-  'gear_bench'
-]);
-const WATER_SOURCES = new Set<BuildingKind>(['water_purifier']);
-const WATER_CONSUMERS = new Set<BuildingKind>([
-  'crop_planter',
-  'salt_rack',
-  'fish_farm',
-  'golden_toilet'
-]);
-
-export function getBuildingUtilityPorts(kind: BuildingKind): BuildingUtilityPorts {
-  return {
-    powerSource: POWER_SOURCES.has(kind),
-    powerConsumer: POWER_CONSUMERS.has(kind),
-    waterSource: WATER_SOURCES.has(kind),
-    waterConsumer: WATER_CONSUMERS.has(kind)
-  };
-}
-
-export function canLinkBuildings(
-  shelter: ShelterState,
-  uidA: string,
-  uidB: string,
-  preferredKind?: 'power' | 'water'
-): { ok: boolean; kind?: 'power' | 'water'; fromUid?: string; toUid?: string; reason?: string } {
-  if (!uidA || !uidB || uidA === uidB) {
-    return { ok: false, reason: '请选择两个不同的设施端口' };
-  }
-  const a = shelter.buildings.find((b) => b.uid === uidA && b.hp > 0);
-  const b = shelter.buildings.find((it) => it.uid === uidB && it.hp > 0);
-  if (!a || !b) return { ok: false, reason: '设施不存在或已损坏' };
-  const pa = getBuildingUtilityPorts(a.kind);
-  const pb = getBuildingUtilityPorts(b.kind);
-
-  const tryPower = (): { fromUid: string; toUid: string } | null => {
-    if (pa.powerSource && pb.powerConsumer) return { fromUid: a.uid, toUid: b.uid };
-    if (pb.powerSource && pa.powerConsumer) return { fromUid: b.uid, toUid: a.uid };
-    return null;
-  };
-  const tryWater = (): { fromUid: string; toUid: string } | null => {
-    if (pa.waterSource && pb.waterConsumer) return { fromUid: a.uid, toUid: b.uid };
-    if (pb.waterSource && pa.waterConsumer) return { fromUid: b.uid, toUid: a.uid };
-    return null;
-  };
-
-  if (preferredKind === 'power') {
-    const p = tryPower();
-    if (p) return { ok: true, kind: 'power', ...p };
-  } else if (preferredKind === 'water') {
-    const w = tryWater();
-    if (w) return { ok: true, kind: 'water', ...w };
-  }
-  const powerPair = tryPower();
-  if (powerPair) return { ok: true, kind: 'power', ...powerPair };
-  const waterPair = tryWater();
-  if (waterPair) return { ok: true, kind: 'water', ...waterPair };
-  return { ok: false, reason: '端口不匹配（需要供电↔用电，或净水↔用水设施）' };
-}
-
-export function toggleFacilityLink(
-  shelter: ShelterState,
-  uidA: string,
-  uidB: string,
-  preferredKind?: 'power' | 'water'
-): { ok: boolean; action?: 'connected' | 'disconnected'; kind?: 'power' | 'water'; reason?: string } {
-  const check = canLinkBuildings(shelter, uidA, uidB, preferredKind);
-  if (!check.ok || !check.kind || !check.fromUid || !check.toUid) {
-    return { ok: false, reason: check.reason };
-  }
-  if (!Array.isArray(shelter.links)) shelter.links = [];
-  const existingIdx = shelter.links.findIndex(
-    (l) =>
-      l.kind === check.kind &&
-      ((l.fromUid === check.fromUid && l.toUid === check.toUid) ||
-        (l.fromUid === check.toUid && l.toUid === check.fromUid))
-  );
-  if (existingIdx >= 0) {
-    shelter.links.splice(existingIdx, 1);
-    return { ok: true, action: 'disconnected', kind: check.kind };
-  }
-  shelter.links.push({
-    id: `link_${shelter.nextUid++}`,
-    kind: check.kind,
-    fromUid: check.fromUid,
-    toUid: check.toUid
-  });
-  return { ok: true, action: 'connected', kind: check.kind };
 }
 
 export interface ShelterProductionPickup {
@@ -1180,6 +1144,7 @@ export function stepShelterTick(
     const def = BUILDINGS[b.kind];
     const spec = def.levels[b.level];
     if (!def.producesItemId || !spec.productionIntervalSec || !spec.outputQty) continue;
+    if ((b.constructionSec ?? 0) > 0) continue;
 
     if (b.kind === 'water_purifier') {
       if (b.runState === 'OUTPUT_FULL') continue;
@@ -1199,13 +1164,7 @@ export function stepShelterTick(
     }
     const stormWaterBoost =
       b.kind === 'water_purifier' && shelter.weatherPhase === 'STORM_ACTIVE' ? 1.5 : 1.0;
-    const hasWaterLink = (shelter.links ?? []).some((l) => {
-      if (l.kind !== 'water' || (l.fromUid !== b.uid && l.toUid !== b.uid)) return false;
-      const otherUid = l.fromUid === b.uid ? l.toUid : l.fromUid;
-      return shelter.buildings.some((it) => it.uid === otherUid && it.hp > 0);
-    });
-    const waterLinkBoost = hasWaterLink ? 1 + COUNTER_MULTIPLIERS.waterLinkProductionBonus : 1.0;
-    b.progressSec += dt * rateMult * stormWaterBoost * waterLinkBoost;
+    b.progressSec += dt * rateMult * stormWaterBoost;
 
     if (b.progressSec >= spec.productionIntervalSec) {
       b.progressSec -= spec.productionIntervalSec;
@@ -1219,6 +1178,7 @@ export function stepShelterTick(
   // Grid charging + the 150% overload switch; captive hunger/morale and workstation cleanup.
   stepPowerGrid(shelter, dt, adjacency);
   stepCaptives(shelter, dt, adjacency);
+  stepConstructionSites(shelter, dt);
   // First-run calm: no random storm bolts until the crew has cleared at least one raid.
   // Boss/fish lightning still works, but the early base won't be sniped from the sky.
   if (shelter.totalRaidsCompleted > 0) {
