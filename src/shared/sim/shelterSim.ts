@@ -522,6 +522,12 @@ export function validateBarricadePlacement(
   if (shelter.barricades.some((w) => w.gx === gx && w.gz === gz && w.side === side)) {
     return { ok: false, reason: '该边缘已有防护墙' };
   }
+  if (buildingOccupiesCell(shelter, gx, gz)) {
+    return { ok: false, reason: '该格已有建筑，不能重合挂防护墙' };
+  }
+  if ((shelter.walls ?? []).some((w) => w.gx === gx && w.gz === gz)) {
+    return { ok: false, reason: '该格已有围墙，不能重合挂防护墙' };
+  }
   if (opts?.checkCosts !== false && !hasRequiredItems(shelter.storage, BARRICADE_CONFIG.buildCosts)) {
     return { ok: false, reason: `建造 ${BARRICADE_CONFIG.name} 所需材料不足` };
   }
@@ -567,6 +573,13 @@ export function exposedBarricadeSides(shelter: ShelterState): Array<{ gx: number
 
 export function getWallAt(shelter: ShelterState, gx: number, gz: number): RaftWallState | undefined {
   return (shelter.walls ?? []).find((w) => w.gx === gx && w.gz === gz);
+}
+
+/** True when any building footprint (including the camp's 2x2) covers this cell. */
+function buildingOccupiesCell(shelter: ShelterState, gx: number, gz: number): boolean {
+  return shelter.buildings.some((b) =>
+    buildingCells(b.gx, b.gz, b.kind).some((cell) => cell.gx === gx && cell.gz === gz)
+  );
 }
 
 export function getWallByUid(shelter: ShelterState, uid: string): RaftWallState | undefined {
@@ -705,11 +718,14 @@ export function validateWallPlacement(
   if (!isExposedBarricadeSide(shelter, gx, gz, side)) {
     return { ok: false, reason: '该侧不是临水甲板边缘，围墙必须朝向外面的大海' };
   }
-  if (shelter.buildings.some((b) => b.gx === gx && b.gz === gz)) {
-    return { ok: false, reason: '该甲板格已有设施，请先拆除或换一格' };
+  if (buildingOccupiesCell(shelter, gx, gz)) {
+    return { ok: false, reason: '该格被大本营或其他建筑占用，不能建围墙' };
   }
   if ((shelter.walls ?? []).some((w) => w.gx === gx && w.gz === gz)) {
     return { ok: false, reason: '该甲板格已有一座围墙' };
+  }
+  if ((shelter.barricades ?? []).some((w) => w.gx === gx && w.gz === gz)) {
+    return { ok: false, reason: '该甲板格已有防护墙，不能重合建围墙' };
   }
   if (opts?.avoidPoints && wallTrapsPlayer(kind, side, gx, gz, opts.avoidPoints)) {
     return { ok: false, reason: '有玩家站在围墙位置，无法建造（会卡进围墙）' };

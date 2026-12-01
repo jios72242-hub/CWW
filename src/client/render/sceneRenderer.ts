@@ -1671,6 +1671,8 @@ export class SceneRenderer {
     const tileKeys = new Set(shelter.tiles.map((t) => `${t.gx},${t.gz}`));
     const buildingCellOccupancy = new Set<string>();
     for (const b of shelter.buildings) {
+      // NPCs may wander into the camp's 2x2 interior; all other facilities block them.
+      if (b.kind === 'camp_core') continue;
       for (const cell of buildingCells(b.gx, b.gz, b.kind)) {
         buildingCellOccupancy.add(`${cell.gx},${cell.gz}`);
       }
