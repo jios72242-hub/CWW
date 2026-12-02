@@ -1980,8 +1980,18 @@ export class ClientHud {
   }
 
   public pushToast(text: string, level = 'info'): void {
-    this.toasts.push({ text, level, expiresAt: performance.now() + 3400 });
-    if (this.toasts.length > 3) this.toasts.shift();
+    const compactLandscape = window.innerHeight <= 560 && window.innerWidth > window.innerHeight;
+    const compactPortrait = window.innerWidth <= 540;
+    const maxToasts = compactLandscape ? 1 : compactPortrait ? 2 : 3;
+    const ttl = compactLandscape ? 2600 : 3200;
+    // Deduplicate identical active toast so repeated prompts do not stack.
+    const existing = this.toasts.find((t) => t.text === text);
+    if (existing) {
+      existing.expiresAt = performance.now() + ttl;
+      return;
+    }
+    this.toasts.push({ text, level, expiresAt: performance.now() + ttl });
+    while (this.toasts.length > maxToasts) this.toasts.shift();
   }
 
   public showRaidResult(summary: RaidResultSummary): void {
@@ -2621,10 +2631,14 @@ export class ClientHud {
       this.diveGaugeEl.classList.toggle('deep', diveDepth >= 18);
     }
 
-    // Keep exploration prompts directly under the top-left status stack instead of letting
-    // them float down over the boat/centre of the screen.
+    // Keep exploration prompts directly under the top HUD, clamped above the bottom controls
+    // so toasts never cover the virtual joystick or thumb buttons on mobile.
     const topRect = this.topHudEl.getBoundingClientRect();
-    const noticeTop = Math.round(topRect.bottom + 6);
+    const isShortLandscape = window.innerHeight <= 560 && window.innerWidth > window.innerHeight;
+    const maxNoticeTop = isShortLandscape
+      ? Math.max(48, Math.round(window.innerHeight - 168))
+      : Math.max(80, Math.round(window.innerHeight - 220));
+    const noticeTop = Math.min(Math.round(topRect.bottom + 4), maxNoticeTop);
     const noticeLeft = Math.round(topRect.left);
     if (noticeTop !== this.lastNoticeTop) {
       this.noticeEl.style.top = `${noticeTop}px`;
