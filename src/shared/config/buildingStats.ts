@@ -28,9 +28,17 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
   if (kind === 'respawn_beacon') {
     lines.push({ label: '归航加速', value: `+${Math.round((level - 1) * 20)}%` });
   } else if (kind === 'camp_core') {
-    lines.push({ label: '营地', value: '大本营升级资格' }, { label: '加持', value: '每级生产+8% / 人口+1' });
+    lines.push({ label: '营地', value: '大本营升级 · 进屋睡觉回体力' }, { label: '加持', value: '每级生产+8% / 人口+1' });
   } else if (kind === 'dormitory') {
     lines.push({ label: '居住', value: `+${level * 2}人` }, { label: '休息', value: '低体力俘虏自动回屋' });
+  } else if (kind === 'sea_purifier') {
+    lines.push({ label: '水电连线', value: '通电+45% · 供水+30%' });
+  } else if (kind === 'eel_generator') {
+    lines.push(
+      { label: '稳定发电', value: `${spec.powerPerSec ?? 0}/s` },
+      { label: '接电加持', value: '用电+45% / 炮台+15%' },
+      { label: '连线上限', value: `${POWER_CONFIG.maxGeneratorLinks}台` }
+    );
   } else if (kind === 'gear_bench') {
     lines.push({ label: '修理量', value: `+${50 + (level - 1) * 15}` });
   } else if (kind === 'defense_turret') {

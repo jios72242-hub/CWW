@@ -13,21 +13,21 @@ export const SHELTER_DEFENSE_CONFIG = {
   /** How long the "wave cleared" banner stays before the next prep starts. */
   clearHoldSec: 4.5,
   spawnRadiusPadding: 7,
-  maxFishAlive: 26,
+  maxFishAlive: 14,
 
   fishBaseCount: 4,
-  fishCountPerWave: 1.6,
-  fishHpBase: 34,
-  fishHpPerWave: 14,
-  armorHpMult: 2.2,
-  sharkHpMult: 5,
-  fishSpeedBase: 2.6,
-  fishSpeedPerWave: 0.07,
-  maxFishSpeed: 5.6,
+  fishCountPerWave: 1.5,
+  fishHpBase: 24,
+  fishHpPerWave: 9,
+  armorHpMult: 2.0,
+  sharkHpMult: 4.2,
+  fishSpeedBase: 2.55,
+  fishSpeedPerWave: 0.055,
+  maxFishSpeed: 4.9,
   fishBiteRange: 2.7,
-  fishBiteIntervalSec: 1.15,
-  fishBiteDamageBase: 4.5,
-  fishBiteDamagePerWave: 1.05,
+  fishBiteIntervalSec: 1.75,
+  fishBiteDamageBase: 3.6,
+  fishBiteDamagePerWave: 0.65,
 
   turretRangeBase: 12,
   turretRangePerLevel: 3,
@@ -38,9 +38,9 @@ export const SHELTER_DEFENSE_CONFIG = {
   /** Rogue-wave events start from this wave onward. */
   surgeFromWave: 2,
   surgeEveryWaves: 2,
-  surgeIntervalSec: 32,
-  surgeWarnSec: 6,
-  surgeDamage: 34,
+  surgeIntervalSec: 36,
+  surgeWarnSec: 6.5,
+  surgeDamage: 22,
   surgeTurretMitigationPerTurret: 0.12,
   /** Raft deck never drops below this HP from defense damage (keeps the base walkable). */
   tileFloorHp: 15,
@@ -117,14 +117,14 @@ export function shelterFishStats(
       cooldown: number;
     }
   > = {
-    darter: { hp: 0.55, speedAdd: 0.8, scale: 1.1, radius: 0.48, damage: 0.55, attack: 'bite', range: 1.55, cooldown: 0.75 },
-    mutant: { hp: 1, speedAdd: 0, scale: 1.5, radius: 0.62, damage: 1, attack: 'bite', range: 1.75, cooldown: 1.15 },
-    puffer: { hp: 1.9, speedAdd: -0.55, scale: 1.85, radius: 0.82, damage: 1.25, attack: 'ram', range: 1.9, cooldown: 1.55 },
-    armor: { hp: 2.2, speedAdd: -0.7, scale: 1.9, radius: 0.85, damage: 1.3, attack: 'ram', range: 2.0, cooldown: 1.35 },
-    shark: { hp: 5, speedAdd: -0.5, scale: 2.45, radius: 1.15, damage: 2.2, attack: 'ram', range: 2.35, cooldown: 1.5 },
+    darter: { hp: 0.55, speedAdd: 0.65, scale: 1.1, radius: 0.48, damage: 0.55, attack: 'bite', range: 1.55, cooldown: 1.45 },
+    mutant: { hp: 1, speedAdd: 0, scale: 1.5, radius: 0.62, damage: 0.9, attack: 'bite', range: 1.75, cooldown: 1.95 },
+    puffer: { hp: 1.75, speedAdd: -0.55, scale: 1.85, radius: 0.82, damage: 1.1, attack: 'ram', range: 1.9, cooldown: 2.4 },
+    armor: { hp: 2.0, speedAdd: -0.7, scale: 1.9, radius: 0.85, damage: 1.15, attack: 'ram', range: 2.0, cooldown: 2.2 },
+    shark: { hp: 4.2, speedAdd: -0.5, scale: 2.45, radius: 1.15, damage: 1.75, attack: 'ram', range: 2.35, cooldown: 2.4 },
     // Weather elites: only spawn while the matching weather is running.
-    storm_eel: { hp: 3.6, speedAdd: 0.15, scale: 2.05, radius: 0.85, damage: 2.8, attack: 'ranged', range: 7.2, cooldown: 3.1 },
-    fog_angler: { hp: 4.1, speedAdd: 0.35, scale: 2.15, radius: 0.9, damage: 3.0, attack: 'lunge', range: 5.5, cooldown: 2.7 }
+    storm_eel: { hp: 3.1, speedAdd: 0.1, scale: 2.05, radius: 0.85, damage: 2.1, attack: 'ranged', range: 7.2, cooldown: 4.2 },
+    fog_angler: { hp: 3.4, speedAdd: 0.25, scale: 2.15, radius: 0.9, damage: 2.2, attack: 'lunge', range: 5.5, cooldown: 3.8 }
   };
   const m = meta[kind];
   return {

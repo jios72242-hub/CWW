@@ -82,6 +82,7 @@ export type BuildingKind =
   | 'camp_core'
   | 'dormitory'
   | 'water_purifier'
+  | 'sea_purifier'
   | 'fishing_net'
   | 'crop_planter'
   | 'salt_rack'
@@ -94,6 +95,7 @@ export type BuildingKind =
   | 'fish_farm'
   | 'megaphone'
   | 'pedal_generator'
+  | 'eel_generator'
   | 'lightning_rod'
   | 'wok_radar';
 
@@ -209,6 +211,15 @@ export interface ShelterProgression {
   campLevel: number;
 }
 
+export type UtilityLinkKind = 'power' | 'water';
+
+export interface FacilityLink {
+  id: string;
+  kind: UtilityLinkKind;
+  fromUid: string;
+  toUid: string;
+}
+
 export interface ShelterState {
   roomCode: string;
   worldTimeSec: number;
@@ -225,6 +236,8 @@ export interface ShelterState {
   barricades: RaftBarricadeState[];
   /** Modular defensive walls (deck blocks, half-cell upright walls, floating water obstacles). */
   walls: RaftWallState[];
+  /** Point-to-point power/water utility connections between facilities. */
+  links?: FacilityLink[];
   /** Island power grid: battery charge plus the risky 150% overload state. */
   power: ShelterPowerState;
   /** Captured pirates put to work on the raft. */
@@ -729,6 +742,8 @@ export interface AuthoritativeWorldSnapshot {
   selfVitals: PlayerVitals;
   selfInventory: PlayerInventory;
   selfPos: { x: number; y: number; z: number; vx: number; vz: number; facingAngle: number };
+  /** True while the local survivor is resting inside the base camp. */
+  sleepingInCamp?: boolean;
   raid: SeaRaidSnapshot | null;
 }
 

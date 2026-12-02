@@ -27,8 +27,15 @@ export const SURVIVAL_CONFIG = {
   /** Additional drain multiplier while swimming/diving at sea */
   seaActivityDrainMult: 1.2,
   /** Stamina drain & regen per real second */
-  staminaSprintDrainPerSec: 18,
-  staminaRegenPerSec: 14,
+  staminaSprintDrainPerSec: 11,
+  staminaRegenPerSec: 1.2,
+  seaStaminaDrainPerSec: 0.36,
+  seaDiveStaminaDrainPerSec: 0.24,
+  lowStaminaThreshold: 20,
+  lowStaminaSpeedMult: 0.84,
+  campSleepStaminaPerSec: 22,
+  campSleepHpPerSec: 6,
+  campSleepMetabolismMult: 0.25,
   lowVitalsThreshold: 30,
   lowVitalsSpeedMult: 0.72,
   lowVitalsStaminaRegenMult: 0.45,

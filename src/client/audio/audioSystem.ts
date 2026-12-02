@@ -1,6 +1,10 @@
+import { BGM_DURATION_SEC, BgmPlayer } from './bgmPlayer.ts';
+
+export { BGM_DURATION_SEC };
+
 /**
- * Procedural Web Audio synthesizer for ocean ambience, salvage hooks,
- * harpoon combat, storms, building, and extraction fanfare.
+ * Procedural Web Audio synthesizer for ocean ambience, 3-minute looping BGM,
+ * salvage hooks, harpoon combat, storms, building, and extraction fanfare.
  */
 export class AudioSystem {
   private ctx: AudioContext | null = null;
@@ -8,6 +12,7 @@ export class AudioSystem {
   private sfxGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
+  private bgmPlayer: BgmPlayer | null = null;
   private muted = false;
 
   public unlock(): void {
@@ -25,8 +30,11 @@ export class AudioSystem {
         this.sfxGain.connect(this.masterGain);
         this.ambientGain.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
+        this.bgmPlayer = new BgmPlayer(this.ctx, this.masterGain);
+        this.bgmPlayer.setMuted(this.muted);
         this.syncGains();
         this.startAmbientLoop();
+        this.bgmPlayer.start();
       }
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
@@ -38,12 +46,17 @@ export class AudioSystem {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    this.bgmPlayer?.setMuted(this.muted);
     this.syncGains();
     return this.muted;
   }
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public isBgmPlaying(): boolean {
+    return Boolean(this.bgmPlayer?.isPlaying());
   }
 
   private syncGains(): void {
@@ -146,6 +159,10 @@ export class AudioSystem {
   }
 
   public dispose(): void {
+    if (this.bgmPlayer) {
+      this.bgmPlayer.dispose();
+      this.bgmPlayer = null;
+    }
     if (this.ambientSource) {
       try {
         this.ambientSource.stop();

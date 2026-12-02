@@ -3,6 +3,8 @@ import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter, buildingCells } from '../.
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import {
+  canLinkBuildings,
+  getBuildingUtilityPorts,
   isAdjacentToRaft,
   isExposedBarricadeSide,
   validateBarricadePlacement,
@@ -203,6 +205,12 @@ export class SceneRenderer {
     string,
     { sig: string; mesh: THREE.Group; demolishRing: THREE.Mesh }
   >();
+  private wireLinksGroup = new THREE.Group();
+  private wirePortsGroup = new THREE.Group();
+  private lastWireLinkSig = '';
+  private lastWirePortSig = '';
+  private powerCableMat: THREE.MeshToonMaterial | null = null;
+  private waterPipeMat: THREE.MeshToonMaterial | null = null;
   private wallMeshes = new Map<string, { sig: string; mesh: THREE.Group }>();
   private wallHitSeen = new Map<string, number>();
   private ghostWallKind: WallKind | null = null;
@@ -453,6 +461,15 @@ export class SceneRenderer {
     // Bursts are used in both modes (salvage splashes at sea, facility drips in the shelter).
     this.floodDebris = createFloodDebris(this.kit);
     this.shelterGroup.add(this.floodDebris);
+    this.powerCableMat = new THREE.MeshToonMaterial({
+      color: 0xfacc15,
+      gradientMap: this.kit.toonGradient
+    });
+    this.waterPipeMat = new THREE.MeshToonMaterial({
+      color: 0x38bdf8,
+      gradientMap: this.kit.toonGradient
+    });
+    this.shelterGroup.add(this.wireLinksGroup, this.wirePortsGroup);
     this.underwaterRuins = createUnderwaterRuins(this.kit);
     this.scene.add(this.underwaterRuins);
     this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
@@ -590,7 +607,9 @@ export class SceneRenderer {
     showBuildHints: boolean,
     demolishMode = false,
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null = null,
-    deckPlacement = false
+    deckPlacement = false,
+    wireMode = false,
+    wireSourceUid: string | null = null
   ): void {
     if (this.renderer) {
       const cw = Math.max(1, this.canvas.clientWidth || window.innerWidth);
@@ -743,7 +762,19 @@ export class SceneRenderer {
     if (inRaid && snap.raid) {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
-      this.syncShelterScene(snap, interpolator, alpha, selfPos, dt, showBuildHints, demolishMode, buildPlacementKind, deckPlacement);
+      this.syncShelterScene(
+        snap,
+        interpolator,
+        alpha,
+        selfPos,
+        dt,
+        showBuildHints,
+        demolishMode,
+        buildPlacementKind,
+        deckPlacement,
+        wireMode,
+        wireSourceUid
+      );
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
@@ -1175,6 +1206,20 @@ export class SceneRenderer {
           cls: 'floating-combo'
         });
       });
+      if (snap.sleepingInCamp) {
+        const camp = snap.shelter.buildings.find((b) => b.kind === 'camp_core' && b.hp > 0);
+        if (camp) {
+          const bc = buildingCenter(camp.gx, camp.gz, camp.kind, step);
+          entries.push({
+            key: 'camp-sleep',
+            text: `💤 屋内休息中 · 体力 ${Math.round(snap.selfVitals.stamina)}%`,
+            x: bc.x,
+            y: 3.45,
+            z: bc.z,
+            cls: 'floating-npc'
+          });
+        }
+      }
       for (const fire of snap.shelter.power?.fires ?? []) {
         const b = snap.shelter.buildings.find((it) => it.uid === fire.uid);
         if (!b) continue;
@@ -1278,22 +1323,24 @@ export class SceneRenderer {
     for (const fire of snap.shelter.power?.fires ?? []) {
       const b = snap.shelter.buildings.find((it) => it.uid === fire.uid);
       if (!b) continue;
+      const bc = buildingCenter(b.gx, b.gz, b.kind, step);
       const next = this.fireFxNext.get(fire.uid) ?? 0;
       if (this.animTime < next) continue;
       this.fireFxNext.set(fire.uid, this.animTime + 0.22);
-      this.pools.spawnBurst(b.gx * step, 0.95, b.gz * step, 0xff7a1a, 4);
+      this.pools.spawnBurst(bc.x, 0.95, bc.z, 0xff7a1a, 4);
       if (Math.random() < 0.35) {
-        this.pools.spawnRing(b.gx * step, 0.5, b.gz * step, 0xff9a3c, 1.6, 0.45);
+        this.pools.spawnRing(bc.x, 0.5, bc.z, 0xff9a3c, 1.6, 0.45);
       }
     }
     if (snap.shelter.power?.overload) {
       for (const b of snap.shelter.buildings) {
-        if (b.kind !== 'pedal_generator' || b.hp <= 0) continue;
+        if ((b.kind !== 'pedal_generator' && b.kind !== 'eel_generator') || b.hp <= 0) continue;
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
         const key = `arc:${b.uid}`;
         const next = this.fireFxNext.get(key) ?? 0;
         if (this.animTime < next) continue;
         this.fireFxNext.set(key, this.animTime + 0.4);
-        this.pools.spawnBurst(b.gx * step, 1.15, b.gz * step, 0xfde047, 2);
+        this.pools.spawnBurst(bc.x, 1.15, bc.z, 0xfde047, 2);
       }
     }
   }
@@ -1789,6 +1836,125 @@ export class SceneRenderer {
     return this.npcWander.get(id) ?? NPC_POS[id];
   }
 
+  private syncUtilityLinks(
+    shelter: ShelterState,
+    wireMode: boolean,
+    selectedSourceUid: string | null
+  ): void {
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const links = shelter.links ?? [];
+
+    let linkSig = '';
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      const a = shelter.buildings.find((b) => b.uid === l.fromUid && b.hp > 0);
+      const b = shelter.buildings.find((it) => it.uid === l.toUid && it.hp > 0);
+      if (a && b) linkSig += `${l.id}:${l.kind}:${a.gx},${a.gz}->${b.gx},${b.gz};`;
+    }
+    if (linkSig !== this.lastWireLinkSig) {
+      this.lastWireLinkSig = linkSig;
+      while (this.wireLinksGroup.children.length > 0) {
+        const ch = this.wireLinksGroup.children[0];
+        this.wireLinksGroup.remove(ch);
+        if (ch instanceof THREE.Mesh) ch.geometry.dispose();
+      }
+      for (const l of links) {
+        const a = shelter.buildings.find((b) => b.uid === l.fromUid && b.hp > 0);
+        const b = shelter.buildings.find((it) => it.uid === l.toUid && it.hp > 0);
+        if (!a || !b) continue;
+        const ac = buildingCenter(a.gx, a.gz, a.kind, step);
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+        const midX = (ac.x + bc.x) * 0.5;
+        const midZ = (ac.z + bc.z) * 0.5;
+        const baseY = l.kind === 'power' ? 1.24 : 0.88;
+        const sagY = l.kind === 'power' ? 0.72 : 0.52;
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(ac.x, baseY, ac.z),
+          new THREE.Vector3(midX, sagY, midZ),
+          new THREE.Vector3(bc.x, baseY, bc.z)
+        ]);
+        const radius = l.kind === 'power' ? 0.042 : 0.055;
+        const tubeGeo = new THREE.TubeGeometry(curve, 14, radius, 6, false);
+        const mat = (l.kind === 'power' ? this.powerCableMat : this.waterPipeMat)!;
+        const tube = new THREE.Mesh(tubeGeo, mat);
+        this.wireLinksGroup.add(tube);
+      }
+    }
+
+    let portSig = wireMode ? `1|${selectedSourceUid ?? ''}|` : '0';
+    if (wireMode) {
+      for (const b of shelter.buildings) {
+        portSig += `${b.uid}:${b.gx},${b.gz}:${b.hp > 0 ? 1 : 0};`;
+      }
+    }
+    if (portSig !== this.lastWirePortSig) {
+      this.lastWirePortSig = portSig;
+      while (this.wirePortsGroup.children.length > 0) {
+        const ch = this.wirePortsGroup.children[0];
+        this.wirePortsGroup.remove(ch);
+        if (ch instanceof THREE.Mesh) {
+          ch.geometry.dispose();
+          if (!Array.isArray(ch.material)) ch.material.dispose();
+        }
+      }
+      if (wireMode) {
+        for (const b of shelter.buildings) {
+          if (b.hp <= 0) continue;
+          const ports = getBuildingUtilityPorts(b.kind);
+          const hasAnyPort =
+            ports.powerSource || ports.powerConsumer || ports.waterSource || ports.waterConsumer;
+          if (!hasAnyPort) continue;
+
+          let colorHex = 0x94a3b8;
+          let ringScale = 1.0;
+          if (selectedSourceUid) {
+            if (b.uid === selectedSourceUid) {
+              colorHex = 0x4ade80;
+              ringScale = 1.18;
+            } else {
+              const check = canLinkBuildings(shelter, selectedSourceUid, b.uid);
+              if (!check.ok) continue;
+              colorHex = check.kind === 'power' ? 0xfacc15 : 0x38bdf8;
+              ringScale = 1.14;
+            }
+          } else {
+            colorHex =
+              ports.powerSource || ports.powerConsumer
+                ? ports.waterSource || ports.waterConsumer
+                  ? 0xe879f9
+                  : 0xfacc15
+                : 0x38bdf8;
+          }
+
+          const footprintScale = b.kind === 'camp_core' ? 2.15 : 1;
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.85, 1.08, 24),
+            new THREE.MeshBasicMaterial({
+              color: colorHex,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.9,
+              depthWrite: false
+            })
+          );
+          ring.rotation.x = -Math.PI / 2;
+          const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+          ring.position.set(bc.x, 0.56, bc.z);
+          ring.userData.baseScale = ringScale * footprintScale;
+          ring.scale.setScalar(ringScale * footprintScale);
+          this.wirePortsGroup.add(ring);
+        }
+      }
+    }
+    if (wireMode && this.wirePortsGroup.children.length > 0) {
+      const pulse = 1 + Math.sin(this.animTime * 6) * 0.08;
+      for (const ch of this.wirePortsGroup.children) {
+        const base = (ch.userData.baseScale as number) ?? 1;
+        ch.scale.setScalar(base * pulse);
+      }
+    }
+  }
+
   private syncShelterScene(
     snap: AuthoritativeWorldSnapshot,
     interpolator: SnapshotInterpolator,
@@ -1798,9 +1964,12 @@ export class SceneRenderer {
     showBuildHints: boolean,
     demolishMode: boolean,
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null,
-    deckPlacement: boolean
+    deckPlacement: boolean,
+    wireMode = false,
+    wireSourceUid: string | null = null
   ): void {
     this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null, dt, snap.shelter);
+    this.syncUtilityLinks(snap.shelter, wireMode, wireSourceUid);
     const buildingAdjacency = computeAdjacency(snap.shelter.buildings);
     this.aimReticleMesh.visible = false;
     this.aimMarkerGroup.visible = false;
@@ -2017,9 +2186,12 @@ export class SceneRenderer {
       if (this.animTime >= fxNext) {
         const bx = entry.mesh.position.x;
         const bz = entry.mesh.position.z;
-        if (b.kind === 'water_purifier') {
+        if (b.kind === 'water_purifier' || b.kind === 'sea_purifier') {
           this.pools.spawnBurst(bx + 0.32, 0.82, bz + 0.36, 0x38bdf8, 3);
           fxNext = this.animTime + 0.85;
+        } else if (b.kind === 'eel_generator') {
+          this.pools.spawnBurst(bx - 0.24, 1.35, bz, 0xfde047, 2);
+          fxNext = this.animTime + 0.9;
         } else if (b.kind === 'gear_bench') {
           this.pools.spawnBurst(bx + 0.42, 1.52, bz - 0.06, 0xbae6fd, 2);
           fxNext = this.animTime + 1.5;
@@ -2098,6 +2270,7 @@ export class SceneRenderer {
           submerged: false,
           weaponLevel: snap.selfGear.weaponLevel
         });
+        actor.root.visible = !snap.sleepingInCamp;
       } else {
         const matePos = interpolator.interpolateShelterMember(m, alpha);
         actor.root.position.set(matePos.x, 0.51, matePos.z);
@@ -2113,7 +2286,8 @@ export class SceneRenderer {
       }
     }
     for (const [pid, actor] of this.playerActors) {
-      actor.root.visible = seenPlayers.has(pid);
+      if (!seenPlayers.has(pid)) actor.root.visible = false;
+      else if (pid !== snap.youPlayerId) actor.root.visible = true;
     }
   }
 

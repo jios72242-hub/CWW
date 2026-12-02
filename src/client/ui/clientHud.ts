@@ -1,4 +1,4 @@
-import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { ADJACENCY_RULES } from '../../shared/config/adjacency.ts';
@@ -37,7 +37,7 @@ import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONF
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { calcBoatLoad, calcStacksValue, calcStacksWeightKg, countItemInStacks, hasRequiredItems } from '../../shared/sim/inventory.ts';
-import { isAdjacentToRaft, isEdgeWaterTile } from '../../shared/sim/shelterSim.ts';
+import { getBuildingUtilityPorts, getFacilityLinkBonuses, isAdjacentToRaft, isEdgeWaterTile } from '../../shared/sim/shelterSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
   AvatarStyleId,
@@ -91,6 +91,8 @@ export interface HudCallbacks {
   onBuildingInspect?: (kind: string, level: number, gx: number, gz: number) => void;
   onBuildingInspectEnd?: () => void;
   onShelterStrikeAction?: () => void;
+  onToggleWireMode?: (active: boolean) => void;
+  onToggleCampSleep?: () => void;
 }
 
 function compassArrow(dx: number, dz: number): string {
@@ -115,6 +117,8 @@ export class ClientHud {
   public extractHoldInput = false;
   public selectedBuildKind: BuildSelection | null = null;
   public demolishMode = false;
+  public wireMode = false;
+  public wireSourceUid: string | null = null;
   /** True while the point-targeted salvage hook is selected. */
   public hookArmed = false;
   public selectedRaftCoord: { gx: number; gz: number } | null = null;
@@ -214,6 +218,7 @@ export class ClientHud {
   private lastDefenseEventId = 0;
   private defenseEventInit = false;
   private demolishBannerEl!: HTMLElement;
+  private wireBannerEl!: HTMLElement;
   private tutorialEl!: HTMLElement;
   private drawerEl!: HTMLElement;
   private controlsEl!: HTMLElement;
@@ -249,6 +254,7 @@ export class ClientHud {
   private weaponBtnImg!: HTMLImageElement;
   private shelterStrikeBtn!: HTMLButtonElement;
   private shelterWeaponBtnImg!: HTMLImageElement;
+  private campSleepBtn!: HTMLButtonElement;
   private lastModeRendered = '';
 
   constructor(
@@ -480,6 +486,12 @@ export class ClientHud {
     this.demolishBannerEl.style.display = 'none';
     this.demolishBannerEl.textContent = '🧹 拆除模式已开启：直接点击甲板上画红圈的设施即可拆除（90%返还建造/升级材料）';
 
+    this.wireBannerEl = document.createElement('div');
+    this.wireBannerEl.id = 'wire-mode-banner';
+    this.wireBannerEl.className = 'storm-banner wire-mode-banner';
+    this.wireBannerEl.style.display = 'none';
+    this.wireBannerEl.textContent = '🔌 水电连线：点击第1座设施作为起点，再点第2座同属性(⚡供电 / 💧供水)设施连接/断开';
+
     this.tutorialEl = document.createElement('div');
     this.tutorialEl.className = 'panel comic-panel tutorial-pill interactive';
     this.tutorialEl.style.display = 'none';
@@ -553,6 +565,7 @@ export class ClientHud {
         <button type="button" id="btn-upgrade-todo" class="btn btn-sm btn-warm" style="display:none">📋 升级待办 <span id="upgrade-todo-badge" class="todo-badge">0</span></button>
         <button type="button" id="btn-tab-build" class="btn btn-sm comic-tab">${HUD_SVGS.hammer} 扩建/建造</button>
         <button type="button" id="btn-demolish-mode" class="btn btn-sm btn-danger">🧹 拆除设施</button>
+        <button type="button" id="btn-wire-mode" class="btn btn-sm comic-tab">🔌 水电连线</button>
         <button type="button" id="btn-tab-craft" class="btn btn-sm comic-tab">${HUD_SVGS.wrench} 整备升级</button>
         <button type="button" id="btn-tab-captives" class="btn btn-sm comic-tab" data-testid="tab-captives">⛓ 俘虏 <span id="captive-badge" class="todo-badge" style="display:none">0</span></button>
       </div>
@@ -566,6 +579,9 @@ export class ClientHud {
         </div>
 
         <div id="shelter-actions" class="action-cluster interactive">
+          <button type="button" id="btn-camp-sleep" class="btn btn-ok porthole-btn" style="display:none" title="进入大本营休息快速恢复体力与生命 (E)">
+            <span>🛏 睡觉</span>
+          </button>
           <button type="button" id="btn-shelter-strike" class="btn btn-danger porthole-btn" title="点击或按 F 键驱赶来袭敌鱼">
             <img id="shelter-weapon-btn-img" src="${WEAPON_ICON_URLS[1]}" alt="驱鱼" width="28" height="28" draggable="false" class="comic-sprite-icon" />
             <span>驱鱼</span>
@@ -731,6 +747,12 @@ export class ClientHud {
           gz: 0,
           uid
         });
+      } else if (act === 'wire') {
+        const b = this.latestSnap?.shelter.buildings.find((x) => x.uid === uid);
+        this.setWireMode(true);
+        if (b) this.setWireSource(b.uid, BUILDINGS[b.kind]?.name);
+      } else if (act === 'sleep') {
+        this.cb.onToggleCampSleep?.();
       }
       this.closeBuildingMenu();
     });
@@ -754,6 +776,7 @@ export class ClientHud {
       this.stormBannerEl,
       this.weatherBossAlertEl,
       this.demolishBannerEl,
+      this.wireBannerEl,
       this.tutorialEl,
       this.noticeEl
     );
@@ -861,6 +884,7 @@ export class ClientHud {
     this.weaponBtnImg = this.controlsEl.querySelector('#weapon-btn-img')!;
     this.shelterStrikeBtn = this.controlsEl.querySelector('#btn-shelter-strike')!;
     this.shelterWeaponBtnImg = this.controlsEl.querySelector('#shelter-weapon-btn-img')!;
+    this.campSleepBtn = this.controlsEl.querySelector('#btn-camp-sleep')!;
 
     this.bindStaticEvents();
     this.highlightSelectedSlot();
@@ -1028,6 +1052,7 @@ export class ClientHud {
       if (this.hookArmed) this.cb.onCancelHookAction();
       this.demolishMode = false;
       this.syncDemolishUi();
+      if (this.wireMode) this.setWireMode(false);
       this.activeDrawer = this.activeDrawer === d ? 'none' : d;
       this.lastDrawerSig = '';
       if (this.activeDrawer !== 'build') {
@@ -1096,12 +1121,24 @@ export class ClientHud {
       this.audio.playUiClick();
       this.demolishMode = !this.demolishMode;
       if (this.demolishMode) {
+        if (this.wireMode) this.setWireMode(false);
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
         this.selectedBuildKind = null;
         this.cb.onSelectBuildKind(null);
       }
       this.syncDemolishUi();
+    });
+
+    this.controlsEl.querySelector('#btn-wire-mode')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.setWireMode(!this.wireMode);
+    });
+
+    this.campSleepBtn?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.cb.onToggleCampSleep?.();
     });
 
     const drinkFirstAvailable = () => {
@@ -1181,6 +1218,7 @@ export class ClientHud {
       this.audio.playUiClick();
       this.demolishMode = false;
       this.syncDemolishUi();
+      this.setWireMode(false);
       this.activeDrawer = 'none';
       this.drawerEl.style.display = 'none';
       // Starting a raid must not remember a selected building kind, otherwise the player
@@ -1760,6 +1798,36 @@ export class ClientHud {
     }
   }
 
+  public setWireMode(active: boolean): void {
+    this.wireMode = active;
+    if (active) {
+      this.demolishMode = false;
+      this.syncDemolishUi();
+      this.activeDrawer = 'none';
+      this.drawerEl.style.display = 'none';
+      this.selectedBuildKind = null;
+      this.deckPlacementMode = false;
+      this.cb.onSelectBuildKind(null);
+    } else {
+      this.wireSourceUid = null;
+    }
+    const btn = this.controlsEl?.querySelector('#btn-wire-mode');
+    btn?.classList.toggle('active', this.wireMode);
+    this.setWireSource(this.wireSourceUid);
+    this.cb.onToggleWireMode?.(this.wireMode);
+  }
+
+  public setWireSource(uid: string | null, label?: string): void {
+    this.wireSourceUid = uid;
+    if (this.wireBannerEl) {
+      this.wireBannerEl.style.display =
+        this.wireMode && this.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
+      this.wireBannerEl.textContent = uid
+        ? `🔌 已选中【${label ?? '设施'}】作为起点：点击另一座可配对设施完成/断开水电连接（Esc 退出）`
+        : '🔌 水电连线：点击第1座设施作为起点，再点第2座同属性(⚡供电 / 💧供水)设施连接/断开（Esc 退出）';
+    }
+  }
+
   public isBuildDrawerOpen(): boolean {
     return this.activeDrawer === 'build';
   }
@@ -1794,6 +1862,7 @@ export class ClientHud {
     this.cb.onSelectBuildKind(null);
     this.demolishMode = false;
     this.syncDemolishUi();
+    this.setWireMode(false);
     this.closeHelp();
     this.cb.onDisconnect();
     this.lobbyEl.style.display = 'flex';
@@ -2424,6 +2493,26 @@ export class ClientHud {
         this.defStartBtn.style.display = 'none';
         this.defensePanelEl.classList.toggle('wave-active', def.phase === 'WAVE');
         this.defensePanelEl.classList.toggle('surge-warning', def.surgeWarnSec > 0);
+        if (this.campSleepBtn) {
+          const builtCamp = snap.shelter.buildings.find(
+            (b) => b.kind === 'camp_core' && b.hp > 0 && (b.constructionSec ?? 0) <= 0
+          );
+          let showSleep = false;
+          if (builtCamp) {
+            const cPos = buildingCenter(
+              builtCamp.gx,
+              builtCamp.gz,
+              builtCamp.kind,
+              RAFT_GRID_CONFIG.tileSizeMeters
+            );
+            const dist = Math.hypot(snap.selfPos.x - cPos.x, snap.selfPos.z - cPos.z);
+            showSleep = Boolean(snap.sleepingInCamp) || dist <= 6.2;
+          }
+          this.campSleepBtn.style.display = showSleep ? '' : 'none';
+          this.campSleepBtn.classList.toggle('sleeping', Boolean(snap.sleepingInCamp));
+          const span = this.campSleepBtn.querySelector('span');
+          if (span) span.textContent = snap.sleepingInCamp ? '☀ 起床' : '🛏 睡觉';
+        }
         if (this.shelterStrikeBtn) {
           this.shelterStrikeBtn.style.display = '';
           this.shelterStrikeBtn.classList.toggle('strike-active', def.fish.length > 0);
@@ -2472,15 +2561,19 @@ export class ClientHud {
       this.raidControlGroup.style.display = inRaid ? 'grid' : 'none';
       const tabBuild = this.controlsEl.querySelector('#btn-tab-build') as HTMLElement | null;
       const tabDemolish = this.controlsEl.querySelector('#btn-demolish-mode') as HTMLElement | null;
+      const tabWire = this.controlsEl.querySelector('#btn-wire-mode') as HTMLElement | null;
       const tabCraft = this.controlsEl.querySelector('#btn-tab-craft') as HTMLElement | null;
       const tabCaptives = this.controlsEl.querySelector('#btn-tab-captives') as HTMLElement | null;
       if (tabBuild) tabBuild.style.display = inRaid ? 'none' : '';
       if (tabDemolish) tabDemolish.style.display = inRaid ? 'none' : '';
+      if (tabWire) tabWire.style.display = inRaid ? 'none' : '';
       if (tabCraft) tabCraft.style.display = inRaid ? 'none' : '';
       if (tabCaptives) tabCaptives.style.display = inRaid ? 'none' : '';
       if (inRaid) {
         this.demolishMode = false;
         this.demolishBannerEl.style.display = 'none';
+        this.setWireMode(false);
+        if (this.campSleepBtn) this.campSleepBtn.style.display = 'none';
       }
       if (
         inRaid &&
@@ -2581,14 +2674,34 @@ export class ClientHud {
       nextLv ? ` <span class="stat-arrow">▸</span> ${formatBuildingStats(b.kind, nextLv)}` : ''
     }`;
     const hpPct = Math.max(0, Math.min(100, Math.round((b.hp / Math.max(1, b.maxHp)) * 100)));
+    const ports = getBuildingUtilityPorts(b.kind);
+    const hasUtilityPorts =
+      ports.powerSource || ports.powerConsumer || ports.waterSource || ports.waterConsumer;
+    const linkBonus = getFacilityLinkBonuses(snap.shelter, b.uid);
+    const portChips: string[] = [];
+    if (ports.powerSource) portChips.push('<span class="bcm-port-chip power">⚡ 供电输出端</span>');
+    if (ports.powerConsumer) {
+      portChips.push(
+        `<span class="bcm-port-chip power">${linkBonus.powered ? '⚡ 已通电 (+45%/+15%)' : '⚡ 可接电线提速'}</span>`
+      );
+    }
+    if (ports.waterSource) portChips.push('<span class="bcm-port-chip water">💧 供水输出端</span>');
+    if (ports.waterConsumer) {
+      portChips.push(
+        `<span class="bcm-port-chip water">${linkBonus.watered ? '💧 已接水管 (+30%)' : '💧 可接水管增效'}</span>`
+      );
+    }
     this.buildingMenuEl.innerHTML = `
       <div class="bcm-head"><b>${def.name} Lv.${b.level}</b><button type="button" class="bcm-close" data-menu-act="close">✕</button></div>
       <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
       <div class="bcm-stats">${stats}</div>
+      ${portChips.length ? `<div class="bcm-ports">${portChips.join('')}</div>` : ''}
       <div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>
       ${!levelUnlocked && nextLv ? `<div class="bcm-warn">🔒 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}
       ${missing.length ? `<div class="bcm-warn">还差 ${missing.map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(ownedStacks, c.itemId)}`).join('、')}</div>` : ''}
       <div class="bcm-actions">
+        ${b.kind === 'camp_core' ? `<button type="button" class="btn btn-sm btn-ok" data-menu-act="sleep" data-uid="${b.uid}">${snap.sleepingInCamp ? '☀ 起床' : '🛏 进屋睡觉'}</button>` : ''}
+        ${hasUtilityPorts ? `<button type="button" class="btn btn-sm comic-tab" data-menu-act="wire" data-uid="${b.uid}">🔌 连线</button>` : ''}
         ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${!levelUnlocked ? `Lv.${buildingUpgradeRequirementText(nextLv)}` : canUpgrade ? '⬆ 升级' : '材料不足'}</button>` : ''}
         <button type="button" class="btn btn-sm btn-danger" data-menu-act="demolish" data-uid="${b.uid}">拆除 (返90%)</button>
       </div>

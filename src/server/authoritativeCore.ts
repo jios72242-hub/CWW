@@ -28,7 +28,7 @@ import {
   maxDurabilityForCamp,
   XP_REWARD
 } from '../shared/config/progression.ts';
-import { BUILDINGS } from '../shared/config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../shared/config/buildings.ts';
 import { awardShelterXp, campUpgrade } from '../shared/sim/progression.ts';
 import {
   captiveExtractionFailureChance,
@@ -74,6 +74,7 @@ import {
   startBuilding,
   stepShelterTick,
   stopBuilding,
+  toggleFacilityLink,
   upgradeBuilding,
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
@@ -105,6 +106,7 @@ interface ConnectedPlayerSession {
   online: boolean;
   mode: GameMode;
   activeRaidId: string | null;
+  sleepingInCamp: boolean;
   shelterPos: { x: number; z: number; vx: number; vz: number; facingAngle: number };
   lastInput: ClientInputState;
   lastAckSeq: number;
@@ -476,6 +478,7 @@ export class AuthoritativeServerCore {
       online: true,
       mode: activeRaid ? 'SEA_RAID' : 'SHELTER',
       activeRaidId: activeRaid,
+      sleepingInCamp: false,
       shelterPos: {
         x: initShelterPos.x,
         z: initShelterPos.z,
@@ -790,6 +793,47 @@ export class AuthoritativeServerCore {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;
           resultMsg = r.ok ? '已拆除并返还 90% 材料' : (r.reason ?? '拆除失败');
+        } else if (msg.action === 'TOGGLE_LINK' && msg.uid && msg.targetUid) {
+          const r = toggleFacilityLink(sh, msg.uid, msg.targetUid, msg.linkKind);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? r.action === 'connected'
+              ? `${r.kind === 'power' ? '⚡ 已接通电线' : '💧 已接通水管'}`
+              : `${r.kind === 'power' ? '⚡ 已断开电线' : '💧 已断开水管'}`
+            : (r.reason ?? '连线失败');
+        } else if (msg.action === 'SLEEP_CAMP') {
+          const camp = sh.buildings.find(
+            (b) => b.kind === 'camp_core' && b.hp > 0 && (b.constructionSec ?? 0) <= 0
+          );
+          if (!camp) {
+            ok = false;
+            resultMsg = '需先建成「大本营」才能进屋睡觉';
+          } else {
+            const center = buildingCenter(
+              camp.gx,
+              camp.gz,
+              camp.kind,
+              RAFT_GRID_CONFIG.tileSizeMeters
+            );
+            const dist = Math.hypot(
+              session.shelterPos.x - center.x,
+              session.shelterPos.z - center.z
+            );
+            if (dist > 6.2) {
+              ok = false;
+              resultMsg = '请走近大本营门口再进去休息';
+            } else {
+              session.sleepingInCamp = true;
+              session.shelterPos.vx = 0;
+              session.shelterPos.vz = 0;
+              ok = true;
+              resultMsg = '🛏 已进入大本营休息，体力与生命持续恢复中…';
+            }
+          }
+        } else if (msg.action === 'WAKE_CAMP') {
+          session.sleepingInCamp = false;
+          ok = true;
+          resultMsg = '☀ 已走出大本营';
         } else if (msg.action === 'SHELTER_STRIKE') {
           const r = strikeShelterFish(
             sh,
@@ -1072,6 +1116,7 @@ export class AuthoritativeServerCore {
     if (initiator.mode === 'SEA_RAID' && initiator.activeRaidId && this.raids.has(initiator.activeRaidId)) {
       return;
     }
+    initiator.sleepingInCamp = false;
 
     // Check if team already has an active raid running
     let container: RaidContainer | undefined;
@@ -1305,36 +1350,59 @@ export class AuthoritativeServerCore {
         const nx = mag > 1 ? inp.moveX / mag : inp.moveX;
         const nz = mag > 1 ? inp.moveZ / mag : inp.moveZ;
 
+        const hasCamp = room.save.shelter.buildings.some(
+          (b) => b.kind === 'camp_core' && b.hp > 0 && (b.constructionSec ?? 0) <= 0
+        );
+        if (s.sleepingInCamp && (!hasCamp || mag > 0.12)) {
+          s.sleepingInCamp = false;
+        }
+
         const vRes = stepPlayerVitals(s.profile.vitals, s.profile.gear, dt, {
           inRaid: false,
           submergedDepthMeters: 0,
           wantsSprint: inp.sprint,
-          isMoving: mag > 0.05
+          isMoving: mag > 0.05,
+          sleepingInCamp: s.sleepingInCamp
         });
+        // Auto-wake once both stamina and HP are full so players aren't stuck in sleep state.
+        if (
+          s.sleepingInCamp &&
+          s.profile.vitals.stamina >= s.profile.vitals.maxStamina - 0.1 &&
+          s.profile.vitals.hp >= s.profile.vitals.maxHp - 0.1
+        ) {
+          s.sleepingInCamp = false;
+          this.sendNotice(s.playerId, 'success', '☀ 睡醒啦！体力与生命已完全恢复。');
+        }
         // In shelter, prevent accidental death at 10 HP unless ignored? Plan says survival needs take effect in shelter too: if hp hits 0, revive gently at beacon!
         if (vRes.diedFromSurvival) {
+          s.sleepingInCamp = false;
           s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
           s.profile.vitals.hunger = SURVIVAL_CONFIG.respawnHunger;
           s.profile.vitals.thirst = SURVIVAL_CONFIG.respawnThirst;
           this.sendNotice(s.playerId, 'warn', '你在庇护所因饥渴昏迷，已在复活信标旁醒来！');
         }
 
-        const spd = 7.5 * vRes.speedMultiplier;
-        const desiredX = s.shelterPos.x + nx * spd * dt;
-        const desiredZ = s.shelterPos.z + nz * spd * dt;
-        const moved = resolveShelterDeckMove(
-          room.save.shelter,
-          s.shelterPos.x,
-          s.shelterPos.z,
-          desiredX,
-          desiredZ
-        );
-        s.shelterPos.vx = (moved.x - s.shelterPos.x) / Math.max(1e-4, dt);
-        s.shelterPos.vz = (moved.z - s.shelterPos.z) / Math.max(1e-4, dt);
-        s.shelterPos.x = moved.x;
-        s.shelterPos.z = moved.z;
-        if (mag > 0.05) {
-          s.shelterPos.facingAngle = Math.atan2(nx, nz);
+        if (s.sleepingInCamp) {
+          s.shelterPos.vx = 0;
+          s.shelterPos.vz = 0;
+        } else {
+          const spd = 7.5 * vRes.speedMultiplier;
+          const desiredX = s.shelterPos.x + nx * spd * dt;
+          const desiredZ = s.shelterPos.z + nz * spd * dt;
+          const moved = resolveShelterDeckMove(
+            room.save.shelter,
+            s.shelterPos.x,
+            s.shelterPos.z,
+            desiredX,
+            desiredZ
+          );
+          s.shelterPos.vx = (moved.x - s.shelterPos.x) / Math.max(1e-4, dt);
+          s.shelterPos.vz = (moved.z - s.shelterPos.z) / Math.max(1e-4, dt);
+          s.shelterPos.x = moved.x;
+          s.shelterPos.z = moved.z;
+          if (mag > 0.05) {
+            s.shelterPos.facingAngle = Math.atan2(nx, nz);
+          }
         }
       }
     }
@@ -1708,6 +1776,7 @@ export class AuthoritativeServerCore {
       selfVitals: session.profile.vitals,
       selfInventory: session.profile.inventory,
       selfPos,
+      sleepingInCamp: session.sleepingInCamp,
       raid: filteredRaid
     };
   }

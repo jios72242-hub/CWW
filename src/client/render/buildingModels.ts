@@ -1652,6 +1652,263 @@ function buildWokRadar(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 电鳗发电机（玻璃电鳗生物蓄电仓 + 铜线圈变压器 + 电压表 + 黄色电缆）     */
+/* ------------------------------------------------------------------ */
+function buildEelGenerator(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const slate = toonColor(kit, 0x475569);
+  const orangeSkirt = toonColor(kit, 0xf97316);
+  const eelTeal = toonColor(kit, 0x0ea5a5);
+  const eelBelly = toonColor(kit, 0xfde047);
+  const coilIron = toonColor(kit, 0x334155);
+
+  // Heavy insulated slate-and-orange generator skid
+  add(root, box(1.42, 0.14, 1.18), orangeSkirt, 0, 0.42, 0);
+  add(root, box(1.46, 0.12, 1.22), slate, 0, 0.54, 0);
+  for (const sx of [-0.64, 0.64]) {
+    for (const sz of [-0.52, 0.52]) {
+      add(root, cyl(0.055, 0.06, 0.06, 8), kit.darkSteel, sx, 0.62, sz);
+    }
+  }
+
+  // Left: Tall glowing cyan cylindrical aquatic eel-chamber with bolted brass flanges
+  const tx = -0.24;
+  const tz = -0.02;
+  add(root, cyl(0.45, 0.48, 0.1, 16), kit.brassGold, tx, 0.65, tz);
+  add(root, cyl(0.39, 0.39, 0.88, 16), kit.glassCyan, tx, 1.13, tz);
+  add(root, cyl(0.34, 0.34, 0.78, 14), kit.glowCyan, tx, 1.12, tz, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.47, 0.45, 0.1, 16), kit.brassGold, tx, 1.6, tz);
+  add(root, torus(0.42, 0.032, 6, 18), kit.brassGold, tx, 1.65, tz, Math.PI / 2);
+  add(root, cyl(0.36, 0.36, 0.03, 14), kit.glassCyan, tx, 1.66, tz, 0, 0, 0, { noOutline: true });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    add(root, cyl(0.028, 0.028, 0.04, 6), kit.steel, tx + Math.cos(a) * 0.41, 1.67, tz + Math.sin(a) * 0.41, 0, 0, 0, {
+      noOutline: true
+    });
+    add(root, cyl(0.028, 0.028, 0.04, 6), kit.steel, tx + Math.cos(a) * 0.42, 0.71, tz + Math.sin(a) * 0.42, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  for (const a of [0.6, 2.5, 4.4]) {
+    add(root, cyl(0.022, 0.022, 0.92, 6), kit.darkSteel, tx + Math.cos(a) * 0.42, 1.13, tz + Math.sin(a) * 0.42);
+  }
+
+  // Animated coiled electric eel floating inside the glass chamber
+  const eelGroup = new THREE.Group();
+  eelGroup.name = 'pulse';
+  eelGroup.position.set(tx, 1.12, tz);
+  const coilPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    const ang = t * Math.PI * 2.6;
+    const rad = 0.19 - t * 0.04;
+    coilPts.push(new THREE.Vector3(Math.cos(ang) * rad, -0.22 + t * 0.44, Math.sin(ang) * rad));
+  }
+  add(eelGroup, curvedPipe('eel_coil', coilPts, 0.068), eelTeal, 0, 0, 0);
+  add(eelGroup, torus(0.18, 0.028, 5, 12, Math.PI * 1.4), eelBelly, 0, -0.05, 0, Math.PI / 2);
+  // Sculpted eel head + glowing electric eyes
+  add(eelGroup, sphere(0.082, 9, 7), eelTeal, 0.14, 0.23, 0.06).scale.set(1.3, 0.9, 1.0);
+  add(eelGroup, sphere(0.022, 6, 5), kit.glowYellow, 0.21, 0.25, 0.1, 0, 0, 0, { noOutline: true });
+  add(eelGroup, sphere(0.022, 6, 5), kit.glowYellow, 0.21, 0.25, 0.02, 0, 0, 0, { noOutline: true });
+  mergeChildMeshes(eelGroup);
+  root.add(eelGroup);
+
+  // Crackling golden bio-electric arcs orbiting the eel tank
+  const arc = new THREE.Group();
+  arc.name = 'arc';
+  arc.position.set(tx, 1.14, tz);
+  for (const [ax, ay, az, ar] of [
+    [0.24, 0.26, 0.2, 0.075],
+    [-0.25, -0.1, 0.22, 0.07],
+    [0.05, 0.34, -0.24, 0.065]
+  ] as const) {
+    const spark = new THREE.Mesh(octa(ar, 0), kit.glowYellow);
+    spark.position.set(ax, ay, az);
+    spark.userData.noOutline = true;
+    arc.add(spark);
+  }
+  root.add(arc);
+
+  // Right: Laminated copper transformer coils + voltage dial + yellow power cable plug
+  add(root, box(0.38, 0.12, 0.46), kit.darkSteel, 0.4, 0.66, -0.06);
+  add(root, box(0.32, 0.44, 0.38), coilIron, 0.4, 0.94, -0.06);
+  for (const cz of [-0.15, 0.04]) {
+    add(root, cyl(0.11, 0.11, 0.34, 12), kit.copper, 0.42, 0.94, cz);
+    for (const cy of [0.83, 0.94, 1.05]) {
+      add(root, torus(0.118, 0.018, 5, 12), kit.brassGold, 0.42, cy, cz, Math.PI / 2);
+    }
+  }
+  // Analog voltage gauge on corner post
+  add(root, cyl(0.032, 0.036, 0.36, 6), kit.steel, 0.56, 0.78, 0.34);
+  add(root, cyl(0.11, 0.11, 0.06, 12), kit.ceramicWhite, 0.56, 1.0, 0.34, Math.PI / 2, 0, -0.3);
+  add(root, torus(0.115, 0.018, 5, 12), kit.steel, 0.56, 1.0, 0.37, 0, 0, 0);
+  add(root, box(0.018, 0.08, 0.014), kit.hullRed, 0.58, 1.02, 0.39, 0, 0, -0.45);
+  // Thick yellow conduit cables feeding the side junction plug
+  add(
+    root,
+    curvedPipe(
+      'eel_pwr_wire',
+      [
+        new THREE.Vector3(0.38, 0.76, 0.14),
+        new THREE.Vector3(0.46, 0.64, 0.36),
+        new THREE.Vector3(0.36, 0.58, 0.56),
+        new THREE.Vector3(0.44, 0.42, 0.68)
+      ],
+      0.036
+    ),
+    kit.portYellow
+  );
+  add(root, box(0.22, 0.14, 0.16), kit.portYellow, 0.42, 0.44, 0.68);
+
+  if (level >= 2) {
+    add(root, cyl(0.12, 0.12, 0.5, 10), kit.portYellow, 0.48, 0.85, -0.4);
+    add(root, torus(0.13, 0.025, 5, 10), kit.darkSteel, 0.48, 0.96, -0.4, Math.PI / 2);
+    add(root, torus(0.44, 0.026, 5, 16), kit.copper, tx, 1.44, tz, Math.PI / 2);
+  }
+  if (level >= 3) {
+    add(root, torus(0.32, 0.032, 6, 16), kit.glowYellow, tx, 1.76, tz, Math.PI / 2, 0, 0, {
+      noOutline: true
+    });
+    add(root, cyl(0.04, 0.04, 0.34, 6), kit.brassGold, tx, 1.84, tz);
+    add(root, sphere(0.1, 8, 6), kit.glowCyan, tx, 2.04, tz, 0, 0, 0, { noOutline: true });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 海水净化器（双柱反渗透滤水塔 + 螺旋铜管 + 红阀 + 储水蓝桶）             */
+/* ------------------------------------------------------------------ */
+function buildSeaPurifier(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const navy = toonColor(kit, 0x1e40af);
+  const steelBlue = toonColor(kit, 0x2563eb);
+  const cream = toonColor(kit, 0xf3ebd8);
+
+  // Navy-blue & cream riveted industrial skid platform
+  add(root, box(1.44, 0.14, 1.18), cream, 0, 0.42, 0);
+  add(root, box(1.48, 0.1, 1.22), navy, 0, 0.54, 0);
+  for (const sx of [-0.66, 0.66]) {
+    for (const sz of [-0.52, 0.52]) {
+      add(root, box(0.1, 0.12, 0.1), kit.darkSteel, sx, 0.6, sz);
+    }
+  }
+
+  // Dual vertical glass reverse-osmosis filter columns
+  const colPositions: Array<[number, number]> = [
+    [-0.36, 0.14],
+    [-0.02, -0.22]
+  ];
+  for (const [cx, cz] of colPositions) {
+    add(root, box(0.38, 0.14, 0.38), steelBlue, cx, 0.67, cz);
+    add(root, cyl(0.16, 0.16, 0.88, 14), kit.glassCyan, cx, 1.18, cz);
+    add(root, cyl(0.12, 0.12, 0.72, 12), kit.glowCyan, cx, 1.13, cz, 0, 0, 0, { noOutline: true });
+    // Vertical steel membrane rod inside column
+    add(root, cyl(0.028, 0.028, 0.86, 6), kit.steel, cx, 1.18, cz);
+    // Four corner frame tie-rods & riveted steel top cap
+    for (const dx of [-0.17, 0.17]) {
+      for (const dz of [-0.17, 0.17]) {
+        add(root, cyl(0.022, 0.022, 0.92, 5), kit.darkSteel, cx + dx, 1.18, cz + dz);
+      }
+    }
+    add(root, box(0.4, 0.09, 0.4), kit.steel, cx, 1.66, cz);
+  }
+
+  // Rising bubble cluster animated gently via `pulse`
+  const bubbleGroup = new THREE.Group();
+  bubbleGroup.name = 'pulse';
+  bubbleGroup.position.set(-0.36, 1.24, 0.14);
+  add(bubbleGroup, sphere(0.045, 6, 5), kit.ceramicWhite, 0.04, 0.12, 0.06, 0, 0, 0, { noOutline: true });
+  add(bubbleGroup, sphere(0.035, 6, 5), kit.ceramicWhite, -0.05, -0.08, 0.04, 0, 0, 0, { noOutline: true });
+  root.add(bubbleGroup);
+
+  // Curved overhead copper U-pipe + spiral condenser rings bridging both columns
+  add(
+    root,
+    curvedPipe(
+      'sea_ro_bridge',
+      [
+        new THREE.Vector3(-0.36, 1.7, 0.14),
+        new THREE.Vector3(-0.36, 1.98, 0.1),
+        new THREE.Vector3(-0.19, 2.04, -0.04),
+        new THREE.Vector3(-0.02, 1.98, -0.18),
+        new THREE.Vector3(-0.02, 1.7, -0.22)
+      ],
+      0.042
+    ),
+    kit.copper
+  );
+  for (let c = -2; c <= 2; c++) {
+    add(
+      root,
+      torus(0.085, 0.022, 5, 12),
+      kit.copper,
+      -0.19 + c * 0.045,
+      2.03,
+      -0.04 - c * 0.045,
+      0,
+      Math.PI / 4,
+      Math.PI / 2
+    );
+  }
+
+  // Front blue seawater intake pipe + red brass handwheel valve + pressure gauge
+  add(
+    root,
+    curvedPipe(
+      'sea_intake_pipe',
+      [
+        new THREE.Vector3(-0.48, 0.25, 0.56),
+        new THREE.Vector3(-0.48, 0.68, 0.56),
+        new THREE.Vector3(-0.38, 0.68, 0.26)
+      ],
+      0.055
+    ),
+    kit.portBlue
+  );
+  add(root, cyl(0.028, 0.028, 0.14, 6), kit.brassGold, -0.48, 0.78, 0.44);
+  add(root, torus(0.095, 0.022, 5, 12), kit.hullRed, -0.48, 0.87, 0.44, Math.PI / 2);
+  add(root, cyl(0.095, 0.095, 0.05, 12), kit.ceramicWhite, -0.18, 0.86, 0.34, Math.PI / 2);
+  add(root, torus(0.1, 0.016, 5, 12), kit.brassGold, -0.18, 0.86, 0.37);
+
+  // Clean cream-and-blue freshwater storage drum on the right + spinning pump rotor
+  const dx = 0.44;
+  const dz = -0.06;
+  add(root, cyl(0.24, 0.24, 0.68, 14), cream, dx, 0.92, dz);
+  add(root, cyl(0.245, 0.245, 0.22, 14), steelBlue, dx, 0.92, dz);
+  for (const y of [0.64, 1.2]) {
+    add(root, torus(0.245, 0.02, 5, 14), kit.darkSteel, dx, y, dz, Math.PI / 2);
+  }
+  // Copper feed pipe from 2nd column into clean tank
+  add(
+    root,
+    curvedPipe(
+      'sea_clean_feed',
+      [
+        new THREE.Vector3(0.08, 0.72, -0.22),
+        new THREE.Vector3(0.26, 0.72, -0.16),
+        new THREE.Vector3(dx, 0.82, dz)
+      ],
+      0.036
+    ),
+    kit.copper
+  );
+  // Spinning pump rotor on deck front-right
+  const spin = new THREE.Group();
+  spin.name = 'spinner';
+  spin.position.set(0.38, 0.7, 0.4);
+  add(spin, cyl(0.11, 0.11, 0.06, 10), kit.brassGold, 0, 0, 0);
+  add(spin, box(0.26, 0.03, 0.045), kit.steel, 0, 0.04, 0);
+  add(spin, box(0.045, 0.03, 0.26), kit.steel, 0, 0.04, 0);
+  root.add(spin);
+
+  if (level >= 2) {
+    add(root, cyl(0.14, 0.14, 0.78, 12), kit.glassCyan, 0.28, 1.1, -0.42);
+    add(root, box(0.32, 0.08, 0.32), kit.steel, 0.28, 1.52, -0.42);
+  }
+  if (level >= 3) {
+    add(root, cyl(0.16, 0.2, 0.2, 12), kit.brassGold, -0.19, 2.16, -0.04);
+    add(root, sphere(0.09, 8, 6), kit.glowCyan, dx, 1.38, dz, 0, 0, 0, { noOutline: true });
+  }
+}
+
 export function createShelterBuildingModel(
   kit: MaterialKit,
   kind: BuildingKind,
@@ -1669,6 +1926,9 @@ export function createShelterBuildingModel(
       break;
     case 'water_purifier':
       buildWaterPurifier(root, kit, level);
+      break;
+    case 'sea_purifier':
+      buildSeaPurifier(root, kit, level);
       break;
     case 'fishing_net':
       buildFishingNet(root, kit, level);
@@ -1705,6 +1965,9 @@ export function createShelterBuildingModel(
       break;
     case 'pedal_generator':
       buildPedalGenerator(root, kit, level, Boolean(opts?.worker));
+      break;
+    case 'eel_generator':
+      buildEelGenerator(root, kit, level);
       break;
     case 'lightning_rod':
       buildLightningRod(root, kit, level);

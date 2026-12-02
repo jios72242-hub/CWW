@@ -41,6 +41,7 @@ import {
 } from '../config/timeAndSurvival.ts';
 import type {
   BuildingKind,
+  FacilityLink,
   FishSpeciesId,
   ItemId,
   ItemStack,
@@ -52,6 +53,7 @@ import type {
   RaftBarricadeState,
   RaftWallState,
   ShelterState,
+  UtilityLinkKind,
   WallKind
 } from '../types.ts';
 import { fishDropsFor, rollFishSpecies, createEmptyFishCaught } from '../config/fishCatalog.ts';
@@ -117,7 +119,8 @@ export function isWalkableOnShelterDeck(
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
     for (const b of shelter.buildings) {
       const box = getBuildingCollisionBox(b.kind, b.level);
-      if (circleOverlapsBuildingBox(x, z, radius, b.gx * step, b.gz * step, box)) {
+      const center = buildingCenter(b.gx, b.gz, b.kind, step);
+      if (circleOverlapsBuildingBox(x, z, radius, center.x, center.z, box)) {
         return false;
       }
     }
@@ -221,8 +224,7 @@ function pushOutOfFacilities(
     let moved = false;
     for (const b of shelter.buildings) {
       const box = getBuildingCollisionBox(b.kind, b.level);
-      const bx = b.gx * step;
-      const bz = b.gz * step;
+      const { x: bx, z: bz } = buildingCenter(b.gx, b.gz, b.kind, step);
       const ex = box.halfX + radius + 0.02;
       const ez = box.halfZ + radius + 0.02;
       const dx = px - bx;
@@ -1014,7 +1016,155 @@ export function demolishBuilding(
     }
   }
   shelter.buildings.splice(idx, 1);
+  if (Array.isArray(shelter.links)) {
+    shelter.links = shelter.links.filter((l) => l.fromUid !== uid && l.toUid !== uid);
+  }
   return { ok: true };
+}
+
+export interface BuildingUtilityPorts {
+  powerSource: boolean;
+  powerConsumer: boolean;
+  waterSource: boolean;
+  waterConsumer: boolean;
+}
+
+const POWER_SOURCES = new Set<BuildingKind>([
+  'pedal_generator',
+  'eel_generator',
+  'lightning_rod',
+  'camp_core'
+]);
+const POWER_CONSUMERS = new Set<BuildingKind>([
+  'defense_turret',
+  'sea_purifier',
+  'water_purifier',
+  'wok_radar',
+  'respawn_beacon',
+  'megaphone',
+  'puffer_oxygen',
+  'gear_bench',
+  'crop_planter',
+  'fish_farm'
+]);
+const WATER_SOURCES = new Set<BuildingKind>(['water_purifier', 'sea_purifier']);
+const WATER_CONSUMERS = new Set<BuildingKind>([
+  'crop_planter',
+  'salt_rack',
+  'fish_farm',
+  'golden_toilet',
+  'camp_core',
+  'dormitory'
+]);
+
+export const MAX_UTILITY_LINKS_PER_PORT = 4;
+
+export function getBuildingUtilityPorts(kind: BuildingKind): BuildingUtilityPorts {
+  return {
+    powerSource: POWER_SOURCES.has(kind),
+    powerConsumer: POWER_CONSUMERS.has(kind),
+    waterSource: WATER_SOURCES.has(kind),
+    waterConsumer: WATER_CONSUMERS.has(kind)
+  };
+}
+
+export function canLinkBuildings(
+  shelter: ShelterState,
+  uidA: string,
+  uidB: string,
+  preferredKind?: UtilityLinkKind
+): { ok: boolean; kind?: UtilityLinkKind; fromUid?: string; toUid?: string; reason?: string } {
+  if (!uidA || !uidB || uidA === uidB) {
+    return { ok: false, reason: '请选择两个不同的设施端口' };
+  }
+  const a = shelter.buildings.find((b) => b.uid === uidA && b.hp > 0);
+  const b = shelter.buildings.find((it) => it.uid === uidB && it.hp > 0);
+  if (!a || !b) return { ok: false, reason: '设施不存在或已损坏' };
+  const pa = getBuildingUtilityPorts(a.kind);
+  const pb = getBuildingUtilityPorts(b.kind);
+
+  const tryPower = (): { fromUid: string; toUid: string } | null => {
+    if (pa.powerSource && pb.powerConsumer) return { fromUid: a.uid, toUid: b.uid };
+    if (pb.powerSource && pa.powerConsumer) return { fromUid: b.uid, toUid: a.uid };
+    return null;
+  };
+  const tryWater = (): { fromUid: string; toUid: string } | null => {
+    if (pa.waterSource && pb.waterConsumer) return { fromUid: a.uid, toUid: b.uid };
+    if (pb.waterSource && pa.waterConsumer) return { fromUid: b.uid, toUid: a.uid };
+    return null;
+  };
+
+  if (preferredKind === 'power') {
+    const p = tryPower();
+    if (p) return { ok: true, kind: 'power', ...p };
+  } else if (preferredKind === 'water') {
+    const w = tryWater();
+    if (w) return { ok: true, kind: 'water', ...w };
+  }
+  const powerPair = tryPower();
+  if (powerPair) return { ok: true, kind: 'power', ...powerPair };
+  const waterPair = tryWater();
+  if (waterPair) return { ok: true, kind: 'water', ...waterPair };
+  return { ok: false, reason: '端口不匹配（需要供电↔用电，或净化器↔用水设施）' };
+}
+
+export function toggleFacilityLink(
+  shelter: ShelterState,
+  uidA: string,
+  uidB: string,
+  preferredKind?: UtilityLinkKind
+): { ok: boolean; action?: 'connected' | 'disconnected'; kind?: UtilityLinkKind; reason?: string } {
+  const check = canLinkBuildings(shelter, uidA, uidB, preferredKind);
+  if (!check.ok || !check.kind || !check.fromUid || !check.toUid) {
+    return { ok: false, reason: check.reason };
+  }
+  if (!Array.isArray(shelter.links)) shelter.links = [];
+  const existingIdx = shelter.links.findIndex(
+    (l) =>
+      l.kind === check.kind &&
+      ((l.fromUid === check.fromUid && l.toUid === check.toUid) ||
+        (l.fromUid === check.toUid && l.toUid === check.fromUid))
+  );
+  if (existingIdx >= 0) {
+    shelter.links.splice(existingIdx, 1);
+    return { ok: true, action: 'disconnected', kind: check.kind };
+  }
+  const sourceLinks = shelter.links.filter(
+    (l) => l.kind === check.kind && l.fromUid === check.fromUid
+  ).length;
+  if (sourceLinks >= MAX_UTILITY_LINKS_PER_PORT) {
+    return {
+      ok: false,
+      reason: `该${check.kind === 'power' ? '电源' : '水源'}端口最多连接 ${MAX_UTILITY_LINKS_PER_PORT} 台设备`
+    };
+  }
+  shelter.links.push({
+    id: `link_${shelter.nextUid++}`,
+    kind: check.kind,
+    fromUid: check.fromUid,
+    toUid: check.toUid
+  });
+  return { ok: true, action: 'connected', kind: check.kind };
+}
+
+export function getFacilityLinkBonuses(
+  shelter: ShelterState,
+  uid: string
+): { powered: boolean; watered: boolean } {
+  const links = shelter.links ?? [];
+  let powered = false;
+  let watered = false;
+  for (const l of links) {
+    if (l.fromUid !== uid && l.toUid !== uid) continue;
+    const otherUid = l.fromUid === uid ? l.toUid : l.fromUid;
+    const other = shelter.buildings.find(
+      (it) => it.uid === otherUid && it.hp > 0 && (it.constructionSec ?? 0) <= 0
+    );
+    if (!other) continue;
+    if (l.kind === 'power') powered = true;
+    else if (l.kind === 'water') watered = true;
+  }
+  return { powered, watered };
 }
 
 export interface ShelterProductionPickup {
@@ -1206,8 +1356,19 @@ export function stepShelterTick(
       if (worker) rateMult *= 1 + 0.6 * captiveEfficiency(worker);
     }
     const stormWaterBoost =
-      b.kind === 'water_purifier' && shelter.weatherPhase === 'STORM_ACTIVE' ? 1.5 : 1.0;
-    b.progressSec += dt * rateMult * stormWaterBoost;
+      (b.kind === 'water_purifier' || b.kind === 'sea_purifier') &&
+      shelter.weatherPhase === 'STORM_ACTIVE'
+        ? 1.5
+        : 1.0;
+    const linkBonus = getFacilityLinkBonuses(shelter, b.uid);
+    const wireMult =
+      (linkBonus.powered && (b.kind === 'sea_purifier' || b.kind === 'water_purifier' || b.kind === 'crop_planter' || b.kind === 'fish_farm')
+        ? 1.45
+        : 1.0) *
+      (linkBonus.watered && (b.kind === 'crop_planter' || b.kind === 'fish_farm' || b.kind === 'salt_rack')
+        ? 1.3
+        : 1.0);
+    b.progressSec += dt * rateMult * stormWaterBoost * wireMult;
 
     if (b.progressSec >= spec.productionIntervalSec) {
       b.progressSec -= spec.productionIntervalSec;

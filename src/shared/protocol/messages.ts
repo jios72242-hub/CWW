@@ -80,6 +80,9 @@ export type ClientMessage =
         | 'DEMOLISH_WALL'
         | 'TOGGLE_OVERLOAD'
         | 'EXTINGUISH_FIRE'
+        | 'TOGGLE_LINK'
+        | 'SLEEP_CAMP'
+        | 'WAKE_CAMP'
         | 'SHELTER_STRIKE';
       gx: number;
       gz: number;
@@ -88,6 +91,8 @@ export type ClientMessage =
       /** Optional captive assigned to build/construct this facility. */
       builderUid?: string;
       uid?: string;
+      targetUid?: string;
+      linkKind?: 'power' | 'water';
       side?: 'N' | 'E' | 'S' | 'W';
     }
   | {
@@ -335,6 +340,9 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'DEMOLISH_WALL',
         'TOGGLE_OVERLOAD',
         'EXTINGUISH_FIRE',
+        'TOGGLE_LINK',
+        'SLEEP_CAMP',
+        'WAKE_CAMP',
         'SHELTER_STRIKE'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
@@ -355,6 +363,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           builderUid:
             typeof raw.builderUid === 'string' ? raw.builderUid.slice(0, 48) : undefined,
           uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined,
+          targetUid: typeof raw.targetUid === 'string' ? raw.targetUid.slice(0, 48) : undefined,
+          linkKind: raw.linkKind === 'power' || raw.linkKind === 'water' ? raw.linkKind : undefined,
           side:
             raw.side === 'N' || raw.side === 'E' || raw.side === 'S' || raw.side === 'W'
               ? raw.side

@@ -153,6 +153,81 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
       }
     }
   },
+  sea_purifier: {
+    kind: 'sea_purifier',
+    name: '海水净化器',
+    description:
+      '双柱反渗透海水淡化机组，高效产水并可接水管灌溉菜圃、鱼塘或大本营；接通电线产速额外 +45%。',
+    color: '#0ea5e9',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'polymer_scrap', qty: 4 },
+      { itemId: 'scrap_alloy', qty: 3 },
+      { itemId: 'copper_coil', qty: 2 }
+    ],
+    producesItemId: 'water_pouch',
+    daylightBoost: false,
+    comboHint: '水电双端口核心设施：接通发电机电线产水 +45%，接水管可给菜圃与鱼塘供水。',
+    levels: {
+      1: { level: 1, upgradeCosts: [], productionIntervalSec: 28, outputQty: 2, maxHp: 175 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 4 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        productionIntervalSec: 22,
+        outputQty: 3,
+        maxHp: 245
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 2 },
+          { itemId: 'blueprint_chip', qty: 1 }
+        ],
+        productionIntervalSec: 16,
+        outputQty: 4,
+        maxHp: 330
+      }
+    }
+  },
+  eel_generator: {
+    kind: 'eel_generator',
+    name: '电鳗发电机',
+    description:
+      '玻璃蓄电舱饲养发光电鳗，无需俘虏即可稳定发电；通过电线连接炮台、海水净化器等设备可大幅提速。',
+    color: '#22d3ee',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'polymer_scrap', qty: 4 },
+      { itemId: 'scrap_alloy', qty: 3 },
+      { itemId: 'copper_coil', qty: 3 },
+      { itemId: 'raw_fish', qty: 2 }
+    ],
+    comboHint: '生物稳定供电站：接电线可为炮台(+15%攻速伤害)、净化器/农渔设施(+45%产速)供能。',
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 170, powerPerSec: 3.4 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 4 },
+          { itemId: 'copper_coil', qty: 3 }
+        ],
+        maxHp: 235,
+        powerPerSec: 5.4
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 2 },
+          { itemId: 'blueprint_chip', qty: 1 }
+        ],
+        maxHp: 320,
+        powerPerSec: 8.0
+      }
+    }
+  },
   fishing_net: {
     kind: 'fishing_net',
     name: '拦流渔网',
@@ -653,6 +728,7 @@ export const BUILDING_CATEGORY: Record<BuildingKind, BuildingCategory> = {
   camp_core: 'development',
   dormitory: 'development',
   water_purifier: 'development',
+  sea_purifier: 'development',
   fishing_net: 'development',
   crop_planter: 'development',
   salt_rack: 'development',
@@ -666,6 +742,7 @@ export const BUILDING_CATEGORY: Record<BuildingKind, BuildingCategory> = {
   puffer_oxygen: 'development',
   fish_farm: 'development',
   pedal_generator: 'development',
+  eel_generator: 'development',
   wok_radar: 'development'
 };
 
@@ -700,6 +777,7 @@ export function buildingCenter(
 export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'dormitory',
   'water_purifier',
+  'sea_purifier',
   'fishing_net',
   'crop_planter',
   'salt_rack',
@@ -712,6 +790,7 @@ export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'fish_farm',
   'megaphone',
   'pedal_generator',
+  'eel_generator',
   'lightning_rod',
   'wok_radar'
 ];

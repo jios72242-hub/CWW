@@ -18,9 +18,9 @@ const DEFAULT_BOX: Record<1 | 2 | 3, BuildingCollisionBox> = {
 
 export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, BuildingCollisionBox>> = {
   camp_core: {
-    1: { halfX: 2.55, halfZ: 2.55 },
-    2: { halfX: 2.65, halfZ: 2.65 },
-    3: { halfX: 2.75, halfZ: 2.75 }
+    1: { halfX: 2.38, halfZ: 2.34 },
+    2: { halfX: 2.42, halfZ: 2.38 },
+    3: { halfX: 2.46, halfZ: 2.42 }
   },
   dormitory: {
     1: { halfX: 0.84, halfZ: 0.8 },
@@ -31,6 +31,16 @@ export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, Bu
     1: { halfX: 0.81, halfZ: 0.84 },
     2: { halfX: 0.82, halfZ: 0.84 },
     3: { halfX: 0.82, halfZ: 0.84 }
+  },
+  sea_purifier: {
+    1: { halfX: 0.94, halfZ: 0.88 },
+    2: { halfX: 0.98, halfZ: 0.92 },
+    3: { halfX: 1.02, halfZ: 0.96 }
+  },
+  eel_generator: {
+    1: { halfX: 0.9, halfZ: 0.9 },
+    2: { halfX: 0.94, halfZ: 0.94 },
+    3: { halfX: 0.98, halfZ: 0.98 }
   },
   fishing_net: {
     1: { halfX: 0.81, halfZ: 0.84 },

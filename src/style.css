@@ -2807,3 +2807,47 @@ body.hook-aiming .toast { opacity: 1 !important; }
   .lobby-card .quality-row { gap: 4px; }
   .lobby-card .quality-row .quality-btn { min-height: 28px; padding: 2px 8px; font-size: 10px; }
 }
+
+/* ---- utility wire mode & camp sleep interaction ---- */
+.wire-mode-banner {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.94), rgba(30, 58, 138, 0.94));
+  border-color: #38bdf8;
+  color: #f0f9ff;
+}
+#btn-wire-mode.active {
+  background: linear-gradient(180deg, #fde047, #eab308);
+  color: #1b242c;
+  border-color: #1b242c;
+}
+#btn-camp-sleep.sleeping {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  animation: sleep-pulse 1.6s ease-in-out infinite;
+}
+@keyframes sleep-pulse {
+  0%, 100% { box-shadow: 0 3px 0 #1b242c, 0 0 0 rgba(56, 189, 248, 0.35); }
+  50% { box-shadow: 0 3px 0 #1b242c, 0 0 14px rgba(56, 189, 248, 0.78); }
+}
+.bcm-ports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 6px;
+  font-size: 11px;
+}
+.bcm-port-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 700;
+  border: 1.5px solid #1b242c;
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.bcm-port-chip.power {
+  background: #fef08a;
+  color: #713f12;
+}
+.bcm-port-chip.water {
+  background: #bae6fd;
+  color: #0c4a6e;
+}

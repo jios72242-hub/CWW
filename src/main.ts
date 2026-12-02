@@ -11,10 +11,12 @@ import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { createLevel10TestSave } from './shared/save/saveMigration.ts';
-import { RAFT_GRID_CONFIG, buildingCenter } from './shared/config/buildings.ts';
+import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { WALL_DEFS, WALL_SIDE_VECTORS, isWallKind, wallCollisionCenter } from './shared/config/walls.ts';
 import {
+  canLinkBuildings,
+  getBuildingUtilityPorts,
   isAdjacentToRaft,
   isExposedBarricadeSide,
   validateWallPlacement,
@@ -321,8 +323,24 @@ const hud = new ClientHud(
       transport = null;
       latestSnap = null;
       paused = false;
+      hud.setWireMode(false);
       disarmHook(false);
       hud.setPaused(false);
+    },
+    onToggleWireMode: (active) => {
+      if (!active) hud.setWireSource(null);
+    },
+    onToggleCampSleep: () => {
+      const snap = latestSnap;
+      if (!snap || snap.mode !== 'SHELTER' || !transport || paused) return;
+      audio.playUiClick();
+      transport.send({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: snap.sleepingInCamp ? 'WAKE_CAMP' : 'SLEEP_CAMP',
+        gx: 0,
+        gz: 0
+      });
     },
     onResumeFromPause: () => setPaused(false),
     onQualityChange: (mode) => {
@@ -443,6 +461,10 @@ window.addEventListener('keydown', (e) => {
       hud.cancelBuildPlacement();
       return;
     }
+    if (hud.wireMode) {
+      hud.setWireMode(false);
+      return;
+    }
     if (hookArmed && latestSnap?.mode === 'SEA_RAID') {
       disarmHook(true);
       return;
@@ -478,6 +500,12 @@ window.addEventListener('keydown', (e) => {
     if (code === 'KeyF' || k === 'f') {
       if (e.repeat) return;
       (document.getElementById('btn-shelter-strike') as HTMLButtonElement | null)?.click();
+    } else if (code === 'KeyE' || k === 'e') {
+      if (e.repeat) return;
+      const campBtn = document.getElementById('btn-camp-sleep') as HTMLButtonElement | null;
+      if (campBtn && campBtn.style.display !== 'none') {
+        campBtn.click();
+      }
     }
   } else if (latestSnap?.mode === 'SEA_RAID') {
     if (code === 'KeyE' || k === 'e') {
@@ -859,6 +887,63 @@ canvas.addEventListener('pointerdown', (e) => {
     // handled here so a normal click casts exactly one hook.
     if (hookArmed) castSalvageAt(e.clientX, e.clientY);
     return;
+  } else if (latestSnap.mode === 'SHELTER' && hud.wireMode) {
+    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
+    const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const candidates = [hitBody, hitDeck].filter(
+      (h): h is NonNullable<typeof h> => h !== null
+    );
+    let picked = null as (typeof latestSnap.shelter.buildings)[number] | null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const h of candidates) {
+      for (const b of latestSnap.shelter.buildings) {
+        if (b.hp <= 0) continue;
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+        const maxPickRadius = b.kind === 'camp_core' ? 3.2 : 2.1;
+        const d = Math.hypot(h.x - bc.x, h.z - bc.z);
+        if (d <= maxPickRadius && d < bestDist) {
+          bestDist = d;
+          picked = b;
+        }
+      }
+    }
+    if (!picked) return;
+    const ports = getBuildingUtilityPorts(picked.kind);
+    if (!ports.powerSource && !ports.powerConsumer && !ports.waterSource && !ports.waterConsumer) {
+      audio.playUiClick();
+      hud.pushToast(`${BUILDINGS[picked.kind]?.name ?? picked.kind} 暂不支持水电连线`, 'warn');
+      return;
+    }
+    if (!hud.wireSourceUid) {
+      audio.playUiClick();
+      hud.setWireSource(picked.uid, BUILDINGS[picked.kind]?.name);
+      return;
+    }
+    if (hud.wireSourceUid === picked.uid) {
+      audio.playUiClick();
+      hud.setWireSource(null);
+      return;
+    }
+    const check = canLinkBuildings(latestSnap.shelter, hud.wireSourceUid, picked.uid);
+    if (!check.ok || !check.kind) {
+      audio.playUiClick();
+      hud.pushToast(check.reason ?? '两个设施水电端口不匹配，无法连线', 'warn');
+      return;
+    }
+    audio.playBuild();
+    transport.send({
+      type: 'BUILD_ACTION',
+      protocolVersion: PROTOCOL_VERSION,
+      action: 'TOGGLE_LINK',
+      uid: hud.wireSourceUid,
+      targetUid: picked.uid,
+      linkKind: check.kind,
+      gx: 0,
+      gz: 0
+    });
+    hud.setWireSource(null);
+    return;
   } else if (latestSnap.mode === 'SHELTER' && hud.demolishMode) {    const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
     const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
     const hitWater = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.12);
@@ -1106,7 +1191,9 @@ function frame(nowMs: number): void {
     hud.selectedBuildKind !== null || hud.isBuildDrawerOpen() || hud.deckPlacementMode,
     hud.demolishMode,
     hud.selectedBuildKind,
-    hud.deckPlacementMode
+    hud.deckPlacementMode,
+    hud.wireMode,
+    hud.wireSourceUid
   );
   hud.update(latestSnap);
 

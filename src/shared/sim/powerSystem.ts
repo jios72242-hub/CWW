@@ -163,10 +163,14 @@ export function syncGeneratorLinks(shelter: ShelterState): void {
   const consumers = shelter.buildings.filter(
     (b) =>
       b.hp > 0 &&
-      (b.kind === 'defense_turret' || b.kind === 'water_purifier')
+      (b.kind === 'defense_turret' ||
+        b.kind === 'water_purifier' ||
+        b.kind === 'sea_purifier' ||
+        b.kind === 'crop_planter' ||
+        b.kind === 'fish_farm')
   );
   for (const gen of shelter.buildings) {
-    if (gen.kind !== 'pedal_generator' || gen.hp <= 0) continue;
+    if ((gen.kind !== 'pedal_generator' && gen.kind !== 'eel_generator') || gen.hp <= 0) continue;
     const already = (gen.linkedPowerUids ?? []).filter((uid) =>
       consumers.some((b) => b.uid === uid)
     );
@@ -199,7 +203,15 @@ export function generatorOutputs(
 ): Map<string, number> {
   const out = new Map<string, number>();
   for (const b of shelter.buildings) {
-    if (b.kind !== 'pedal_generator' || b.hp <= 0) continue;
+    if (b.hp <= 0 || (b.constructionSec ?? 0) > 0) continue;
+    if (b.kind === 'eel_generator') {
+      const spec = BUILDINGS.eel_generator.levels[b.level];
+      const base = spec.powerPerSec ?? 0;
+      const combo = adjacency.powerMult.get(b.uid) ?? 1;
+      out.set(b.uid, base * combo);
+      continue;
+    }
+    if (b.kind !== 'pedal_generator') continue;
     const spec = BUILDINGS.pedal_generator.levels[b.level];
     const captive = (shelter.captives ?? []).find(
       (c) => c.assignmentUid === b.uid && c.workKind === 'pedal_generator'
@@ -223,7 +235,9 @@ export function totalGeneratorOutput(shelter: ShelterState, adjacency: Adjacency
 function pickFireTarget(shelter: ShelterState): PlacedBuilding | null {
   const candidates = shelter.buildings.filter(
     (b) =>
-      (b.kind === 'defense_turret' || b.kind === 'pedal_generator') &&
+      (b.kind === 'defense_turret' ||
+        b.kind === 'pedal_generator' ||
+        b.kind === 'eel_generator') &&
       b.hp > 0 &&
       !shelter.power.fires.some((f) => f.uid === b.uid)
   );
@@ -391,9 +405,11 @@ export function toggleOverload(shelter: ShelterState): { ok: boolean; reason?: s
     pushDefenseEvent(shelter.defense, 'info', '已拉回 100% 正常电网，停止超载。');
     return { ok: true };
   }
-  const generators = shelter.buildings.filter((b) => b.kind === 'pedal_generator' && b.hp > 0);
+  const generators = shelter.buildings.filter(
+    (b) => (b.kind === 'pedal_generator' || b.kind === 'eel_generator') && b.hp > 0
+  );
   if (generators.length === 0) {
-    return { ok: false, reason: '没有脚踏发电机，无法超载电网' };
+    return { ok: false, reason: '没有发电机，无法超载电网' };
   }
   if (power.charge < POWER_CONFIG.overloadMinCharge) {
     return { ok: false, reason: `电池电量不足（需 ${POWER_CONFIG.overloadMinCharge}%），先让发电机充一会儿` };

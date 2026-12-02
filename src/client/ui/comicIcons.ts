@@ -34,6 +34,8 @@ const ITEM_PNG_MAP: Partial<Record<ItemId, string>> = {
 
 const BUILDING_PNG_MAP: Partial<Record<BuildingKind, string>> = {
   water_purifier: './art/icons/water_purifier.png',
+  sea_purifier: './art/icons/sea_purifier.png',
+  eel_generator: './art/icons/eel_generator.png',
   crop_planter: './art/icons/crop_planter.png',
   salt_rack: './art/icons/salt_rack.png',
   storage_chest: './art/icons/storage_chest.png',

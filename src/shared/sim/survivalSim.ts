@@ -33,10 +33,17 @@ export function stepPlayerVitals(
     isMoving: boolean;
     /** Multiplier applied to hunger/thirst decay (first-run teaching raids use 0.65). */
     drainMult?: number;
+    /** True while sleeping inside the upgraded base cabin in shelter mode. */
+    sleepingInCamp?: boolean;
   }
 ): VitalsStepResult {
   const gameMinutes = (dt * TIME_CONFIG.gameSecondsPerRealSecond) / 60;
-  const activityMult = (opts.inRaid ? SURVIVAL_CONFIG.seaActivityDrainMult : 0.7) * (opts.drainMult ?? 1);
+  const activityMult =
+    (opts.sleepingInCamp && !opts.inRaid
+      ? SURVIVAL_CONFIG.campSleepMetabolismMult
+      : opts.inRaid
+        ? SURVIVAL_CONFIG.seaActivityDrainMult
+        : 0.7) * (opts.drainMult ?? 1);
 
   vitals.hunger = Math.max(
     0,
@@ -53,9 +60,25 @@ export function stepPlayerVitals(
     vitals.hunger < SURVIVAL_CONFIG.lowVitalsThreshold ||
     vitals.thirst < SURVIVAL_CONFIG.lowVitalsThreshold;
 
-  // Stamina drain/recovery
-  const canSprint = opts.wantsSprint && opts.isMoving && vitals.stamina > 2;
-  if (canSprint) {
+  // Stamina drain/recovery: sea outings gradually tire the diver; sleeping in camp restores rapidly.
+  const canSprint =
+    !opts.sleepingInCamp && opts.wantsSprint && opts.isMoving && vitals.stamina > 2;
+  if (opts.sleepingInCamp && !opts.inRaid) {
+    vitals.stamina = Math.min(
+      vitals.maxStamina,
+      vitals.stamina + SURVIVAL_CONFIG.campSleepStaminaPerSec * dt
+    );
+    if (!starving && !dehydrated) {
+      vitals.hp = Math.min(vitals.maxHp, vitals.hp + SURVIVAL_CONFIG.campSleepHpPerSec * dt);
+    }
+  } else if (opts.inRaid) {
+    const diving = Math.max(0, opts.submergedDepthMeters) >= Math.abs(DIVING_CONFIG.submergedThresholdY);
+    const passiveDrain =
+      SURVIVAL_CONFIG.seaStaminaDrainPerSec +
+      (diving ? SURVIVAL_CONFIG.seaDiveStaminaDrainPerSec : 0);
+    const sprintDrain = canSprint ? SURVIVAL_CONFIG.staminaSprintDrainPerSec : 0;
+    vitals.stamina = Math.max(0, vitals.stamina - (passiveDrain + sprintDrain) * dt);
+  } else if (canSprint) {
     vitals.stamina = Math.max(0, vitals.stamina - SURVIVAL_CONFIG.staminaSprintDrainPerSec * dt);
   } else {
     const regenMult = lowVitals ? SURVIVAL_CONFIG.lowVitalsStaminaRegenMult : 1;
@@ -96,6 +119,9 @@ export function stepPlayerVitals(
   }
 
   let speedMultiplier = lowVitals ? SURVIVAL_CONFIG.lowVitalsSpeedMult : 1;
+  if (vitals.stamina < SURVIVAL_CONFIG.lowStaminaThreshold) {
+    speedMultiplier *= SURVIVAL_CONFIG.lowStaminaSpeedMult;
+  }
   if (canSprint) {
     speedMultiplier *= GEAR_CONFIG.sprintMultiplier;
   }

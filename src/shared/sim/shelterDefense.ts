@@ -1,4 +1,4 @@
-import { BUILDINGS, RAFT_GRID_CONFIG, buildingCells } from '../config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCells, buildingCenter } from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDES, BARRICADE_SIDE_VECTORS } from '../config/barricades.ts';
 import {
   OPPOSITE_WALL_SIDE,
@@ -455,7 +455,8 @@ function damageTileAndBuilding(
     const name = BUILDINGS[b.kind]?.name ?? '设施';
     const idx = shelter.buildings.indexOf(b);
     if (idx >= 0) shelter.buildings.splice(idx, 1);
-    pushShatter(shelter, tile.gx * step, tile.gz * step, 'building', BUILDINGS[b.kind]?.color ?? '#f59e0b');
+    const bPos = buildingCenter(b.gx, b.gz, b.kind, step);
+    pushShatter(shelter, bPos.x, bPos.z, 'building', BUILDINGS[b.kind]?.color ?? '#f59e0b');
     pushDefenseEvent(
       def,
       'danger',
@@ -725,10 +726,17 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     const overloaded = Boolean(
       power?.overload && power.charge >= POWER_CONFIG.overloadChargePerShot
     );
+    const wiredPower = (shelter.links ?? []).some((l) => {
+      if (l.kind !== 'power' || (l.toUid !== b.uid && l.fromUid !== b.uid)) return false;
+      const otherUid = l.fromUid === b.uid ? l.toUid : l.fromUid;
+      return shelter.buildings.some(
+        (it) => it.uid === otherUid && it.hp > 0 && (it.constructionSec ?? 0) <= 0
+      );
+    });
     const cooldown =
       (cfg.turretCooldownSec *
         ((b.rustedSec ?? 0) > 0 ? 2 : 1)) /
-      (overloaded ? POWER_CONFIG.overloadTurretRateMult : 1);
+      ((overloaded ? POWER_CONFIG.overloadTurretRateMult : 1) * (wiredPower ? 1.15 : 1));
     if (b.progressSec < cooldown) continue;
     const radar = shelter.buildings.some((it) => it.kind === 'wok_radar' && it.hp > 0);
     const frostPenalty = !radar && (def.microWeather ?? []).some((z) => z.type === 'frost_fog_hail');
@@ -753,7 +761,8 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     b.progressSec = 0;
     const damage =
       (cfg.turretDamageBase + (b.level - 1) * cfg.turretDamagePerLevel) *
-      (overloaded ? POWER_CONFIG.overloadTurretDamageMult : 1);
+      (overloaded ? POWER_CONFIG.overloadTurretDamageMult : 1) *
+      (wiredPower ? 1.15 : 1);
     if (overloaded && power) {
       power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
     }
@@ -847,7 +856,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       if (fish.chargeSec <= 0) {
         const cx = fish.x;
         const cz = fish.z;
-        const blast = hostile?.damage ?? 120;
+        const blast = hostile?.damage ?? 64;
         for (const t of shelter.tiles) {
           if (t.hp <= 0) continue;
           const d = Math.hypot(t.gx * step - cx, t.gz * step - cz);
@@ -1063,14 +1072,15 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
           fish
         );
       }
+      const acidTargetPos = target ? buildingCenter(target.gx, target.gz, target.kind, step) : null;
       def.shots.push({
         id: def.nextShotId++,
         fromX: fish.x,
         fromY: 0.75,
         fromZ: fish.z,
-        toX: target ? target.gx * step : tx,
+        toX: acidTargetPos ? acidTargetPos.x : tx,
         toY: 0.8,
-        toZ: target ? target.gz * step : tz,
+        toZ: acidTargetPos ? acidTargetPos.z : tz,
         ageSec: 0,
         hostile: true,
         color: 0x9be15d
@@ -1098,14 +1108,15 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
           fish
         );
       }
+      const rangedTargetPos = target ? buildingCenter(target.gx, target.gz, target.kind, step) : null;
       def.shots.push({
         id: def.nextShotId++,
         fromX: fish.x,
         fromY: 0.75,
         fromZ: fish.z,
-        toX: target ? target.gx * step : tx,
+        toX: rangedTargetPos ? rangedTargetPos.x : tx,
         toY: 0.8,
-        toZ: target ? target.gz * step : tz,
+        toZ: rangedTargetPos ? rangedTargetPos.z : tz,
         ageSec: 0,
         hostile: true,
         color: fish.kind === 'storm_eel' ? 0x60a5fa : 0xf87171
@@ -1161,10 +1172,11 @@ function igniteOrShatterBuilding(shelter: ShelterState, b: PlacedBuilding, damag
   if (b.hp <= 0) {
     const idx = shelter.buildings.indexOf(b);
     if (idx >= 0) shelter.buildings.splice(idx, 1);
+    const bPos = buildingCenter(b.gx, b.gz, b.kind, RAFT_GRID_CONFIG.tileSizeMeters);
     pushShatter(
       shelter,
-      b.gx * RAFT_GRID_CONFIG.tileSizeMeters,
-      b.gz * RAFT_GRID_CONFIG.tileSizeMeters,
+      bPos.x,
+      bPos.z,
       'building',
       BUILDINGS[b.kind]?.color ?? '#ef4444'
     );
@@ -1292,8 +1304,8 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
         pushDefenseEvent(def, 'danger', `🌊 一条${isHostileFishKind(spawned.kind) ? HOSTILE_FISH[spawned.kind]?.name : '鱼'}正在靠近（威胁 ${def.wave}）`);
       }
     }
-    const base = Math.max(16, 40 - lvl * 0.36 - (camp - 1) * 1.2);
-    def.prepSec = base * (0.85 + Math.random() * 0.3);
+    const base = Math.max(28, 62 - lvl * 0.45 - (camp - 1) * 1.5);
+    def.prepSec = base * (0.9 + Math.random() * 0.25);
   }
   recalcIntegrity(shelter);
 }
