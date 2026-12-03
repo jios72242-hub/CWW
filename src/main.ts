@@ -10,7 +10,6 @@ import {
 import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
-import { createLevel10TestSave } from './shared/save/saveMigration.ts';
 import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { WALL_DEFS, WALL_SIDE_VECTORS, isWallKind, wallCollisionCenter } from './shared/config/walls.ts';
@@ -219,19 +218,6 @@ const hud = new ClientHud(
         roomCode: 'SOLO01',
         createRoom: false
       });
-    },
-    onCreateTestAccount: (name, avatar, slot) => {
-      const token = getOrCreateAuthToken(slot);
-      const room = createLevel10TestSave('SOLO01', token);
-      window.localStorage.setItem('sea_comeback_save_v2', JSON.stringify(room));
-      connectTransport(new LocalLoopbackTransport(), {
-        authToken: token,
-        playerName: name,
-        avatar,
-        roomCode: 'SOLO01',
-        createRoom: false
-      });
-      hud.pushToast('🎁 已生成 Lv.10 测试号：大本营 Lv.2、资源与设施已配好', 'success');
     },
     onConnectWs: (wsUrl, name, avatar, slot, createRoom, roomCode) => {
       const token = getOrCreateAuthToken(slot);

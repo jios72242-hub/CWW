@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = '08baa5b';
+const BASE_LOCAL = 'dd3f426';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -175,11 +175,10 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: world-anchored irregular rain with veering wind\n\n' +
-        '- remove fixed screen-space rain layer\n' +
-        '- anchor 3D rain to the raft so camera movement does not drag it\n' +
-        '- clustered drops, per-drop speed and local gusts break uniformity\n' +
-        '- wind direction slowly veers over time and orients every streak',
+        'chore: remove level-10 test account\n\n' +
+        '- remove the lobby test-account button\n' +
+        '- remove the level-10 sandbox save generator and callback\n' +
+        '- normal solo saves and existing local saves are untouched',
       tree: newTree.sha,
       parents: [headSha]
     })
@@ -196,6 +195,7 @@ main().catch((err) => {
   console.error(err.message || err);
   process.exitCode = 1;
 });
+
 
 
 

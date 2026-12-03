@@ -87,7 +87,6 @@ export interface HudCallbacks {
   onQualityChange?: (mode: 'hd' | 'smooth') => void;
   onSaveNow?: () => void;
   onDeleteSave?: () => void;
-  onCreateTestAccount?: (name: string, avatar: AvatarStyleId, slot: string) => void;
   onBuildingInspect?: (kind: string, level: number, gx: number, gz: number) => void;
   onBuildingInspectEnd?: () => void;
   onShelterStrikeAction?: () => void;
@@ -334,7 +333,6 @@ export class ClientHud {
           </button>
           <button type="button" id="btn-export-save" class="btn">💾 导出存档</button>
           <button type="button" id="btn-load-save" class="btn">💾 读取存档</button>
-          <button type="button" id="btn-create-test10" class="btn">🎁 Lv.10 测试号</button>
           <button type="button" id="btn-delete-save-lobby" class="btn btn-danger">🗑 删除存档</button>
         </div>
 
@@ -968,14 +966,6 @@ export class ClientHud {
       a.download = `海上翻身-存档-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    });
-
-    this.lobbyEl.querySelector('#btn-create-test10')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      if (!window.confirm('生成 Lv.10 测试号会覆盖当前本地单机存档，确定继续吗？')) return;
-      this.inLobby = false;
-      this.cb.onCreateTestAccount?.(readName(), this.chosenAvatar, this.chosenSlot);
     });
 
     this.lobbyEl.querySelector('#btn-delete-save-lobby')?.addEventListener('click', () => {
