@@ -82,37 +82,44 @@ export function worldToRaftCell(x: number, z: number): { gx: number; gz: number 
  * Checks whether a circular footprint centered at (x, z) stays strictly on existing raft deck tiles
  * and clear of placed shelter building trunks.
  */
+function packTileKey(gx: number, gz: number): number {
+  return (gx + 512) * 1024 + (gz + 512);
+}
+
+function buildNumericTileSet(tiles: readonly RaftTile[]): Set<number> {
+  const set = new Set<number>();
+  for (let i = 0; i < tiles.length; i++) {
+    set.add(packTileKey(tiles[i].gx, tiles[i].gz));
+  }
+  return set;
+}
+
 export function isWalkableOnShelterDeck(
   shelter: ShelterState,
   x: number,
   z: number,
   radius = SHELTER_PLAYER_RADIUS,
-  ignoreBuildings = false
+  ignoreBuildings = false,
+  tileSetOverride?: ReadonlySet<number>
 ): boolean {
   if (!Number.isFinite(x) || !Number.isFinite(z) || shelter.tiles.length === 0) return false;
-  const tileSet = new Set<string>();
-  for (const t of shelter.tiles) {
-    tileSet.add(tileKey(t.gx, t.gz));
-  }
-
+  const tileSet = tileSetOverride ?? buildNumericTileSet(shelter.tiles);
+  const invStep = 1 / RAFT_GRID_CONFIG.tileSizeMeters;
   const d = radius * 0.72;
-  const sampleOffsets: ReadonlyArray<readonly [number, number]> = [
-    [0, 0],
-    [radius, 0],
-    [-radius, 0],
-    [0, radius],
-    [0, -radius],
-    [d, d],
-    [d, -d],
-    [-d, d],
-    [-d, -d]
-  ];
 
-  for (const [ox, oz] of sampleOffsets) {
-    const cell = worldToRaftCell(x + ox, z + oz);
-    if (!tileSet.has(tileKey(cell.gx, cell.gz))) {
-      return false;
-    }
+  // Check 9 footprint sample points without allocating arrays or template strings.
+  if (
+    !tileSet.has(packTileKey(Math.round(x * invStep), Math.round(z * invStep))) ||
+    !tileSet.has(packTileKey(Math.round((x + radius) * invStep), Math.round(z * invStep))) ||
+    !tileSet.has(packTileKey(Math.round((x - radius) * invStep), Math.round(z * invStep))) ||
+    !tileSet.has(packTileKey(Math.round(x * invStep), Math.round((z + radius) * invStep))) ||
+    !tileSet.has(packTileKey(Math.round(x * invStep), Math.round((z - radius) * invStep))) ||
+    !tileSet.has(packTileKey(Math.round((x + d) * invStep), Math.round((z + d) * invStep))) ||
+    !tileSet.has(packTileKey(Math.round((x + d) * invStep), Math.round((z - d) * invStep))) ||
+    !tileSet.has(packTileKey(Math.round((x - d) * invStep), Math.round((z + d) * invStep))) ||
+    !tileSet.has(packTileKey(Math.round((x - d) * invStep), Math.round((z - d) * invStep)))
+  ) {
+    return false;
   }
 
   if (!ignoreBuildings) {
@@ -710,10 +717,9 @@ export function validateWallPlacement(
     }
     if (
       opts?.checkCosts !== false &&
-      (!hasRequiredItems(shelter.storage, def.buildCosts) ||
-        !hasRequiredItems(shelter.storage, RAFT_GRID_CONFIG.expandCost))
+      !hasRequiredItems(shelter.storage, mergeItemCosts(def.buildCosts, RAFT_GRID_CONFIG.expandCost))
     ) {
-      return { ok: false, reason: `自动铺板 + ${def.name} 需要两种材料，当前不足` };
+      return { ok: false, reason: `自动铺板 + ${def.name} 所需材料不足` };
     }
     return { ok: true };
   }
@@ -738,6 +744,13 @@ export function validateWallPlacement(
   return { ok: true };
 }
 
+function mergeItemCosts(a: readonly ItemStack[], b: readonly ItemStack[]): ItemStack[] {
+  const map = new Map<ItemId, number>();
+  for (const s of a) map.set(s.itemId, (map.get(s.itemId) ?? 0) + s.qty);
+  for (const s of b) map.set(s.itemId, (map.get(s.itemId) ?? 0) + s.qty);
+  return Array.from(map, ([itemId, qty]) => ({ itemId, qty }));
+}
+
 export function placeWall(
   shelter: ShelterState,
   kind: WallKind,
@@ -753,11 +766,11 @@ export function placeWall(
   if (!check.ok) return { ok: false, reason: check.reason };
   const def = WALL_DEFS[kind];
   const autoDeck = wallNeedsAutoDeck(shelter, kind, gx, gz);
-  if (autoDeck && !consumeRequiredItems(shelter.storage, RAFT_GRID_CONFIG.expandCost)) {
-    return { ok: false, reason: '自动铺板材料不足' };
-  }
-  if (!consumeRequiredItems(shelter.storage, def.buildCosts)) {
-    return { ok: false, reason: `建造 ${def.name} 所需材料不足` };
+  const totalCosts = autoDeck
+    ? mergeItemCosts(def.buildCosts, RAFT_GRID_CONFIG.expandCost)
+    : def.buildCosts;
+  if (!consumeRequiredItems(shelter.storage, totalCosts)) {
+    return { ok: false, reason: autoDeck ? `自动铺板 + ${def.name} 所需材料不足` : `建造 ${def.name} 所需材料不足` };
   }
   if (autoDeck) {
     shelter.tiles.push({
@@ -1480,6 +1493,6 @@ export function repairGearAtBench(
     return { ok: false, reason: '修理材料不足（需 浮木板×1、锈蚀合金×1）' };
   }
   const repairAmount = 50 + Math.max(0, benchLevel - 1) * 15;
-  gear.durability = Math.min(GEAR_CONFIG.maxDurability, gear.durability + repairAmount);
+  gear.durability = Math.min(gear.maxDurability, gear.durability + repairAmount);
   return { ok: true };
 }

@@ -37,6 +37,10 @@ export class SnapshotInterpolator {
   private curr: AuthoritativeWorldSnapshot | null = null;
   private currReceivedAtMs = 0;
   private snapBuffer: Array<{ snap: AuthoritativeWorldSnapshot; receivedAt: number }> = [];
+  private prevMembersById = new Map<string, RoomMemberInfo>();
+  private prevPlayersById = new Map<string, PlayerSimState>();
+  private prevPiratesByUid = new Map<string, PirateState>();
+  private prevProjectilesByUid = new Map<string, ProjectileState>();
 
   private predictedSelf = { x: 0, y: 0, z: 0, facingAngle: 0, initialized: false };
   /** Un-applied server reconciliation error, spread over subsequent frames instead of snapping. */
@@ -47,6 +51,28 @@ export class SnapshotInterpolator {
     this.prev = this.curr;
     this.curr = snap;
     this.currReceivedAtMs = nowMs;
+
+    this.prevMembersById.clear();
+    this.prevPlayersById.clear();
+    this.prevPiratesByUid.clear();
+    this.prevProjectilesByUid.clear();
+    if (this.prev) {
+      if (Array.isArray(this.prev.members)) {
+        for (const m of this.prev.members) this.prevMembersById.set(m.playerId, m);
+      }
+      const r = this.prev.raid;
+      if (r) {
+        if (Array.isArray(r.players)) {
+          for (const p of r.players) this.prevPlayersById.set(p.playerId, p);
+        }
+        if (Array.isArray(r.pirates)) {
+          for (const pir of r.pirates) this.prevPiratesByUid.set(pir.uid, pir);
+        }
+        if (Array.isArray(r.projectiles)) {
+          for (const proj of r.projectiles) this.prevProjectilesByUid.set(proj.uid, proj);
+        }
+      }
+    }
     if (modeChanged) this.snapBuffer.length = 0;
     this.snapBuffer.push({ snap, receivedAt: nowMs });
     if (this.snapBuffer.length > 4) this.snapBuffer.shift();
@@ -268,7 +294,7 @@ export class SnapshotInterpolator {
   }
 
   public interpolateShelterMember(m: RoomMemberInfo, alpha: number): InterpolatedEntityPos {
-    const old = this.prev?.members.find((o) => o.playerId === m.playerId);
+    const old = this.prevMembersById.get(m.playerId);
     if (!old) {
       return { x: m.shelterX, y: 0, z: m.shelterZ, facingAngle: m.facingAngle };
     }
@@ -281,7 +307,7 @@ export class SnapshotInterpolator {
   }
 
   public interpolateRemotePlayer(p: PlayerSimState, alpha: number): InterpolatedEntityPos {
-    const old = this.prev?.raid?.players.find((o) => o.playerId === p.playerId);
+    const old = this.prevPlayersById.get(p.playerId);
     if (!old) {
       return { x: p.x, y: p.y, z: p.z, facingAngle: p.facingAngle };
     }
@@ -294,7 +320,7 @@ export class SnapshotInterpolator {
   }
 
   public interpolatePirate(p: PirateState, alpha: number): InterpolatedEntityPos {
-    const old = this.prev?.raid?.pirates.find((o) => o.uid === p.uid);
+    const old = this.prevPiratesByUid.get(p.uid);
     if (!old) return { x: p.x, y: 0, z: p.z, facingAngle: p.facingAngle };
     return {
       x: lerp(old.x, p.x, alpha),
@@ -305,7 +331,7 @@ export class SnapshotInterpolator {
   }
 
   public interpolateProjectile(p: ProjectileState, alpha: number): { x: number; y: number; z: number } {
-    const old = this.prev?.raid?.projectiles.find((o) => o.uid === p.uid);
+    const old = this.prevProjectilesByUid.get(p.uid);
     if (!old) return { x: p.x, y: p.y, z: p.z };
     return {
       x: lerp(old.x, p.x, alpha),

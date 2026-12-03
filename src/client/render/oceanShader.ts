@@ -60,73 +60,69 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
         return fract(p.x * p.y);
       }
 
-      float wavePattern(vec2 p, float t) {
-        float w1 = sin(p.x * 0.42 + t * 1.25 + sin(p.y * 0.34 - t * 0.75));
-        float w2 = cos(p.y * 0.48 - t * 1.05 + sin(p.x * 0.38 + t * 0.65));
-        return (w1 + w2) * 0.5;
-      }
-
       void main() {
         vec2 uv = vWorldPos.xz;
-        float w1 = sin(uv.x * 0.16 + uTime * 0.95) * cos(uv.y * 0.18 - uTime * 0.72);
-        float w2 = sin((uv.x + uv.y) * 0.11 - uTime * 0.6);
-        float grad = clamp(0.5 + w1 * 0.3 + vWaveHeight * 0.75, 0.0, 1.0);
-        vec3 baseCol = mix(uDeepColor, uShallowColor, smoothstep(0.15, 0.85, grad));
+        vec3 col;
 
-        vec3 stormCol = vec3(0.08, 0.21, 0.33);
-        vec3 col = mix(baseCol, stormCol, uStormFactor * 0.52) * (0.54 + 0.46 * uDaylight);
+        if (uStyle <= 2.5) {
+          float w1 = sin(uv.x * 0.16 + uTime * 0.95) * cos(uv.y * 0.18 - uTime * 0.72);
+          float w2 = sin((uv.x + uv.y) * 0.11 - uTime * 0.6);
+          float grad = clamp(0.5 + w1 * 0.3 + vWaveHeight * 0.75, 0.0, 1.0);
+          vec3 baseCol = mix(uDeepColor, uShallowColor, smoothstep(0.15, 0.85, grad));
 
-        // Clean sunlit specular sparkles & gentle foam crests
-        float sparkle = pow(max(0.0, w1 * 0.55 + w2 * 0.45), 4.0);
-        col = mix(col, vec3(0.92, 0.99, 1.0), sparkle * (0.34 + uStormFactor * 0.24) * uDaylight);
+          vec3 stormCol = vec3(0.08, 0.21, 0.33);
+          col = mix(baseCol, stormCol, uStormFactor * 0.52) * (0.54 + 0.46 * uDaylight);
 
-        // Hand-drawn broken wave contours: bright, sparse curves instead of realistic glare.
-        float ribbon = abs(sin(uv.x * 0.34 + uv.y * 0.12 + sin(uv.y * 0.19 - uTime * 0.45) * 1.25 - uTime * 0.72));
-        float inkWave = 1.0 - smoothstep(0.0, 0.052, ribbon);
-        float broken = smoothstep(0.05, 0.72, sin(uv.y * 0.63 - uv.x * 0.08 + uTime * 0.35));
-        col = mix(col, vec3(0.86, 0.99, 1.0), inkWave * broken * 0.32 * uDaylight * (1.0 - uStormFactor * 0.45));
+          // Clean sunlit specular sparkles & gentle foam crests
+          float sparkle = pow(max(0.0, w1 * 0.55 + w2 * 0.45), 4.0);
+          col = mix(col, vec3(0.92, 0.99, 1.0), sparkle * (0.34 + uStormFactor * 0.24) * uDaylight);
 
-        // Legacy anime / cinematic preview styles.
-        if (uStyle > 0.5 && uStyle < 2.5) {
-          float turb = sin(uv.x * 0.52 + uTime * 1.25) * 0.50
-                     + cos(uv.y * 0.58 - uTime * 1.05) * 0.35
-                     + sin((uv.x + uv.y) * 0.27 + uTime * 0.55) * 0.25;
-          float fine = sin(uv.x * 1.42 - uTime * 1.7) * 0.07 + cos(uv.y * 1.58 + uTime * 1.4) * 0.07;
-          float soft = clamp(0.5 + turb * 0.13 + vWaveHeight * 1.25 + fine, 0.0, 1.0);
-          float baseT = smoothstep(0.12, 0.88, soft);
-          vec3 deepA = uStyle > 1.5 ? vec3(0.02, 0.19, 0.32) : vec3(0.03, 0.34, 0.48);
-          vec3 shallowA = uStyle > 1.5 ? vec3(0.30, 0.82, 0.82) : vec3(0.30, 0.88, 0.95);
-          vec3 a = mix(deepA, shallowA, baseT);
-          vec3 viewDir = normalize(cameraPosition - vWorldPos);
-          float fres = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.2);
-          a = mix(a, vec3(0.78, 0.97, 1.0), fres * (uStyle > 1.5 ? 0.22 : 0.14));
-          // Warm sun path and soft glitter.
-          float sunPath = pow(max(0.0, sin((uv.x - uv.y) * 0.09 + 0.6)), 6.0);
-          float shimmer = pow(max(0.0, sin(uv.x * 0.9 + uTime * 2.2) * cos(uv.y * 0.8 - uTime * 1.7)), 16.0);
-          a += vec3(1.0, 0.93, 0.72) * (sunPath * 0.07 + shimmer * 0.16) * uDaylight;
-          // Small, sparse anime glitter (not large patches).
-          vec2 gp = uv * 5.5 + vec2(uTime * 0.12, -uTime * 0.09);
-          vec2 cell = floor(gp);
-          vec2 f = fract(gp) - 0.5;
-          float rnd = hash21(cell);
-          float speck = smoothstep(0.075, 0.0, length(f)) * step(0.988, rnd) * (0.55 + 0.45 * sin(uTime * 4.0 + rnd * 30.0));
-          a += vec3(1.0, 1.0, 0.92) * speck * 0.55 * uDaylight;
-          // Hand-drawn white wave contours + crest foam.
-          float contour = 1.0 - smoothstep(0.0, 0.035, abs(sin(uv.y * 0.33 + sin(uv.x * 0.13 + uTime * 0.4) * 1.2 - uTime * 0.8)));
-          float crest = smoothstep(0.84, 0.99, soft);
-          float foam = contour * (uStyle > 1.5 ? 0.30 : 0.28) + crest * (uStyle > 1.5 ? 0.30 : 0.26);
-          a = mix(a, vec3(0.97, 1.0, 1.0), clamp(foam, 0.0, 0.52));
-          if (uStyle > 1.5) {
-            // Filmic anime depth: subtle cool trough tint + warm horizon rim.
-            a = mix(a, vec3(0.03, 0.23, 0.34), (1.0 - baseT) * 0.10);
-            a += vec3(1.0, 0.86, 0.66) * fres * 0.09;
+          // Hand-drawn broken wave contours: bright, sparse curves instead of realistic glare.
+          float ribbon = abs(sin(uv.x * 0.34 + uv.y * 0.12 + sin(uv.y * 0.19 - uTime * 0.45) * 1.25 - uTime * 0.72));
+          float inkWave = 1.0 - smoothstep(0.0, 0.052, ribbon);
+          float broken = smoothstep(0.05, 0.72, sin(uv.y * 0.63 - uv.x * 0.08 + uTime * 0.35));
+          col = mix(col, vec3(0.86, 0.99, 1.0), inkWave * broken * 0.32 * uDaylight * (1.0 - uStormFactor * 0.45));
+
+          // Legacy anime / cinematic preview styles.
+          if (uStyle > 0.5) {
+            float turb = sin(uv.x * 0.52 + uTime * 1.25) * 0.50
+                       + cos(uv.y * 0.58 - uTime * 1.05) * 0.35
+                       + sin((uv.x + uv.y) * 0.27 + uTime * 0.55) * 0.25;
+            float fine = sin(uv.x * 1.42 - uTime * 1.7) * 0.07 + cos(uv.y * 1.58 + uTime * 1.4) * 0.07;
+            float soft = clamp(0.5 + turb * 0.13 + vWaveHeight * 1.25 + fine, 0.0, 1.0);
+            float baseT = smoothstep(0.12, 0.88, soft);
+            vec3 deepA = uStyle > 1.5 ? vec3(0.02, 0.19, 0.32) : vec3(0.03, 0.34, 0.48);
+            vec3 shallowA = uStyle > 1.5 ? vec3(0.30, 0.82, 0.82) : vec3(0.30, 0.88, 0.95);
+            vec3 a = mix(deepA, shallowA, baseT);
+            vec3 viewDir = normalize(cameraPosition - vWorldPos);
+            float fres = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.2);
+            a = mix(a, vec3(0.78, 0.97, 1.0), fres * (uStyle > 1.5 ? 0.22 : 0.14));
+            // Warm sun path and soft glitter.
+            float sunPath = pow(max(0.0, sin((uv.x - uv.y) * 0.09 + 0.6)), 6.0);
+            float shimmer = pow(max(0.0, sin(uv.x * 0.9 + uTime * 2.2) * cos(uv.y * 0.8 - uTime * 1.7)), 16.0);
+            a += vec3(1.0, 0.93, 0.72) * (sunPath * 0.07 + shimmer * 0.16) * uDaylight;
+            // Small, sparse anime glitter (not large patches).
+            vec2 gp = uv * 5.5 + vec2(uTime * 0.12, -uTime * 0.09);
+            vec2 cell = floor(gp);
+            vec2 f = fract(gp) - 0.5;
+            float rnd = hash21(cell);
+            float speck = smoothstep(0.075, 0.0, length(f)) * step(0.988, rnd) * (0.55 + 0.45 * sin(uTime * 4.0 + rnd * 30.0));
+            a += vec3(1.0, 1.0, 0.92) * speck * 0.55 * uDaylight;
+            // Hand-drawn white wave contours + crest foam.
+            float contour = 1.0 - smoothstep(0.0, 0.035, abs(sin(uv.y * 0.33 + sin(uv.x * 0.13 + uTime * 0.4) * 1.2 - uTime * 0.8)));
+            float crest = smoothstep(0.84, 0.99, soft);
+            float foam = contour * (uStyle > 1.5 ? 0.30 : 0.28) + crest * (uStyle > 1.5 ? 0.30 : 0.26);
+            a = mix(a, vec3(0.97, 1.0, 1.0), clamp(foam, 0.0, 0.52));
+            if (uStyle > 1.5) {
+              // Filmic anime depth: subtle cool trough tint + warm horizon rim.
+              a = mix(a, vec3(0.03, 0.23, 0.34), (1.0 - baseT) * 0.10);
+              a += vec3(1.0, 0.86, 0.66) * fres * 0.09;
+            }
+            col = mix(col, a, 0.92);
           }
-          col = mix(col, a, 0.92);
-        }
-
-        // Flood-apocalypse water: flat cel bands, drifting dark currents, sparse foam and rain
-        // rings. No sun path, no high-frequency glitter, no big white specular patches.
-        if (uStyle > 2.5) {
+        } else {
+          // Flood-apocalypse water: flat cel bands, drifting dark currents, sparse foam and rain
+          // rings. No sun path, no high-frequency glitter, no big white specular patches.
           float waveA = sin(uv.x * 0.185 + uTime * 0.52 + sin(uv.y * 0.135 - uTime * 0.34) * 1.1);
           float waveB = cos(uv.y * 0.215 - uTime * 0.40 + sin(uv.x * 0.115 + uTime * 0.26) * 0.9);
           float field = waveA * 0.56 + waveB * 0.44 + vWaveHeight * 0.55;

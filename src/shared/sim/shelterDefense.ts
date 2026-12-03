@@ -857,7 +857,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         const cx = fish.x;
         const cz = fish.z;
         const blast = hostile?.damage ?? 64;
-        for (const t of shelter.tiles) {
+        for (const t of [...shelter.tiles]) {
           if (t.hp <= 0) continue;
           const d = Math.hypot(t.gx * step - cx, t.gz * step - cz);
           if (d <= 2.8) {

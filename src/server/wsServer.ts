@@ -37,9 +37,13 @@ function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
   return Buffer.concat([header, payload]);
 }
 
+const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
+const MAX_WS_BUFFER_BYTES = 128 * 1024;
+const MAX_OUTBOUND_QUEUE_BYTES = 512 * 1024;
+
 function decodeWsFrames(
   buffer: Buffer
-): { frames: Array<{ opcode: number; payload: Buffer }>; remaining: Buffer } {
+): { frames: Array<{ opcode: number; payload: Buffer }>; remaining: Buffer; protocolError?: boolean } {
   const frames: Array<{ opcode: number; payload: Buffer }> = [];
   let offset = 0;
 
@@ -57,8 +61,16 @@ function decodeWsFrames(
       cursor += 2;
     } else if (payloadLen === 127) {
       if (cursor + 8 > buffer.length) break;
-      payloadLen = Number(buffer.readBigUInt64BE(cursor));
+      const bigLen = buffer.readBigUInt64BE(cursor);
+      if (bigLen > BigInt(MAX_WS_PAYLOAD_BYTES)) {
+        return { frames, remaining: Buffer.alloc(0), protocolError: true };
+      }
+      payloadLen = Number(bigLen);
       cursor += 8;
+    }
+
+    if (payloadLen > MAX_WS_PAYLOAD_BYTES) {
+      return { frames, remaining: Buffer.alloc(0), protocolError: true };
     }
 
     const maskOffset = cursor;
@@ -78,7 +90,10 @@ function decodeWsFrames(
     offset = cursor + payloadLen;
   }
 
-  return { frames, remaining: buffer.subarray(offset) };
+  return {
+    frames,
+    remaining: offset >= buffer.length ? Buffer.alloc(0) : buffer.subarray(offset)
+  };
 }
 
 /**
@@ -146,8 +161,18 @@ export class SeaWsServer {
   }
 
   private onSocketData(conn: WsClientConn, chunk: Buffer): void {
-    conn.buffer = Buffer.concat([conn.buffer, chunk]);
-    const { frames, remaining } = decodeWsFrames(conn.buffer);
+    if (conn.buffer.length + chunk.length > MAX_WS_BUFFER_BYTES) {
+      conn.socket.destroy();
+      this.onSocketClose(conn);
+      return;
+    }
+    conn.buffer = conn.buffer.length === 0 ? chunk : Buffer.concat([conn.buffer, chunk]);
+    const { frames, remaining, protocolError } = decodeWsFrames(conn.buffer);
+    if (protocolError) {
+      conn.socket.destroy();
+      this.onSocketClose(conn);
+      return;
+    }
     conn.buffer = remaining;
 
     for (const f of frames) {
@@ -171,6 +196,10 @@ export class SeaWsServer {
         try {
           const parsed = JSON.parse(f.payload.toString('utf8'));
           this.core.handleRawPacket(conn.playerId, parsed, (boundId) => {
+            if (conn.playerId && conn.playerId !== boundId) {
+              const prev = this.playerToConn.get(conn.playerId);
+              if (prev?.id === conn.id) this.playerToConn.delete(conn.playerId);
+            }
             conn.playerId = boundId;
             this.playerToConn.set(boundId, conn);
           });
@@ -197,6 +226,9 @@ export class SeaWsServer {
   private sendToPlayer(playerId: string, msg: ServerMessage): void {
     const conn = this.playerToConn.get(playerId);
     if (!conn || conn.closed || conn.socket.destroyed) return;
+    if (conn.socket.writableLength > MAX_OUTBOUND_QUEUE_BYTES) {
+      if (msg.type === 'WORLD_SNAPSHOT') return;
+    }
     try {
       conn.socket.write(encodeWsFrame(0x1, Buffer.from(JSON.stringify(msg), 'utf8')));
     } catch {

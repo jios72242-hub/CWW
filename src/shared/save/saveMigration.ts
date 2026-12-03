@@ -271,7 +271,7 @@ function normalizeBuildings(raw: unknown): PlacedBuilding[] {
           ? b.runState
           : 'RUNNING'
         : b.runState;
-    out.push({
+    const normalized: PlacedBuilding = {
       uid: b.uid,
       kind,
       gx: Math.round(b.gx),
@@ -283,7 +283,26 @@ function normalizeBuildings(raw: unknown): PlacedBuilding[] {
       hp: typeof b.hp === 'number' ? b.hp : 1,
       maxHp: typeof b.maxHp === 'number' ? b.maxHp : 1,
       runState
-    });
+    };
+    if (typeof b.constructionSec === 'number' && Number.isFinite(b.constructionSec) && b.constructionSec > 0) {
+      normalized.constructionSec = b.constructionSec;
+    }
+    if (typeof b.constructionTotalSec === 'number' && Number.isFinite(b.constructionTotalSec) && b.constructionTotalSec > 0) {
+      normalized.constructionTotalSec = b.constructionTotalSec;
+    }
+    if (typeof b.builderCaptiveUid === 'string' || b.builderCaptiveUid === null) {
+      normalized.builderCaptiveUid = b.builderCaptiveUid;
+    }
+    if (Array.isArray(b.linkedPowerUids)) {
+      normalized.linkedPowerUids = b.linkedPowerUids.filter((u): u is string => typeof u === 'string');
+    }
+    if (typeof b.rustedSec === 'number' && Number.isFinite(b.rustedSec) && b.rustedSec > 0) {
+      normalized.rustedSec = b.rustedSec;
+    }
+    if (typeof b.frozenSec === 'number' && Number.isFinite(b.frozenSec) && b.frozenSec > 0) {
+      normalized.frozenSec = b.frozenSec;
+    }
+    out.push(normalized);
   }
   return out;
 }

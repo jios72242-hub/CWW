@@ -165,8 +165,25 @@ export class SceneRenderer {
   private floatingLabels = new Map<string, HTMLElement>();
   private fireFxNext = new Map<string, number>();
   private shipHpLayer: HTMLElement | null = null;
-  private shipHpBars = new Map<string, HTMLElement>();
+  private shipHpBars = new Map<
+    string,
+    {
+      el: HTMLElement;
+      labelEl: HTMLElement;
+      fillEl: HTMLElement;
+      valueEl: HTMLElement;
+      lastLabel: string;
+      lastValue: string;
+      lastWidth: string;
+      lastBg: string;
+    }
+  >();
   private shipSmoothScreen = new Map<string, { x: number; y: number }>();
+  private lastUnderwaterOpacity = '';
+  private lastSkyRainOpacity = '';
+  private kitMaterials = new Set<THREE.Material>();
+  private tmpSeaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private tmpHookPos = new THREE.Vector3();
   private smoothedSelfSpeed = 0;
   private prevHookState = new Map<string, { active: boolean; latched: boolean }>();
   private hookSmoothPos = new Map<string, { x: number; y: number; z: number }>();
@@ -203,7 +220,24 @@ export class SceneRenderer {
   private salvageFillMat!: THREE.MeshBasicMaterial;
   private buildingMeshes = new Map<
     string,
-    { sig: string; mesh: THREE.Group; demolishRing: THREE.Mesh }
+    {
+      sig: string;
+      mesh: THREE.Group;
+      demolishRing: THREE.Mesh;
+      anim: {
+        spin: THREE.Object3D | undefined;
+        pulse: THREE.Object3D | undefined;
+        jaw: THREE.Object3D | undefined;
+        sway: THREE.Object3D | undefined;
+        arc: THREE.Object3D | undefined;
+        turbine: THREE.Object3D | undefined;
+        radar: THREE.Object3D | undefined;
+        pedalWheel: THREE.Object3D | undefined;
+        pedalWheelR: THREE.Object3D | undefined;
+        rider: THREE.Object3D | undefined;
+        swims: THREE.Object3D[];
+      };
+    }
   >();
   private wireLinksGroup = new THREE.Group();
   private wirePortsGroup = new THREE.Group();
@@ -244,6 +278,8 @@ export class SceneRenderer {
 
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    this.lastCanvasW = w;
+    this.lastCanvasH = h;
     this.camera = new THREE.PerspectiveCamera(w < h ? 52 : 46, w / h, 0.5, 950);
 
     try {
@@ -261,6 +297,9 @@ export class SceneRenderer {
     }
 
     this.kit = createMaterialKit();
+    for (const val of Object.values(this.kit)) {
+      if (val instanceof THREE.Material) this.kitMaterials.add(val);
+    }
     this.pools = new InstancedPools(this.kit);
     this.tileHpLayer = document.createElement('div');
     this.tileHpLayer.className = 'tile-hp-layer';
@@ -516,6 +555,25 @@ export class SceneRenderer {
     if (this.renderer) this.applyRenderPixelRatio();
   }
 
+  private disposeObject3D(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry && !mesh.userData?.sharedGeo) {
+        mesh.geometry.dispose();
+      }
+      const mat = mesh.material;
+      if (mat && !mesh.userData?.sharedMat) {
+        if (Array.isArray(mat)) {
+          for (const m of mat) {
+            if (!this.kitMaterials.has(m)) m.dispose();
+          }
+        } else if (!this.kitMaterials.has(mat)) {
+          mat.dispose();
+        }
+      }
+    });
+  }
+
   public screenToSeaPoint(clientX: number, clientY: number, planeY: number): THREE.Vector3 | null {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
@@ -524,9 +582,9 @@ export class SceneRenderer {
       -((clientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycaster.setFromCamera(this.ndc, this.camera);
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
+    this.tmpSeaPlane.constant = -planeY;
     const out = new THREE.Vector3();
-    return this.raycaster.ray.intersectPlane(plane, out) ? out : null;
+    return this.raycaster.ray.intersectPlane(this.tmpSeaPlane, out) ? out : null;
   }
 
   public worldToRaftGrid(wx: number, wz: number): { gx: number; gz: number } {
@@ -582,8 +640,8 @@ export class SceneRenderer {
   public worldToScreen(x: number, y: number, z: number): { x: number; y: number } | null {
     const p = this.tmpVec.set(x, y, z).project(this.camera);
     if (p.z < -1 || p.z > 1) return null;
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
+    const w = this.lastCanvasW || window.innerWidth;
+    const h = this.lastCanvasH || window.innerHeight;
     return { x: (p.x * 0.5 + 0.5) * w, y: (-p.y * 0.5 + 0.5) * h };
   }
 
@@ -733,12 +791,20 @@ export class SceneRenderer {
       const depthFactor = inRaid
         ? THREE.MathUtils.smoothstep(-selfPos.y, 0.2, 6)
         : 0;
-      this.underwaterOverlay.style.opacity = depthFactor.toFixed(3);
+      const op = depthFactor.toFixed(3);
+      if (op !== this.lastUnderwaterOpacity) {
+        this.lastUnderwaterOpacity = op;
+        this.underwaterOverlay.style.opacity = op;
+      }
     }
     if (this.skyRainEl) {
-      this.skyRainEl.style.opacity = submerged
+      const op = submerged
         ? '0'
         : (0.32 + Math.min(0.12, storm * 0.12)).toFixed(3);
+      if (op !== this.lastSkyRainOpacity) {
+        this.lastSkyRainOpacity = op;
+        this.skyRainEl.style.opacity = op;
+      }
     }
     if (!submerged) {
       this.rainSplashTimer -= dt;
@@ -811,7 +877,8 @@ export class SceneRenderer {
       dt,
       inRaid ? selfPos.x : 0,
       inRaid ? selfPos.z : 0,
-      inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8)
+      inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8),
+      inRaid
     );
 
     const isPortrait = this.camera.aspect < 0.95;
@@ -939,7 +1006,7 @@ export class SceneRenderer {
     const outDur = 0.46;
     const backDur = 0.36;
     state.t += dt;
-    const hookPos = new THREE.Vector3();
+    const hookPos = this.tmpHookPos;
     if (state.t <= outDur) {
       const p = Math.min(1, state.t / outDur);
       hookPos.lerpVectors(state.from, state.to, p);
@@ -961,19 +1028,19 @@ export class SceneRenderer {
     }
     this.hookCastClaw.position.copy(hookPos);
     this.hookCastClaw.rotation.set(0.3, this.animTime * 5.5, 0.2);
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i < 14; i++) {
-      const u = i / 13;
-      pts.push(
-        new THREE.Vector3(
+    const posAttr = this.hookCastLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+    if (posAttr && posAttr.count >= 14) {
+      for (let i = 0; i < 14; i++) {
+        const u = i / 13;
+        posAttr.setXYZ(
+          i,
           state.from.x + (hookPos.x - state.from.x) * u,
           state.from.y + (hookPos.y - state.from.y) * u - Math.sin(u * Math.PI) * 0.32,
           state.from.z + (hookPos.z - state.from.z) * u
-        )
-      );
+        );
+      }
+      posAttr.needsUpdate = true;
     }
-    this.hookCastLine.geometry.setFromPoints(pts);
-    (this.hookCastLine.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   /** Floating durability bars over recently attacked edge tiles and damaged barricades. */
@@ -984,10 +1051,16 @@ export class SceneRenderer {
   private updateShipHealthBars(snap: AuthoritativeWorldSnapshot | null, inRaid: boolean): void {
     if (!this.shipHpLayer) return;
     if (!inRaid || !snap || snap.mode !== 'SEA_RAID' || !snap.raid) {
-      for (const el of this.shipHpBars.values()) el.style.display = 'none';
+      if (this.shipHpBars.size > 0) {
+        for (const bar of this.shipHpBars.values()) bar.el.remove();
+        this.shipHpBars.clear();
+        this.shipSmoothScreen.clear();
+      }
       return;
     }
     const active = new Set<string>();
+    const viewW = this.lastCanvasW || window.innerWidth;
+    const viewH = this.lastCanvasH || window.innerHeight;
     for (const pl of snap.raid.players) {
       if (!pl.alive || pl.extracted) continue;
       const maxHp = pl.boatMaxHp ?? 0;
@@ -996,22 +1069,31 @@ export class SceneRenderer {
       const isSelf = pl.playerId === snap.youPlayerId;
       const key = pl.playerId;
       active.add(key);
-      let el = this.shipHpBars.get(key);
-      if (!el) {
-        el = document.createElement('div');
+      let bar = this.shipHpBars.get(key);
+      if (!bar) {
+        const el = document.createElement('div');
         el.className = 'ship-hp-bar';
         el.innerHTML = '<span class="ship-hp-label"></span><div class="ship-hp-track"><i></i></div><span class="ship-hp-value"></span>';
         this.shipHpLayer.appendChild(el);
-        this.shipHpBars.set(key, el);
+        bar = {
+          el,
+          labelEl: el.querySelector('.ship-hp-label') as HTMLElement,
+          fillEl: el.querySelector('.ship-hp-track i') as HTMLElement,
+          valueEl: el.querySelector('.ship-hp-value') as HTMLElement,
+          lastLabel: '',
+          lastValue: '',
+          lastWidth: '',
+          lastBg: ''
+        };
+        this.shipHpBars.set(key, bar);
       }
+      const { el, labelEl, fillEl, valueEl } = bar;
       const pct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
       el.style.display = 'block';
       el.classList.toggle('self', isSelf);
       el.classList.toggle('enemy', !isSelf);
       el.classList.toggle('low', pct <= BOAT_DANGER_PCT);
       if (isSelf) {
-        // The player's boat bar is screen-anchored relative to the character instead of
-        // being re-projected from the bobbing world every frame — no jitter or drift.
         this.shipSmoothScreen.delete(key);
         el.style.transform = 'translate3d(50vw, 56vh, 0) translate(-50%, -100%)';
       } else {
@@ -1019,7 +1101,7 @@ export class SceneRenderer {
         const bx = aboard ? pl.x : (pl.boatX ?? pl.x);
         const bz = aboard ? pl.z : (pl.boatZ ?? pl.z);
         const screen = this.worldToScreen(bx, 2.9, bz);
-        if (!screen || screen.x < -100 || screen.x > window.innerWidth + 100 || screen.y < -30 || screen.y > window.innerHeight + 60) {
+        if (!screen || screen.x < -100 || screen.x > viewW + 100 || screen.y < -30 || screen.y > viewH + 60) {
           el.style.display = 'none';
           this.shipSmoothScreen.delete(key);
           continue;
@@ -1035,20 +1117,35 @@ export class SceneRenderer {
         this.shipSmoothScreen.set(key, { x: sx, y: sy });
         el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
       }
-      const label = el.querySelector('.ship-hp-label') as HTMLElement;
-      const fill = el.querySelector('.ship-hp-track i') as HTMLElement;
-      const value = el.querySelector('.ship-hp-value') as HTMLElement;
-      if (label) label.textContent = isSelf ? '我方船' : (pl.isBot ? '敌船' : pl.name);
-      if (value) value.textContent = `${Math.ceil(pct)}%`;
-      if (fill) {
-        fill.style.width = `${pct}%`;
-        fill.style.background = isSelf
-          ? pct > 55 ? '#22c55e' : pct > 25 ? '#f59e0b' : '#ef4444'
-          : pct > 55 ? '#f97316' : pct > 25 ? '#ef4444' : '#991b1b';
+      const labelText = isSelf ? '我方船' : (pl.isBot ? '敌船' : pl.name);
+      if (labelText !== bar.lastLabel) {
+        bar.lastLabel = labelText;
+        labelEl.textContent = labelText;
+      }
+      const valText = `${Math.ceil(pct)}%`;
+      if (valText !== bar.lastValue) {
+        bar.lastValue = valText;
+        valueEl.textContent = valText;
+      }
+      const widthStr = `${pct.toFixed(1)}%`;
+      if (widthStr !== bar.lastWidth) {
+        bar.lastWidth = widthStr;
+        fillEl.style.width = widthStr;
+      }
+      const bg = isSelf
+        ? pct > 55 ? '#22c55e' : pct > 25 ? '#f59e0b' : '#ef4444'
+        : pct > 55 ? '#f97316' : pct > 25 ? '#ef4444' : '#991b1b';
+      if (bg !== bar.lastBg) {
+        bar.lastBg = bg;
+        fillEl.style.background = bg;
       }
     }
-    for (const [key, el] of this.shipHpBars) {
-      if (!active.has(key)) el.style.display = 'none';
+    for (const [key, bar] of this.shipHpBars) {
+      if (!active.has(key)) {
+        bar.el.remove();
+        this.shipHpBars.delete(key);
+        this.shipSmoothScreen.delete(key);
+      }
     }
   }
 
@@ -1323,7 +1420,10 @@ export class SceneRenderer {
       el.style.top = `${screen.y}px`;
     }
     for (const [key, el] of this.floatingLabels) {
-      if (!active.has(key)) el.style.display = 'none';
+      if (!active.has(key)) {
+        el.remove();
+        this.floatingLabels.delete(key);
+      }
     }
   }
 
@@ -2018,23 +2118,12 @@ export class SceneRenderer {
     } else if (buildPlacementKind && isWallKind(buildPlacementKind)) {
       const spots: Array<{ gx: number; gz: number }> = [];
       const kind = buildPlacementKind;
-      if (WALL_DEFS[kind].footprint === 'water_cell') {
-        for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
-          for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
-            const sides = wallPlacementSides(snap.shelter, kind, gx, gz);
-            if (sides.length === 0) continue;
-            if (!validateWallPlacement(snap.shelter, kind, gx, gz, sides[0], { checkCosts: false }).ok) continue;
-            spots.push({ gx, gz });
-          }
-        }
-      } else {
-        for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
-          for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
-            const sides = wallPlacementSides(snap.shelter, kind, gx, gz);
-            if (sides.length === 0) continue;
-            if (!validateWallPlacement(snap.shelter, kind, gx, gz, sides[0], { checkCosts: false }).ok) continue;
-            spots.push({ gx, gz });
-          }
+      for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
+        for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
+          const sides = wallPlacementSides(snap.shelter, kind, gx, gz);
+          if (sides.length === 0) continue;
+          if (!validateWallPlacement(snap.shelter, kind, gx, gz, sides[0], { checkCosts: false }).ok) continue;
+          spots.push({ gx, gz });
         }
       }
       this.pools.syncBuildHints(spots);
@@ -2100,7 +2189,10 @@ export class SceneRenderer {
       const sig = `${b.kind}:${visualLevel}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
       const existing = this.buildingMeshes.get(b.uid);
       if (!existing || existing.sig !== sig) {
-        if (existing) this.shelterGroup.remove(existing.mesh);
+        if (existing) {
+          this.shelterGroup.remove(existing.mesh);
+          this.disposeObject3D(existing.mesh);
+        }
         const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, visualLevel, {
           worker,
           fishSpecies
@@ -2120,7 +2212,25 @@ export class SceneRenderer {
         demolishRing.visible = false;
         mesh.add(demolishRing);
         this.shelterGroup.add(mesh);
-        this.buildingMeshes.set(b.uid, { sig, mesh, demolishRing });
+        const swims = b.kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
+        this.buildingMeshes.set(b.uid, {
+          sig,
+          mesh,
+          demolishRing,
+          anim: {
+            spin: mesh.getObjectByName('spinner'),
+            pulse: mesh.getObjectByName('pulse'),
+            jaw: mesh.getObjectByName('jaw'),
+            sway: mesh.getObjectByName('sway'),
+            arc: mesh.getObjectByName('arc'),
+            turbine: mesh.getObjectByName('turbine'),
+            radar: mesh.getObjectByName('radar'),
+            pedalWheel: mesh.getObjectByName('pedalWheel'),
+            pedalWheelR: mesh.getObjectByName('pedalWheelR'),
+            rider: mesh.getObjectByName('rider'),
+            swims
+          }
+        });
       }
       const entry = this.buildingMeshes.get(b.uid)!;
       const bc = buildingCenter(b.gx, b.gz, b.kind, step);
@@ -2132,52 +2242,43 @@ export class SceneRenderer {
         entry.demolishRing.scale.setScalar(b.kind === 'camp_core' ? dScale * 3.1 : dScale);
       }
 
-      const spin = entry.mesh.getObjectByName('spinner');
+      const { spin, pulse, jaw, sway, arc, turbine, radar, pedalWheel, pedalWheelR, rider, swims } =
+        entry.anim;
       // The filter drum is a horizontal cylinder: spin it around its own long axis (local Y),
       // not around Z (which made it wobble like a coin).
       if (spin) spin.rotation.y = this.animTime * 4.5;
-      const pulse = entry.mesh.getObjectByName('pulse');
       if (pulse) {
         const sc = 1 + Math.sin(this.animTime * 4.5) * 0.14;
         pulse.scale.setScalar(sc);
       }
-      const jaw = entry.mesh.getObjectByName('jaw');
       if (jaw) {
         const base = (jaw.userData.baseRx as number) ?? 0;
         jaw.rotation.x = base + Math.sin(this.animTime * 2.1) * 0.12;
       }
-      const sway = entry.mesh.getObjectByName('sway');
       if (sway) {
         sway.rotation.z =
           Math.sin(this.animTime * 1.3 + b.gx * 0.7 + b.gz * 0.6) * 0.03;
       }
-      const arc = entry.mesh.getObjectByName('arc');
       if (arc) {
         arc.rotation.y = this.animTime * 1.8;
         arc.scale.setScalar(0.85 + Math.abs(Math.sin(this.animTime * 11)) * 0.35);
       }
-      const turbine = entry.mesh.getObjectByName('turbine');
       if (turbine) {
         turbine.rotation.z = -this.animTime * 4.6;
       }
-      const radar = entry.mesh.getObjectByName('radar');
       if (radar) {
         radar.rotation.y = this.animTime * 1.45;
       }
-      const pedalWheel = entry.mesh.getObjectByName('pedalWheel');
-      const pedalWheelR = entry.mesh.getObjectByName('pedalWheelR');
       // Bike wheels lie in the XY plane; their axle is Z. Spin both around Z in the same
       // direction so the bicycle reads as rolling forward.
       if (pedalWheel) pedalWheel.rotation.z = -this.animTime * 7;
       if (pedalWheelR) pedalWheelR.rotation.z = -this.animTime * 7;
-      const rider = entry.mesh.getObjectByName('rider');
       if (rider) {
         rider.position.y = Math.sin(this.animTime * 7 + b.gx) * 0.015;
         rider.rotation.z = Math.sin(this.animTime * 3.5) * 0.02;
       }
-      if (b.kind === 'fish_farm') {
-        for (const child of entry.mesh.children) {
-          if (child.name !== 'swim') continue;
+      if (swims.length > 0) {
+        for (const child of swims) {
           const phase = (child.userData.phase as number) ?? 0;
           if (child.userData.baseX === undefined) {
             child.userData.baseX = child.position.x;
@@ -2245,6 +2346,7 @@ export class SceneRenderer {
     for (const [uid, entry] of this.buildingMeshes) {
       if (!activeB.has(uid)) {
         this.shelterGroup.remove(entry.mesh);
+        this.disposeObject3D(entry.mesh);
         this.buildingMeshes.delete(uid);
         this.buildingFxNext.delete(uid);
       }
@@ -2483,6 +2585,7 @@ export class SceneRenderer {
     for (const [tid, bm] of this.beaconMeshes) {
       if (!activeBeacons.has(tid)) {
         this.raidGroup.remove(bm);
+        this.disposeObject3D(bm);
         this.beaconMeshes.delete(tid);
       }
     }
@@ -2501,6 +2604,7 @@ export class SceneRenderer {
     for (const [uid, bm] of this.bagMeshes) {
       if (!activeBags.has(uid)) {
         this.raidGroup.remove(bm);
+        this.disposeObject3D(bm);
         this.bagMeshes.delete(uid);
       }
     }
@@ -2524,6 +2628,7 @@ export class SceneRenderer {
     for (const [uid, pm] of this.pirateMeshes) {
       if (!activePirates.has(uid)) {
         this.raidGroup.remove(pm);
+        this.disposeObject3D(pm);
         this.pirateMeshes.delete(uid);
       }
     }
@@ -2551,7 +2656,13 @@ export class SceneRenderer {
       this.prevSharkState.set(shark.uid, shark.state);
     }
     for (const [uid, actor] of this.sharkActors) {
-      if (!seenSharks.has(uid)) actor.visible = false;
+      if (!seenSharks.has(uid)) {
+        this.raidGroup.remove(actor);
+        this.disposeObject3D(actor);
+        this.sharkActors.delete(uid);
+        this.prevSharkHp.delete(uid);
+        this.prevSharkState.delete(uid);
+      }
     }
 
     const seenPlayers = new Set<string>();

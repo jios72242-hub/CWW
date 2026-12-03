@@ -59,6 +59,21 @@ export class AudioSystem {
     return Boolean(this.bgmPlayer?.isPlaying());
   }
 
+  public setSuspended(hidden: boolean): void {
+    if (!this.ctx) return;
+    try {
+      if (hidden) {
+        if (this.ctx.state === 'running') {
+          void this.ctx.suspend();
+        }
+      } else if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+    } catch {
+      /* ignore audio errors */
+    }
+  }
+
   private syncGains(): void {
     if (!this.ctx || !this.masterGain || !this.sfxGain || !this.ambientGain) return;
     const now = this.ctx.currentTime;
@@ -151,6 +166,14 @@ export class AudioSystem {
       g.gain.setValueAtTime(vol, t0);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
       osc.connect(g).connect(this.sfxGain);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          /* ignore */
+        }
+      };
       osc.start(t0);
       osc.stop(t0 + dur + 0.02);
     } catch {

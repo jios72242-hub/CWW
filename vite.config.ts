@@ -12,10 +12,14 @@ export default defineConfig({
     }
   },
   build: {
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-three': ['three']
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'vendor-three';
+          if (id.includes('/src/client/render/')) return 'game-render';
+          if (id.includes('/src/shared/')) return 'game-sim';
+          if (id.includes('/src/client/ui/')) return 'game-ui';
         }
       }
     }

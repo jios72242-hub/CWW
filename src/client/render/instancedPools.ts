@@ -53,13 +53,33 @@ function coloredGeo(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometr
   return g;
 }
 
+const SHELTER_FISH_COLORS: Record<ShelterFishKind, number> = {
+  darter: 0x67e8f9,
+  mutant: 0x34d399,
+  puffer: 0xfbbf24,
+  armor: 0xf59e0b,
+  shark: 0xdc2626,
+  storm_eel: 0x60a5fa,
+  fog_angler: 0xa78bfa,
+  chainsaw_sawfish: 0x64748b,
+  mine_puffer: 0xef4444,
+  acid_archerfish: 0x84cc16,
+  storm_manta: 0x7c3aed,
+  vortex_swordfish: 0x22d3ee,
+  frost_hail_whale: 0xbae6fd
+};
+
 /** Builds a vertex-coloured merged geometry from `[geometry, colour]` pairs. */
 function mergedColored(parts: Array<[THREE.BufferGeometry, number]>): THREE.BufferGeometry | null {
   const geos = parts.map(([geo, hex]) => {
     const g = geo.index ? geo.toNonIndexed() : geo;
-    return coloredGeo(g, hex);
+    const colored = coloredGeo(g, hex);
+    if (g !== geo) geo.dispose();
+    return colored;
   });
-  return mergeGeometries(geos, false);
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  return merged;
 }
 
 /**
@@ -164,6 +184,19 @@ export class InstancedPools {
   private fishRender = new Map<string, { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind }>();
   private lastProjectiles = new Map<string, { x: number; y: number; z: number; color: number }>();
   private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
+  private lastShelterTilesSig = '';
+  private lastBarricadesSig = '';
+  private lastBuildHintsSig = '';
+  private prevActiveBursts = 0;
+  private prevActiveRain = 0;
+  private readonly textureLoader = new THREE.TextureLoader();
+  private readonly lootIconGeo = new THREE.PlaneGeometry(1.45, 1.45);
+  private readonly tmpUp = new THREE.Vector3(0, 1, 0);
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpEuler = new THREE.Euler();
+  private readonly tmpSeen = new Set<string>();
+  private readonly tmpDirtyMeshes = new Set<THREE.InstancedMesh>();
 
   /** Creates one drop. One third falls uniformly, the rest belong to loose local clusters. */
   private makeRainDrop(index: number, initial = false): {
@@ -700,8 +733,28 @@ export class InstancedPools {
     buildings: readonly PlacedBuilding[] = [],
     walls: readonly RaftWallState[] = []
   ): void {
-    const step = RAFT_GRID_CONFIG.tileSizeMeters;
     const count = Math.min(tiles.length, 256);
+    // Lightweight dirty signature so static shelter decks don't rebuild & re-upload 15+ GPU buffers every frame.
+    let sig = `${showExpandHints ? 1 : 0}|${count}|`;
+    for (let i = 0; i < count; i++) {
+      const t = tiles[i];
+      const hpBucket = Math.round((t.hp / Math.max(1, t.maxHp)) * 20);
+      sig += `${t.gx},${t.gz},${t.tier},${hpBucket};`;
+    }
+    sig += '|';
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b.kind === 'fishing_net') sig += `${b.gx},${b.gz};`;
+    }
+    sig += '|';
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i];
+      sig += `${w.gx},${w.gz},${w.side};`;
+    }
+    if (sig === this.lastShelterTilesSig) return;
+    this.lastShelterTilesSig = sig;
+
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
     this.shelterTilesMesh.count = count;
     this.shelterBarrelsMesh.count = count * 2;
 
@@ -1046,8 +1099,16 @@ export class InstancedPools {
 
   /** Edge barricades (do not occupy deck tiles; absorbed hits damage them first). */
   public syncBarricades(barricades: readonly RaftBarricadeState[]): void {
-    const step = RAFT_GRID_CONFIG.tileSizeMeters;
     const count = Math.min(barricades.length, 64);
+    let sig = `${count}|`;
+    for (let i = 0; i < count; i++) {
+      const w = barricades[i];
+      sig += `${w.gx},${w.gz},${w.side},${Math.round(w.hp)}/${w.maxHp};`;
+    }
+    if (sig === this.lastBarricadesSig) return;
+    this.lastBarricadesSig = sig;
+
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
     for (let i = 0; i < count; i++) {
       const w = barricades[i];
       const dx = w.side === 'E' ? 1 : w.side === 'W' ? -1 : 0;
@@ -1068,8 +1129,15 @@ export class InstancedPools {
 
   /** Renders green placement pads on every valid deck tile for the selected facility. */
   public syncBuildHints(coords: ReadonlyArray<{ gx: number; gz: number }>): void {
-    const step = RAFT_GRID_CONFIG.tileSizeMeters;
     const count = Math.min(coords.length, 256);
+    let sig = `${count}|`;
+    for (let i = 0; i < count; i++) {
+      sig += `${coords[i].gx},${coords[i].gz};`;
+    }
+    if (sig === this.lastBuildHintsSig) return;
+    this.lastBuildHintsSig = sig;
+
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
     for (let i = 0; i < count; i++) {
       this.dummy.position.set(coords[i].gx * step, 0.57, coords[i].gz * step);
       this.dummy.rotation.set(0, 0, 0);
@@ -1085,7 +1153,7 @@ export class InstancedPools {
     let texture = this.lootIconTextures.get(itemId);
     if (!texture) {
       const url = getItemIconTextureUrl(itemId as Parameters<typeof getItemIconTextureUrl>[0]);
-      texture = new THREE.TextureLoader().load(url);
+      texture = this.textureLoader.load(url);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.minFilter = THREE.LinearFilter;
       texture.magFilter = THREE.LinearFilter;
@@ -1120,7 +1188,7 @@ export class InstancedPools {
     for (const [key, group] of groups) {
       let entry = this.lootIconMeshes.get(key);
       if (!entry) {
-        const geo = new THREE.PlaneGeometry(1.45, 1.45);
+        const geo = this.lootIconGeo;
         const mat = new THREE.MeshBasicMaterial({
           map: this.lootIconTexture(group.itemId),
           transparent: true,
@@ -1167,10 +1235,11 @@ export class InstancedPools {
     localWeaponLevel = 1
   ): void {
     const levelColor = localWeaponLevel >= 3 ? 0xc084fc : localWeaponLevel === 2 ? 0xffe95a : 0x7fe7ff;
-    const seen = new Set<string>();
-    const up = new THREE.Vector3(0, 1, 0);
-    const dir = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
+    const seen = this.tmpSeen;
+    seen.clear();
+    const up = this.tmpUp;
+    const dir = this.tmpDir;
+    const quat = this.tmpQuat;
     let idx = 0;
     let trailIdx = 0;
     for (const p of projs) {
@@ -1213,12 +1282,17 @@ export class InstancedPools {
         // New shot: muzzle flash + a small air/water ring at the launch point.
         this.spawnBurst(p.x - dir.x * 0.6, p.y - dir.y * 0.6, p.z - dir.z * 0.6, color, 7);
         this.spawnRing(p.x - dir.x * 0.6, Math.max(0.16, p.y - 0.5), p.z - dir.z * 0.6, color, 1.5, 0.4);
+        this.lastProjectiles.set(p.uid, { x: p.x, y: p.y, z: p.z, color });
+      } else {
+        prev.x = p.x;
+        prev.y = p.y;
+        prev.z = p.z;
+        prev.color = color;
       }
-      this.lastProjectiles.set(p.uid, { x: p.x, y: p.y, z: p.z, color });
     }
 
     // Projectiles that disappeared hit something / expired: splash ring + impact burst.
-    for (const [uid, last] of [...this.lastProjectiles]) {
+    for (const [uid, last] of this.lastProjectiles) {
       if (seen.has(uid)) continue;
       this.spawnBurst(last.x, last.y, last.z, last.color, 10);
       this.spawnBurst(last.x, last.y, last.z, 0xffffff, 4);
@@ -1226,12 +1300,16 @@ export class InstancedPools {
       this.lastProjectiles.delete(uid);
     }
 
-    this.projectilesMesh.count = idx;
-    this.projectilesMesh.instanceMatrix.needsUpdate = true;
-    if (this.projectilesMesh.instanceColor) this.projectilesMesh.instanceColor.needsUpdate = true;
-    this.projectileTrailMesh.count = trailIdx;
-    this.projectileTrailMesh.instanceMatrix.needsUpdate = true;
-    if (this.projectileTrailMesh.instanceColor) this.projectileTrailMesh.instanceColor.needsUpdate = true;
+    if (idx > 0 || this.projectilesMesh.count > 0) {
+      this.projectilesMesh.count = idx;
+      this.projectilesMesh.instanceMatrix.needsUpdate = true;
+      if (this.projectilesMesh.instanceColor) this.projectilesMesh.instanceColor.needsUpdate = true;
+    }
+    if (trailIdx > 0 || this.projectileTrailMesh.count > 0) {
+      this.projectileTrailMesh.count = trailIdx;
+      this.projectileTrailMesh.instanceMatrix.needsUpdate = true;
+      if (this.projectileTrailMesh.instanceColor) this.projectileTrailMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   /**
@@ -1239,7 +1317,8 @@ export class InstancedPools {
    * instanced turret tracer beams. Fish positions are authoritative but low-passed for 60fps.
    */
   public syncShelterDefense(def: ShelterDefenseState, dt: number, animTime: number): void {
-    const seen = new Set<string>();
+    const seen = this.tmpSeen;
+    seen.clear();
     let fishIdx = 0;
     const k = 1 - Math.exp(-Math.max(0.001, dt) * 12);
     for (const fish of def.fish) {
@@ -1271,22 +1350,7 @@ export class InstancedPools {
       this.dummy.scale.setScalar(fish.scale * attackPulse * (1 + Math.sin(animTime * 4 + fishIdx) * 0.03));
       this.dummy.updateMatrix();
       this.shelterFishMesh.setMatrixAt(fishIdx, this.dummy.matrix);
-      const colors: Record<ShelterFishKind, number> = {
-        darter: 0x67e8f9,
-        mutant: 0x34d399,
-        puffer: 0xfbbf24,
-        armor: 0xf59e0b,
-        shark: 0xdc2626,
-        storm_eel: 0x60a5fa,
-        fog_angler: 0xa78bfa,
-        chainsaw_sawfish: 0x64748b,
-        mine_puffer: 0xef4444,
-        acid_archerfish: 0x84cc16,
-        storm_manta: 0x7c3aed,
-        vortex_swordfish: 0x22d3ee,
-        frost_hail_whale: 0xbae6fd
-      };
-      this.tmpColor.setHex(colors[fish.kind] ?? 0x34d399);
+      this.tmpColor.setHex(SHELTER_FISH_COLORS[fish.kind] ?? 0x34d399);
       this.shelterFishMesh.setColorAt(fishIdx, this.tmpColor);
       // Bite splash cue (visual only).
       if (fish.biteFlashSec > 0.28) {
@@ -1295,16 +1359,19 @@ export class InstancedPools {
       }
       fishIdx++;
     }
-    for (const uid of [...this.fishRender.keys()]) {
+    for (const uid of this.fishRender.keys()) {
       if (!seen.has(uid)) this.fishRender.delete(uid);
     }
-    this.shelterFishMesh.count = fishIdx;
-    this.shelterFishMesh.instanceMatrix.needsUpdate = true;
-    if (this.shelterFishMesh.instanceColor) this.shelterFishMesh.instanceColor.needsUpdate = true;
+    if (fishIdx > 0 || this.shelterFishMesh.count > 0) {
+      this.shelterFishMesh.count = fishIdx;
+      this.shelterFishMesh.instanceMatrix.needsUpdate = true;
+      if (this.shelterFishMesh.instanceColor) this.shelterFishMesh.instanceColor.needsUpdate = true;
+    }
 
     let stoneIdx = 0;
-    const dir = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
+    const dir = this.tmpDir;
+    const quat = this.tmpQuat;
+    const euler = this.tmpEuler;
     for (const shot of def.shots) {
       dir.set(shot.toX - shot.fromX, shot.toY - shot.fromY, shot.toZ - shot.fromZ);
       const len = dir.length();
@@ -1314,7 +1381,8 @@ export class InstancedPools {
       const py = shot.fromY + (shot.toY - shot.fromY) * t + Math.sin(t * Math.PI) * 0.35;
       const pz = shot.fromZ + (shot.toZ - shot.fromZ) * t;
       if (stoneIdx >= 32) continue;
-      quat.setFromEuler(new THREE.Euler(t * 9, t * 7, t * 5));
+      euler.set(t * 9, t * 7, t * 5);
+      quat.setFromEuler(euler);
       this.dummy.position.set(px, py, pz);
       this.dummy.quaternion.copy(quat);
       this.dummy.scale.setScalar(shot.hostile ? 1 : 0.85);
@@ -1326,9 +1394,11 @@ export class InstancedPools {
       stoneIdx++;
     }
     this.shelterTracerMesh.count = 0;
-    this.shelterStoneMesh.count = stoneIdx;
-    this.shelterStoneMesh.instanceMatrix.needsUpdate = true;
-    if (this.shelterStoneMesh.instanceColor) this.shelterStoneMesh.instanceColor.needsUpdate = true;
+    if (stoneIdx > 0 || this.shelterStoneMesh.count > 0) {
+      this.shelterStoneMesh.count = stoneIdx;
+      this.shelterStoneMesh.instanceMatrix.needsUpdate = true;
+      if (this.shelterStoneMesh.instanceColor) this.shelterStoneMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   /** Spawns an expanding flat ring (splash / electric pulse / sonic wave). */
@@ -1356,74 +1426,87 @@ export class InstancedPools {
     }
   }
 
-  public stepEffects(dt: number, camCenterX: number, camCenterZ: number, stormIntensity: number): void {
+  public stepEffects(
+    dt: number,
+    camCenterX: number,
+    camCenterZ: number,
+    stormIntensity: number,
+    inRaid = false
+  ): void {
     // Ambient raft animation: buoyancy bobbing for float barrels and the floating scrap ring.
+    // Skip when in sea raid mode since shelterGroup is hidden.
     this.ambientTime += dt;
     const at = this.ambientTime;
-    if (this.barrelBases.length > 0 && this.shelterBarrelsMesh.count > 0) {
-      const n = Math.min(this.shelterBarrelsMesh.count, this.barrelBases.length);
-      for (let i = 0; i < n; i++) {
-        const b = this.barrelBases[i];
-        this.dummy.position.set(b.x, -0.02 + Math.sin(at * 1.5 + b.phase) * 0.055, b.z);
-        this.dummy.rotation.set(
-          Math.sin(at * 1.2 + b.phase) * 0.08,
-          0,
-          Math.sin(at * 1.7 + b.phase) * 0.05
-        );
-        this.dummy.scale.set(1, 1, 1);
-        this.dummy.updateMatrix();
-        this.shelterBarrelsMesh.setMatrixAt(i, this.dummy.matrix);
+    if (!inRaid) {
+      if (this.barrelBases.length > 0 && this.shelterBarrelsMesh.count > 0) {
+        const n = Math.min(this.shelterBarrelsMesh.count, this.barrelBases.length);
+        for (let i = 0; i < n; i++) {
+          const b = this.barrelBases[i];
+          this.dummy.position.set(b.x, -0.02 + Math.sin(at * 1.5 + b.phase) * 0.055, b.z);
+          this.dummy.rotation.set(
+            Math.sin(at * 1.2 + b.phase) * 0.08,
+            0,
+            Math.sin(at * 1.7 + b.phase) * 0.05
+          );
+          this.dummy.scale.set(1, 1, 1);
+          this.dummy.updateMatrix();
+          this.shelterBarrelsMesh.setMatrixAt(i, this.dummy.matrix);
+        }
+        this.shelterBarrelsMesh.instanceMatrix.needsUpdate = true;
       }
-      this.shelterBarrelsMesh.instanceMatrix.needsUpdate = true;
-    }
-    if (this.junkPieces.length > 0) {
-      const dirty = new Set<THREE.InstancedMesh>();
-      for (const j of this.junkPieces) {
-        this.dummy.position.set(
-          j.x,
-          0.03 + Math.sin(at * 1.35 + j.phase) * 0.075,
-          j.z
-        );
-        this.dummy.rotation.set(
-          Math.sin(at * 1.1 + j.phase) * 0.09,
-          j.rotY + Math.sin(at * 0.55 + j.phase) * 0.22,
-          Math.sin(at * 1.6 + j.phase) * 0.11
-        );
-        this.dummy.scale.setScalar(j.mesh === this.crateMesh ? 1 : 1);
-        this.dummy.updateMatrix();
-        j.mesh.setMatrixAt(j.index, this.dummy.matrix);
-        dirty.add(j.mesh);
+      if (this.junkPieces.length > 0) {
+        const dirty = this.tmpDirtyMeshes;
+        dirty.clear();
+        for (const j of this.junkPieces) {
+          this.dummy.position.set(
+            j.x,
+            0.03 + Math.sin(at * 1.35 + j.phase) * 0.075,
+            j.z
+          );
+          this.dummy.rotation.set(
+            Math.sin(at * 1.1 + j.phase) * 0.09,
+            j.rotY + Math.sin(at * 0.55 + j.phase) * 0.22,
+            Math.sin(at * 1.6 + j.phase) * 0.11
+          );
+          this.dummy.scale.setScalar(1);
+          this.dummy.updateMatrix();
+          j.mesh.setMatrixAt(j.index, this.dummy.matrix);
+          dirty.add(j.mesh);
+        }
+        for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
       }
-      for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Impact / splash rings expand and disappear.
+    // Impact / splash rings expand and disappear (in-place compaction).
     if (this.rings.length > 0) {
-      let ringIdx = 0;
-      const survivors: typeof this.rings = [];
-      for (const ring of this.rings) {
+      let writeIdx = 0;
+      for (let i = 0; i < this.rings.length; i++) {
+        const ring = this.rings[i];
         ring.life -= dt;
         if (ring.life <= 0) continue;
-        survivors.push(ring);
         const t = 1 - ring.life / ring.maxLife;
         const scale = 0.4 + (ring.r1 - 0.4) * (1 - (1 - t) * (1 - t));
         this.dummy.position.set(ring.x, ring.y, ring.z);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.setScalar(scale);
         this.dummy.updateMatrix();
-        this.ringMesh.setMatrixAt(ringIdx, this.dummy.matrix);
+        this.ringMesh.setMatrixAt(writeIdx, this.dummy.matrix);
         this.tmpColor.setHex(ring.color);
-        this.ringMesh.setColorAt(ringIdx, this.tmpColor);
-        ringIdx++;
+        this.ringMesh.setColorAt(writeIdx, this.tmpColor);
+        this.rings[writeIdx] = ring;
+        writeIdx++;
       }
-      this.rings = survivors;
-      this.ringMesh.count = ringIdx;
+      this.rings.length = writeIdx;
+      this.ringMesh.count = writeIdx;
       this.ringMesh.instanceMatrix.needsUpdate = true;
       if (this.ringMesh.instanceColor) this.ringMesh.instanceColor.needsUpdate = true;
     }
 
-    if (stormIntensity <= 0.05) {
-      this.rainMesh.count = 0;
+    if (stormIntensity <= 0.05 || !inRaid) {
+      if (this.prevActiveRain > 0) {
+        this.rainMesh.count = 0;
+        this.prevActiveRain = 0;
+      }
     } else {
       // World anchor: the raft/buildings stay fixed, so panning the camera must not move rain.
       // In a raid the anchor is the boat; in the shelter it is the raft origin.
@@ -1488,6 +1571,7 @@ export class InstancedPools {
         this.rainMesh.setMatrixAt(i, this.dummy.matrix);
       }
       this.rainMesh.count = activeRain;
+      this.prevActiveRain = activeRain;
       this.rainMesh.instanceMatrix.needsUpdate = true;
     }
 
@@ -1510,11 +1594,14 @@ export class InstancedPools {
       this.burstMesh.setColorAt(activeBursts, this.tmpColor);
       activeBursts++;
     }
-    this.burstMesh.count = activeBursts;
-    this.burstMesh.instanceMatrix.needsUpdate = true;
-    if (this.burstMesh.instanceColor) {
-      this.burstMesh.instanceColor.needsUpdate = true;
+    if (activeBursts > 0 || this.prevActiveBursts > 0) {
+      this.burstMesh.count = activeBursts;
+      this.burstMesh.instanceMatrix.needsUpdate = true;
+      if (this.burstMesh.instanceColor) {
+        this.burstMesh.instanceColor.needsUpdate = true;
+      }
     }
+    this.prevActiveBursts = activeBursts;
   }
 }
 

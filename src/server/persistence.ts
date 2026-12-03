@@ -30,7 +30,7 @@ export class FileRoomSaveStore implements SaveStore {
   public saveRoom(data: RoomSaveDataV2): void {
     const p = this.filePath(data.roomCode);
     const tmp = `${p}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify(data), 'utf8');
     fs.renameSync(tmp, p);
   }
 }

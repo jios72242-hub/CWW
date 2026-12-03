@@ -120,6 +120,7 @@ interface RoomRuntime {
   roomCode: string;
   save: RoomSaveDataV2;
   memberIds: Set<string>;
+  dirty?: boolean;
 }
 
 interface RaidContainer {
@@ -1457,7 +1458,7 @@ export class AuthoritativeServerCore {
               room,
               Math.max(1, Math.round((backpackQty - sess.lastBackpackQty) * XP_REWARD.salvagePerItem))
             );
-            this.persistRoom(room);
+            room.dirty = true;
           }
         }
         sess.lastBackpackQty = backpackQty;
@@ -1518,28 +1519,35 @@ export class AuthoritativeServerCore {
         const s = this.sessionsByPlayerId.get(comp.playerId);
         if (!s) continue;
         const room = this.rooms.get(s.roomCode);
+        let summaryExtracted = comp.extractedItems;
+        let summaryLost = comp.lostItems;
+        let summaryValue = comp.totalValue;
         if (room) {
           if (comp.outcome === 'EXTRACTED') {
             let banked = [...comp.extractedItems, ...comp.securedItems];
             const captiveRisk = captiveExtractionFailureChance(room.save.shelter);
             const failed = captiveRisk > 0 && Math.random() < captiveRisk;
             if (failed) {
-              banked = [];
+              // Safe Pod items are always preserved even when captive drag loses cargo!
+              banked = [...comp.securedItems];
+              summaryLost = [...comp.lostItems, ...comp.extractedItems];
+              summaryExtracted = [];
+              summaryValue = calcStacksValue(comp.securedItems);
               this.sendNotice(
                 s.playerId,
                 'danger',
-                `⚠ 撤离失败：打捞俘虏拖累返航（${Math.round(captiveRisk * 100)}% 风险），本船物资全部散落！`
+                `⚠ 撤离失误：打捞俘虏拖累返航（${Math.round(captiveRisk * 100)}% 风险），普通货舱物资散落，仅安全箱物资保住！`
               );
             }
             for (const item of banked) {
               addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
             }
             room.save.shelter.totalRaidsCompleted += 1;
-            room.save.shelter.totalExtractedValue += comp.totalValue;
+            room.save.shelter.totalExtractedValue += summaryValue;
             this.awardRoomXp(
               room,
               XP_REWARD.extractionBase +
-                Math.floor(comp.totalValue / XP_REWARD.extractionValueDivisor)
+                Math.floor(summaryValue / XP_REWARD.extractionValueDivisor)
             );
             const extractedQty = banked.reduce((n, it) => n + it.qty, 0);
             for (const text of this.advanceTutorial(room, {
@@ -1595,10 +1603,10 @@ export class AuthoritativeServerCore {
             raidId,
             outcome: comp.outcome,
             reason: comp.reason,
-            extractedItems: comp.extractedItems,
+            extractedItems: summaryExtracted,
             securedItems: comp.securedItems,
-            lostItems: comp.lostItems,
-            totalValue: comp.totalValue,
+            lostItems: summaryLost,
+            totalValue: summaryValue,
             durabilityLost: comp.durabilityLost,
             durationSec: comp.durationSec
           }
@@ -1606,6 +1614,8 @@ export class AuthoritativeServerCore {
       }
 
       if (res.finished) {
+        container.lagComp.clear();
+        container.recentShotTimes.clear();
         this.raids.delete(raidId);
       }
     }
@@ -1617,12 +1627,14 @@ export class AuthoritativeServerCore {
       }
     }
 
-    // 4. Periodic persistence every 5 seconds
+    // 4. Periodic persistence every 5 seconds (only active or dirty rooms)
     this.autosaveAccumSec += dt;
     if (this.autosaveAccumSec >= 5) {
       this.autosaveAccumSec = 0;
       for (const room of this.rooms.values()) {
-        this.persistRoom(room);
+        if (room.dirty || room.memberIds.size > 0) {
+          this.persistRoom(room);
+        }
       }
     }
   }
@@ -1645,6 +1657,7 @@ export class AuthoritativeServerCore {
   }
 
   private persistRoom(room: RoomRuntime): void {
+    room.dirty = false;
     room.save.version = CURRENT_SAVE_VERSION;
     room.save.savedAtMs = this.nowMsFn();
     this.store.saveRoom(room.save);
@@ -1756,9 +1769,6 @@ export class AuthoritativeServerCore {
         };
       }
     }
-
-    const totalStorageValue = calcStacksValue(room.save.shelter.storage);
-    void totalStorageValue;
 
     return {
       protocolVersion: PROTOCOL_VERSION,

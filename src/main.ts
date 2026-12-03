@@ -11,6 +11,7 @@ import {
 import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
+import { migrateSaveData } from './shared/save/saveMigration.ts';
 import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
 import { WALL_DEFS, WALL_SIDE_VECTORS, isWallKind, wallCollisionCenter } from './shared/config/walls.ts';
@@ -222,6 +223,42 @@ const hud = new ClientHud(
         createRoom: false
       });
     },
+    onImportSave: (rawJson, name, avatar, slot) => {
+      try {
+        const parsed = JSON.parse(rawJson);
+        const room = migrateSaveData(parsed, 'SOLO01');
+        if (!room) return { ok: false, error: '存档格式无效，请选择正确的海上翻身 JSON 存档文件' };
+        const token = getOrCreateAuthToken(slot);
+        room.roomCode = 'SOLO01';
+        room.shelter.roomCode = 'SOLO01';
+        // Rebind the saved captain profile (gear, vitals, inventory) to this browser slot's token.
+        if (!room.profiles[token]) {
+          const firstProfile = Object.values(room.profiles)[0];
+          if (firstProfile) {
+            room.profiles[token] = {
+              ...firstProfile,
+              authToken: token,
+              name: name || firstProfile.name,
+              avatar
+            };
+          }
+        }
+        window.localStorage.setItem('sea_comeback_save_v2', JSON.stringify(room));
+        connectTransport(new LocalLoopbackTransport(), {
+          authToken: token,
+          playerName: name || room.profiles[token]?.name || '船长',
+          avatar,
+          roomCode: 'SOLO01',
+          createRoom: false
+        });
+        const lv = room.shelter.progression?.level ?? 1;
+        const campLv = room.shelter.progression?.campLevel ?? 1;
+        hud.pushToast(`📂 已导入存档：船长 Lv.${lv} · 大本营 Lv.${campLv}`, 'success');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: '无法解析 JSON 文件，请检查存档是否损坏' };
+      }
+    },
     onConnectWs: (wsUrl, name, avatar, slot, createRoom, roomCode) => {
       const token = getOrCreateAuthToken(slot);
       connectTransport(new WebSocketTransport(wsUrl), {
@@ -411,12 +448,20 @@ function focusCanvas(): void {
 function handleViewportResize(): void {
   renderer?.resize();
 }
+let orientationResizeTimer: ReturnType<typeof setTimeout> | null = null;
 window.addEventListener('resize', handleViewportResize);
 window.addEventListener('orientationchange', () => {
   handleViewportResize();
-  setTimeout(handleViewportResize, 150);
+  if (orientationResizeTimer !== null) clearTimeout(orientationResizeTimer);
+  orientationResizeTimer = setTimeout(() => {
+    orientationResizeTimer = null;
+    handleViewportResize();
+  }, 150);
 });
 window.visualViewport?.addEventListener('resize', handleViewportResize);
+window.addEventListener('pagehide', () => {
+  audio.dispose();
+});
 window.addEventListener('blur', () => {
   for (const code of codesDown) blurHeldCodes.add(code);
   clearInputs();
@@ -426,9 +471,11 @@ window.addEventListener('blur', () => {
   }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') {
+  const hidden = document.visibilityState === 'hidden';
+  audio.setSuspended(hidden);
+  if (hidden) {
     clearInputs();
-    if (isLocalMode() && !paused) setPaused(true);
+    if (isLocalMode() && !paused && !hud.isOverlayOpen()) setPaused(true);
   }
 });
 window.addEventListener('compositionend', () => keysDown.clear());
@@ -467,6 +514,7 @@ window.addEventListener('keydown', (e) => {
       hud.openHelp();
       return;
     }
+    if (!transport || !latestSnap) return;
     setPaused(true);
     return;
   }
@@ -699,7 +747,7 @@ window.addEventListener(
     const target = e.target instanceof Element ? e.target : null;
     if (
       target?.closest(
-        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook, #hud-top, .top-hud, .panel, .ship-hp-layer, .tile-hp-layer, .floating-label-layer, .notice-stack, .toast'
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook, .hud-top, .panel, .ship-hp-layer, .tile-hp-layer, .floating-label-layer, .notice-stack, .toast'
       )
     ) {
       return;

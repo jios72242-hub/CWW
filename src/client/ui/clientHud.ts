@@ -87,6 +87,12 @@ export interface HudCallbacks {
   onQualityChange?: (mode: 'hd' | 'smooth') => void;
   onSaveNow?: () => void;
   onDeleteSave?: () => void;
+  onImportSave?: (
+    rawJson: string,
+    name: string,
+    avatar: AvatarStyleId,
+    slot: string
+  ) => { ok: boolean; error?: string };
   onBuildingInspect?: (kind: string, level: number, gx: number, gz: number) => void;
   onBuildingInspectEnd?: () => void;
   onShelterStrikeAction?: () => void;
@@ -214,6 +220,12 @@ export class ClientHud {
   private upgradeTodoOpen = false;
   private lastTodoSig = '';
   private drawerInteracting = false;
+  private lastRenderedSnap: AuthoritativeWorldSnapshot | null = null;
+  private lastWorkerOptionsHtml = '';
+  private joyActivePid: number | null = null;
+  private joyTouchActive = false;
+  private joyTouchId = -1;
+  private cachedJoyRect: DOMRect | null = null;
   private lastDefenseEventId = 0;
   private defenseEventInit = false;
   private demolishBannerEl!: HTMLElement;
@@ -332,6 +344,8 @@ export class ClientHud {
             单人出海（本地权威存档）
           </button>
           <button type="button" id="btn-export-save" class="btn">💾 导出存档</button>
+          <button type="button" id="btn-import-save" class="btn">📂 导入存档</button>
+          <input type="file" id="input-import-save" accept=".json,application/json" style="display:none" />
           <button type="button" id="btn-load-save" class="btn">💾 读取存档</button>
           <button type="button" id="btn-delete-save-lobby" class="btn btn-danger">🗑 删除存档</button>
         </div>
@@ -968,6 +982,32 @@ export class ClientHud {
       window.setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     });
 
+    const importInput = this.lobbyEl.querySelector('#input-import-save') as HTMLInputElement | null;
+    this.lobbyEl.querySelector('#btn-import-save')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      if (importInput) {
+        importInput.value = '';
+        importInput.click();
+      }
+    });
+    importInput?.addEventListener('change', () => {
+      const file = importInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const raw = typeof reader.result === 'string' ? reader.result : '';
+        if (!raw) return;
+        const res = this.cb.onImportSave?.(raw, readName(), this.chosenAvatar, this.chosenSlot);
+        if (res?.ok) {
+          this.inLobby = false;
+        } else {
+          const info = this.lobbyEl.querySelector('#lobby-save-info');
+          if (info) info.textContent = `导入失败：${res?.error ?? '存档格式无效'}`;
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    });
     this.lobbyEl.querySelector('#btn-delete-save-lobby')?.addEventListener('click', () => {
       this.audio.unlock();
       this.audio.playUiClick();
@@ -994,10 +1034,15 @@ export class ClientHud {
       this.cb.onConnectWs(readWs(), readName(), this.chosenAvatar, this.chosenSlot, false, code);
     });
 
+    const syncMuteButtons = (muted: boolean) => {
+      const topBtn = this.topHudEl.querySelector('#btn-mute-audio');
+      if (topBtn) topBtn.textContent = muted ? '🔇' : '🔊';
+      const pauseBtn = this.pauseMenuEl.querySelector('#btn-pause-mute');
+      if (pauseBtn) pauseBtn.textContent = muted ? '🔇 已静音' : '🔊 声音开关';
+    };
+
     this.topHudEl.querySelector('#btn-mute-audio')?.addEventListener('click', () => {
-      const muted = this.audio.toggleMute();
-      const el = this.topHudEl.querySelector('#btn-mute-audio');
-      if (el) el.textContent = muted ? '🔇' : '🔊';
+      syncMuteButtons(this.audio.toggleMute());
     });
 
     this.topHudEl.querySelector('#btn-save-now')?.addEventListener('click', () => {
@@ -1298,9 +1343,7 @@ export class ClientHud {
       this.openHelp();
     });
     this.pauseMenuEl.querySelector('#btn-pause-mute')?.addEventListener('click', () => {
-      const muted = this.audio.toggleMute();
-      const el = this.pauseMenuEl.querySelector('#btn-pause-mute');
-      if (el) el.textContent = muted ? '🔇 已静音' : '🔊 声音开关';
+      syncMuteButtons(this.audio.toggleMute());
     });
     this.pauseMenuEl.querySelector('#btn-exit-lobby')?.addEventListener('click', () => {
       this.cb.onExitToLobby();
@@ -1320,9 +1363,12 @@ export class ClientHud {
 
     const joyBase = this.controlsEl.querySelector('#touch-joystick') as HTMLElement | null;
     if (joyBase) {
-      let activePid: number | null = null;
+      window.addEventListener('resize', () => {
+        this.cachedJoyRect = null;
+      });
       const updateStick = (clientX: number, clientY: number) => {
-        const r = joyBase.getBoundingClientRect();
+        const r = this.cachedJoyRect ?? joyBase.getBoundingClientRect();
+        this.cachedJoyRect = r;
         const cx = r.left + r.width / 2;
         const cy = r.top + r.height / 2;
         const maxR = r.width * 0.4;
@@ -1339,7 +1385,8 @@ export class ClientHud {
       };
       joyBase.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        activePid = e.pointerId;
+        this.joyActivePid = e.pointerId;
+        this.cachedJoyRect = joyBase.getBoundingClientRect();
         try {
           joyBase.setPointerCapture(e.pointerId);
         } catch {
@@ -1347,48 +1394,40 @@ export class ClientHud {
         }
         updateStick(e.clientX, e.clientY);
       });
-      joyBase.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== activePid) return;
-        updateStick(e.clientX, e.clientY);
-      });
       const resetStick = (e: PointerEvent) => {
-        if (e.pointerId !== activePid) return;
-        activePid = null;
+        if (e.pointerId !== this.joyActivePid) return;
+        this.joyActivePid = null;
         this.touchMoveX = 0;
         this.touchMoveZ = 0;
         this.joyKnob.style.transform = 'translate(0px, 0px)';
       };
       joyBase.addEventListener('pointerup', resetStick);
       joyBase.addEventListener('pointercancel', resetStick);
-      // Fallback for mobile browsers that lose pointer capture when the camera goes
-      // underwater or the finger slides off the ring: keep tracking the same pointer
-      // globally and always release it, so the joystick can never get stuck/blocked.
+      // Track pointer globally so sliding off the ring or crossing water never drops input.
       window.addEventListener('pointermove', (e) => {
-        if (e.pointerId === activePid) updateStick(e.clientX, e.clientY);
+        if (e.pointerId === this.joyActivePid) updateStick(e.clientX, e.clientY);
       }, { passive: true });
       window.addEventListener('pointerup', resetStick);
       window.addEventListener('pointercancel', resetStick);
 
-      // Touch-event fallback for mobile browsers that drop pointer capture on multi-touch
-      // (hold DIVING + move joystick). The joystick keeps working even if the pointer stream
-      // is interrupted when the camera crosses the water surface.
-      let touchActive = false;
-      let touchId = -1;
+      // Touch-event fallback only when Pointer Events are not actively tracking this stick.
       const updateTouch = (t: Touch) => {
         updateStick(t.clientX, t.clientY);
       };
       joyBase.addEventListener('touchstart', (e) => {
+        if (this.joyActivePid !== null) return;
         e.preventDefault();
         const t = e.changedTouches[0];
         if (!t) return;
-        touchActive = true;
-        touchId = t.identifier;
+        this.joyTouchActive = true;
+        this.joyTouchId = t.identifier;
+        this.cachedJoyRect = joyBase.getBoundingClientRect();
         updateTouch(t);
       }, { passive: false });
-      window.addEventListener('touchmove', (e) => {
-        if (!touchActive) return;
+      joyBase.addEventListener('touchmove', (e) => {
+        if (!this.joyTouchActive || this.joyActivePid !== null) return;
         for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier === touchId) {
+          if (t.identifier === this.joyTouchId) {
             e.preventDefault();
             updateTouch(t);
             break;
@@ -1396,11 +1435,11 @@ export class ClientHud {
         }
       }, { passive: false });
       const endTouch = (e: TouchEvent) => {
-        if (!touchActive) return;
+        if (!this.joyTouchActive) return;
         for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier !== touchId) continue;
-          touchActive = false;
-          touchId = -1;
+          if (t.identifier !== this.joyTouchId) continue;
+          this.joyTouchActive = false;
+          this.joyTouchId = -1;
           this.touchMoveX = 0;
           this.touchMoveZ = 0;
           this.joyKnob.style.transform = 'translate(0px, 0px)';
@@ -1828,6 +1867,7 @@ export class ClientHud {
     this.pauseVisible = paused;
     this.pauseMenuEl.style.display = paused ? 'flex' : 'none';
     if (paused) {
+      this.machineHoldCleanup?.();
       this.resetInputs();
       this.closeHelp();
     }
@@ -1937,6 +1977,9 @@ export class ClientHud {
 
   /** Clears every persistent input so focus loss / pause can never leave a sticky key. */
   public resetInputs(): void {
+    this.joyActivePid = null;
+    this.joyTouchActive = false;
+    this.joyTouchId = -1;
     this.touchMoveX = 0;
     this.touchMoveZ = 0;
     this.touchDive = 0;
@@ -2041,6 +2084,7 @@ export class ClientHud {
     this.latestSnap = snap;
     if (snap && snap.mode !== 'SEA_RAID' && this.hookArmed) this.setHookArmed(false);
     if (this.inLobby || !snap) {
+      this.lastRenderedSnap = null;
       this.lobbyEl.style.display = 'flex';
       this.hudWrap.style.display = 'none';
       return;
@@ -2048,6 +2092,15 @@ export class ClientHud {
 
     this.lobbyEl.style.display = 'none';
     this.hudWrap.style.display = 'block';
+
+    // Only expire/render toasts on identical snapshot frames — avoids 60 Hz redundant DOM churn & JSON.stringify.
+    if (snap === this.lastRenderedSnap) {
+      if (this.toasts.length > 0) {
+        this.syncToasts();
+      }
+      return;
+    }
+    this.lastRenderedSnap = snap;
 
     // Top Scrap-Wood Resource Bar (Artwork 6 layout)
     const inRaid = snap.mode === 'SEA_RAID' && snap.raid !== null;
@@ -2103,7 +2156,8 @@ export class ClientHud {
     const campAffordable = campCosts.every(
       (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
     );
-    this.campUpgradeBtn.classList.remove('ready');
+    const showCampReady = hasCampCore && progression.campLevel < 5 && campReady && campAffordable;
+    this.campUpgradeBtn.classList.toggle('ready', showCampReady);
     if (!hasCampCore) {
       this.campUpgradeBtn.textContent = '先建造大本营';
       this.campUpgradeBtn.disabled = true;
@@ -2122,7 +2176,6 @@ export class ClientHud {
       this.campUpgradeBtn.title = campCosts
         .map((c) => `${ITEMS[c.itemId].name} ${c.qty}`)
         .join(' · ');
-      this.campUpgradeBtn.classList.toggle('ready', campAffordable);
     }
 
     // One-shot low-thirst / low-hunger warnings pointing at the real buttons (P1-5).
@@ -2621,24 +2674,14 @@ export class ClientHud {
       this.diveGaugeEl.classList.toggle('deep', diveDepth >= 18);
     }
 
-    // Keep exploration prompts directly under the top HUD, clamped above the bottom controls
-    // so toasts never cover the virtual joystick or thumb buttons on mobile.
-    const topRect = this.topHudEl.getBoundingClientRect();
-    const isShortLandscape = window.innerHeight <= 560 && window.innerWidth > window.innerHeight;
-    const maxNoticeTop = isShortLandscape
-      ? Math.max(48, Math.round(window.innerHeight - 168))
-      : Math.max(80, Math.round(window.innerHeight - 220));
-    const noticeTop = Math.min(Math.round(topRect.bottom + 4), maxNoticeTop);
-    const noticeLeft = Math.round(topRect.left);
-    if (noticeTop !== this.lastNoticeTop) {
-      this.noticeEl.style.top = `${noticeTop}px`;
-      this.lastNoticeTop = noticeTop;
-    }
-    if (noticeLeft !== this.lastNoticeLeft) {
-      this.noticeEl.style.left = `${noticeLeft}px`;
-      this.lastNoticeLeft = noticeLeft;
-    }
+    this.syncToasts();
 
+    if (this.activeDrawer !== 'none') {
+      this.renderDrawer(snap);
+    }
+  }
+
+  private syncToasts(): void {
     const now = performance.now();
     this.toasts = this.toasts.filter((t) => t.expiresAt > now);
     const noticeSig = this.toasts.map((t) => `${t.level}:${t.text}`).join('|');
@@ -2650,10 +2693,24 @@ export class ClientHud {
           return `<div class="toast toast-${t.level}${salvage ? ' toast-salvage' : ''}">${t.text}</div>`;
         })
         .join('');
-    }
-
-    if (this.activeDrawer !== 'none') {
-      this.renderDrawer(snap);
+      if (this.toasts.length > 0) {
+        // Only measure topHudEl when toasts actually appear/change, avoiding per-frame reflows.
+        const topRect = this.topHudEl.getBoundingClientRect();
+        const isShortLandscape = window.innerHeight <= 560 && window.innerWidth > window.innerHeight;
+        const maxNoticeTop = isShortLandscape
+          ? Math.max(48, Math.round(window.innerHeight - 168))
+          : Math.max(80, Math.round(window.innerHeight - 220));
+        const noticeTop = Math.min(Math.round(topRect.bottom + 4), maxNoticeTop);
+        const noticeLeft = Math.round(topRect.left);
+        if (noticeTop !== this.lastNoticeTop) {
+          this.noticeEl.style.top = `${noticeTop}px`;
+          this.lastNoticeTop = noticeTop;
+        }
+        if (noticeLeft !== this.lastNoticeLeft) {
+          this.noticeEl.style.left = `${noticeLeft}px`;
+          this.lastNoticeLeft = noticeLeft;
+        }
+      }
     }
   }
 
@@ -2852,7 +2909,10 @@ export class ClientHud {
         )
       ];
       const html = options.join('');
-      if (workerSel.innerHTML !== html) workerSel.innerHTML = html;
+      if (html !== this.lastWorkerOptionsHtml) {
+        this.lastWorkerOptionsHtml = html;
+        workerSel.innerHTML = html;
+      }
       if (this.buildWorkerUid && !(snap0.shelter.captives ?? []).some((c) => c.uid === this.buildWorkerUid)) {
         this.buildWorkerUid = null;
       }

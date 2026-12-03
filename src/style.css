@@ -1292,12 +1292,6 @@ body {
   filter: drop-shadow(0 0 8px #fde047) brightness(1.07);
   transform: scale(1.04);
 }
-.art-dive { background-image: url('./art/ui/btn-dive.png'); }
-.art-surface { background-image: url('./art/ui/btn-surface.png'); }
-.art-interact { background-image: url('./art/ui/btn-interact-green.png'); }
-.art-interact2 { background-image: url('./art/ui/btn-interact-blue.png'); }
-.art-hook { background-image: url('./art/ui/btn-blueout.png'); }
-.art-accel { background-image: url('./art/ui/btn-accel.png'); }
 #btn-sprint.art-accel {
   width: 58px;
   height: 58px;
@@ -1316,7 +1310,9 @@ body {
   border-radius: 12px;
   border: 0;
   box-shadow: none;
-  background: url('./art/ui/btn-emergency.png') center / 100% 100% no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
   animation: g-hazard-pulse 1.1s ease-in-out infinite;
 }
 #btn-return-hold.art-emergency > span,
@@ -1329,13 +1325,7 @@ body {
   .porthole-btn { width: 64px; height: 64px; min-width: 64px; min-height: 64px; }
 }
 
-/* ---- ID-specific art backgrounds (IDs outrank class rules) ---- */
-#btn-dive-down.art-dive { background-image: url('./art/ui/btn-dive.png') !important; }
-#btn-dive-up.art-surface { background-image: url('./art/ui/btn-surface.png') !important; }
-#btn-pickup.art-interact { background-image: url('./art/ui/btn-interact-green.png') !important; }
-#btn-collect-all.art-interact2 { background-image: url('./art/ui/btn-interact-blue.png') !important; }
-#btn-fire-hook.art-hook { background-image: url('./art/ui/btn-blueout.png') !important; }
-#btn-sprint.art-accel { background-image: url('./art/ui/btn-accel.png') !important; }
+/* ---- ID-specific art backgrounds (images applied via BASE_URL in clientHud.ts) ---- */
 #btn-dive-down,
 #btn-dive-up,
 #btn-pickup,
@@ -1349,28 +1339,14 @@ body {
 }
 #btn-start-raid.action-primary,
 #btn-fire-hook.action-primary { grid-column: auto; }
-#btn-start-raid { width: 80px; height: 80px; min-width: 80px; min-height: 80px; }
 #btn-start-raid { width: 72px; height: 72px; min-width: 72px; min-height: 72px; }
 #btn-start-raid > span { font-size: 10px; }
 
 /* ---- aiming mode: fade informational HUD so the sea reticle stays visible ---- */
-#hud-top .comic-panel,
-#hud-top .tutorial-pill,
-#hud-top .prep-panel {
+.hud-top .comic-panel,
+.hud-top .tutorial-pill,
+.hud-top .prep-panel {
   transition: opacity 0.16s ease;
-}
-body.hook-aiming #hud-top .vitals-panel,
-body.hook-aiming #hud-top .compass-panel,
-body.hook-aiming #hud-top .tutorial-pill,
-body.hook-aiming #hud-top .wood-res-strip,
-body.hook-aiming #hud-top .prep-panel {
-  opacity: 0.32;
-}
-body.hook-aiming #hud-top .header-mini-btns,
-body.hook-aiming .drawer-tabs,
-body.hook-aiming .hook-aim-bar,
-body.hook-aiming .controls-bottom .porthole-btn {
-  opacity: 1;
 }
 body.hook-aiming .hud-top .vitals-panel,
 body.hook-aiming .hud-top .compass-panel,
