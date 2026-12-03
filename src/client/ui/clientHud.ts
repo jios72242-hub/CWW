@@ -1,4 +1,4 @@
-import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
+import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDING_SUMMARY, BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { ADJACENCY_RULES } from '../../shared/config/adjacency.ts';
@@ -2707,6 +2707,7 @@ export class ClientHud {
     }
     this.buildingMenuEl.innerHTML = `
       <div class="bcm-head"><b>${def.name} Lv.${b.level}</b><button type="button" class="bcm-close" data-menu-act="close">✕</button></div>
+      <div class="bcm-desc"><span class="bcm-desc-tag">作用</span>${BUILDING_SUMMARY[b.kind]}</div>
       <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
       <div class="bcm-stats">${stats}</div>
       ${portChips.length ? `<div class="bcm-ports">${portChips.join('')}</div>` : ''}

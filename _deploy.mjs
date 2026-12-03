@@ -1,10 +1,10 @@
-﻿import { execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = '47d3361';
+const BASE_LOCAL = '55eb145';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -175,16 +175,11 @@ async function main() {
     method: 'POST',
     body: JSON.stringify({
       message:
-        'feat: entity camp, dormitory and captive labour\n\n' +
-        '- blue two-storey camp entity with collision, HP and construction\n' +
-        '- dormitory replaces old camp model and sets captive housing capacity\n' +
-        '- captives have gender, stamina, intelligence, specialties and diseases\n' +
-        '- bulk captive feed / abandon / salvage UI with extraction risk\n' +
-        '- salvage death chance, medical treatment and auto dorm rest\n' +
-        '- worker choice and construction time for placed buildings\n' +
-        '- generators capped at three powered links\n' +
-        '- fixed filter drum and pedal wheel spin axes\n' +
-        '- deck destruction removes wall/barricade collisions with the plate',
+        'feat: building inspector descriptions and input hardening\n\n' +
+        '- right-click inspector shows a concise purpose line for every building\n' +
+        '- covers the new eel generator and sea purifier facilities\n' +
+        '- blur now swallows OS key-repeat until keyup so movement never sticks\n' +
+        '- e2e waits adjusted for the current boat and fish pacing',
       tree: newTree.sha,
       parents: [headSha]
     })
@@ -201,5 +196,6 @@ main().catch((err) => {
   console.error(err.message || err);
   process.exitCode = 1;
 });
+
 
 

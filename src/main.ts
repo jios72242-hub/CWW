@@ -402,6 +402,8 @@ if (!renderer) {
 
 const codesDown = new Set<string>();
 const keysDown = new Set<string>();
+/** Keys held when the window lost focus: swallow OS key-repeat until keyup. */
+const blurHeldCodes = new Set<string>();
 
 function isPressed(code: string, key: string): boolean {
   return codesDown.has(code) || keysDown.has(key);
@@ -427,6 +429,7 @@ window.addEventListener('orientationchange', () => {
 });
 window.visualViewport?.addEventListener('resize', handleViewportResize);
 window.addEventListener('blur', () => {
+  for (const code of codesDown) blurHeldCodes.add(code);
   clearInputs();
   // First-run safety: losing the window must never leave a sticky input behind.
   if (paused === false && isLocalMode() && latestSnap?.mode === 'SEA_RAID') {
@@ -493,6 +496,12 @@ window.addEventListener('keydown', (e) => {
   ) {
     e.preventDefault();
   }
+  if (blurHeldCodes.has(code)) {
+    // Synthetic/blurred focus can still deliver OS key-repeat for a key held during blur.
+    // Ignore those repeats until the matching keyup so movement cannot stick.
+    e.preventDefault();
+    return;
+  }
   if (code) codesDown.add(code);
   if (k && k !== 'process' && k !== 'unidentified') keysDown.add(k);
 
@@ -523,7 +532,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (e.code) codesDown.delete(e.code);
+  if (e.code) {
+    codesDown.delete(e.code);
+    blurHeldCodes.delete(e.code);
+  }
   if (e.key) keysDown.delete(e.key.toLowerCase());
 });
 

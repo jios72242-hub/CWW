@@ -1964,6 +1964,27 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   font-weight: 900;
 }
 .bcm-hp { display: flex; align-items: center; gap: 6px; font-size: 10px; color: #fca5a5; }
+.bcm-desc {
+  margin: 3px 0 7px;
+  padding: 6px 7px;
+  border: 1.5px solid rgba(250, 204, 21, 0.38);
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.42);
+  color: #e2e8f0;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.bcm-desc-tag {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #facc15;
+  color: #1c1917;
+  font-size: 9px;
+  font-weight: 900;
+  vertical-align: 1px;
+}
 .bcm-track { flex: 1 1 auto; height: 7px; }
 .bcm-stats { margin: 5px 0 2px; color: #bae6fd; font-size: 10.5px; }
 .bcm-cost { font-size: 10px; line-height: 1.35; }

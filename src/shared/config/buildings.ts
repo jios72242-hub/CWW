@@ -774,6 +774,29 @@ export function buildingCenter(
   };
 }
 
+/** One-line player-facing purpose shown in the right-click inspector. */
+export const BUILDING_SUMMARY: Record<BuildingKind, string> = {
+  camp_core: '基地核心：升级后全建筑增产，并提高俘虏人口上限。',
+  dormitory: '俘虏宿舍：提高居住上限，让低体力俘虏自动休息回体。',
+  water_purifier: '周期产出饮用水，是出海补给的核心设施。',
+  sea_purifier: '抽取海水净化，稳定供应饮用淡水。',
+  eel_generator: '持续发电，为炮台和净水设施供电。',
+  fishing_net: '架在临海边缘，自动拦截游过的海鱼。',
+  crop_planter: '栽培海蔬，白天生长更快，可补水充饥。',
+  salt_rack: '蒸发海水产盐，用于腌鱼和制作医疗凝胶。',
+  storage_chest: '扩充共享仓库容量，保存战利品。',
+  gear_bench: '修理并升级武器、钩爪、气瓶和安全箱。',
+  respawn_beacon: '绑定海上回归点，并加快撤离读条。',
+  defense_turret: '自动锁定并攻击靠近木筏的鱼群。',
+  golden_toilet: '给相邻菜圃提供有机肥，生长速度 +100%。',
+  puffer_oxygen: '生产应急氧气罐；相邻鱼场可产变异鱼。',
+  fish_farm: '养殖鲜海鱼；邻接河豚造氧机可产变异鱼。',
+  megaphone: '提升相邻发电机效率，并缓慢安抚俘虏士气。',
+  pedal_generator: '人力发电，最多连接 3 台用电设施。',
+  lightning_rod: '暴风雨中接引闪电充电，保护其他设施。',
+  wok_radar: '雾天和暴风雨中显示海盗方向与距离。'
+};
+
 export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'dormitory',
   'water_purifier',

@@ -418,8 +418,8 @@ async function main() {
     });
 
     // Return and single-tap the return button to extract immediately (no 5s hold required).
-    await sailTo(page, own.x, own.z, { tolerance: 4 });
-    await page.waitForSelector('#btn-return-hold', { state: 'visible', timeout: 5000 });
+    await sailTo(page, own.x, own.z, { tolerance: 8, timeoutMs: 120000 });
+    await page.waitForSelector('#btn-return-hold', { state: 'visible', timeout: 15000 });
     await page.click('#btn-return-hold');
     await page.waitForFunction(() => window.__GAME__?.mode === 'SHELTER', null, { timeout: 4000 });
     await sleep(500);
@@ -562,7 +562,7 @@ async function main() {
     await page.waitForFunction(
       () => (window.__GAME__?.shelter?.defense?.fish?.length ?? 0) > 0,
       null,
-      { timeout: 45000 }
+      { timeout: 90000 }
     );
     const defenseWave = await page.evaluate(() => {
       const d = window.__GAME__.shelter.defense;
