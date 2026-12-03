@@ -314,6 +314,9 @@ export class SceneRenderer {
     const skyRain = document.createElement('div');
     skyRain.id = 'sky-rain';
     skyRain.innerHTML = '<span></span><span></span>';
+    // The old fixed CSS rain was screen-anchored and perfectly periodic. The 3D rain pool is
+    // now the only rain layer so drops stay fixed to the raft when the camera moves.
+    skyRain.style.display = 'none';
     document.body.appendChild(skyRain);
     this.skyRainEl = skyRain;
 
@@ -802,7 +805,14 @@ export class SceneRenderer {
       }
     }
 
-    this.pools.stepEffects(dt, selfPos.x, selfPos.z, inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8));
+    // Rain is anchored to the raft/buildings, not the camera screen. At sea it follows the
+    // boat because there is no fixed structure to anchor to.
+    this.pools.stepEffects(
+      dt,
+      inRaid ? selfPos.x : 0,
+      inRaid ? selfPos.z : 0,
+      inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8)
+    );
 
     const isPortrait = this.camera.aspect < 0.95;
     // Blend the camera rig continuously by actual depth instead of switching rigs at y=-0.6.

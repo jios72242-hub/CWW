@@ -122,7 +122,23 @@ export class InstancedPools {
   private tmpColor = new THREE.Color();
   private lastTileTopologyKey = '';
   private particles: BurstParticle[] = [];
-  private rainDrops: Array<{ x: number; y: number; z: number; spd: number; size: number }> = [];
+  private rainDrops: Array<{
+    x: number;
+    y: number;
+    z: number;
+    spd: number;
+    size: number;
+    wind: number;
+    sway: number;
+  }> = [];
+  private rainClusters: Array<{ x: number; z: number }> = [];
+  private rainWindTime = 0;
+  private rainAnchorSet = false;
+  private lastRainAnchorX = 0;
+  private lastRainAnchorZ = 0;
+  private rainDirection = new THREE.Vector3(0, -1, 0);
+  private readonly rainUp = new THREE.Vector3(0, 1, 0);
+  private readonly rainQuat = new THREE.Quaternion();
   private ambientTime = 0;
   private barrelBases: Array<{ x: number; z: number; phase: number }> = [];
   private junkPieces: JunkPiece[] = [];
@@ -148,6 +164,35 @@ export class InstancedPools {
   private fishRender = new Map<string, { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind }>();
   private lastProjectiles = new Map<string, { x: number; y: number; z: number; color: number }>();
   private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
+
+  /** Creates one drop. One third falls uniformly, the rest belong to loose local clusters. */
+  private makeRainDrop(index: number, initial = false): {
+    x: number;
+    y: number;
+    z: number;
+    spd: number;
+    size: number;
+    wind: number;
+    sway: number;
+  } {
+    let x = (Math.random() - 0.5) * 54;
+    let z = (Math.random() - 0.5) * 54;
+    if (index % 3 !== 0 && this.rainClusters.length > 0) {
+      const c = this.rainClusters[index % this.rainClusters.length];
+      // Sum of randoms gives a soft-edged cluster rather than a hard ring.
+      x = c.x + (Math.random() + Math.random() + Math.random() - 1.5) * 5.5;
+      z = c.z + (Math.random() + Math.random() + Math.random() - 1.5) * 5.5;
+    }
+    return {
+      x,
+      y: initial ? Math.random() * 24 : 18 + Math.random() * 10,
+      z,
+      spd: 10 + Math.random() * 11,
+      size: 0.55 + Math.random() * 0.5,
+      wind: 0.55 + Math.random() * 0.9,
+      sway: Math.random() * Math.PI * 2
+    };
+  }
 
   constructor(kit: MaterialKit) {
     const tileSize = RAFT_GRID_CONFIG.tileSizeMeters - 0.08;
@@ -399,23 +444,25 @@ export class InstancedPools {
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
 
     // 6. Storm rain streaks
-    const rainGeo = new THREE.CapsuleGeometry(0.085, 0.2, 3, 6);
+    const rainGeo = new THREE.CapsuleGeometry(0.12, 0.72, 3, 6);
     const rainMat = new THREE.MeshBasicMaterial({
-      color: 0xe6fbf8,
+      color: 0xe8fcff,
       transparent: true,
-      opacity: 0.78
+      opacity: 0.86
     });
-    this.rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, 160);
+    this.rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, 300);
     this.rainMesh.count = 0;
     this.rainMesh.frustumCulled = false;
-    for (let i = 0; i < 160; i++) {
-      this.rainDrops.push({
-        x: ((i * 37) % 54) - 27,
-        y: (i * 19) % 24,
-        z: ((i * 53) % 54) - 27,
-        spd: 13 + (i % 7) * 1.8,
-        size: 0.7 + (i % 5) * 0.12
+    // Rain is world-anchored around the raft. A few loose clusters keep the overall
+    // coverage even while producing local thick patches and gaps.
+    for (let c = 0; c < 12; c++) {
+      this.rainClusters.push({
+        x: (Math.random() - 0.5) * 42,
+        z: (Math.random() - 0.5) * 42
       });
+    }
+    for (let i = 0; i < 300; i++) {
+      this.rainDrops.push(this.makeRainDrop(i, true));
     }
 
     // 7. Splash & hit burst particles
@@ -1378,18 +1425,65 @@ export class InstancedPools {
     if (stormIntensity <= 0.05) {
       this.rainMesh.count = 0;
     } else {
-      const activeRain = Math.min(160, Math.round(stormIntensity * 160));
+      // World anchor: the raft/buildings stay fixed, so panning the camera must not move rain.
+      // In a raid the anchor is the boat; in the shelter it is the raft origin.
+      if (!this.rainAnchorSet) {
+        for (const r of this.rainDrops) {
+          r.x += camCenterX;
+          r.z += camCenterZ;
+        }
+        this.lastRainAnchorX = camCenterX;
+        this.lastRainAnchorZ = camCenterZ;
+        this.rainAnchorSet = true;
+      } else {
+        const shiftX = camCenterX - this.lastRainAnchorX;
+        const shiftZ = camCenterZ - this.lastRainAnchorZ;
+        if (Math.abs(shiftX) > 0.001 || Math.abs(shiftZ) > 0.001) {
+          for (const r of this.rainDrops) {
+            r.x += shiftX;
+            r.z += shiftZ;
+          }
+          this.lastRainAnchorX = camCenterX;
+          this.lastRainAnchorZ = camCenterZ;
+        }
+      }
+      this.rainWindTime += dt;
+      const t = this.rainWindTime;
+      // Wind veers slowly instead of using a fixed screen-space diagonal.
+      const windAngle =
+        -0.3 + Math.sin(t * 0.055) * 0.52 + Math.sin(t * 0.017 + 2.1) * 0.24;
+      const windStrength =
+        1.35 + Math.sin(t * 0.11 + 0.6) * 0.55 + Math.sin(t * 0.031) * 0.3;
+      const windX = Math.sin(windAngle) * windStrength;
+      const windZ = Math.cos(windAngle) * windStrength;
+      const activeRain = Math.min(300, Math.round(stormIntensity * 300));
       for (let i = 0; i < activeRain; i++) {
         const r = this.rainDrops[i];
-        r.y -= r.spd * dt;
-        r.x -= 1.4 * dt;
-        if (r.y < -1) {
-          r.y = 22;
-          r.x = ((i * 37) % 54) - 27;
+        // Independent fall speeds plus a local gust field = uneven, non-metronomic rain.
+        const localGust =
+          0.78 + Math.sin(t * 0.9 + r.sway) * 0.24 + Math.sin(r.x * 0.16 + t * 0.33) * 0.18;
+        const fall = r.spd * localGust;
+        const vx = windX * r.wind * (0.85 + localGust * 0.22) + Math.sin(t * 1.4 + r.sway) * 0.22;
+        const vz = windZ * r.wind * (0.85 + localGust * 0.22) + Math.cos(t * 1.1 + r.sway) * 0.18;
+        r.y -= fall * dt;
+        r.x += vx * dt;
+        r.z += vz * dt;
+        const dx = r.x - camCenterX;
+        const dz = r.z - camCenterZ;
+        if (r.y < -0.5 || Math.abs(dx) > 32 || Math.abs(dz) > 32) {
+          const fresh = this.makeRainDrop(i);
+          r.x = camCenterX + fresh.x;
+          r.z = camCenterZ + fresh.z;
+          r.y = fresh.y;
+          r.spd = fresh.spd;
+          r.size = fresh.size;
+          r.wind = fresh.wind;
+          r.sway = fresh.sway;
         }
-        this.dummy.position.set(camCenterX + r.x, r.y, camCenterZ + r.z);
-        this.dummy.rotation.set(0, 0, 0.07);
-        this.dummy.scale.set(r.size, 1.15 + (i % 3) * 0.18, r.size);
+        this.rainDirection.set(vx, -fall, vz).normalize();
+        this.dummy.position.set(r.x, r.y, r.z);
+        this.dummy.quaternion.setFromUnitVectors(this.rainUp, this.rainDirection);
+        this.dummy.scale.set(r.size, 0.9 + r.size * 0.75, r.size);
         this.dummy.updateMatrix();
         this.rainMesh.setMatrixAt(i, this.dummy.matrix);
       }
