@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const REPO_DIR = 'C:/Users/36782/CWW';
 const OWNER = 'jios72242-hub';
 const REPO = 'CWW';
-const BASE_LOCAL = 'dd3f426';
+const BASE_LOCAL = '64ce2ff';
 const TOKEN = process.env.GITHUB_TOKEN || '';
 const DRY = process.env.DRY_RUN === '1';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -178,7 +178,8 @@ async function main() {
         'chore: remove level-10 test account\n\n' +
         '- remove the lobby test-account button\n' +
         '- remove the level-10 sandbox save generator and callback\n' +
-        '- normal solo saves and existing local saves are untouched',
+        '- detect and purge previously generated level-10 test saves on boot\n' +
+        '- normal solo saves and existing player saves are untouched',
       tree: newTree.sha,
       parents: [headSha]
     })
@@ -195,6 +196,7 @@ main().catch((err) => {
   console.error(err.message || err);
   process.exitCode = 1;
 });
+
 
 
 

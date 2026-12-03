@@ -4,6 +4,7 @@ import { SnapshotInterpolator } from './client/net/interpolator.ts';
 import {
   getOrCreateAuthToken,
   LocalLoopbackTransport,
+  purgeLegacyLevel10TestSave,
   WebSocketTransport,
   type GameTransport
 } from './client/net/transport.ts';
@@ -204,6 +205,8 @@ function connectTransport(
   nextTransport.connect(hello);
   requestAnimationFrame(focusCanvas);
 }
+
+purgeLegacyLevel10TestSave();
 
 const hud = new ClientHud(
   uiRoot,

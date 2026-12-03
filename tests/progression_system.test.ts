@@ -14,6 +14,7 @@ import {
 } from '../src/shared/config/progression.ts';
 import { campUpgrade } from '../src/shared/sim/progression.ts';
 import { createInitialShelterState, createNewRoomSaveV2 } from '../src/shared/save/saveMigration.ts';
+import { isLegacyLevel10TestSave } from '../src/client/net/transport.ts';
 import { shelterFishStats } from '../src/shared/config/shelterDefense.ts';
 
 describe('Progression · captain levels, camp tiers and unlocks', () => {
@@ -80,6 +81,16 @@ describe('Progression · captain levels, camp tiers and unlocks', () => {
     const hard = shelterFishStats('chainsaw_sawfish', 1, 'CLEAR', 1.5);
     expect(hard.hp).toBeGreaterThan(base.hp);
     expect(hard.damageMult).toBeGreaterThan(base.damageMult);
+  });
+
+  it('detects and revokes the removed level-10 playtest save', () => {
+    const legacy = JSON.stringify({
+      shelter: { buildings: [{ uid: 'test_b_1' }] },
+      profiles: {}
+    });
+    expect(isLegacyLevel10TestSave(legacy)).toBe(true);
+    const normal = createNewRoomSaveV2('NORM01', false);
+    expect(isLegacyLevel10TestSave(JSON.stringify(normal))).toBe(false);
   });
 
   it('starts new games bare with the camp unlocked', () => {

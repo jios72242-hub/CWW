@@ -32,10 +32,45 @@ export interface GameTransport {
 const LOCAL_SAVE_V2_KEY = 'sea_comeback_save_v2';
 const LEGACY_SAVE_V1_KEY = 'sea_comeback_save_v1';
 
+/** True for saves produced by the removed Lv.10 playtest-account button. */
+export function isLegacyLevel10TestSave(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as {
+      shelter?: { buildings?: Array<{ uid?: unknown }> };
+      profiles?: Record<string, { name?: unknown }>;
+    };
+    const testBuilding = (parsed.shelter?.buildings ?? []).some(
+      (b) => typeof b.uid === 'string' && b.uid.startsWith('test_b_')
+    );
+    const testCaptain = Object.values(parsed.profiles ?? {}).some(
+      (p) => p?.name === 'Lv.10测试船长'
+    );
+    return testBuilding || testCaptain;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes the obsolete Lv.10 test save on boot and before loading a solo room. */
+export function purgeLegacyLevel10TestSave(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SAVE_V2_KEY);
+    if (!isLegacyLevel10TestSave(raw)) return false;
+    window.localStorage.removeItem(LOCAL_SAVE_V2_KEY);
+    window.localStorage.removeItem(LEGACY_SAVE_V1_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 class BrowserLocalStorageSaveStore implements SaveStore {
   public loadRoom(roomCode: string): RoomSaveDataV2 | null {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     try {
+      purgeLegacyLevel10TestSave();
       const rawV2 = window.localStorage.getItem(LOCAL_SAVE_V2_KEY);
       if (rawV2) {
         const parsed = migrateSaveData(JSON.parse(rawV2), roomCode);
