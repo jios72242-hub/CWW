@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AvatarStyleId, PirateFaction, PirateTier } from '../../shared/types.ts';
 import { PIRATE_FACTIONS } from '../../shared/config/threatsAndWeather.ts';
+import { toonColor } from './buildingModels.ts';
 import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 
 export interface PlayerActorRig {
@@ -540,34 +541,87 @@ export function createPlayerRaftActor(
   const root = new THREE.Group();
   const pal = CHARACTER_COLORS[avatar];
 
-  // --- Red & Cream Claw-Foot Bathtub Salvage Boat (Artwork 3) ---
+  // --- Red & Cream Hollow Claw-Foot Bathtub Salvage Boat (Artwork 3) ---
   const boatGroup = new THREE.Group();
-  const tubGeo = new THREE.CylinderGeometry(1.5, 1.15, 0.85, 16);
+  const hullMat = isTeammate ? kit.hullRed : kit.pirateHull;
+  const tubGeo = new THREE.CylinderGeometry(1.5, 1.15, 0.85, 20, 1, true);
   tubGeo.scale(0.84, 1, 1.32);
-  const hull = new THREE.Mesh(tubGeo, isTeammate ? kit.hullRed : kit.pirateHull);
+  const hull = new THREE.Mesh(tubGeo, hullMat);
   hull.position.y = 0.05;
 
-  const rimGeo = new THREE.TorusGeometry(1.42, 0.16, 8, 22);
+  const innerCeramicMat = new THREE.MeshToonMaterial({
+    color: 0xf7efe1,
+    gradientMap: kit.toonGradient,
+    side: THREE.BackSide
+  });
+  const innerTubGeo = new THREE.CylinderGeometry(1.42, 1.08, 0.82, 20, 1, true);
+  innerTubGeo.scale(0.84, 1, 1.32);
+  const innerHull = markNoOutline(new THREE.Mesh(innerTubGeo, innerCeramicMat));
+  innerHull.position.y = 0.06;
+
+  const tubBottomGeo = new THREE.CircleGeometry(1.13, 20);
+  tubBottomGeo.rotateX(-Math.PI / 2);
+  tubBottomGeo.scale(0.84, 1, 1.32);
+  const tubBottom = markNoOutline(new THREE.Mesh(tubBottomGeo, innerCeramicMat));
+  tubBottom.position.y = -0.34;
+  const tubOuterBottomGeo = new THREE.CircleGeometry(1.15, 20);
+  tubOuterBottomGeo.rotateX(Math.PI / 2);
+  tubOuterBottomGeo.scale(0.84, 1, 1.32);
+  const tubOuterBottom = markNoOutline(new THREE.Mesh(tubOuterBottomGeo, hullMat));
+  tubOuterBottom.position.y = -0.37;
+
+  const rimGeo = new THREE.TorusGeometry(1.42, 0.16, 8, 24);
   const rim = new THREE.Mesh(rimGeo, kit.ceramicWhite);
   rim.rotation.x = Math.PI / 2;
   rim.scale.set(0.84, 1.32, 1);
   rim.position.y = 0.48;
 
-  // Inner wooden deck floorboards
-  const deckGeo = new THREE.CylinderGeometry(1.1, 1.05, 0.12, 14);
-  deckGeo.scale(0.8, 1, 1.25);
-  const deck = new THREE.Mesh(deckGeo, kit.woodDeck);
-  deck.position.y = -0.02;
+  // 4 brass claw-foot mounts under the tub corners
+  for (const [fx, fz] of [
+    [-0.88, 1.08],
+    [0.88, 1.08],
+    [-0.88, -1.08],
+    [0.88, -1.08]
+  ]) {
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), kit.brassGold);
+    foot.scale.set(1.1, 0.75, 1.25);
+    foot.position.set(fx, -0.32, fz);
+    boatGroup.add(foot);
+  }
 
-  // Bow mechanical winch drum & thick rope coil
-  const winchStand = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.52, 0.55), kit.steel);
-  winchStand.position.set(0, 0.35, 0.88);
-  const winchDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.56, 12), kit.ropeTan);
+  // Visible slatted wooden floorboards + crossbeams inside the hollow tub
+  const floorboardGroup = new THREE.Group();
+  for (let i = -2; i <= 2; i++) {
+    const plankLen = i === 0 ? 2.45 : Math.abs(i) === 1 ? 2.25 : 1.85;
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, plankLen), kit.woodDeck);
+    plank.position.set(i * 0.36, 0.14, 0.04);
+    floorboardGroup.add(plank);
+  }
+  for (const bz of [-0.62, 0.62]) {
+    const beam = markNoOutline(new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.05, 0.14), kit.woodTrim));
+    beam.position.set(0, 0.1, bz);
+    floorboardGroup.add(beam);
+  }
+  const sternBench = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.09, 0.38), kit.woodTrim);
+  sternBench.position.set(0, 0.34, -0.78);
+  floorboardGroup.add(sternBench);
+
+  // Bow mechanical winch (cheek plates + rope drum + hand crank + coiled rope)
+  const winchStand = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.52), kit.steel);
+  winchStand.position.set(0, 0.36, 0.92);
+  for (const sx of [-0.34, 0.34]) {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.38), kit.darkSteel);
+    cheek.position.set(sx, 0.62, 0.92);
+    boatGroup.add(cheek);
+  }
+  const winchDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.58, 12), kit.ropeTan);
   winchDrum.rotation.z = Math.PI / 2;
-  winchDrum.position.set(0, 0.58, 0.88);
-  const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.1, 6, 14), kit.ropeTan);
+  winchDrum.position.set(0, 0.66, 0.92);
+  const winchCrank = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.06), kit.brassGold);
+  winchCrank.position.set(0.42, 0.72, 0.92);
+  const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 14), kit.ropeTan);
   ropeCoil.rotation.x = Math.PI / 2;
-  ropeCoil.position.set(-0.35, 0.14, 1.35);
+  ropeCoil.position.set(-0.36, 0.22, 1.38);
 
   // Hanging iron anchor on port bow
   const anchorShank = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.58, 0.08), kit.darkSteel);
@@ -583,11 +637,16 @@ export function createPlayerRaftActor(
     boatGroup.add(bumper);
   }
 
-  // Stern console + outboard motor + spinning propeller
-  const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 0.48), kit.rustIron);
-  consoleBox.position.set(0, 0.36, -0.95);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 10), kit.brassGold);
-  wheel.position.set(0.22, 0.72, -1.02);
+  // Stern console + compass bezel + outboard motor + spinning propeller
+  const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.48, 0.46), kit.rustIron);
+  consoleBox.position.set(0, 0.4, -0.96);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 12), kit.brassGold);
+  wheel.position.set(0.22, 0.74, -1.04);
+  const compassHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 10), kit.darkSteel);
+  compassHousing.position.set(-0.22, 0.68, -0.96);
+  const compassGlow = markNoOutline(new THREE.Mesh(new THREE.CircleGeometry(0.075, 10), kit.glowCyan));
+  compassGlow.rotation.x = -Math.PI / 2;
+  compassGlow.position.set(-0.22, 0.745, -0.96);
   const motorHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.48), kit.steel);
   motorHead.position.set(0, 0.58, -1.92);
   const propeller = new THREE.Group();
@@ -607,58 +666,86 @@ export function createPlayerRaftActor(
 
   boatGroup.add(
     hull,
+    innerHull,
+    tubBottom,
+    tubOuterBottom,
     rim,
-    deck,
+    floorboardGroup,
     winchStand,
     winchDrum,
+    winchCrank,
     ropeCoil,
     anchorShank,
     anchorFluke,
     consoleBox,
     wheel,
+    compassHousing,
+    compassGlow,
     motorHead,
     propeller
   );
 
-  // Boat Lv2 upgrades: twin yellow side pontoons + bow steel cargo rack + dual exhausts
+  // Boat Lv2 upgrades: twin yellow side pontoons with steel straps + bow cargo rack with crate + dual exhausts
   const boatLv2Group = new THREE.Group();
   for (const sx of [-1.42, 1.42]) {
     const pontoon = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.9, 5, 10), kit.barrelYellow);
     pontoon.rotation.x = Math.PI / 2;
     pontoon.position.set(sx, 0.08, 0.05);
     boatLv2Group.add(pontoon);
+    for (const sz of [-0.55, 0.65]) {
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.035, 5, 12), kit.darkSteel);
+      strap.position.set(sx, 0.08, sz);
+      boatLv2Group.add(strap);
+    }
   }
-  const cargoRack = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 0.72), kit.steel);
+  const cargoRack = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.12, 0.7), kit.steel);
   cargoRack.position.set(0, 0.56, 1.32);
-  boatLv2Group.add(cargoRack);
+  const bowCrate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.48), kit.woodTrim);
+  bowCrate.position.set(0.24, 0.8, 1.32);
+  boatLv2Group.add(cargoRack, bowCrate);
   for (const sx of [-0.28, 0.28]) {
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.52, 8), kit.rustIron);
-    pipe.position.set(sx, 0.82, -1.78);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.56, 8), kit.rustIron);
+    pipe.position.set(sx, 0.84, -1.8);
     pipe.rotation.x = -0.35;
     boatLv2Group.add(pipe);
   }
   boatLv2Group.visible = false;
   boatGroup.add(boatLv2Group);
 
-  // Boat Lv3 upgrades: armored prow ram + steel side shields + glowing cyan eel-turbo + bow floodlight mast
+  // Boat Lv3 upgrades: riveted armored prow ram + steel side shields + glowing cyan eel-turbo with copper coils + bow searchlight
   const boatLv3Group = new THREE.Group();
   const prow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.15, 6), kit.steel);
   prow.rotation.x = Math.PI / 2;
-  prow.position.set(0, 0.25, 2.22);
-  boatLv3Group.add(prow);
+  prow.position.set(0, 0.25, 2.24);
+  const prowBand = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.22), kit.hazard);
+  prowBand.position.set(0, 0.34, 1.85);
+  boatLv3Group.add(prow, prowBand);
   for (const sx of [-1.2, 1.2]) {
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 2.35), kit.darkSteel);
     plate.position.set(sx, 0.34, 0.05);
     boatLv3Group.add(plate);
+    for (const rz of [-0.75, 0.05, 0.85]) {
+      const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), kit.brassGold);
+      rivet.position.set(sx + Math.sign(sx) * 0.07, 0.44, rz);
+      boatLv3Group.add(rivet);
+    }
   }
-  const turboPod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.65, 10), kit.glowCyan);
+  const turboPod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.68, 10), kit.glowCyan);
   turboPod.rotation.x = Math.PI / 2;
-  turboPod.position.set(0, 0.55, -1.96);
-  const floodMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.1, 8), kit.steel);
-  floodMast.position.set(0.68, 0.85, 0.85);
-  const floodLamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.22), kit.glowYellow);
-  floodLamp.position.set(0.68, 1.38, 0.92);
-  boatLv3Group.add(turboPod, floodMast, floodLamp);
+  turboPod.position.set(0, 0.56, -1.98);
+  for (const cz of [-1.8, -2.12]) {
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.035, 6, 12), kit.copper);
+    coil.position.set(0, 0.56, cz);
+    boatLv3Group.add(coil);
+  }
+  const floodMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.15, 8), kit.steel);
+  floodMast.position.set(0.68, 0.88, 0.85);
+  const floodHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.26, 10), kit.darkSteel);
+  floodHousing.rotation.x = Math.PI / 2;
+  floodHousing.position.set(0.68, 1.42, 0.9);
+  const floodLamp = markNoOutline(new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), kit.glowYellow));
+  floodLamp.position.set(0.68, 1.42, 1.04);
+  boatLv3Group.add(turboPod, floodMast, floodHousing, floodLamp);
   boatLv3Group.visible = false;
   boatGroup.add(boatLv3Group);
 
@@ -1070,6 +1157,84 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
 }
 
 /**
+ * Builds a sleek comic-shaded deep-sea shark oriented strictly along +Z forward
+ * (matching `shark.angle = Math.atan2(dx, dz)`), with a wagging `tailFin` pivot.
+ */
+export function createSeaSharkModel(kit: MaterialKit): THREE.Group {
+  const g = new THREE.Group();
+  const skin = toonColor(kit, 0x475569);
+  const belly = toonColor(kit, 0xcbd5e1);
+  const toothMat = toonColor(kit, 0xf8fafc);
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 8), skin);
+  body.scale.set(0.62, 0.68, 2.25);
+  g.add(body);
+
+  const bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 7), belly);
+  bellyMesh.scale.set(0.52, 0.42, 1.95);
+  bellyMesh.position.set(0, -0.15, 0.04);
+  g.add(bellyMesh);
+
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.72, 8), skin);
+  snout.rotation.x = Math.PI / 2;
+  snout.scale.set(0.85, 1, 0.65);
+  snout.position.set(0, 0.04, 1.18);
+  g.add(snout);
+
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.36), belly);
+  jaw.position.set(0, -0.12, 1.0);
+  jaw.rotation.x = 0.14;
+  g.add(jaw);
+
+  for (let i = -2; i <= 2; i++) {
+    const tooth = markNoOutline(new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.09, 4), toothMat));
+    tooth.rotation.x = Math.PI;
+    tooth.position.set(i * 0.065, -0.05, 1.14 - Math.abs(i) * 0.025);
+    g.add(tooth);
+  }
+
+  const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.78, 5), skin);
+  dorsal.position.set(0, 0.56, -0.08);
+  dorsal.rotation.x = -0.24;
+  g.add(dorsal);
+
+  for (const sx of [-1, 1]) {
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.62, 4), skin);
+    fin.position.set(sx * 0.52, -0.08, 0.22);
+    fin.rotation.set(0.18, 0, sx * -1.18);
+    g.add(fin);
+
+    for (let gi = 0; gi < 3; gi++) {
+      const gill = markNoOutline(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.14, 0.03), kit.darkSteel));
+      gill.position.set(sx * 0.32, 0.02, 0.42 - gi * 0.08);
+      g.add(gill);
+    }
+
+    const eye = markNoOutline(new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), kit.darkSteel));
+    eye.position.set(sx * 0.24, 0.14, 0.82);
+    const glint = markNoOutline(new THREE.Mesh(new THREE.SphereGeometry(0.02, 5, 4), toothMat));
+    glint.position.set(sx * 0.255, 0.155, 0.865);
+    g.add(eye, glint);
+  }
+
+  const tailFin = new THREE.Group();
+  tailFin.name = 'tailFin';
+  tailFin.position.set(0, 0.04, -1.18);
+  const upperLobe = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.76, 4), skin);
+  upperLobe.rotation.x = -0.82;
+  upperLobe.position.set(0, 0.24, -0.26);
+  const lowerLobe = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48, 4), skin);
+  lowerLobe.rotation.x = -2.35;
+  lowerLobe.position.set(0, -0.14, -0.18);
+  tailFin.add(upperLobe, lowerLobe);
+  g.add(tailFin);
+
+  addComicOutline(g, kit.outlineMat, 1.04);
+  g.scale.setScalar(1.25);
+  return g;
+}
+
+/**
  * Builds distinct Pirate Tier 1~3 craft matching the chunky cel-shaded DIY aesthetic.
  */
 export function createPirateBoatModel(
@@ -1078,45 +1243,88 @@ export function createPirateBoatModel(
   faction: PirateFaction = 'salt_crew'
 ): THREE.Group {
   const g = new THREE.Group();
-  const scale = tier === 3 ? 1.48 : tier === 2 ? 1.22 : 1.0;
+  const scale = tier === 3 ? 1.44 : tier === 2 ? 1.2 : 1.0;
   const factionCfg = PIRATE_FACTIONS[faction];
+  const hullMat = faction === 'rust_fleet' ? kit.rustIron : tier === 1 ? kit.woodDeck : kit.pirateHull;
+  const trimMat = toonColor(kit, factionCfg.accent);
+  const sailMat = toonColor(kit, factionCfg.sail);
 
-  const hull = new THREE.Mesh(
-    new THREE.BoxGeometry(1.9, 0.75, 3.2),
-    faction === 'rust_fleet' ? kit.rustIron : tier === 1 ? kit.woodDeck : kit.pirateHull
-  );
-  hull.position.y = 0.18;
+  // Tapered hull + gunwales + slatted deck
+  const hullBase = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.68, 3.05), hullMat);
+  hullBase.position.y = 0.16;
+  const deckInlay = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.08, 2.65), kit.woodTrim);
+  deckInlay.position.y = 0.48;
+  for (const sx of [-0.88, 0.88]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 3.05), kit.darkSteel);
+    rail.position.set(sx, 0.56, 0);
+    g.add(rail);
+  }
   const prow = new THREE.Mesh(
-    new THREE.ConeGeometry(0.95, 1.25, 4),
+    new THREE.ConeGeometry(0.96, 1.28, 4),
     faction === 'rust_fleet' ? kit.pirateHull : kit.hazard
   );
   prow.rotation.x = Math.PI / 2;
   prow.rotation.z = Math.PI / 4;
-  prow.position.set(0, 0.25, 2.05);
+  prow.position.set(0, 0.24, 2.02);
 
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8), kit.darkSteel);
-  mast.position.set(0, 1.45, -0.2);
-  const sailMat = new THREE.MeshToonMaterial({
-    color: factionCfg.sail,
-    gradientMap: kit.toonGradient
-  });
-  const sail = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.25, 0.1), sailMat);
-  sail.position.set(0, 1.75, -0.1);
+  const bowsprit = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.1, 6), kit.woodTrim);
+  bowsprit.rotation.x = Math.PI / 2 - 0.24;
+  bowsprit.position.set(0, 0.56, 2.35);
 
-  const flag = new THREE.Mesh(
-    new THREE.BoxGeometry(0.75, 0.28, 0.04),
-    new THREE.MeshToonMaterial({ color: factionCfg.accent, gradientMap: kit.toonGradient })
+  const sternCabin = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.44, 0.72), kit.darkSteel);
+  sternCabin.position.set(0, 0.66, -1.06);
+
+  // Mast, crow's nest, yardarm, billowed sail, pennant & masthead lamp
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.105, 2.75, 8), kit.darkSteel);
+  mast.position.set(0, 1.56, -0.1);
+  const yardarm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.95, 6), kit.woodTrim);
+  yardarm.rotation.z = Math.PI / 2;
+  yardarm.position.set(0, 2.35, -0.04);
+  const crowsNest = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.24, 8), kit.woodTrim);
+  crowsNest.position.set(0, 2.6, -0.1);
+
+  const sailMain = new THREE.Mesh(new THREE.BoxGeometry(1.68, 1.25, 0.09), sailMat);
+  sailMain.position.set(0, 1.72, 0.02);
+  sailMain.rotation.x = 0.08;
+  const sailStripe = markNoOutline(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.22, 0.11), trimMat));
+  sailStripe.position.set(0, 1.74, 0.03);
+  sailStripe.rotation.x = 0.08;
+
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.28, 0.04), trimMat);
+  flag.position.set(0.42, 2.82, -0.1);
+
+  const skullLamp = markNoOutline(
+    new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), new THREE.MeshBasicMaterial({ color: factionCfg.accent }))
   );
-  flag.position.set(0.42, 2.35, -0.15);
+  skullLamp.position.set(0, 3.04, -0.1);
 
-  const skullLamp = new THREE.Mesh(
-    new THREE.SphereGeometry(0.24, 8, 8),
-    new THREE.MeshBasicMaterial({ color: factionCfg.accent })
-  );
-  skullLamp.position.set(0, 2.8, -0.2);
+  // Tier 2+: side cannons; Tier 3: fore-ram + twin cannons + aft jib sail
+  if (tier >= 2) {
+    for (const sx of [-0.96, 0.96]) {
+      const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.56, 8), kit.darkSteel);
+      cannon.rotation.z = Math.PI / 2;
+      cannon.position.set(sx, 0.62, 0.32);
+      g.add(cannon);
+    }
+  }
+  if (tier >= 3) {
+    for (const sx of [-0.96, 0.96]) {
+      const cannon2 = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.56, 8), kit.darkSteel);
+      cannon2.rotation.z = Math.PI / 2;
+      cannon2.position.set(sx, 0.62, -0.36);
+      g.add(cannon2);
+    }
+    const ram = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.95, 6), kit.steel);
+    ram.rotation.x = Math.PI / 2;
+    ram.position.set(0, 0.16, 2.75);
+    const jib = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.85, 0.07), sailMat);
+    jib.position.set(0, 1.38, 1.25);
+    jib.rotation.x = 0.14;
+    g.add(ram, jib);
+  }
 
-  g.add(hull, prow, mast, sail, flag, skullLamp);
-  addComicOutline(g, kit.outlineMat, 1.06);
+  g.add(hullBase, deckInlay, prow, bowsprit, sternCabin, mast, yardarm, crowsNest, sailMain, sailStripe, flag, skullLamp);
+  addComicOutline(g, kit.outlineMat, 1.055);
   g.scale.setScalar(scale);
   return g;
 }
@@ -1138,14 +1346,39 @@ export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THR
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.12;
 
-  const buoy = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.88, 2.1, 10), kit.hazard);
-  buoy.position.y = 1.05;
+  const pontoonBase = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.3, 0.36, 8), kit.darkSteel);
+  pontoonBase.position.y = 0.14;
+  const buoy = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.92, 1.55, 10), kit.hazard);
+  buoy.position.y = 0.96;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.09, 6, 14), kit.steel);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.85;
+
+  // Tripod steel mast + 3 angled solar fins + lantern cage
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.35, 6), kit.steel);
+    leg.position.set(Math.cos(a) * 0.24, 2.22, Math.sin(a) * 0.24);
+    leg.rotation.z = Math.cos(a) * 0.18;
+    leg.rotation.x = -Math.sin(a) * 0.18;
+    g.add(leg);
+
+    const solar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 0.32), kit.barrelBlue);
+    solar.position.set(Math.cos(a) * 0.56, 1.85, Math.sin(a) * 0.56);
+    solar.rotation.y = -a;
+    solar.rotation.z = -0.35;
+    g.add(solar);
+  }
+  const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.32, 8), kit.darkSteel);
+  lanternCap.position.y = 3.12;
   const beaconOrb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.45, 10, 10),
+    new THREE.SphereGeometry(0.36, 10, 10),
     new THREE.MeshBasicMaterial({ color: col })
   );
-  beaconOrb.position.y = 2.45;
-  addComicOutline(buoy, kit.outlineMat, 1.06);
+  beaconOrb.userData.noOutline = true;
+  beaconOrb.position.y = 2.75;
+  g.add(pontoonBase, buoy, collar, lanternCap);
+  addComicOutline(g, kit.outlineMat, 1.055);
 
   const beam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.38, 1.15, 28, 12, 1, true),
@@ -1160,19 +1393,29 @@ export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THR
   beam.userData.noOutline = true;
   beam.position.y = 14;
 
-  g.add(ring, buoy, beaconOrb, beam);
+  g.add(ring, beaconOrb, beam);
   return g;
 }
 
 export function createLootBagModel(kit: MaterialKit): THREE.Group {
   const g = new THREE.Group();
-  const crate = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 1.15), kit.hazard);
-  crate.position.y = 0.25;
-  const buoy = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), kit.hullRed);
-  buoy.position.y = 1.3;
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.95, 6), kit.steel);
-  pole.position.y = 0.78;
-  g.add(crate, buoy, pole);
-  addComicOutline(g, kit.outlineMat, 1.06);
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.84, 1.16), kit.hazard);
+  crate.position.y = 0.24;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.12, 6, 14), kit.barrelYellow);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.12;
+  for (const sx of [-0.42, 0.42]) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.88, 1.2), kit.darkSteel);
+    band.position.set(sx, 0.24, 0);
+    g.add(band);
+  }
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.05, 6), kit.steel);
+  pole.position.y = 0.86;
+  const buoy = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), kit.hullRed);
+  buoy.position.y = 1.42;
+  const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.04), kit.barrelYellow);
+  pennant.position.set(0.24, 1.22, 0);
+  g.add(crate, collar, pole, buoy, pennant);
+  addComicOutline(g, kit.outlineMat, 1.055);
   return g;
 }

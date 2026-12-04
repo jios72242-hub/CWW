@@ -407,31 +407,44 @@ export class InstancedPools {
     this.ringMesh.count = 0;
     this.ringMesh.frustumCulled = false;
 
-    // Shelter tower-defense: cartoon fish + turret tracer beams.
+    // Shelter tower-defense: sculpted cartoon attacker fish (+Z forward) + physical projectiles.
     const fishParts: Array<[THREE.BufferGeometry, number]> = [];
     const fbody = new THREE.SphereGeometry(0.55, 10, 7);
-    fbody.scale(1.5, 0.62, 0.72);
+    fbody.scale(0.54, 0.68, 1.52);
     fishParts.push([fbody, 0xffffff]);
-    const ftail = new THREE.ConeGeometry(0.26, 0.64, 4);
-    ftail.rotateX(-Math.PI / 2);
-    ftail.translate(0, 0, -1.0);
-    fishParts.push([ftail, 0xcbd5e1]);
-    const fdorsal = new THREE.ConeGeometry(0.16, 0.38, 3);
-    fdorsal.translate(0, 0.42, -0.1);
+    const fbelly = new THREE.SphereGeometry(0.42, 8, 6);
+    fbelly.scale(0.42, 0.34, 1.24);
+    fbelly.translate(0, -0.14, 0.02);
+    fishParts.push([fbelly, 0xf1f5f9]);
+    const ftailTop = new THREE.ConeGeometry(0.22, 0.62, 4);
+    ftailTop.rotateX(-0.95);
+    ftailTop.translate(0, 0.16, -0.98);
+    fishParts.push([ftailTop, 0xcbd5e1]);
+    const ftailBot = new THREE.ConeGeometry(0.16, 0.44, 4);
+    ftailBot.rotateX(-2.2);
+    ftailBot.translate(0, -0.14, -0.94);
+    fishParts.push([ftailBot, 0xcbd5e1]);
+    const fdorsal = new THREE.ConeGeometry(0.16, 0.44, 3);
+    fdorsal.rotateX(-0.22);
+    fdorsal.translate(0, 0.44, -0.08);
     fishParts.push([fdorsal, 0x94a3b8]);
-    const ffinL = new THREE.ConeGeometry(0.12, 0.34, 3);
-    ffinL.rotateZ(Math.PI / 2);
-    ffinL.translate(-0.62, -0.02, 0.08);
+    const ffinL = new THREE.ConeGeometry(0.12, 0.38, 3);
+    ffinL.rotateZ(1.15);
+    ffinL.translate(-0.38, -0.05, 0.12);
     fishParts.push([ffinL, 0x94a3b8]);
-    const ffinR = ffinL.clone();
-    ffinR.scale(-1, 1, 1);
+    const ffinR = new THREE.ConeGeometry(0.12, 0.38, 3);
+    ffinR.rotateZ(-1.15);
+    ffinR.translate(0.38, -0.05, 0.12);
     fishParts.push([ffinR, 0x94a3b8]);
+    const fjaw = new THREE.BoxGeometry(0.26, 0.08, 0.24);
+    fjaw.translate(0, -0.1, 0.68);
+    fishParts.push([fjaw, 0xe2e8f0]);
     for (const sx of [-1, 1]) {
-      const eye = new THREE.SphereGeometry(0.12, 6, 5);
-      eye.translate(sx * 0.24, 0.16, 0.4);
+      const eye = new THREE.SphereGeometry(0.105, 6, 5);
+      eye.translate(sx * 0.2, 0.15, 0.56);
       fishParts.push([eye, 0xffffff]);
-      const pupil = new THREE.SphereGeometry(0.06, 5, 4);
-      pupil.translate(sx * 0.24, 0.16, 0.5);
+      const pupil = new THREE.SphereGeometry(0.055, 5, 4);
+      pupil.translate(sx * 0.21, 0.15, 0.64);
       fishParts.push([pupil, 0x111827]);
     }
     const fishGeo = mergedColored(fishParts)!;
@@ -476,12 +489,13 @@ export class InstancedPools {
     this.shelterStoneMesh.frustumCulled = false;
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
 
-    // 6. Storm rain streaks
-    const rainGeo = new THREE.CapsuleGeometry(0.12, 0.72, 3, 6);
+    // 6. Storm rain streaks (sleek fine anime rain droplets instead of chunky pills)
+    const rainGeo = new THREE.CylinderGeometry(0.015, 0.022, 0.54, 4);
     const rainMat = new THREE.MeshBasicMaterial({
       color: 0xe8fcff,
       transparent: true,
-      opacity: 0.86
+      opacity: 0.42,
+      depthWrite: false
     });
     this.rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, 300);
     this.rainMesh.count = 0;
@@ -629,15 +643,15 @@ export class InstancedPools {
     // They sit on top of the base deck in irregular clusters so wood/iron transitions look
     // patched by survivors rather than changing material at a hard tile boundary.
     const ironPatchParts: Array<[THREE.BufferGeometry, number]> = [];
-    const plateA = new THREE.BoxGeometry(1.12, 0.032, 0.78);
+    const plateA = new THREE.BoxGeometry(1.12, 0.022, 0.78);
     plateA.translate(-0.22, 0, -0.26);
-    ironPatchParts.push([plateA, 0x7f858d]);
-    const plateB = new THREE.BoxGeometry(0.58, 0.028, 0.62);
+    ironPatchParts.push([plateA, 0xc8d2d8]);
+    const plateB = new THREE.BoxGeometry(0.58, 0.02, 0.62);
     plateB.translate(0.55, 0.002, 0.38);
-    ironPatchParts.push([plateB, 0x9a6a4a]);
-    const plateC = new THREE.BoxGeometry(0.34, 0.026, 0.5);
-    plateC.translate(0.5, 0.005, -0.55);
-    ironPatchParts.push([plateC, 0x6c5849]);
+    ironPatchParts.push([plateB, 0xd4b698]);
+    const plateC = new THREE.BoxGeometry(0.34, 0.018, 0.5);
+    plateC.translate(0.5, 0.004, -0.55);
+    ironPatchParts.push([plateC, 0xb0bec5]);
     for (const [rx, rz] of [
       [-0.65, -0.58],
       [0.12, -0.58],
@@ -645,19 +659,18 @@ export class InstancedPools {
       [0.74, 0.12],
       [0.36, 0.62]
     ] as Array<[number, number]>) {
-      const rivet = new THREE.CylinderGeometry(0.035, 0.04, 0.028, 6);
-      rivet.translate(rx, 0.026, rz);
-      ironPatchParts.push([rivet, 0xd0ad62]);
+      const rivet = new THREE.CylinderGeometry(0.032, 0.036, 0.02, 6);
+      rivet.translate(rx, 0.016, rz);
+      ironPatchParts.push([rivet, 0xe8c468]);
     }
-    const edge = new THREE.BoxGeometry(0.06, 0.06, 1.16);
-    edge.translate(-0.7, 0.03, 0);
-    ironPatchParts.push([edge, 0x4b5563]);
-    const ironPatchGeo = mergedColored(ironPatchParts) ?? new THREE.BoxGeometry(1.2, 0.04, 1.2);
+    const edge = new THREE.BoxGeometry(0.05, 0.03, 1.16);
+    edge.translate(-0.7, 0.014, 0);
+    ironPatchParts.push([edge, 0x94a3b8]);
+    const ironPatchGeo = mergedColored(ironPatchParts) ?? new THREE.BoxGeometry(1.2, 0.025, 1.2);
     this.ironPatchMesh = new THREE.InstancedMesh(
       ironPatchGeo,
       new THREE.MeshToonMaterial({
         vertexColors: true,
-        map: kit.rustIron.map,
         gradientMap: kit.toonGradient
       }),
       256
@@ -667,18 +680,18 @@ export class InstancedPools {
 
     const woodPatchParts: Array<[THREE.BufferGeometry, number]> = [];
     for (let i = 0; i < 3; i++) {
-      const board = new THREE.BoxGeometry(0.3, 0.042, 1.06 - i * 0.08);
-      board.translate(-0.28 + i * 0.3, 0.005 + i * 0.002, 0.06 - i * 0.08);
-      woodPatchParts.push([board, i === 1 ? 0x8b6a45 : 0x6f5438]);
+      const board = new THREE.BoxGeometry(0.3, 0.024, 1.06 - i * 0.08);
+      board.translate(-0.28 + i * 0.3, 0.004 + i * 0.002, 0.06 - i * 0.08);
+      woodPatchParts.push([board, i === 1 ? 0xd8b88c : 0xc7a373]);
     }
     for (const [nx, nz] of [
       [-0.38, -0.32],
       [-0.08, 0.34],
       [0.2, -0.32]
     ] as Array<[number, number]>) {
-      const nail = new THREE.CylinderGeometry(0.018, 0.02, 0.02, 5);
-      nail.translate(nx, 0.035, nz);
-      woodPatchParts.push([nail, 0xd6c08a]);
+      const nail = new THREE.CylinderGeometry(0.018, 0.02, 0.016, 5);
+      nail.translate(nx, 0.02, nz);
+      woodPatchParts.push([nail, 0xe5d3a1]);
     }
     const woodPatchGeo = mergedColored(woodPatchParts) ?? new THREE.BoxGeometry(0.9, 0.04, 1.1);
     this.woodPatchMesh = new THREE.InstancedMesh(
@@ -974,24 +987,24 @@ export class InstancedPools {
       const h2 = Math.abs(Math.sin(t.gx * 39.3 + t.gz * 91.7 + 7.1) * 15731.743) % 1;
       const ironChance = t.tier >= 2 ? 0.55 : 0.18;
       if (h < ironChance && ironPatchCount < 256) {
-        this.dummy.position.set(wx, 0.575, wz);
+        this.dummy.position.set(wx, 0.516, wz);
         this.dummy.rotation.set(0, h2 * Math.PI * 2, 0);
         this.dummy.scale.set(0.68 + h * 0.24, 1, 0.66 + h2 * 0.22);
         this.dummy.updateMatrix();
         this.ironPatchMesh.setMatrixAt(ironPatchCount, this.dummy.matrix);
         if (h < 0.12) {
-          this.tmpColor.setHex(0xb08a70);
+          this.tmpColor.setHex(0xd4b698);
         } else if (h > 0.62) {
-          this.tmpColor.setHex(0xaab5ba);
+          this.tmpColor.setHex(0xc8d4da);
         } else {
-          this.tmpColor.setHex(0xc2ccce);
+          this.tmpColor.setHex(0xdce4e6);
         }
         this.ironPatchMesh.setColorAt(ironPatchCount, this.tmpColor);
         ironPatchCount++;
       }
       const woodChance = t.tier >= 2 ? 0.3 : 0.1;
       if (h2 < woodChance && woodPatchCount < 256) {
-        this.dummy.position.set(wx, 0.615, wz);
+        this.dummy.position.set(wx, 0.52, wz);
         this.dummy.rotation.set(0, h * Math.PI * 2, 0);
         this.dummy.scale.set(0.86 + h2 * 0.16, 1, 0.84 + h * 0.16);
         this.dummy.updateMatrix();

@@ -1513,6 +1513,7 @@ export function stepSeaRaidTick(
     if (player.aboardBoat) {
       if (input.diveDelta < -0.05) {
         player.aboardBoat = false;
+        player.boatBoostSec = 0;
         player.y = Math.max(-DIVING_CONFIG.maxDepthMeters, -0.85);
         if (!player.isBot) {
           notices.push({

@@ -701,6 +701,16 @@ export class AuthoritativeServerCore {
           resultMsg = r.ok
             ? `🚚 已免费搬迁 ${BUILDINGS[r.building!.kind].name} 至新甲板位`
             : (r.reason ?? '搬迁失败');
+          if (r.ok) {
+            for (const pid of room.memberIds) {
+              const ms = this.sessionsByPlayerId.get(pid);
+              if (ms && ms.mode === 'SHELTER') {
+                const clamped = clampToNearestShelterDeckPos(sh, ms.shelterPos.x, ms.shelterPos.z);
+                ms.shelterPos.x = clamped.x;
+                ms.shelterPos.z = clamped.z;
+              }
+            }
+          }
         } else if (msg.action === 'PLACE_BARRICADE') {
           const r = placeBarricade(sh, msg.gx, msg.gz, msg.side ?? 'N');
           ok = r.ok;

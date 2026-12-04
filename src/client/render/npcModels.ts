@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import type { NpcId } from '../../shared/types.ts';
-import type { MaterialKit } from './proceduralTextures.ts';
+import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 import { add, box, cone, cyl, sphere, toonColor, torus } from './buildingModels.ts';
 
 interface NpcLook {
   shirt: number;
   pants: number;
   accent: number;
+  hair: number;
 }
 
 const LOOKS: Record<NpcId, NpcLook> = {
-  lao_sui: { shirt: 0x0e7490, pants: 0x78350f, accent: 0xfacc15 },
-  tao_shen: { shirt: 0xb45309, pants: 0x7c2d12, accent: 0xf472b6 },
-  cen_jie: { shirt: 0x312e81, pants: 0x1e1b4b, accent: 0xa855f7 },
-  a_wei: { shirt: 0x0f766e, pants: 0x1f2937, accent: 0x38bdf8 }
+  lao_sui: { shirt: 0x0e7490, pants: 0x78350f, accent: 0xfacc15, hair: 0xd6d3d1 },
+  tao_shen: { shirt: 0xb45309, pants: 0x7c2d12, accent: 0xf472b6, hair: 0x292524 },
+  cen_jie: { shirt: 0x312e81, pants: 0x1e1b4b, accent: 0xa855f7, hair: 0x0f172a },
+  a_wei: { shirt: 0x0f766e, pants: 0x1f2937, accent: 0x38bdf8, hair: 0x7c2d12 }
 };
 
 function baseActor(root: THREE.Group, kit: MaterialKit, look: NpcLook): THREE.Group {
@@ -21,33 +22,46 @@ function baseActor(root: THREE.Group, kit: MaterialKit, look: NpcLook): THREE.Gr
   const shirt = toonColor(kit, look.shirt);
   const pants = toonColor(kit, look.pants);
   const accent = toonColor(kit, look.accent);
+  const hair = toonColor(kit, look.hair);
   const dark = kit.darkSteel;
-  // Soft base ring so the NPC reads as standing on the deck.
-  add(root, torus(0.32, 0.045, 6, 16), kit.steel, 0, 0.03, 0, Math.PI / 2);
-  add(root, box(0.34, 0.1, 0.26), dark, 0, 0.09, 0);
-  // Legs and boots
-  add(root, box(0.16, 0.38, 0.17), pants, -0.12, 0.33, 0);
-  add(root, box(0.16, 0.38, 0.17), pants, 0.12, 0.33, 0);
-  add(root, box(0.2, 0.1, 0.26), dark, -0.12, 0.13, 0.02);
-  add(root, box(0.2, 0.1, 0.26), dark, 0.12, 0.13, 0.02);
-  // Torso / arms
-  add(root, box(0.46, 0.48, 0.28), shirt, 0, 0.71, 0);
-  add(root, box(0.2, 0.12, 0.24), accent, 0, 0.9, 0.02);
-  add(root, box(0.13, 0.38, 0.15), shirt, -0.29, 0.7, 0, 0, 0, 0.16);
-  add(root, box(0.13, 0.38, 0.15), shirt, 0.29, 0.7, 0, 0, 0, -0.16);
-  add(root, sphere(0.085, 8, 6), skin, -0.34, 0.47, 0.02, 0, 0, 0, { noOutline: true });
-  add(root, sphere(0.085, 8, 6), skin, 0.34, 0.47, 0.02, 0, 0, 0, { noOutline: true });
-  // Head + eyes
-  add(root, cyl(0.11, 0.12, 0.14, 8), skin, 0, 1.02, 0);
-  add(root, sphere(0.2, 10, 8), skin, 0, 1.23, 0);
-  add(root, sphere(0.035, 6, 5), dark, -0.07, 1.26, 0.17, 0, 0, 0, { noOutline: true });
-  add(root, sphere(0.035, 6, 5), dark, 0.07, 1.26, 0.17, 0, 0, 0, { noOutline: true });
+
+  // Soft grounded contact shadow disc (replaces the clunky grey foot torus)
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.32, 16),
+    new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.28, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.015;
+  shadow.userData.noOutline = true;
+  root.add(shadow);
+
+  // Legs and boots (standing cleanly on y = 0)
+  for (const sx of [-0.11, 0.11]) {
+    add(root, cyl(0.075, 0.068, 0.34, 8), pants, sx, 0.29, 0);
+    add(root, box(0.16, 0.12, 0.24), dark, sx, 0.06, 0.02);
+  }
+  // Torso, belt, collar & articulated cylindrical arms
+  add(root, box(0.44, 0.46, 0.26), shirt, 0, 0.71, 0);
+  add(root, box(0.46, 0.07, 0.28), dark, 0, 0.51, 0, 0, 0, 0, { noOutline: true });
+  add(root, box(0.22, 0.1, 0.22), accent, 0, 0.92, 0.03);
+  for (const sx of [-1, 1]) {
+    add(root, cyl(0.055, 0.05, 0.34, 8), shirt, sx * 0.28, 0.7, 0, 0, 0, sx * -0.14);
+    add(root, sphere(0.068, 8, 6), skin, sx * 0.32, 0.5, 0.02, 0, 0, 0, { noOutline: true });
+  }
+  // Neck, rounded head, hair cap & expressive eyes
+  add(root, cyl(0.09, 0.1, 0.12, 8), skin, 0, 1.0, 0);
+  add(root, sphere(0.2, 10, 8), skin, 0, 1.22, 0);
+  add(root, sphere(0.205, 10, 8), hair, 0, 1.26, -0.025);
+  for (const sx of [-0.075, 0.075]) {
+    add(root, sphere(0.036, 6, 5), toonColor(kit, 0xf8fafc), sx, 1.23, 0.175, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.022, 6, 5), dark, sx, 1.23, 0.195, 0, 0, 0, { noOutline: true });
+  }
   return root;
 }
 
 /**
- * Small 3D NPC crew for the raft. Each keeps the same blocky cel-shaded proportions as the
- * diver and carries a prop that identifies them at a glance.
+ * Small 3D NPC crew for the raft. Each shares the player's comic ink-outline proportions
+ * and carries signature props so they read immediately at a glance.
  */
 export function createNpcModel(kit: MaterialKit, npcId: NpcId): THREE.Group {
   const root = new THREE.Group();
@@ -58,38 +72,40 @@ export function createNpcModel(kit: MaterialKit, npcId: NpcId): THREE.Group {
   const steel = kit.steel;
 
   if (npcId === 'lao_sui') {
-    // Straw conical hat + fishing rod + bait bucket.
-    add(root, cone(0.36, 0.16, 12), toonColor(kit, 0xeab308), 0, 1.38, 0);
-    add(root, cyl(0.02, 0.02, 1.2, 4), wood, 0.4, 1.1, 0.12, 0, 0, 0.35);
-    add(root, cyl(0.008, 0.008, 0.8, 4), steel, 0.53, 1.55, 0.16, 0, 0, 0.35);
-    add(root, box(0.28, 0.2, 0.24), kit.rustIron, -0.36, 0.28, 0.2);
-    add(root, cyl(0.09, 0.1, 0.08, 8), kit.portBlue, -0.36, 0.4, 0.2);
+    // Straw conical hat + bamboo fishing rod + bait bucket
+    add(root, cone(0.38, 0.17, 14), toonColor(kit, 0xeab308), 0, 1.4, 0);
+    add(root, torus(0.21, 0.022, 5, 12), toonColor(kit, 0xb45309), 0, 1.33, 0, Math.PI / 2);
+    add(root, cyl(0.022, 0.028, 1.22, 6), wood, 0.4, 1.05, 0.12, 0, 0, 0.35);
+    add(root, cyl(0.008, 0.008, 0.78, 4), steel, 0.54, 1.5, 0.16, 0, 0, 0.35);
+    add(root, cyl(0.14, 0.12, 0.24, 10), kit.rustIron, -0.36, 0.14, 0.18);
+    add(root, cyl(0.11, 0.12, 0.06, 8), kit.portBlue, -0.36, 0.26, 0.18);
   } else if (npcId === 'tao_shen') {
-    // Red headscarf + apron + market basket.
-    add(root, torus(0.21, 0.06, 6, 12), toonColor(kit, 0xef4444), 0, 1.33, 0, Math.PI / 2);
-    add(root, box(0.36, 0.36, 0.04), toonColor(kit, 0xfef3c7), 0, 0.68, 0.16);
-    add(root, box(0.42, 0.26, 0.32), toonColor(kit, 0xb45309), 0.42, 0.3, 0.16);
-    add(root, torus(0.17, 0.025, 5, 12), wood, 0.42, 0.47, 0.16, Math.PI / 2);
-    add(root, sphere(0.06, 6, 5), accent, 0.36, 0.5, 0.16, 0, 0, 0, { noOutline: true });
+    // Red headscarf + cream apron + woven market basket with fresh greens
+    add(root, torus(0.21, 0.055, 6, 14), toonColor(kit, 0xef4444), 0, 1.34, 0, Math.PI / 2);
+    add(root, box(0.34, 0.36, 0.04), toonColor(kit, 0xfef3c7), 0, 0.68, 0.15);
+    add(root, box(0.4, 0.24, 0.3), toonColor(kit, 0xb45309), 0.4, 0.32, 0.16);
+    add(root, torus(0.16, 0.025, 5, 12), wood, 0.4, 0.48, 0.16, Math.PI / 2);
+    add(root, sphere(0.08, 6, 5), toonColor(kit, 0x22c55e), 0.36, 0.46, 0.16, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.06, 6, 5), accent, 0.46, 0.46, 0.18, 0, 0, 0, { noOutline: true });
   } else if (npcId === 'cen_jie') {
-    // Black coat, shades and a contraband crate.
-    add(root, box(0.5, 0.62, 0.32), toonColor(kit, 0x111827), 0, 0.74, 0);
-    add(root, box(0.3, 0.1, 0.06), toonColor(kit, 0x0f172a), 0, 1.28, 0.2);
-    add(root, box(0.22, 0.07, 0.04), toonColor(kit, 0xa855f7), -0.09, 1.28, 0.235);
-    add(root, box(0.22, 0.07, 0.04), toonColor(kit, 0xa855f7), 0.09, 1.28, 0.235);
-    add(root, box(0.42, 0.3, 0.3), toonColor(kit, 0xd97706), 0.43, 0.32, 0.18);
-    add(root, box(0.46, 0.06, 0.34), kit.hazard, 0.43, 0.45, 0.18);
-    add(root, box(0.04, 0.4, 0.04), steel, -0.38, 0.7, 0.1);
+    // Black trench coat, purple-tinted shades & strapped contraband crate
+    add(root, box(0.48, 0.58, 0.3), toonColor(kit, 0x111827), 0, 0.68, 0);
+    add(root, box(0.3, 0.09, 0.05), toonColor(kit, 0x0f172a), 0, 1.25, 0.2);
+    add(root, box(0.12, 0.065, 0.03), accent, -0.075, 1.25, 0.22);
+    add(root, box(0.12, 0.065, 0.03), accent, 0.075, 1.25, 0.22);
+    add(root, box(0.4, 0.28, 0.28), toonColor(kit, 0xd97706), 0.42, 0.3, 0.18);
+    add(root, box(0.44, 0.06, 0.32), kit.hazard, 0.42, 0.42, 0.18);
   } else {
-    // Goggles, wrench and a tool belt.
-    add(root, torus(0.2, 0.045, 6, 12), toonColor(kit, 0x22d3ee), 0, 1.26, 0.16);
-    add(root, box(0.18, 0.14, 0.06), toonColor(kit, 0x0ea5e9), -0.05, 1.26, 0.2);
-    add(root, box(0.18, 0.14, 0.06), toonColor(kit, 0x0ea5e9), 0.18, 1.26, 0.2);
-    add(root, box(0.52, 0.14, 0.32), kit.hazard, 0, 0.58, 0);
-    add(root, cyl(0.035, 0.035, 0.55, 6), steel, 0.46, 0.8, 0.14, 0, 0, 0.3);
-    add(root, torus(0.09, 0.028, 5, 10), toonColor(kit, 0x94a3b8), 0.6, 1.03, 0.2, 0, 0, 0.3);
-    add(root, box(0.16, 0.12, 0.08), kit.portRed, -0.42, 0.62, 0.16);
+    // Mechanic goggles, utility belt, big steel wrench & toolbox
+    add(root, torus(0.205, 0.042, 6, 14), toonColor(kit, 0x22d3ee), 0, 1.32, 0.01, Math.PI / 2);
+    add(root, cyl(0.065, 0.065, 0.06, 8), kit.glassCyan, -0.075, 1.32, 0.2, Math.PI / 2);
+    add(root, cyl(0.065, 0.065, 0.06, 8), kit.glassCyan, 0.075, 1.32, 0.2, Math.PI / 2);
+    add(root, box(0.48, 0.12, 0.3), kit.hazard, 0, 0.56, 0);
+    add(root, cyl(0.032, 0.032, 0.55, 6), steel, 0.44, 0.8, 0.14, 0, 0, 0.28);
+    add(root, torus(0.09, 0.028, 5, 10), steel, 0.58, 1.03, 0.18, 0, 0, 0.28);
+    add(root, box(0.24, 0.18, 0.16), kit.portRed, -0.38, 0.12, 0.12);
   }
+  addComicOutline(root, kit.outlineMat, 1.05);
   root.scale.setScalar(1.08);
   return root;
 }

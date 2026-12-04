@@ -3360,7 +3360,9 @@ body.hook-aiming .toast { opacity: 1 !important; }
 
   .boat-load-panel {
     order: 2;
-    width: min(31vw, 224px);
+    width: auto;
+    min-width: 196px;
+    max-width: min(44vw, 310px);
     margin: 0;
     padding: 3px 6px;
     border-radius: 8px;
@@ -3370,11 +3372,17 @@ body.hook-aiming .toast { opacity: 1 !important; }
   .boat-load-head b { font-size: 9.5px; }
   .draft-track { height: 8px; margin: 2px 0; }
   .draft-marker { top: -6px; font-size: 11px; }
+  .boat-skill-row {
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+  .boat-skill-row .btn,
   #btn-jettison {
-    min-height: 20px;
-    padding: 1px 6px;
-    font-size: 9px;
+    min-height: 19px;
+    padding: 1px 4.5px;
+    font-size: 8.5px;
     border-width: 1.5px;
+    white-space: nowrap;
   }
 
   .wood-res-strip {

@@ -7,6 +7,7 @@ import {
   getBuildingUtilityPorts,
   isAdjacentToRaft,
   isExposedBarricadeSide,
+  relocateBuilding,
   validateBarricadePlacement,
   validateBuildingPlacement,
   validateWallPlacement,
@@ -33,10 +34,11 @@ import {
   createPirateBoatModel,
   createPlayerRaftActor,
   createReturnBeaconModel,
+  createSeaSharkModel,
   updatePlayerActorPose,
   type PlayerActorRig
 } from './entityModels.ts';
-import { createShelterBuildingModel } from './buildingModels.ts';
+import { createShelterBuildingModel, toonColor } from './buildingModels.ts';
 import { createRaftWallModel } from './wallModels.ts';
 import { createMooredBoatModel, createShelterWorkshopModel } from './sceneryModels.ts';
 import { InstancedPools } from './instancedPools.ts';
@@ -230,12 +232,14 @@ export class SceneRenderer {
   private haloCyanMat!: THREE.SpriteMaterial;
   private haloFireMat!: THREE.SpriteMaterial;
   private lanternSprites = new Map<string, THREE.Sprite>();
+  private scaffoldMat: THREE.MeshBasicMaterial | null = null;
   private buildingMeshes = new Map<
     string,
     {
       sig: string;
       mesh: THREE.Group;
       demolishRing: THREE.Mesh;
+      constructionFrame: THREE.Group;
       anim: {
         spin: THREE.Object3D | undefined;
         pulse: THREE.Object3D | undefined;
@@ -621,9 +625,9 @@ export class SceneRenderer {
       if (mat && !mesh.userData?.sharedMat) {
         if (Array.isArray(mat)) {
           for (const m of mat) {
-            if (!this.kitMaterials.has(m)) m.dispose();
+            if (!this.kitMaterials.has(m) && !m.userData?.sharedMat) m.dispose();
           }
-        } else if (!this.kitMaterials.has(mat)) {
+        } else if (!this.kitMaterials.has(mat) && !mat.userData?.sharedMat) {
           mat.dispose();
         }
       }
@@ -1419,6 +1423,18 @@ export class SceneRenderer {
           });
         }
       }
+      for (const b of snap.shelter.buildings) {
+        if (b.hp <= 0 || (b.constructionSec ?? 0) <= 0) continue;
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+        entries.push({
+          key: `build:${b.uid}`,
+          text: `🔨 建造中 ${Math.ceil(b.constructionSec ?? 0)}s`,
+          x: bc.x,
+          y: 2.05,
+          z: bc.z,
+          cls: 'floating-npc'
+        });
+      }
       for (const fire of snap.shelter.power?.fires ?? []) {
         const b = snap.shelter.buildings.find((it) => it.uid === fire.uid);
         if (!b) continue;
@@ -1650,45 +1666,7 @@ export class SceneRenderer {
   private ensureSharkActor(uid: string): THREE.Group {
     const existing = this.sharkActors.get(uid);
     if (existing) return existing;
-    const group = new THREE.Group();
-    const skin = new THREE.MeshToonMaterial({
-      color: 0x475569,
-      gradientMap: this.kit.toonGradient
-    });
-    const belly = new THREE.MeshToonMaterial({
-      color: 0x94a3b8,
-      gradientMap: this.kit.toonGradient
-    });
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), skin);
-    body.scale.set(2.3, 0.7, 1.0);
-    group.add(body);
-    const bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), belly);
-    bellyMesh.scale.set(2.0, 0.42, 0.9);
-    bellyMesh.position.y = -0.16;
-    group.add(bellyMesh);
-    const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 4), skin);
-    dorsal.position.set(-0.05, 0.5, 0);
-    dorsal.rotation.z = -0.12;
-    group.add(dorsal);
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.75, 4), skin);
-    tail.position.set(-1.32, 0.12, 0);
-    tail.rotation.z = Math.PI / 2;
-    group.add(tail);
-    for (const z of [-0.42, 0.42]) {
-      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 4), skin);
-      fin.position.set(0.25, -0.05, z);
-      fin.rotation.x = z > 0 ? -0.9 : 0.9;
-      group.add(fin);
-    }
-    for (const z of [-0.28, 0.28]) {
-      const eye = new THREE.Mesh(
-        new THREE.SphereGeometry(0.055, 6, 5),
-        new THREE.MeshBasicMaterial({ color: 0x0f172a })
-      );
-      eye.position.set(0.92, 0.08, z);
-      group.add(eye);
-    }
-    group.scale.setScalar(1.25);
+    const group = createSeaSharkModel(this.kit);
     this.raidGroup.add(group);
     this.sharkActors.set(uid, group);
     return group;
@@ -2027,7 +2005,7 @@ export class SceneRenderer {
       }
       actor.position.set(
         wander.x,
-        0.36 + Math.sin(this.animTime * 4.2 + wander.x * 0.7) * 0.018,
+        0.505 + Math.sin(this.animTime * 4.2 + wander.x * 0.7) * 0.014,
         wander.z
       );
       actor.scale.setScalar(id === activeNpc ? 1.12 : 1.02);
@@ -2188,17 +2166,17 @@ export class SceneRenderer {
     if (relocateUid) {
       const targetB = snap.shelter.buildings.find((x) => x.uid === relocateUid);
       const spots: Array<{ gx: number; gz: number }> = [];
-      if (targetB) {
-        const tempShelter: ShelterState = {
-          ...snap.shelter,
-          buildings: snap.shelter.buildings.filter((x) => x.uid !== relocateUid)
-        };
+      if (targetB && (targetB.constructionSec ?? 0) <= 0) {
         for (const t of snap.shelter.tiles) {
           if (t.gx === targetB.gx && t.gz === targetB.gz) continue;
-          const check = validateBuildingPlacement(tempShelter, targetB.kind, t.gx, t.gz, {
-            checkCosts: false,
-            avoidPoints: [{ x: selfPos.x, z: selfPos.z }]
-          });
+          const tempShelter: ShelterState = {
+            ...snap.shelter,
+            buildings: snap.shelter.buildings.map((x) => ({ ...x })),
+            links: [...(snap.shelter.links ?? [])]
+          };
+          const check = relocateBuilding(tempShelter, relocateUid, t.gx, t.gz, [
+            { x: selfPos.x, z: selfPos.z }
+          ]);
           if (check.ok) spots.push({ gx: t.gx, gz: t.gz });
         }
       }
@@ -2321,13 +2299,16 @@ export class SceneRenderer {
         demolishRing.rotation.x = -Math.PI / 2;
         demolishRing.position.y = 0.49;
         demolishRing.visible = false;
-        mesh.add(demolishRing);
+        const constructionFrame = this.createConstructionFrame(b.kind as BuildingKind);
+        constructionFrame.visible = false;
+        mesh.add(demolishRing, constructionFrame);
         this.shelterGroup.add(mesh);
         const swims = b.kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
         this.buildingMeshes.set(b.uid, {
           sig,
           mesh,
           demolishRing,
+          constructionFrame,
           anim: {
             spin: mesh.getObjectByName('spinner'),
             pulse: mesh.getObjectByName('pulse'),
@@ -2346,7 +2327,18 @@ export class SceneRenderer {
       const entry = this.buildingMeshes.get(b.uid)!;
       const bc = buildingCenter(b.gx, b.gz, b.kind, step);
       entry.mesh.position.set(bc.x, 0.29, bc.z);
-      entry.mesh.scale.setScalar(1);
+      const remBuild = b.constructionSec ?? 0;
+      if (remBuild > 0) {
+        const total = Math.max(1, b.constructionTotalSec ?? 6);
+        const frac = Math.max(0.12, Math.min(1, 1 - remBuild / total));
+        const sy = 0.42 + frac * 0.58;
+        entry.mesh.scale.set(1, sy, 1);
+        entry.constructionFrame.visible = true;
+        entry.constructionFrame.scale.set(1, 1 / sy, 1);
+      } else {
+        entry.mesh.scale.setScalar(1);
+        entry.constructionFrame.visible = false;
+      }
       entry.demolishRing.visible = demolishMode;
       if (demolishMode) {
         const dScale = 1 + Math.sin(this.animTime * 8) * 0.1;
@@ -2758,6 +2750,8 @@ export class SceneRenderer {
       const bob = Math.sin(this.animTime * 3.1 + shark.x * 0.08) * 0.05;
       actor.position.set(shark.x, -0.14 + bob, shark.z);
       actor.rotation.y = shark.angle;
+      const tailFin = actor.getObjectByName('tailFin');
+      if (tailFin) tailFin.rotation.y = Math.sin(this.animTime * 9 + shark.x) * 0.35;
       const prevState = this.prevSharkState.get(shark.uid);
       if (shark.state === 'FEED' && prevState !== 'FEED') {
         this.pools.spawnBurst(shark.feedX, 0.1, shark.feedZ, 0xef4444, 16);
@@ -2980,35 +2974,134 @@ export class SceneRenderer {
     }
   }
 
+  private createConstructionFrame(kind: BuildingKind): THREE.Group {
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const span = kind === 'camp_core' ? 2 : 1;
+    const hw = span * step * 0.44;
+    const hd = span * step * 0.44;
+    if (!this.scaffoldMat) {
+      this.scaffoldMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    }
+    const g = new THREE.Group();
+    g.userData.noOutline = true;
+    const postGeo = new THREE.CylinderGeometry(0.04, 0.048, 1.38, 6);
+    for (const sx of [-hw, hw]) {
+      for (const sz of [-hd, hd]) {
+        const post = new THREE.Mesh(postGeo, this.scaffoldMat);
+        post.position.set(sx, 0.92, sz);
+        post.userData.sharedMat = true;
+        g.add(post);
+      }
+    }
+    const barX = new THREE.BoxGeometry(hw * 2 + 0.08, 0.065, 0.065);
+    const barZ = new THREE.BoxGeometry(0.065, 0.065, hd * 2 + 0.08);
+    for (const sz of [-hd, hd]) {
+      const top = new THREE.Mesh(barX, this.scaffoldMat);
+      top.position.set(0, 1.56, sz);
+      top.userData.sharedMat = true;
+      g.add(top);
+    }
+    for (const sx of [-hw, hw]) {
+      const top = new THREE.Mesh(barZ, this.scaffoldMat);
+      top.position.set(sx, 1.56, 0);
+      top.userData.sharedMat = true;
+      g.add(top);
+    }
+    return g;
+  }
+
   private createPoiMesh(kind: SeaPoiKind): { group: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh } {
     const group = new THREE.Group();
+    const whiteMat = toonColor(this.kit, 0xf8fafc);
+    const tealMat = toonColor(this.kit, 0x0ea5e9);
+    const amberMat = toonColor(this.kit, 0xf59e0b);
     if (kind === 'sunken_store') {
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.7, 2.8), this.kit.hullRed);
-      roof.position.y = 0.32;
-      roof.rotation.z = 0.14;
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.9, 0.25), this.kit.barrelYellow);
-      sign.position.set(0, 1.35, 0.7);
+      // Flooded convenience store roof + striped awning + neon sign + floating cooler
+      const slabMat = toonColor(this.kit, 0x94a3b8);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, 2.5), slabMat);
+      base.position.y = 0.08;
+      base.rotation.z = 0.1;
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 0.7), whiteMat);
+      counter.position.set(-0.5, 0.48, -0.35);
+      counter.rotation.z = 0.1;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.36, 2.85), this.kit.hullRed);
+      roof.position.set(0, 1.02, 0);
+      roof.rotation.z = 0.13;
+      const fascia = new THREE.Mesh(new THREE.BoxGeometry(3.84, 0.18, 0.22), whiteMat);
+      fascia.position.set(0, 0.94, 1.38);
+      fascia.rotation.z = 0.13;
+      for (const px of [-1.45, 1.45]) {
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.05, 6), this.kit.rustIron);
+        pillar.position.set(px, 0.52, 1.05);
+        pillar.rotation.z = 0.11;
+        group.add(pillar);
+      }
+      const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.7, 6), this.kit.rustIron);
+      signPost.position.set(0.15, 1.35, 0.72);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.85, 0.22), this.kit.barrelYellow);
+      sign.position.set(0.15, 1.82, 0.72);
       sign.rotation.z = -0.08;
-      group.add(roof, sign);
+      const signBand = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.24, 0.26), tealMat);
+      signBand.position.set(0.15, 1.82, 0.72);
+      signBand.rotation.z = -0.08;
+      const cooler = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 0.72), this.kit.barrelBlue);
+      cooler.position.set(1.45, 0.22, 0.65);
+      cooler.rotation.y = 0.4;
+      group.add(base, counter, roof, fascia, signPost, sign, signBand, cooler);
     } else if (kind === 'cargo_barge') {
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.65, 2.6), this.kit.rustIron);
-      hull.position.y = 0.22;
-      const c1 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.15, 1.4), this.kit.barrelBlue);
-      c1.position.set(-0.9, 1.05, 0);
-      const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.15, 1.4), this.kit.barrelYellow);
-      c2.position.set(0.95, 1.05, 0.15);
-      group.add(hull, c1, c2);
+      // Industrial cargo barge with deck planking, ribbed containers, tilted crane boom & life ring
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.72, 2.75), this.kit.rustIron);
+      hull.position.y = 0.18;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(4.15, 0.14, 2.4), this.kit.woodDeck);
+      deck.position.y = 0.56;
+      const prow = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 2.6, 6), amberMat);
+      prow.rotation.x = Math.PI / 2;
+      prow.position.set(2.25, 0.24, 0);
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.12, 1.36), this.kit.barrelBlue);
+      c1.position.set(-1.05, 1.18, -0.15);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.12, 1.32), this.kit.barrelYellow);
+      c2.position.set(0.95, 1.18, 0.22);
+      c2.rotation.y = 0.12;
+      for (let i = -2; i <= 2; i++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.06, 1.42), tealMat);
+        rib.position.set(-1.05 + i * 0.34, 1.18, -0.15);
+        group.add(rib);
+      }
+      const craneMast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 2.35, 6), amberMat);
+      craneMast.position.set(-1.75, 1.72, 0.85);
+      const craneBoom = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 2.4), amberMat);
+      craneBoom.position.set(-1.2, 2.75, 0.15);
+      craneBoom.rotation.set(-0.35, 0.45, 0);
+      const lifering = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 6, 12), this.kit.hullRed);
+      lifering.position.set(-2.22, 0.55, 0);
+      lifering.rotation.y = Math.PI / 2;
+      group.add(hull, deck, prow, c1, c2, craneMast, craneBoom, lifering);
     } else {
-      const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 4.0, 8), this.kit.woodDeck);
+      // Pirated wooden wreck with sculpted hull, stern cabin, tall leaning mast & tattered sail
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.48, 4.1, 8), this.kit.woodDeck);
       hull.rotation.z = Math.PI / 2;
-      hull.rotation.y = 0.35;
-      hull.position.y = 0.28;
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 2.9, 6), this.kit.woodTrim);
-      mast.position.set(0.3, 1.4, 0);
-      mast.rotation.z = 0.28;
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.08), this.kit.hullRed);
-      flag.position.set(0.75, 2.4, 0);
-      group.add(hull, mast, flag);
+      hull.rotation.y = 0.28;
+      hull.position.y = 0.24;
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.45, 8), this.kit.woodTrim);
+      bow.rotation.z = -Math.PI / 2;
+      bow.rotation.y = 0.28;
+      bow.position.set(2.55, 0.34, -0.72);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.95, 1.65), this.kit.woodTrim);
+      cabin.position.set(-1.15, 0.88, 0.32);
+      cabin.rotation.y = 0.28;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 3.25, 6), this.kit.woodTrim);
+      mast.position.set(0.25, 1.58, -0.06);
+      mast.rotation.z = 0.24;
+      const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.1, 6), this.kit.woodTrim);
+      yard.position.set(0.45, 2.35, -0.06);
+      yard.rotation.x = Math.PI / 2;
+      yard.rotation.y = 0.28;
+      const sail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.25, 1.85), whiteMat);
+      sail.position.set(0.48, 1.75, -0.06);
+      sail.rotation.set(0, 0.28, 0.24);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.52, 0.08), this.kit.hullRed);
+      flag.position.set(0.88, 2.95, -0.18);
+      group.add(hull, bow, cabin, mast, yard, sail, flag);
     }
     addComicOutline(group, this.kit.outlineMat, 1.045);
 
@@ -3134,5 +3227,39 @@ export class SceneRenderer {
         this.pingMeshes.delete(uid);
       }
     }
+  }
+
+  public dispose(): void {
+    for (const [, entry] of this.poiMeshes) {
+      this.raidGroup.remove(entry.group);
+      this.disposeObject3D(entry.group);
+    }
+    this.poiMeshes.clear();
+    for (const [, entry] of this.pingMeshes) {
+      this.raidGroup.remove(entry.group);
+      this.disposeObject3D(entry.group);
+    }
+    this.pingMeshes.clear();
+    for (const [, actor] of this.sharkActors) {
+      this.raidGroup.remove(actor);
+      this.disposeObject3D(actor);
+    }
+    this.sharkActors.clear();
+    for (const [, sp] of this.lanternSprites) {
+      this.shelterGroup.remove(sp);
+    }
+    this.lanternSprites.clear();
+    for (const [, el] of this.floatingLabels) el.remove();
+    this.floatingLabels.clear();
+    this.sonarRingMesh.geometry.dispose();
+    this.sonarRingMat.dispose();
+    this.haloWarmMat.dispose();
+    this.haloCyanMat.dispose();
+    this.haloFireMat.dispose();
+    this.haloTexture?.dispose();
+    this.haloTexture = null;
+    this.scaffoldMat?.dispose();
+    this.scaffoldMat = null;
+    this.renderer?.dispose();
   }
 }
