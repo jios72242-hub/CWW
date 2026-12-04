@@ -122,6 +122,8 @@ export class SceneRenderer {
   private attackRangeGroup: THREE.Group | null = null;
   private shelterWorkshop: THREE.Group;
   private shelterBoat: THREE.Group;
+  private shelterBoatLevel: 1 | 2 | 3 | 4 = 1;
+  private shelterBoatPopSec = 0;
   private lastCanvasW = 0;
   private lastCanvasH = 0;
 
@@ -2251,8 +2253,36 @@ export class SceneRenderer {
       );
       this.shelterWorkshop.position.set((minGx + 0.25) * step, 0.27, (minGz - 1.25) * step);
       this.shelterWorkshop.visible = false;
-      this.shelterBoat.position.set((maxGx + 1.25) * step, Math.sin(this.animTime * 1.9) * 0.07, ((minGz + maxGz) * 0.5) * step);
-      this.shelterBoat.rotation.set(Math.sin(this.animTime * 1.35) * 0.018, -0.22, Math.sin(this.animTime * 1.7) * 0.025);
+      const curBoatLv = (snap.selfGear.boatLevel ?? 1) as 1 | 2 | 3 | 4;
+      const dockX = (maxGx + 1.35) * step;
+      const dockZ = (minGz + maxGz) * 0.5 * step;
+      if (curBoatLv !== this.shelterBoatLevel) {
+        this.shelterGroup.remove(this.shelterBoat);
+        this.disposeObject3D(this.shelterBoat);
+        this.shelterBoat = createMooredBoatModel(this.kit, curBoatLv);
+        this.shelterGroup.add(this.shelterBoat);
+        this.shelterBoatLevel = curBoatLv;
+        this.shelterBoatPopSec = 0.65;
+        this.pools.spawnBurst(dockX, 0.85, dockZ, 0xfde047, 14);
+        this.pools.spawnBurst(dockX, 1.05, dockZ, 0x22d3ee, 14);
+      }
+      this.shelterBoat.position.set(dockX, Math.sin(this.animTime * 1.9) * 0.07, dockZ);
+      this.shelterBoat.rotation.set(
+        Math.sin(this.animTime * 1.35) * 0.018,
+        -0.22,
+        Math.sin(this.animTime * 1.7) * 0.025
+      );
+      if (this.shelterBoatPopSec > 0) {
+        this.shelterBoatPopSec = Math.max(0, this.shelterBoatPopSec - dt);
+        const s = 1 + Math.sin((this.shelterBoatPopSec / 0.65) * Math.PI) * 0.16;
+        this.shelterBoat.scale.setScalar(s);
+      } else {
+        this.shelterBoat.scale.setScalar(1);
+      }
+      const mooredRadar = this.shelterBoat.getObjectByName('boatRadar');
+      if (mooredRadar) mooredRadar.rotation.y = this.animTime * 1.6;
+      const mooredFlags = this.shelterBoat.getObjectByName('boatFlags');
+      if (mooredFlags) mooredFlags.rotation.y = Math.sin(this.animTime * 5.2) * 0.08;
     }
 
     const activeB = new Set<string>();
@@ -2832,9 +2862,19 @@ export class SceneRenderer {
         bz
       );
       actor.boatGroup.rotation.y = bYaw;
-      const boatLv = pl.gear.boatLevel ?? 1;
-      actor.boatLv2Group.visible = boatLv >= 2;
-      actor.boatLv3Group.visible = boatLv >= 3;
+      const boatLv = (pl.gear.boatLevel ?? 1) as 1 | 2 | 3 | 4;
+      for (const t of [1, 2, 3, 4] as const) {
+        actor.boatTierMeshes[t].visible = t === boatLv;
+      }
+      actor.propeller.position.z =
+        boatLv === 4 ? -2.95 : boatLv === 3 ? -2.65 : boatLv === 2 ? -2.25 : -2.05;
+      actor.boatBoostFlame.position.z =
+        boatLv === 4 ? -3.35 : boatLv === 3 ? -3.05 : boatLv === 2 ? -2.75 : -2.55;
+      const activeTierMesh = actor.boatTierMeshes[boatLv];
+      const boatRadar = activeTierMesh.getObjectByName('boatRadar');
+      if (boatRadar) boatRadar.rotation.y = this.animTime * 1.65;
+      const boatFlags = activeTierMesh.getObjectByName('boatFlags');
+      if (boatFlags) boatFlags.rotation.y = Math.sin(this.animTime * 5.5 + bx * 0.2) * 0.08;
       const boosting = aboardBoat && (pl.boatBoostSec ?? 0) > 0;
       actor.boatBoostFlame.visible = boosting;
       if (boosting) {
@@ -2850,7 +2890,8 @@ export class SceneRenderer {
         inRaid: true,
         inBoat: aboardBoat,
         submerged,
-        weaponLevel: pl.gear.weaponLevel
+        weaponLevel: pl.gear.weaponLevel,
+        boatLevel: boatLv
       });
 
       // Circular salvage grab flash: a soft gold/blue burst on the frame the grab resolves.

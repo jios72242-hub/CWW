@@ -33,7 +33,7 @@ import {
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
-import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG, BOAT_LOAD_CONFIG, boatTierConfig } from '../../shared/config/timeAndSurvival.ts';
+import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG, BOAT_LOAD_CONFIG, BOAT_TIER_CONFIG, boatTierConfig } from '../../shared/config/timeAndSurvival.ts';
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { calcBoatLoad, calcStacksValue, calcStacksWeightKg, countItemInStacks, hasRequiredItems } from '../../shared/sim/inventory.ts';
@@ -195,6 +195,7 @@ export class ClientHud {
   private captiveBadgeEl!: HTMLElement;
   private tabCaptivesBtn!: HTMLButtonElement;
   private boatLoadPanelEl!: HTMLElement;
+  private boatTierTitleEl!: HTMLElement;
   private boatLoadTextEl!: HTMLElement;
   private boatLoadSpeedEl!: HTMLElement;
   private draftFillEl!: HTMLElement;
@@ -466,7 +467,7 @@ export class ClientHud {
       </div>
       <div class="panel comic-panel boat-load-panel interactive" id="boat-load-panel" style="display:none">
         <div class="boat-load-head">
-          <b>🚤 澡盆船吃水</b>
+          <b id="boat-tier-title">🚤 Lv.1 红澡盆打捞船</b>
           <span id="boat-load-text">载重 0/28kg</span>
           <span id="boat-load-speed">航速 100%</span>
         </div>
@@ -857,6 +858,7 @@ export class ClientHud {
     this.tabCaptivesBtn = this.controlsEl.querySelector('#btn-tab-captives')!;
     this.captiveBadgeEl = this.controlsEl.querySelector('#captive-badge')!;
     this.boatLoadPanelEl = this.topHudEl.querySelector('#boat-load-panel')!;
+    this.boatTierTitleEl = this.topHudEl.querySelector('#boat-tier-title')!;
     this.boatLoadTextEl = this.topHudEl.querySelector('#boat-load-text')!;
     this.boatLoadSpeedEl = this.topHudEl.querySelector('#boat-load-speed')!;
     this.draftFillEl = this.topHudEl.querySelector('#draft-fill')!;
@@ -2364,8 +2366,11 @@ export class ClientHud {
       const aboardBoat = meSim?.aboardBoat !== false;
       this.boatLoadPanelEl.style.display = aboardBoat ? 'block' : 'none';
       if (aboardBoat) {
+        const boatCfg = boatTierConfig(snap.selfGear.boatLevel);
+        const adjLoadMult = 1 - (1 - boatLoad.speedMult) * (1 - boatCfg.loadPenaltyReduction);
+        this.boatTierTitleEl.textContent = `🚤 Lv.${boatCfg.level} ${boatCfg.name}`;
         this.boatLoadTextEl.textContent = `载重 ${boatLoad.loadKg.toFixed(1)}/${boatLoad.maxKg}kg`;
-        this.boatLoadSpeedEl.textContent = `航速 ${Math.round(boatLoad.speedMult * 100)}%`;
+        this.boatLoadSpeedEl.textContent = `航速 ${Math.round(adjLoadMult * boatCfg.speedMult * 100)}%`;
         const ratioPct = Math.min(100, Math.max(0, boatLoad.ratio * 100));
         this.draftFillEl.style.width = `${ratioPct}%`;
         this.draftFillEl.classList.toggle('draft-over', boatLoad.overloaded);
@@ -3699,18 +3704,53 @@ export class ClientHud {
         <span class="fish-codex-price">${fish.basePrice}</span>
       </div>`;
     }).join('');
-    const gearRows = GEAR_UPGRADE_RECIPES.map((r) => {
-      const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
+    const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
+    const boatLv = (g.boatLevel ?? 1) as 1 | 2 | 3 | 4;
+    const activeBoatCfg = boatTierConfig(boatLv);
+    const shipyardStepsHtml = ([1, 2, 3, 4] as const)
+      .map((lv) => {
+        const spec = BOAT_TIER_CONFIG[lv];
+        const stateCls = lv < boatLv ? 'owned' : lv === boatLv ? 'active' : '';
+        return `<div class="shipyard-step ${stateCls}">
+          <div class="shipyard-step-lv">Lv.${lv}</div>
+          <b>${spec.subtitle}</b>
+          <span>耐久${spec.maxHullHp} · +${spec.loadBonusKg}kg</span>
+        </div>`;
+      })
+      .join('');
+    const boatUpgradeRows = GEAR_UPGRADE_RECIPES.filter((r) => r.kind === 'boat')
+      .map((r) => {
+        const levelLocked = !canUpgradeGear(progression, 'boat', r.targetLevel);
+        const costTxt = r.costs.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
+        const alreadyOwned = boatLv >= r.targetLevel;
+        const needsPrevTier = r.targetLevel > boatLv + 1;
+        const disabled = alreadyOwned || needsPrevTier || levelLocked;
+        const btnText = levelLocked
+          ? `🔒 ${gearUnlockText('boat', r.targetLevel)}`
+          : alreadyOwned
+            ? '✓ 已改装'
+            : needsPrevTier
+              ? `需先 Lv${r.targetLevel - 1}`
+              : '⚓ 改装升级';
+        const spec = BOAT_TIER_CONFIG[r.targetLevel as 1 | 2 | 3 | 4];
+        return `<div class="drawer-row">
+          <div class="row-item-title"><img src="${TUB_BOAT_ICON_URL}" alt="${r.title}" width="36" height="36" class="comic-sprite-icon" /><div><b>Lv.${r.targetLevel} ${spec.name}</b><div class="dim">${spec.perkSummary}</div><div class="dim">${costTxt}</div>${
+            levelLocked ? `<div class="dim warn">🔒 船长 ${gearUnlockText('boat', r.targetLevel)}</div>` : ''
+          }</div></div>
+          <button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-gear" data-id="boat:${r.targetLevel}" ${disabled ? 'disabled' : ''}>${btnText}</button>
+        </div>`;
+      })
+      .join('');
+
+    const gearRows = GEAR_UPGRADE_RECIPES.filter((r) => r.kind !== 'boat').map((r) => {
       const levelLocked = !canUpgradeGear(progression, r.kind, r.targetLevel);
       const costTxt = r.costs.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
       const iconUrl =
         r.kind === 'weapon'
-          ? WEAPON_ICON_URLS[r.targetLevel]
+          ? WEAPON_ICON_URLS[Math.min(3, r.targetLevel) as 1 | 2 | 3]
           : r.kind === 'hook'
             ? HOOK_SLING_ICON_URL
-            : r.kind === 'boat'
-              ? TUB_BOAT_ICON_URL
-              : '';
+            : '';
       const iconHtml = iconUrl
         ? `<img src="${iconUrl}" alt="${r.title}" width="36" height="36" class="comic-sprite-icon" />`
         : r.kind === 'oxygen'
@@ -3724,11 +3764,9 @@ export class ClientHud {
             ? g.oxygenLevel
             : r.kind === 'weapon'
               ? g.weaponLevel
-              : r.kind === 'boat'
-                ? (g.boatLevel ?? 1)
-                : Math.max(1, g.securePodSlots);
+              : Math.max(1, g.securePodSlots);
       const alreadyOwned = currentLv >= r.targetLevel;
-      const needsPrevTier = r.kind !== 'securePod' && r.targetLevel === 3 && currentLv < 2;
+      const needsPrevTier = r.kind !== 'securePod' && r.targetLevel > currentLv + 1;
       const disabled = hookLocked || alreadyOwned || needsPrevTier || levelLocked;
       const btnText = levelLocked
         ? `🔒 ${gearUnlockText(r.kind, r.targetLevel)}`
@@ -3737,7 +3775,7 @@ export class ClientHud {
           : hookLocked
             ? '未解锁'
             : needsPrevTier
-              ? '需先 Lv2'
+              ? `需先 Lv${r.targetLevel - 1}`
               : '⬆ 升级';
       const gearLevel = r.targetLevel - 1;
       const gearStars = `${'★'.repeat(gearLevel)}${'☆'.repeat(3 - gearLevel)}`;
@@ -3781,6 +3819,12 @@ export class ClientHud {
       <div class="drawer-sec">
         <b>🐟 鱼类图鉴（${FISH_SPECIES_ORDER.filter((id) => (fishCaught[id] ?? 0) > 0).length}/8）</b>
         <div class="fish-codex">${fishCodexRows}</div>
+      </div>
+      <div class="drawer-sec">
+        <b>⚓ 船坞船艇改装路线（当前 Lv.${boatLv} ${activeBoatCfg.name}）</b>
+        <div class="dim" style="margin-bottom:4px">耐久 ${activeBoatCfg.maxHullHp} · 承伤分摊 ${Math.round(activeBoatCfg.hullDamageShare * 100)}% · 航速 ×${activeBoatCfg.speedMult.toFixed(2)} · 声呐 ${activeBoatCfg.sonarRadius}m · ${activeBoatCfg.perkSummary}</div>
+        <div class="shipyard-track">${shipyardStepsHtml}</div>
+        ${boatUpgradeRows}
       </div>
       <div class="drawer-sec"><b>DIY 武器与潜航装备升级</b>${gearRows}</div>
       <div class="drawer-sec"><b>补给加工</b>${craftRows}</div>

@@ -353,7 +353,7 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
 
 export interface GearUpgradeRecipe {
   kind: GearKind;
-  targetLevel: 2 | 3;
+  targetLevel: 2 | 3 | 4;
   title: string;
   costs: ItemStack[];
 }
@@ -435,7 +435,7 @@ export const GEAR_UPGRADE_RECIPES: GearUpgradeRecipe[] = [
   {
     kind: 'boat',
     targetLevel: 2,
-    title: '浮筒摩托打捞艇 Lv2（+70耐久/+8kg/+12%航速）',
+    title: '双浮筒摩托打捞艇 Lv2（+80耐久/+10kg/+14%航速/稳航减负）',
     costs: [
       { itemId: 'driftwood', qty: 4 },
       { itemId: 'polymer_scrap', qty: 4 },
@@ -445,11 +445,21 @@ export const GEAR_UPGRADE_RECIPES: GearUpgradeRecipe[] = [
   {
     kind: 'boat',
     targetLevel: 3,
-    title: '装甲废土打捞驳船 Lv3（+160耐久/+18kg/+24%航速）',
+    title: '铁甲废土打捞拖船 Lv3（+100耐久/+20kg/+26%航速/撞角38伤）',
     costs: [
       { itemId: 'titanium_frame', qty: 2 },
       { itemId: 'copper_coil', qty: 3 },
       { itemId: 'blueprint_chip', qty: 1 }
+    ]
+  },
+  {
+    kind: 'boat',
+    targetLevel: 4,
+    title: '海皇级电鳗旗舰艇 Lv4（+120耐久/+34kg/+38%航速/撞角62伤+声呐修船）',
+    costs: [
+      { itemId: 'titanium_frame', qty: 4 },
+      { itemId: 'copper_coil', qty: 5 },
+      { itemId: 'blueprint_chip', qty: 3 }
     ]
   }
 ];

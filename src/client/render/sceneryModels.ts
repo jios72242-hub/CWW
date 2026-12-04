@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildBoatTierMesh } from './entityModels.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 
 /** Static comic scenery is batched by material, including one merged ink-outline shell. */
@@ -143,43 +144,7 @@ export function createShelterWorkshopModel(kit: MaterialKit): THREE.Group {
   return finalizeStatic(g, kit);
 }
 
-/** A moored red utility boat echoes the hero image and makes the shelter readable at a glance. */
-export function createMooredBoatModel(kit: MaterialKit): THREE.Group {
-  const g = new THREE.Group();
-  const hullGeo = new THREE.CylinderGeometry(1.42, 1.08, 0.82, 20, 1, true);
-  hullGeo.scale(0.82, 1, 1.35);
-  part(g, hullGeo, kit.hullRed, 0, 0.05, 0);
-
-  const innerCeramic = new THREE.MeshToonMaterial({
-    color: 0xf7efe1,
-    gradientMap: kit.toonGradient,
-    side: THREE.BackSide
-  });
-  const innerGeo = new THREE.CylinderGeometry(1.34, 1.01, 0.78, 20, 1, true);
-  innerGeo.scale(0.82, 1, 1.35);
-  const inner = part(g, innerGeo, innerCeramic, 0, 0.06, 0);
-  inner.userData.noOutline = true;
-
-  const bottomGeo = new THREE.CircleGeometry(1.06, 18);
-  bottomGeo.rotateX(-Math.PI / 2);
-  bottomGeo.scale(0.82, 1, 1.35);
-  const bottom = part(g, bottomGeo, innerCeramic, 0, -0.32, 0);
-  bottom.userData.noOutline = true;
-
-  const rim = part(g, new THREE.TorusGeometry(1.39, 0.14, 7, 22), kit.ceramicWhite, 0, 0.48, 0, Math.PI / 2);
-  rim.scale.set(0.82, 1.35, 1);
-
-  for (let i = -2; i <= 2; i++) {
-    const len = i === 0 ? 2.3 : Math.abs(i) === 1 ? 2.1 : 1.72;
-    part(g, new THREE.BoxGeometry(0.3, 0.07, len), kit.woodDeck, i * 0.34, 0.14, 0.03);
-  }
-  part(g, new THREE.BoxGeometry(1.35, 0.09, 0.36), kit.woodTrim, 0, 0.32, -0.74);
-  part(g, new THREE.BoxGeometry(0.82, 0.46, 0.5), kit.rustIron, 0, 0.46, -0.82);
-  part(g, new THREE.TorusGeometry(0.16, 0.035, 6, 12), kit.brassGold, 0.2, 0.78, -0.88);
-  part(g, new THREE.CylinderGeometry(0.28, 0.28, 0.72, 12), kit.ropeTan, 0, 0.74, 0.68, 0, 0, Math.PI / 2);
-  for (const x of [-0.42, 0.42]) part(g, new THREE.CylinderGeometry(0.36, 0.36, 0.08, 12), kit.steel, x, 0.74, 0.68, 0, 0, Math.PI / 2);
-  part(g, new THREE.BoxGeometry(0.46, 0.58, 0.45), kit.darkSteel, 0, 0.54, -1.78);
-  for (const x of [-1.18, 1.18]) part(g, new THREE.CapsuleGeometry(0.13, 0.42, 3, 7), kit.darkSteel, x, 0.12, 0.05);
-  part(g, new THREE.TorusGeometry(0.3, 0.07, 6, 14, Math.PI), kit.darkSteel, -1.08, -0.12, 0.95, 0, 0, Math.PI);
-  return finalizeStatic(g, kit);
+/** Moored salvage vessel synced directly to the player's boat tier (Lv.1–Lv.4). */
+export function createMooredBoatModel(kit: MaterialKit, boatLevel: 1 | 2 | 3 | 4 = 1): THREE.Group {
+  return buildBoatTierMesh(kit, boatLevel, true);
 }

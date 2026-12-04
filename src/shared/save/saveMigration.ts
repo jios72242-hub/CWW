@@ -319,7 +319,8 @@ function normalizeProfile(raw: unknown): PlayerProfileSave | null {
     p.avatar === 'cyan_ranger' || p.avatar === 'lime_tinker' ? p.avatar : 'orange_diver'
   );
   const gear = { ...base.gear, ...(p.gear ?? {}) };
-  gear.boatLevel = gear.boatLevel === 3 ? 3 : gear.boatLevel === 2 ? 2 : 1;
+  gear.boatLevel =
+    gear.boatLevel === 4 ? 4 : gear.boatLevel === 3 ? 3 : gear.boatLevel === 2 ? 2 : 1;
   const vitals = { ...base.vitals, ...(p.vitals ?? {}) };
   const inventory = {
     ...base.inventory,

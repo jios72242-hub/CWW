@@ -1003,6 +1003,78 @@ export function pickupNearbyInRaid(
   return { ok: false, reason: '附近没有可拾取的物资', itemsAdded: 0 };
 }
 
+function applyPirateDamage(
+  runtime: SeaRaidRuntime,
+  pirIndex: number,
+  damage: number,
+  attackerId: string,
+  notices: RaidNotice[]
+): void {
+  const s = runtime.snapshot;
+  const pir = s.pirates[pirIndex];
+  if (!pir) return;
+  pir.hp -= damage;
+  if (pir.hp <= 0) {
+    const bag = createPirateLootBag(runtime.rng, allocUid(runtime, 'pbag'), pir);
+    s.lootBags.push(bag);
+    s.pirates.splice(pirIndex, 1);
+    advanceRaidBounty(runtime, 'kill_threat', 1, notices);
+    notices.push({
+      playerId: attackerId,
+      level: 'success',
+      text: `击沉 ${pir.name}！残骸物资已漂浮在海面`
+    });
+  } else if (
+    pir.hp <= pir.maxHp * PIRATE_CAPTURE_CONFIG.stunHpPct &&
+    pir.aiState !== 'STUNNED'
+  ) {
+    pir.aiState = 'STUNNED';
+    pir.stunSec = PIRATE_CAPTURE_CONFIG.stunSec;
+    pir.vx = 0;
+    pir.vz = 0;
+    pir.targetPlayerId = null;
+    notices.push({
+      playerId: attackerId,
+      level: 'success',
+      text: `${pir.name} 被打到落水昏迷 ${PIRATE_CAPTURE_CONFIG.stunSec} 秒！用打捞钩点击它，即可捞回甲板当俘虏。`
+    });
+  }
+}
+
+function applySharkDamage(
+  runtime: SeaRaidRuntime,
+  sharkIndex: number,
+  damage: number,
+  attackerId: string,
+  notices: RaidNotice[]
+): void {
+  const s = runtime.snapshot;
+  const shark = s.sharks[sharkIndex];
+  if (!shark) return;
+  shark.hp -= damage;
+  if (shark.hp <= 0) {
+    s.lootBags.push({
+      uid: allocUid(runtime, 'sharkbag'),
+      ownerName: '鲨鱼残骸',
+      x: shark.x,
+      y: 0,
+      z: shark.z,
+      items: [
+        { itemId: 'raw_fish', qty: 6 },
+        { itemId: 'scrap_alloy', qty: 3 }
+      ],
+      ttlSec: SEA_MAP_CONFIG.lootBagTtlSec
+    });
+    s.sharks.splice(sharkIndex, 1);
+    advanceRaidBounty(runtime, 'kill_threat', 1, notices);
+    notices.push({
+      playerId: attackerId,
+      level: 'success',
+      text: '🦈 你击退了一条深海鲨鱼！残骸里有鱼肉和废铁'
+    });
+  }
+}
+
 export function applyDamageToPlayer(
   runtime: SeaRaidRuntime,
   target: PlayerSimState,
@@ -1018,7 +1090,8 @@ export function applyDamageToPlayer(
   const hullMax = target.boatMaxHp ?? BOAT_CONFIG.maxHullHp;
   let hullHp = target.boatHp ?? hullMax;
   if (target.aboardBoat !== false && hullHp > 0) {
-    const absorbed = Math.min(hullHp, amount * BOAT_CONFIG.hullDamageShare);
+    const hullShare = boatTierConfig(target.gear.boatLevel).hullDamageShare;
+    const absorbed = Math.min(hullHp, amount * hullShare);
     hullHp = Math.max(0, hullHp - absorbed);
     target.boatHp = hullHp;
     target.boatMaxHp = hullMax;
@@ -1582,9 +1655,15 @@ export function stepSeaRaidTick(
     player.boatBoostCooldownSec = Math.max(0, (player.boatBoostCooldownSec ?? 0) - dt);
     player.sonarPulseSec = Math.max(0, (player.sonarPulseSec ?? 0) - dt);
     player.sonarCooldownSec = Math.max(0, (player.sonarCooldownSec ?? 0) - dt);
+    player.boatRamCooldownSec = Math.max(0, (player.boatRamCooldownSec ?? 0) - dt);
     const boatCfg = boatTierConfig(player.gear.boatLevel);
+    if (player.aboardBoat && (player.sonarPulseSec ?? 0) > 0 && boatCfg.sonarRepairPerSec > 0) {
+      const hullMax = player.boatMaxHp ?? boatCfg.maxHullHp;
+      player.boatHp = Math.min(hullMax, (player.boatHp ?? hullMax) + boatCfg.sonarRepairPerSec * dt);
+    }
+    const rawLoad = calcBoatLoad(player.inventory).speedMult;
     const loadMult = player.aboardBoat
-      ? calcBoatLoad(player.inventory).speedMult
+      ? 1 - (1 - rawLoad) * (1 - boatCfg.loadPenaltyReduction)
       : calcOverloadSpeedMultiplier(player.inventory);
     const boostMult =
       ((player.jettisonBoostSec ?? 0) > 0 ? BOAT_LOAD_CONFIG.jettisonBoostMult : 1) *
@@ -1606,6 +1685,44 @@ export function stepSeaRaidTick(
       player.boatX = player.x;
       player.boatZ = player.z;
       player.boatFacing = player.facingAngle;
+      if ((player.boatBoostSec ?? 0) > 0 && boatCfg.ramDamage > 0 && (player.boatRamCooldownSec ?? 0) <= 0) {
+        let rammed = false;
+        for (let si = s.sharks.length - 1; si >= 0; si--) {
+          const sh = s.sharks[si];
+          const dx = sh.x - player.x;
+          const dz = sh.z - player.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= 3.8) {
+            const inv = dist > 0.01 ? 1 / dist : 1;
+            sh.x += (dist > 0.01 ? dx * inv : Math.sin(player.facingAngle)) * 2.4;
+            sh.z += (dist > 0.01 ? dz * inv : Math.cos(player.facingAngle)) * 2.4;
+            applySharkDamage(runtime, si, boatCfg.ramDamage, player.playerId, notices);
+            rammed = true;
+          }
+        }
+        for (let pi = s.pirates.length - 1; pi >= 0; pi--) {
+          const pir = s.pirates[pi];
+          if (pir.aiState === 'STUNNED') continue;
+          const dx = pir.x - player.x;
+          const dz = pir.z - player.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= 3.8) {
+            const inv = dist > 0.01 ? 1 / dist : 1;
+            pir.x += (dist > 0.01 ? dx * inv : Math.sin(player.facingAngle)) * 2.4;
+            pir.z += (dist > 0.01 ? dz * inv : Math.cos(player.facingAngle)) * 2.4;
+            applyPirateDamage(runtime, pi, boatCfg.ramDamage, player.playerId, notices);
+            rammed = true;
+          }
+        }
+        if (rammed) {
+          player.boatRamCooldownSec = 0.6;
+          notices.push({
+            playerId: player.playerId,
+            level: 'info',
+            text: `💥 船首撞角重创目标 -${boatCfg.ramDamage}HP`
+          });
+        }
+      }
     }
 
     // Auto-scoop nearby loot nodes within 2.6m for effortless sailing & diving pickup.
@@ -1774,34 +1891,8 @@ export function stepSeaRaidTick(
       for (let pi = s.pirates.length - 1; pi >= 0; pi--) {
         const pir = s.pirates[pi];
         if (Math.hypot(pir.x - proj.x, 0.5 - proj.y, pir.z - proj.z) <= 2.3) {
-          pir.hp -= proj.damage;
           consumed = true;
-          if (pir.hp <= 0) {
-            const bag = createPirateLootBag(runtime.rng, allocUid(runtime, 'pbag'), pir);
-            s.lootBags.push(bag);
-            s.pirates.splice(pi, 1);
-            advanceRaidBounty(runtime, 'kill_threat', 1, notices);
-            notices.push({
-              playerId: proj.ownerId,
-              level: 'success',
-              text: `击沉 ${pir.name}！残骸物资已漂浮在海面`
-            });
-          } else if (
-            pir.hp <= pir.maxHp * PIRATE_CAPTURE_CONFIG.stunHpPct &&
-            pir.aiState !== 'STUNNED'
-          ) {
-            // Non-lethal threshold: the pirate is knocked into the water instead of sinking.
-            pir.aiState = 'STUNNED';
-            pir.stunSec = PIRATE_CAPTURE_CONFIG.stunSec;
-            pir.vx = 0;
-            pir.vz = 0;
-            pir.targetPlayerId = null;
-            notices.push({
-              playerId: proj.ownerId,
-              level: 'success',
-              text: `${pir.name} 被打到落水昏迷 ${PIRATE_CAPTURE_CONFIG.stunSec} 秒！用打捞钩点击它，即可捞回甲板当俘虏。`
-            });
-          }
+          applyPirateDamage(runtime, pi, proj.damage, proj.ownerId, notices);
           break;
         }
       }
@@ -1835,29 +1926,8 @@ export function stepSeaRaidTick(
       for (let si = s.sharks.length - 1; si >= 0; si--) {
         const shark = s.sharks[si];
         if (Math.hypot(shark.x - proj.x, 0.15 - proj.y, shark.z - proj.z) > 2.8) continue;
-        shark.hp -= proj.damage;
         consumed = true;
-        if (shark.hp <= 0) {
-          s.lootBags.push({
-            uid: allocUid(runtime, 'sharkbag'),
-            ownerName: '鲨鱼残骸',
-            x: shark.x,
-            y: 0,
-            z: shark.z,
-            items: [
-              { itemId: 'raw_fish', qty: 6 },
-              { itemId: 'scrap_alloy', qty: 3 }
-            ],
-            ttlSec: SEA_MAP_CONFIG.lootBagTtlSec
-          });
-          s.sharks.splice(si, 1);
-          advanceRaidBounty(runtime, 'kill_threat', 1, notices);
-          notices.push({
-            playerId: proj.ownerId,
-            level: 'success',
-            text: '🦈 你击退了一条深海鲨鱼！残骸里有鱼肉和废铁'
-          });
-        }
+        applySharkDamage(runtime, si, proj.damage, proj.ownerId, notices);
         break;
       }
     }

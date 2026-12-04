@@ -1,21 +1,31 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createSeaSharkModel, createLootBagModel, createPirateBoatModel, createPlayerRaftActor, createReturnBeaconModel } from '../src/client/render/entityModels.ts';
+import {
+  buildBoatTierMesh,
+  createSeaSharkModel,
+  createLootBagModel,
+  createPirateBoatModel,
+  createPlayerRaftActor,
+  createReturnBeaconModel
+} from '../src/client/render/entityModels.ts';
 import { createShelterBuildingModel } from '../src/client/render/buildingModels.ts';
 import { createHostileFishModel } from '../src/client/render/fishModels.ts';
 import { createNpcModel } from '../src/client/render/npcModels.ts';
 import { createMooredBoatModel } from '../src/client/render/sceneryModels.ts';
 import type { MaterialKit } from '../src/client/render/proceduralTextures.ts';
 import { AuthoritativeServerCore } from '../src/server/authoritativeCore.ts';
+import { boatTierConfig, GEAR_CONFIG } from '../src/shared/config/timeAndSurvival.ts';
 import { PROTOCOL_VERSION } from '../src/shared/protocol/messages.ts';
+import { createInitialShelterState, createNewRoomSaveV2, migrateSaveData } from '../src/shared/save/saveMigration.ts';
 import { MemorySaveStore } from '../src/shared/save/saveStore.ts';
 import {
+  activateBoatSonar,
   activateBoatTurboBoost,
   createSeaRaidRuntime,
   spawnPlayerInRaid,
   stepSeaRaidTick
 } from '../src/shared/sim/seaRaidSim.ts';
-import { placeBuilding } from '../src/shared/sim/shelterSim.ts';
+import { placeBuilding, upgradeGearAtBench } from '../src/shared/sim/shelterSim.ts';
 import type { ClientInputState, HostileFishId, NpcId, PlayerSimState } from '../src/shared/types.ts';
 
 function makeMockKit(): MaterialKit {
@@ -321,5 +331,141 @@ describe('Round 23: 3D Modeling Upgrades & Bug Fixes', () => {
       expect(h2).toBeGreaterThan(h1);
       expect(h3).toBeGreaterThan(h2);
     }
+  });
+
+  it('builds 4 distinct boat tiers Lv1-Lv4 facing +Z with strictly growing length and moored parity', () => {
+    const kit = makeMockKit();
+    const lengths: number[] = [];
+    for (const tier of [1, 2, 3, 4] as const) {
+      const raidBoat = buildBoatTierMesh(kit, tier, true);
+      const dockedBoat = createMooredBoatModel(kit, tier);
+      const raidSize = measureSize(raidBoat);
+      const dockedSize = measureSize(dockedBoat);
+      expect(raidSize.z).toBeGreaterThan(raidSize.x);
+      expect(dockedSize.z).toBeGreaterThan(dockedSize.x);
+      lengths.push(raidSize.z);
+    }
+    expect(lengths[0]).toBeLessThan(lengths[1]);
+    expect(lengths[1]).toBeLessThan(lengths[2]);
+    expect(lengths[2]).toBeLessThan(lengths[3]);
+    expect(lengths[3]).toBeGreaterThanOrEqual(5.4);
+  });
+
+  it('supports sequential boat upgrades Lv1->Lv4, Lv4 save migration, turbo ram damage, and Lv4 sonar hull repair', () => {
+    const shelter = createInitialShelterState('BOAT4X');
+    shelter.storage.push(
+      { itemId: 'driftwood', qty: 50 },
+      { itemId: 'polymer_scrap', qty: 50 },
+      { itemId: 'scrap_alloy', qty: 50 },
+      { itemId: 'titanium_frame', qty: 50 },
+      { itemId: 'copper_coil', qty: 50 },
+      { itemId: 'blueprint_chip', qty: 50 }
+    );
+    const vitals = {
+      hp: 100, maxHp: 100, hunger: 100, maxHunger: 100,
+      thirst: 100, maxThirst: 100, stamina: 100, maxStamina: 100,
+      oxygen: 100, maxOxygen: 100
+    };
+    const gear = {
+      hookLevel: 1 as const,
+      oxygenLevel: 1 as const,
+      weaponLevel: 1 as const,
+      securePodSlots: 1 as const,
+      boatLevel: 1 as 1 | 2 | 3 | 4,
+      durability: 100,
+      maxDurability: 100
+    };
+    expect(upgradeGearAtBench(shelter, gear, vitals, 'boat:4').ok).toBe(false);
+    expect(upgradeGearAtBench(shelter, gear, vitals, 'boat:2').ok).toBe(true);
+    expect(upgradeGearAtBench(shelter, gear, vitals, 'boat:3').ok).toBe(true);
+    expect(upgradeGearAtBench(shelter, gear, vitals, 'boat:4').ok).toBe(true);
+    expect(gear.boatLevel).toBe(4);
+
+    // Save migration preserves boatLevel: 4 and bonus carry weight
+    const save = createNewRoomSaveV2('BOAT4M');
+    save.profiles['tok4'] = {
+      playerId: 'p4',
+      authToken: 'tok4',
+      name: '海皇船长',
+      avatar: 'orange_diver',
+      gear: { ...gear, boatLevel: 4 },
+      vitals: { ...vitals },
+      inventory: { maxSlots: 16, maxWeightKg: 28, backpack: [], securePod: [] }
+    };
+    const migrated = migrateSaveData(JSON.parse(JSON.stringify(save)), 'BOAT4M')!;
+    expect(migrated.profiles['tok4'].gear.boatLevel).toBe(4);
+    expect(migrated.profiles['tok4'].inventory.maxWeightKg).toBe(
+      GEAR_CONFIG.backpackMaxWeightKg + boatTierConfig(4).loadBonusKg
+    );
+
+    // Lv4 turbo boost ramming damages nearby shark & Lv4 sonar heals hull HP
+    const rt = createSeaRaidRuntime({
+      raidId: 'r_lv4_perks',
+      seed: 91,
+      teamIds: ['T1'],
+      teamNames: { T1: 'Flagship' },
+      teaching: false
+    });
+    const p4: PlayerSimState = {
+      playerId: 'p4',
+      teamId: 'T1',
+      name: 'FlagshipCaptain',
+      avatar: 'orange_diver',
+      alive: true,
+      extracted: false,
+      inWater: false,
+      aboardBoat: true,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      facingAngle: 0,
+      vitals: { ...vitals },
+      gear: { ...gear, boatLevel: 4 },
+      inventory: { maxSlots: 16, maxWeightKg: 62, backpack: [], securePod: [] },
+      hook: {
+        active: false, returning: false, x: 0, y: 0, z: 0,
+        targetX: 0, targetY: 0, targetZ: 0, speed: 30, dirX: 0, dirY: 0, dirZ: -1, dist: 0, latchedNodeUid: null
+      },
+      fireCooldownSec: 0,
+      attackCooldownSec: 0,
+      extractionProgressSec: 0,
+      spawnProtectionSec: 0,
+      lastDamagerId: null,
+      lastDeathReason: null
+    };
+    rt.snapshot.players.push(p4);
+    spawnPlayerInRaid(rt, p4);
+    expect(p4.boatMaxHp).toBe(boatTierConfig(4).maxHullHp);
+    p4.boatHp = 200;
+
+    // Place a shark within ram distance (<= 3.8m)
+    rt.snapshot.sharks.push({
+      uid: 'sh_ram',
+      x: p4.x,
+      z: p4.z + 1.5,
+      angle: 0,
+      hp: 200,
+      maxHp: 200,
+      state: 'PATROL',
+      targetPlayerId: null,
+      feedX: 0,
+      feedZ: 0,
+      feedSec: 0,
+      biteCooldownSec: 0,
+      vx: 0,
+      vz: 0
+    });
+
+    expect(activateBoatTurboBoost(rt, p4).ok).toBe(true);
+    expect(activateBoatSonar(rt, p4).ok).toBe(true);
+    const idle: ClientInputState = { seq: 1, moveX: 0, moveZ: 0, diveDelta: 0, sprint: false, extractHold: false };
+    stepSeaRaidTick(rt, 0.25, () => idle);
+
+    const sharkAfter = rt.snapshot.sharks.find((s) => s.uid === 'sh_ram')!;
+    expect(sharkAfter.hp).toBe(200 - boatTierConfig(4).ramDamage);
+    expect(p4.boatHp!).toBeGreaterThan(200);
   });
 });

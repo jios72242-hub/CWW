@@ -54,7 +54,7 @@ export interface PlayerGear {
   oxygenLevel: 1 | 2 | 3;
   weaponLevel: 1 | 2 | 3;
   securePodSlots: 0 | 1 | 2 | 3;
-  boatLevel?: 1 | 2 | 3;
+  boatLevel?: 1 | 2 | 3 | 4;
   durability: number;
   maxDurability: number;
 }
@@ -651,6 +651,8 @@ export interface PlayerSimState {
   sonarPulseSec?: number;
   /** Remaining cooldown before boat sonar pulse can fire again (seconds). */
   sonarCooldownSec?: number;
+  /** Internal cooldown between hull-ramming impacts while turbo boosting. */
+  boatRamCooldownSec?: number;
   fireCooldownSec: number;
   attackCooldownSec: number;
   extractionProgressSec: number;

@@ -7,9 +7,10 @@ import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 export interface PlayerActorRig {
   root: THREE.Group;
   boatGroup: THREE.Group;
+  boatTierMeshes: Record<1 | 2 | 3 | 4, THREE.Group>;
   boatLv2Group: THREE.Group;
   boatLv3Group: THREE.Group;
-  boatBoostFlame: THREE.Mesh;
+  boatBoostFlame: THREE.Group;
   boatMarkerRing: THREE.Group;
   diverGroup: THREE.Group;
   bodyGroup: THREE.Group;
@@ -54,6 +55,7 @@ export interface PlayerPoseOptions {
   inBoat: boolean;
   submerged: boolean;
   weaponLevel: 1 | 2 | 3;
+  boatLevel?: 1 | 2 | 3 | 4;
 }
 
 interface CharacterColors {
@@ -530,8 +532,469 @@ function buildTowedTeardropNet(kit: MaterialKit): THREE.Group {
 }
 
 /**
+ * Extrudes a sharp, nautical pointed hull facing strictly along +Z (bow at +bowZ, stern at sternZ).
+ */
+function createPointedHullGeo(
+  halfW: number,
+  sternZ: number,
+  shoulderZ: number,
+  bowZ: number,
+  depth: number
+): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-halfW * 0.72, sternZ);
+  s.lineTo(halfW * 0.72, sternZ);
+  s.lineTo(halfW, shoulderZ);
+  s.lineTo(0, bowZ);
+  s.lineTo(-halfW, shoulderZ);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.07,
+    bevelSegments: 2
+  });
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, depth * 0.5, 0);
+  geo.clearGroups();
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds one of the 4 distinct salvage vessel models facing strictly along +Z:
+ *  - Lv.1 红澡盆打捞船 (hollow red claw-foot bathtub)
+ *  - Lv.2 双浮筒摩托打捞艇 (ocean-teal speedboat + twin yellow/orange pontoons + windshield + crane jib)
+ *  - Lv.3 铁甲废土打捞拖船 (riveted steel trawler + hazard ram prow + wheelhouse + crane davit + twin cyan turbos)
+ *  - Lv.4 海皇级电鳗旗舰艇 (obsidian & gold dreadnought + gilded double-blade ram + energy harpoon turret + radar + plasma nacelles)
+ */
+export function buildBoatTierMesh(
+  kit: MaterialKit,
+  tier: 1 | 2 | 3 | 4,
+  isTeammate: boolean
+): THREE.Group {
+  const g = new THREE.Group();
+  const hullMat = isTeammate ? kit.hullRed : kit.pirateHull;
+  const teal = toonColor(kit, 0x16879c);
+  const orangeFloat = toonColor(kit, 0xe85d22);
+  const obsidian = toonColor(kit, 0x1e293b);
+  const creamStripe = toonColor(kit, 0xf8fafc);
+
+  if (tier === 1) {
+    // --- Tier 1: Red & Cream Hollow Claw-Foot Bathtub Salvage Boat ---
+    const tubGeo = new THREE.CylinderGeometry(1.5, 1.15, 0.85, 20, 1, true);
+    tubGeo.scale(0.84, 1, 1.32);
+    const hull = new THREE.Mesh(tubGeo, hullMat);
+    hull.position.y = 0.05;
+
+    const innerCeramicMat = new THREE.MeshToonMaterial({
+      color: 0xf7efe1,
+      gradientMap: kit.toonGradient,
+      side: THREE.BackSide
+    });
+    const innerTubGeo = new THREE.CylinderGeometry(1.42, 1.08, 0.82, 20, 1, true);
+    innerTubGeo.scale(0.84, 1, 1.32);
+    const innerHull = markNoOutline(new THREE.Mesh(innerTubGeo, innerCeramicMat));
+    innerHull.position.y = 0.06;
+
+    const tubBottomGeo = new THREE.CircleGeometry(1.13, 20);
+    tubBottomGeo.rotateX(-Math.PI / 2);
+    tubBottomGeo.scale(0.84, 1, 1.32);
+    const tubBottom = markNoOutline(new THREE.Mesh(tubBottomGeo, innerCeramicMat));
+    tubBottom.position.y = -0.34;
+    const tubOuterBottomGeo = new THREE.CircleGeometry(1.15, 20);
+    tubOuterBottomGeo.rotateX(Math.PI / 2);
+    tubOuterBottomGeo.scale(0.84, 1, 1.32);
+    const tubOuterBottom = markNoOutline(new THREE.Mesh(tubOuterBottomGeo, hullMat));
+    tubOuterBottom.position.y = -0.37;
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.16, 8, 24), kit.ceramicWhite);
+    rim.rotation.x = Math.PI / 2;
+    rim.scale.set(0.84, 1.32, 1);
+    rim.position.y = 0.48;
+
+    for (const [fx, fz] of [
+      [-0.88, 1.08],
+      [0.88, 1.08],
+      [-0.88, -1.08],
+      [0.88, -1.08]
+    ]) {
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), kit.brassGold);
+      foot.scale.set(1.1, 0.75, 1.25);
+      foot.position.set(fx, -0.32, fz);
+      g.add(foot);
+    }
+
+    for (let i = -2; i <= 2; i++) {
+      const plankLen = i === 0 ? 2.45 : Math.abs(i) === 1 ? 2.25 : 1.85;
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, plankLen), kit.woodDeck);
+      plank.position.set(i * 0.36, 0.14, 0.04);
+      g.add(plank);
+    }
+    for (const bz of [-0.62, 0.62]) {
+      const beam = markNoOutline(new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.05, 0.14), kit.woodTrim));
+      beam.position.set(0, 0.1, bz);
+      g.add(beam);
+    }
+    const sternBench = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.09, 0.38), kit.woodTrim);
+    sternBench.position.set(0, 0.34, -0.78);
+
+    const winchStand = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.52), kit.steel);
+    winchStand.position.set(0, 0.36, 0.92);
+    for (const sx of [-0.34, 0.34]) {
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.38), kit.darkSteel);
+      cheek.position.set(sx, 0.62, 0.92);
+      g.add(cheek);
+    }
+    const winchDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.58, 12), kit.ropeTan);
+    winchDrum.rotation.z = Math.PI / 2;
+    winchDrum.position.set(0, 0.66, 0.92);
+    const winchCrank = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.06), kit.brassGold);
+    winchCrank.position.set(0.42, 0.72, 0.92);
+    const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 14), kit.ropeTan);
+    ropeCoil.rotation.x = Math.PI / 2;
+    ropeCoil.position.set(-0.36, 0.22, 1.38);
+
+    const anchorShank = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.58, 0.08), kit.darkSteel);
+    anchorShank.position.set(-1.18, 0.02, 1.05);
+    const anchorFluke = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 6, 10, Math.PI), kit.darkSteel);
+    anchorFluke.rotation.z = Math.PI;
+    anchorFluke.position.set(-1.18, -0.22, 1.05);
+
+    for (const sx of [-1.25, 1.25]) {
+      const bumper = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.4, 4, 8), kit.steel);
+      bumper.position.set(sx, 0.14, 0.15);
+      g.add(bumper);
+    }
+
+    const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.48, 0.46), kit.rustIron);
+    consoleBox.position.set(0, 0.4, -0.96);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 12), kit.brassGold);
+    wheel.position.set(0.22, 0.74, -1.04);
+    const compassHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 10), kit.darkSteel);
+    compassHousing.position.set(-0.22, 0.68, -0.96);
+    const compassGlow = markNoOutline(new THREE.Mesh(new THREE.CircleGeometry(0.075, 10), kit.glowCyan));
+    compassGlow.rotation.x = -Math.PI / 2;
+    compassGlow.position.set(-0.22, 0.745, -0.96);
+    const motorHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.48), kit.steel);
+    motorHead.position.set(0, 0.58, -1.92);
+
+    g.add(
+      hull,
+      innerHull,
+      tubBottom,
+      tubOuterBottom,
+      rim,
+      sternBench,
+      winchStand,
+      winchDrum,
+      winchCrank,
+      ropeCoil,
+      anchorShank,
+      anchorFluke,
+      consoleBox,
+      wheel,
+      compassHousing,
+      compassGlow,
+      motorHead
+    );
+  } else if (tier === 2) {
+    // --- Tier 2: Ocean-Teal Twin-Pontoon Salvage Skiff (~4.0m long) ---
+    const lowerHull = new THREE.Mesh(createPointedHullGeo(0.94, -1.78, 0.58, 2.08, 0.44), teal);
+    lowerHull.position.y = -0.14;
+    const stripeHull = markNoOutline(
+      new THREE.Mesh(createPointedHullGeo(0.9, -1.74, 0.56, 2.04, 0.12), creamStripe)
+    );
+    stripeHull.position.y = -0.26;
+    const gunwaleRim = new THREE.Mesh(createPointedHullGeo(0.98, -1.8, 0.6, 2.1, 0.14), kit.darkSteel);
+    gunwaleRim.position.y = 0.24;
+
+    // Wooden foredeck planks + strapped cargo crate
+    for (let i = -2; i <= 2; i++) {
+      const len = i === 0 ? 2.75 : Math.abs(i) === 1 ? 2.25 : 1.5;
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, len), kit.woodDeck);
+      plank.position.set(i * 0.3, 0.33, 0.05);
+      g.add(plank);
+    }
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.54), kit.woodTrim);
+    crate.position.set(0, 0.55, 1.05);
+    for (const cz of [-0.14, 0.14]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.45, 0.07), kit.darkSteel);
+      strap.position.set(0, 0.55, 1.05 + cz);
+      g.add(strap);
+    }
+
+    // Angled translucent cyan glass windshield frame + pilot console & bench
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.48, 0.08), kit.glassCyan);
+    windshield.position.set(0, 0.66, 0.36);
+    windshield.rotation.x = -0.42;
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.07, 0.11), kit.darkSteel);
+    frameTop.position.set(0, 0.87, 0.26);
+    const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.44, 0.42), kit.darkSteel);
+    consoleBox.position.set(0, 0.5, 0.12);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 12), kit.brassGold);
+    wheel.position.set(0, 0.72, -0.14);
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.26, 0.42), orangeFloat);
+    bench.position.set(0, 0.46, -1.16);
+
+    // Side salvage jib crane arm with hanging cable & hook
+    const jibMast = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 0.14), kit.hazard);
+    jibMast.position.set(-0.84, 0.84, 0.32);
+    const jibBoom = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.95), kit.hazard);
+    jibBoom.position.set(-0.84, 1.42, 0.7);
+    jibBoom.rotation.x = -0.32;
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.55, 5), kit.steel);
+    cable.position.set(-0.84, 1.24, 1.12);
+    const hook = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.12), kit.darkSteel);
+    hook.position.set(-0.84, 0.92, 1.12);
+
+    // Twin oversized yellow & orange torpedo pontoons strapped by dark steel outriggers
+    for (const sx of [-1.42, 1.42]) {
+      const pontoon = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.95, 6, 12), kit.barrelYellow);
+      pontoon.rotation.x = Math.PI / 2;
+      pontoon.position.set(sx, 0.08, -0.1);
+      const bowCap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.52, 12), orangeFloat);
+      bowCap.rotation.x = Math.PI / 2;
+      bowCap.position.set(sx, 0.08, 1.12);
+      const sternCap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.45, 12), orangeFloat);
+      sternCap.rotation.x = -Math.PI / 2;
+      sternCap.position.set(sx, 0.08, -1.32);
+      g.add(pontoon, bowCap, sternCap);
+      for (const sz of [-0.62, 0.52]) {
+        const strap = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 6, 14), kit.darkSteel);
+        strap.position.set(sx, 0.08, sz);
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.11, 0.16), kit.darkSteel);
+        strut.position.set(Math.sign(sx) * 1.12, 0.24, sz);
+        g.add(strap, strut);
+      }
+    }
+
+    // Quad angled chrome stern exhausts + outboard drive
+    for (const sx of [-0.46, -0.22, 0.22, 0.46]) {
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.68, 8), kit.steel);
+      exhaust.position.set(sx, 0.72, -1.94);
+      exhaust.rotation.x = -0.45;
+      g.add(exhaust);
+    }
+    const outboard = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.52), kit.darkSteel);
+    outboard.position.set(0, 0.54, -2.02);
+
+    g.add(
+      lowerHull,
+      stripeHull,
+      gunwaleRim,
+      crate,
+      windshield,
+      frameTop,
+      consoleBox,
+      wheel,
+      bench,
+      jibMast,
+      jibBoom,
+      cable,
+      hook,
+      outboard
+    );
+  } else if (tier === 3) {
+    // --- Tier 3: Riveted Armored Scrap-Iron Salvage Trawler (~4.8m long) ---
+    const hull = new THREE.Mesh(createPointedHullGeo(1.1, -2.08, 0.75, 2.38, 0.58), kit.darkSteel);
+    hull.position.y = -0.1;
+    const rustBelt = new THREE.Mesh(createPointedHullGeo(1.13, -2.04, 0.76, 2.4, 0.2), kit.rustIron);
+    rustBelt.position.y = -0.28;
+    const deck = new THREE.Mesh(createPointedHullGeo(0.98, -1.98, 0.7, 2.22, 0.12), kit.woodTrim);
+    deck.position.y = 0.42;
+
+    // Side riveted armor shields
+    for (const sx of [-1.14, 1.14]) {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 2.58), kit.steel);
+      plate.position.set(sx, 0.44, -0.35);
+      g.add(plate);
+      for (const rz of [-1.25, -0.35, 0.55]) {
+        const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), kit.brassGold);
+        rivet.position.set(sx + Math.sign(sx) * 0.08, 0.54, rz);
+        g.add(rivet);
+      }
+    }
+
+    // Bold pointed Yellow-and-Black Hazard Steel Ramming Prow hugging the trawler bow cleanly
+    const ramWedge = new THREE.Mesh(createPointedHullGeo(0.58, 1.78, 2.02, 2.68, 0.74), kit.hazard);
+    ramWedge.position.y = -0.05;
+    const keelBeak = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.56, 0.58), kit.darkSteel);
+    keelBeak.position.set(0, 0.22, 2.42);
+
+    // Open work foredeck cargo box + Standing pilot space at z = +0.62
+    const foreCargo = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.46, 0.56), kit.steel);
+    foreCargo.position.set(0, 0.7, 1.16);
+
+    // Elevated corrugated wheelhouse cabin at stern with glowing warm golden windows + searchlight
+    const wheelhouse = new THREE.Mesh(new THREE.BoxGeometry(1.48, 1.05, 1.25), kit.rustIron);
+    wheelhouse.position.set(0, 1.12, -0.78);
+    const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.12, 1.42), kit.darkSteel);
+    cabinRoof.position.set(0, 1.7, -0.78);
+    cabinRoof.rotation.x = -0.08;
+    for (const wx of [-0.42, 0.42]) {
+      const win = markNoOutline(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.07), kit.glowYellow));
+      win.position.set(wx, 1.28, -0.14);
+      g.add(win);
+    }
+    for (const wz of [-0.45, -1.05]) {
+      for (const side of [-0.76, 0.76]) {
+        const port = markNoOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 10), kit.glowYellow));
+        port.rotation.z = Math.PI / 2;
+        port.position.set(side, 1.26, wz);
+        g.add(port);
+      }
+    }
+    const spotBase = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.26, 10), kit.darkSteel);
+    spotBase.rotation.x = Math.PI / 2;
+    spotBase.position.set(0, 1.9, -0.35);
+    const spotLens = markNoOutline(new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), kit.glowYellow));
+    spotLens.position.set(0, 1.9, -0.21);
+
+    // Tall starboard yellow lattice salvage crane davit
+    const craneBase = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.65, 0.28), kit.hazard);
+    craneBase.position.set(0.86, 1.25, -1.46);
+    const craneBoom = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.55), kit.hazard);
+    craneBoom.position.set(0.95, 2.28, -1.78);
+    craneBoom.rotation.x = 0.42;
+    const craneCable = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.78, 5), kit.steel);
+    craneCable.position.set(0.95, 2.08, -2.42);
+
+    // Twin flanking glowing cyan eel-turbo booster pods wrapped in copper coils
+    for (const sx of [-1.26, 1.26]) {
+      const pod = markNoOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.05, 12), kit.glowCyan));
+      pod.rotation.x = Math.PI / 2;
+      pod.position.set(sx, 0.42, -1.48);
+      for (let c = 0; c < 4; c++) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.036, 6, 12), kit.copper);
+        coil.position.set(sx, 0.42, -1.06 - c * 0.26);
+        g.add(coil);
+      }
+      g.add(pod);
+    }
+
+    g.add(
+      hull,
+      rustBelt,
+      deck,
+      ramWedge,
+      keelBeak,
+      foreCargo,
+      wheelhouse,
+      cabinRoof,
+      spotBase,
+      spotLens,
+      craneBase,
+      craneBoom,
+      craneCable
+    );
+  } else {
+    // --- Tier 4: Sovereign Eel-Core Dreadnought (~5.6m long, ~3.6m wide) ---
+    const hull = new THREE.Mesh(createPointedHullGeo(1.26, -2.42, 0.88, 2.75, 0.72), obsidian);
+    hull.position.y = -0.08;
+    const goldTrimHull = new THREE.Mesh(createPointedHullGeo(1.3, -2.44, 0.9, 2.78, 0.16), kit.brassGold);
+    goldTrimHull.position.y = 0.56;
+    const deck = new THREE.Mesh(createPointedHullGeo(1.12, -2.3, 0.8, 2.55, 0.1), kit.woodTrim);
+    deck.position.y = 0.62;
+
+    // Twin protruding gilded golden double-blade prow ramming tusks
+    for (const sx of [-0.52, 0.52]) {
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.62, 4), kit.brassGold);
+      blade.rotation.x = Math.PI / 2;
+      blade.rotation.z = Math.PI / 4;
+      blade.rotation.y = sx > 0 ? 0.12 : -0.12;
+      blade.position.set(sx, 0.28, 2.94);
+      g.add(blade);
+    }
+    const bowCrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.58, 0.56), kit.brassGold);
+    bowCrest.position.set(0, 0.44, 2.38);
+
+    // Front deck twin-barrel glowing cyan energy harpoon turret
+    const turretBase = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.24, 10), kit.brassGold);
+    turretBase.position.set(0, 0.78, 1.38);
+    const turretHead = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.44, 0.66), teal);
+    turretHead.position.set(0, 1.06, 1.38);
+    for (const bx of [-0.18, 0.18]) {
+      const barrel = markNoOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.085, 0.95, 8), kit.glowCyan));
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(bx, 1.08, 1.92);
+      g.add(barrel);
+    }
+
+    // Helm deck + Elevated panoramic golden-windowed flagship command bridge
+    const bridgeLower = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.85, 1.48), obsidian);
+    bridgeLower.position.set(0, 1.12, -0.88);
+    const bridgeGoldRim = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.14, 1.56), kit.brassGold);
+    bridgeGoldRim.position.set(0, 1.58, -0.88);
+    const bridgeUpper = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.78, 1.24), obsidian);
+    bridgeUpper.position.set(0, 2.02, -0.92);
+    const bridgeRoof = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.14, 1.36), kit.brassGold);
+    bridgeRoof.position.set(0, 2.44, -0.92);
+    for (const wx of [-0.46, 0, 0.46]) {
+      const win = markNoOutline(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.08), kit.glowYellow));
+      win.position.set(wx, 2.02, -0.28);
+      g.add(win);
+    }
+    const helmConsole = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.42, 0.34), kit.darkSteel);
+    helmConsole.position.set(0, 0.92, 0.58);
+    const helmWheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 12), kit.brassGold);
+    helmWheel.position.set(0, 1.18, 0.44);
+
+    // Spinning steel radar dish on bridge roof (named `boatRadar` for rotation)
+    const radarGroup = new THREE.Group();
+    radarGroup.name = 'boatRadar';
+    radarGroup.position.set(0, 2.52, -0.78);
+    const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.34, 8), kit.steel);
+    radarMast.position.y = 0.17;
+    const dish = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.24, 14, 1, false), kit.steel);
+    dish.rotation.x = -0.85;
+    dish.position.set(0, 0.44, 0.04);
+    const dishFeed = markNoOutline(new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 5), kit.glowCyan));
+    dishFeed.position.set(0, 0.56, 0.22);
+    radarGroup.add(radarMast, dish, dishFeed);
+    g.add(radarGroup);
+
+    // Twin crimson & royal-gold commander pennants (named `boatFlags` for fluttering animation)
+    const flagsGroup = new THREE.Group();
+    flagsGroup.name = 'boatFlags';
+    for (const fx of [-0.66, 0.66]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.1, 6), kit.brassGold);
+      pole.position.set(fx, 2.98, -1.32);
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.36, 0.72), kit.hullRed);
+      cloth.position.set(fx, 3.32, -1.68);
+      const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.72), kit.brassGold);
+      goldTrim.position.set(fx, 3.16, -1.68);
+      g.add(pole);
+      flagsGroup.add(cloth, goldTrim);
+    }
+    g.add(flagsGroup);
+
+    // Giant twin side-mounted cyan plasma eel-turbo nacelles wrapped in 5 copper Tesla coils
+    for (const sx of [-1.52, 1.52]) {
+      const nacelleMount = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.24, 1.25), obsidian);
+      nacelleMount.position.set(Math.sign(sx) * 1.22, 0.46, -1.12);
+      const core = markNoOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 1.65, 14), kit.glowCyan));
+      core.rotation.x = Math.PI / 2;
+      core.position.set(sx, 0.46, -1.16);
+      for (let c = 0; c < 5; c++) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.042, 6, 14), kit.copper);
+        coil.position.set(sx, 0.46, -0.58 - c * 0.29);
+        g.add(coil);
+      }
+      g.add(nacelleMount, core);
+    }
+
+    g.add(hull, goldTrimHull, deck, bowCrest, turretBase, turretHead, bridgeLower, bridgeGoldRim, bridgeUpper, bridgeRoof, helmConsole, helmWheel);
+  }
+
+  addComicOutline(g, kit.outlineMat, 1.045);
+  return g;
+}
+
+/**
  * Creates the articulated cel-shaded comic player character (matching Artwork 4)
- * plus the iconic red claw-foot bathtub salvage boat (Artwork 1, 3, 8).
+ * plus the 4-tier upgrading salvage vessel rig (Lv.1–Lv.4).
  */
 export function createPlayerRaftActor(
   kit: MaterialKit,
@@ -541,226 +1004,54 @@ export function createPlayerRaftActor(
   const root = new THREE.Group();
   const pal = CHARACTER_COLORS[avatar];
 
-  // --- Red & Cream Hollow Claw-Foot Bathtub Salvage Boat (Artwork 3) ---
   const boatGroup = new THREE.Group();
-  const hullMat = isTeammate ? kit.hullRed : kit.pirateHull;
-  const tubGeo = new THREE.CylinderGeometry(1.5, 1.15, 0.85, 20, 1, true);
-  tubGeo.scale(0.84, 1, 1.32);
-  const hull = new THREE.Mesh(tubGeo, hullMat);
-  hull.position.y = 0.05;
+  const boatTierMeshes: Record<1 | 2 | 3 | 4, THREE.Group> = {
+    1: buildBoatTierMesh(kit, 1, isTeammate),
+    2: buildBoatTierMesh(kit, 2, isTeammate),
+    3: buildBoatTierMesh(kit, 3, isTeammate),
+    4: buildBoatTierMesh(kit, 4, isTeammate)
+  };
+  boatTierMeshes[2].visible = false;
+  boatTierMeshes[3].visible = false;
+  boatTierMeshes[4].visible = false;
+  boatGroup.add(boatTierMeshes[1], boatTierMeshes[2], boatTierMeshes[3], boatTierMeshes[4]);
 
-  const innerCeramicMat = new THREE.MeshToonMaterial({
-    color: 0xf7efe1,
-    gradientMap: kit.toonGradient,
-    side: THREE.BackSide
-  });
-  const innerTubGeo = new THREE.CylinderGeometry(1.42, 1.08, 0.82, 20, 1, true);
-  innerTubGeo.scale(0.84, 1, 1.32);
-  const innerHull = markNoOutline(new THREE.Mesh(innerTubGeo, innerCeramicMat));
-  innerHull.position.y = 0.06;
-
-  const tubBottomGeo = new THREE.CircleGeometry(1.13, 20);
-  tubBottomGeo.rotateX(-Math.PI / 2);
-  tubBottomGeo.scale(0.84, 1, 1.32);
-  const tubBottom = markNoOutline(new THREE.Mesh(tubBottomGeo, innerCeramicMat));
-  tubBottom.position.y = -0.34;
-  const tubOuterBottomGeo = new THREE.CircleGeometry(1.15, 20);
-  tubOuterBottomGeo.rotateX(Math.PI / 2);
-  tubOuterBottomGeo.scale(0.84, 1, 1.32);
-  const tubOuterBottom = markNoOutline(new THREE.Mesh(tubOuterBottomGeo, hullMat));
-  tubOuterBottom.position.y = -0.37;
-
-  const rimGeo = new THREE.TorusGeometry(1.42, 0.16, 8, 24);
-  const rim = new THREE.Mesh(rimGeo, kit.ceramicWhite);
-  rim.rotation.x = Math.PI / 2;
-  rim.scale.set(0.84, 1.32, 1);
-  rim.position.y = 0.48;
-
-  // 4 brass claw-foot mounts under the tub corners
-  for (const [fx, fz] of [
-    [-0.88, 1.08],
-    [0.88, 1.08],
-    [-0.88, -1.08],
-    [0.88, -1.08]
-  ]) {
-    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), kit.brassGold);
-    foot.scale.set(1.1, 0.75, 1.25);
-    foot.position.set(fx, -0.32, fz);
-    boatGroup.add(foot);
-  }
-
-  // Visible slatted wooden floorboards + crossbeams inside the hollow tub
-  const floorboardGroup = new THREE.Group();
-  for (let i = -2; i <= 2; i++) {
-    const plankLen = i === 0 ? 2.45 : Math.abs(i) === 1 ? 2.25 : 1.85;
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, plankLen), kit.woodDeck);
-    plank.position.set(i * 0.36, 0.14, 0.04);
-    floorboardGroup.add(plank);
-  }
-  for (const bz of [-0.62, 0.62]) {
-    const beam = markNoOutline(new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.05, 0.14), kit.woodTrim));
-    beam.position.set(0, 0.1, bz);
-    floorboardGroup.add(beam);
-  }
-  const sternBench = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.09, 0.38), kit.woodTrim);
-  sternBench.position.set(0, 0.34, -0.78);
-  floorboardGroup.add(sternBench);
-
-  // Bow mechanical winch (cheek plates + rope drum + hand crank + coiled rope)
-  const winchStand = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.52), kit.steel);
-  winchStand.position.set(0, 0.36, 0.92);
-  for (const sx of [-0.34, 0.34]) {
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.38), kit.darkSteel);
-    cheek.position.set(sx, 0.62, 0.92);
-    boatGroup.add(cheek);
-  }
-  const winchDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.58, 12), kit.ropeTan);
-  winchDrum.rotation.z = Math.PI / 2;
-  winchDrum.position.set(0, 0.66, 0.92);
-  const winchCrank = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.06), kit.brassGold);
-  winchCrank.position.set(0.42, 0.72, 0.92);
-  const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 14), kit.ropeTan);
-  ropeCoil.rotation.x = Math.PI / 2;
-  ropeCoil.position.set(-0.36, 0.22, 1.38);
-
-  // Hanging iron anchor on port bow
-  const anchorShank = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.58, 0.08), kit.darkSteel);
-  anchorShank.position.set(-1.18, 0.02, 1.05);
-  const anchorFluke = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 6, 10, Math.PI), kit.darkSteel);
-  anchorFluke.rotation.z = Math.PI;
-  anchorFluke.position.set(-1.18, -0.22, 1.05);
-
-  // Side cylindrical bumper buoys
-  for (const sx of [-1.25, 1.25]) {
-    const bumper = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.4, 4, 8), kit.steel);
-    bumper.position.set(sx, 0.14, 0.15);
-    boatGroup.add(bumper);
-  }
-
-  // Stern console + compass bezel + outboard motor + spinning propeller
-  const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.48, 0.46), kit.rustIron);
-  consoleBox.position.set(0, 0.4, -0.96);
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 6, 12), kit.brassGold);
-  wheel.position.set(0.22, 0.74, -1.04);
-  const compassHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 10), kit.darkSteel);
-  compassHousing.position.set(-0.22, 0.68, -0.96);
-  const compassGlow = markNoOutline(new THREE.Mesh(new THREE.CircleGeometry(0.075, 10), kit.glowCyan));
-  compassGlow.rotation.x = -Math.PI / 2;
-  compassGlow.position.set(-0.22, 0.745, -0.96);
-  const motorHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.48), kit.steel);
-  motorHead.position.set(0, 0.58, -1.92);
   const propeller = new THREE.Group();
   const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.06), kit.brassGold);
   const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.06), kit.brassGold);
   propeller.add(b1, b2);
+  addComicOutline(propeller, kit.outlineMat, 1.06);
   propeller.position.set(0, -0.22, -2.05);
+  boatGroup.add(propeller);
 
   // A visible trawl net drags behind the boat in a teardrop shape with a rope grid.
   const towedNet = buildTowedTeardropNet(kit);
   boatGroup.add(towedNet);
-  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xe8fdff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
-  const sternFoam = markNoOutline(new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 24, 1, 0.15, Math.PI - 0.3), wakeMat));
+  const wakeMat = new THREE.MeshBasicMaterial({
+    color: 0xe8fdff,
+    transparent: true,
+    opacity: 0.5,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const sternFoam = markNoOutline(
+    new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 24, 1, 0.15, Math.PI - 0.3), wakeMat)
+  );
   sternFoam.rotation.x = -Math.PI / 2;
   sternFoam.position.set(0, 0.085, -1.72);
   boatGroup.add(sternFoam);
 
-  boatGroup.add(
-    hull,
-    innerHull,
-    tubBottom,
-    tubOuterBottom,
-    rim,
-    floorboardGroup,
-    winchStand,
-    winchDrum,
-    winchCrank,
-    ropeCoil,
-    anchorShank,
-    anchorFluke,
-    consoleBox,
-    wheel,
-    compassHousing,
-    compassGlow,
-    motorHead,
-    propeller
-  );
-
-  // Boat Lv2 upgrades: twin yellow side pontoons with steel straps + bow cargo rack with crate + dual exhausts
-  const boatLv2Group = new THREE.Group();
-  for (const sx of [-1.42, 1.42]) {
-    const pontoon = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.9, 5, 10), kit.barrelYellow);
-    pontoon.rotation.x = Math.PI / 2;
-    pontoon.position.set(sx, 0.08, 0.05);
-    boatLv2Group.add(pontoon);
-    for (const sz of [-0.55, 0.65]) {
-      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.035, 5, 12), kit.darkSteel);
-      strap.position.set(sx, 0.08, sz);
-      boatLv2Group.add(strap);
-    }
+  const boatBoostFlame = new THREE.Group();
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+  for (const fx of [-0.4, 0.4]) {
+    const jet = markNoOutline(new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.3, 8), flameMat));
+    jet.rotation.x = -Math.PI / 2;
+    jet.position.set(fx, 0.36, 0);
+    boatBoostFlame.add(jet);
   }
-  const cargoRack = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.12, 0.7), kit.steel);
-  cargoRack.position.set(0, 0.56, 1.32);
-  const bowCrate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.48), kit.woodTrim);
-  bowCrate.position.set(0.24, 0.8, 1.32);
-  boatLv2Group.add(cargoRack, bowCrate);
-  for (const sx of [-0.28, 0.28]) {
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.56, 8), kit.rustIron);
-    pipe.position.set(sx, 0.84, -1.8);
-    pipe.rotation.x = -0.35;
-    boatLv2Group.add(pipe);
-  }
-  boatLv2Group.visible = false;
-  boatGroup.add(boatLv2Group);
-
-  // Boat Lv3 upgrades: riveted armored prow ram + steel side shields + glowing cyan eel-turbo with copper coils + bow searchlight
-  const boatLv3Group = new THREE.Group();
-  const prow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.15, 6), kit.steel);
-  prow.rotation.x = Math.PI / 2;
-  prow.position.set(0, 0.25, 2.24);
-  const prowBand = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.14, 0.22), kit.hazard);
-  prowBand.position.set(0, 0.34, 1.85);
-  boatLv3Group.add(prow, prowBand);
-  for (const sx of [-1.2, 1.2]) {
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 2.35), kit.darkSteel);
-    plate.position.set(sx, 0.34, 0.05);
-    boatLv3Group.add(plate);
-    for (const rz of [-0.75, 0.05, 0.85]) {
-      const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), kit.brassGold);
-      rivet.position.set(sx + Math.sign(sx) * 0.07, 0.44, rz);
-      boatLv3Group.add(rivet);
-    }
-  }
-  const turboPod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.68, 10), kit.glowCyan);
-  turboPod.rotation.x = Math.PI / 2;
-  turboPod.position.set(0, 0.56, -1.98);
-  for (const cz of [-1.8, -2.12]) {
-    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.035, 6, 12), kit.copper);
-    coil.position.set(0, 0.56, cz);
-    boatLv3Group.add(coil);
-  }
-  const floodMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.15, 8), kit.steel);
-  floodMast.position.set(0.68, 0.88, 0.85);
-  const floodHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.26, 10), kit.darkSteel);
-  floodHousing.rotation.x = Math.PI / 2;
-  floodHousing.position.set(0.68, 1.42, 0.9);
-  const floodLamp = markNoOutline(new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), kit.glowYellow));
-  floodLamp.position.set(0.68, 1.42, 1.04);
-  boatLv3Group.add(turboPod, floodMast, floodHousing, floodLamp);
-  boatLv3Group.visible = false;
-  boatGroup.add(boatLv3Group);
-
-  const boatBoostFlame = markNoOutline(
-    new THREE.Mesh(
-      new THREE.ConeGeometry(0.26, 1.25, 8),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
-    )
-  );
-  boatBoostFlame.rotation.x = -Math.PI / 2;
-  boatBoostFlame.position.set(0, 0.32, -2.55);
+  boatBoostFlame.position.set(0, 0, -2.55);
   boatBoostFlame.visible = false;
   boatGroup.add(boatBoostFlame);
-
-  addComicOutline(boatGroup, kit.outlineMat, 1.045);
 
   // Boarding halo ring + beacon buoy shown when the player leaves the boat to dive
   const boatMarkerRing = new THREE.Group();
@@ -1069,8 +1360,9 @@ export function createPlayerRaftActor(
   return {
     root,
     boatGroup,
-    boatLv2Group,
-    boatLv3Group,
+    boatTierMeshes,
+    boatLv2Group: boatTierMeshes[2],
+    boatLv3Group: boatTierMeshes[3],
     boatBoostFlame,
     boatMarkerRing,
     diverGroup,
@@ -1130,9 +1422,18 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
   }
 
   if (inRaid && inBoat) {
-    // Braced pilot stance inside the claw-foot bathtub salvage boat
+    // Braced pilot stance matched to the vessel tier's deck height & helm location
     const sway = Math.sin(animTime * 3.0) * 0.04;
-    rig.diverGroup.position.set(0, 0.04, -0.14);
+    const lv = opts.boatLevel ?? 1;
+    const deckPos =
+      lv === 4
+        ? ([0, 0.48, 0.25] as const)
+        : lv === 3
+          ? ([0, 0.42, 0.62] as const)
+          : lv === 2
+            ? ([0, 0.28, -0.42] as const)
+            : ([0, 0.12, -0.18] as const);
+    rig.diverGroup.position.set(deckPos[0], deckPos[1], deckPos[2]);
     rig.diverGroup.rotation.set(0, 0, sway);
     rig.leftLegPivot.rotation.set(-0.08, 0, -0.06);
     rig.rightLegPivot.rotation.set(0.08, 0, 0.06);

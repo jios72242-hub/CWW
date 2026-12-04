@@ -135,11 +135,17 @@ export const BOAT_CONFIG = {
 } as const;
 
 export interface BoatTierSpec {
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4;
   name: string;
+  subtitle: string;
+  perkSummary: string;
   maxHullHp: number;
+  hullDamageShare: number;
   speedMult: number;
   loadBonusKg: number;
+  loadPenaltyReduction: number;
+  ramDamage: number;
+  sonarRepairPerSec: number;
   boostCooldownSec: number;
   boostDurationSec: number;
   boostSpeedMult: number;
@@ -149,13 +155,19 @@ export interface BoatTierSpec {
   sonarDurationSec: number;
 }
 
-export const BOAT_TIER_CONFIG: Record<1 | 2 | 3, BoatTierSpec> = {
+export const BOAT_TIER_CONFIG: Record<1 | 2 | 3 | 4, BoatTierSpec> = {
   1: {
     level: 1,
     name: '红澡盆打捞船',
+    subtitle: '起步陶盆船',
+    perkSummary: '基础打捞船 · 支持涡轮加速与声呐探测',
     maxHullHp: 140,
+    hullDamageShare: 0.55,
     speedMult: 1.0,
     loadBonusKg: 0,
+    loadPenaltyReduction: 0,
+    ramDamage: 0,
+    sonarRepairPerSec: 0,
     boostCooldownSec: 14,
     boostDurationSec: 2.2,
     boostSpeedMult: 1.32,
@@ -166,13 +178,19 @@ export const BOAT_TIER_CONFIG: Record<1 | 2 | 3, BoatTierSpec> = {
   },
   2: {
     level: 2,
-    name: '浮筒摩托打捞艇',
-    maxHullHp: 210,
-    speedMult: 1.12,
-    loadBonusKg: 8,
+    name: '双浮筒摩托打捞艇',
+    subtitle: '双浮筒快艇',
+    perkSummary: '双浮筒稳航：重货满载减速减轻 25%',
+    maxHullHp: 220,
+    hullDamageShare: 0.6,
+    speedMult: 1.14,
+    loadBonusKg: 10,
+    loadPenaltyReduction: 0.25,
+    ramDamage: 0,
+    sonarRepairPerSec: 0,
     boostCooldownSec: 11,
     boostDurationSec: 2.6,
-    boostSpeedMult: 1.4,
+    boostSpeedMult: 1.42,
     boostStaminaCost: 6,
     sonarRadius: 95,
     sonarCooldownSec: 13,
@@ -180,21 +198,48 @@ export const BOAT_TIER_CONFIG: Record<1 | 2 | 3, BoatTierSpec> = {
   },
   3: {
     level: 3,
-    name: '装甲废土打捞驳船',
-    maxHullHp: 300,
-    speedMult: 1.24,
-    loadBonusKg: 18,
+    name: '铁甲废土打捞拖船',
+    subtitle: '重甲破浪拖船',
+    perkSummary: '装甲撞角：涡轮冲刺撞击近身鲨鱼/海盗造成 38 伤并击退',
+    maxHullHp: 320,
+    hullDamageShare: 0.66,
+    speedMult: 1.26,
+    loadBonusKg: 20,
+    loadPenaltyReduction: 0.4,
+    ramDamage: 38,
+    sonarRepairPerSec: 0,
     boostCooldownSec: 8.5,
     boostDurationSec: 3.0,
-    boostSpeedMult: 1.48,
+    boostSpeedMult: 1.5,
     boostStaminaCost: 5,
-    sonarRadius: 135,
+    sonarRadius: 140,
     sonarCooldownSec: 10,
     sonarDurationSec: 7.0
+  },
+  4: {
+    level: 4,
+    name: '海皇级电鳗旗舰艇',
+    subtitle: '电鳗旗舰战艇',
+    perkSummary: '双刃撞角 62 伤 + 声呐脉冲每秒自动修复 8 船体耐久',
+    maxHullHp: 440,
+    hullDamageShare: 0.74,
+    speedMult: 1.38,
+    loadBonusKg: 34,
+    loadPenaltyReduction: 0.55,
+    ramDamage: 62,
+    sonarRepairPerSec: 8,
+    boostCooldownSec: 6.5,
+    boostDurationSec: 3.6,
+    boostSpeedMult: 1.62,
+    boostStaminaCost: 4,
+    sonarRadius: 190,
+    sonarCooldownSec: 8,
+    sonarDurationSec: 8.5
   }
 };
 
 export function boatTierConfig(level?: number): BoatTierSpec {
+  if (level === 4) return BOAT_TIER_CONFIG[4];
   if (level === 3) return BOAT_TIER_CONFIG[3];
   if (level === 2) return BOAT_TIER_CONFIG[2];
   return BOAT_TIER_CONFIG[1];

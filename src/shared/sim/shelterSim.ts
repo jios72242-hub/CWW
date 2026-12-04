@@ -1476,22 +1476,22 @@ export function upgradeGearAtBench(
   if (currentLv >= recipe.targetLevel) {
     return { ok: false, reason: '该装备已达到或超过此等级' };
   }
-  if (recipe.targetLevel === 3 && currentLv < 2 && recipe.kind !== 'securePod') {
-    return { ok: false, reason: '请先升级到 Lv2' };
+  if (recipe.kind !== 'securePod' && recipe.targetLevel > currentLv + 1) {
+    return { ok: false, reason: `请先升级到 Lv${recipe.targetLevel - 1}` };
   }
   if (!consumeRequiredItems(shelter.storage, recipe.costs)) {
     return { ok: false, reason: `升级 ${recipe.title} 材料不足` };
   }
 
-  if (recipe.kind === 'hook') gear.hookLevel = recipe.targetLevel;
+  if (recipe.kind === 'hook') gear.hookLevel = recipe.targetLevel as 1 | 2 | 3;
   else if (recipe.kind === 'oxygen') {
-    gear.oxygenLevel = recipe.targetLevel;
+    gear.oxygenLevel = recipe.targetLevel as 1 | 2 | 3;
     vitals.maxOxygen = DIVING_CONFIG.oxygenMaxByLevel[gear.oxygenLevel];
     vitals.oxygen = vitals.maxOxygen;
   } else if (recipe.kind === 'weapon') {
-    gear.weaponLevel = recipe.targetLevel;
+    gear.weaponLevel = recipe.targetLevel as 1 | 2 | 3;
   } else if (recipe.kind === 'boat') {
-    gear.boatLevel = recipe.targetLevel;
+    gear.boatLevel = recipe.targetLevel as 1 | 2 | 3 | 4;
   } else if (recipe.kind === 'securePod') {
     gear.securePodSlots = recipe.targetLevel as 2 | 3;
   }

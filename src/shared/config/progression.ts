@@ -196,13 +196,14 @@ const GEAR_LEVEL_GATES: Record<string, { level: number; campLevel: number }> = {
   'weapon:3': { level: 10, campLevel: 2 },
   'securePod:2': { level: 5, campLevel: 1 },
   'securePod:3': { level: 12, campLevel: 2 },
-  'boat:2': { level: 4, campLevel: 1 },
-  'boat:3': { level: 11, campLevel: 2 }
+  'boat:2': { level: 3, campLevel: 1 },
+  'boat:3': { level: 9, campLevel: 2 },
+  'boat:4': { level: 16, campLevel: 3 }
 };
 
 export function gearUnlockRequirement(
   kind: GearUnlockKind,
-  targetLevel: 2 | 3
+  targetLevel: 2 | 3 | 4
 ): { level: number; campLevel: number } {
   return GEAR_LEVEL_GATES[`${kind}:${targetLevel}`] ?? { level: 1, campLevel: 1 };
 }
@@ -210,13 +211,13 @@ export function gearUnlockRequirement(
 export function canUpgradeGear(
   progression: ShelterProgression,
   kind: GearUnlockKind,
-  targetLevel: 2 | 3
+  targetLevel: 2 | 3 | 4
 ): boolean {
   const req = gearUnlockRequirement(kind, targetLevel);
   return progression.level >= req.level && progression.campLevel >= req.campLevel;
 }
 
-export function gearUnlockText(kind: GearUnlockKind, targetLevel: 2 | 3): string {
+export function gearUnlockText(kind: GearUnlockKind, targetLevel: 2 | 3 | 4): string {
   const req = gearUnlockRequirement(kind, targetLevel);
   return req.campLevel > 1
     ? `Lv.${req.level} + 大本营 Lv.${req.campLevel} 解锁`
