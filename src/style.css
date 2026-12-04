@@ -648,13 +648,15 @@ body {
   line-height: 1.35;
 }
 .build-worker-select {
-  min-height: 26px;
-  max-width: 170px;
+  order: 2;
+  flex: 0 1 auto;
+  min-height: 24px;
+  max-width: 122px;
   border: 2px solid #0f3a44;
   border-radius: 6px;
   background: #fff7df;
   color: #17313a;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 800;
   padding: 1px 4px;
 }
@@ -1852,11 +1854,17 @@ body.hook-aiming .notice-stack { bottom: 266px; }
 /* ==== Build placement mode (select option -> choose location) ==== */
 .build-placement-bar {
   width: min(94vw, 460px);
+  max-width: calc(100vw - 12px);
+  box-sizing: border-box;
   margin: 0 auto;
-  padding: 6px 10px;
+  padding: 5px 9px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  row-gap: 3px;
+  column-gap: 6px;
+  position: relative;
+  z-index: 25;
   border: 2.5px solid #1c1917;
   border-radius: 10px;
   background:
@@ -1868,22 +1876,35 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   font-weight: 800;
 }
 .build-placement-title {
-  flex: 0 0 auto;
+  order: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #fde047;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 900;
   white-space: nowrap;
 }
 .build-placement-cost {
-  flex: 1 1 auto;
-  line-height: 1.25;
+  order: 4;
+  flex: 1 0 100%;
+  width: 100%;
+  font-size: 10px;
+  line-height: 1.28;
   color: #bae6fd;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .build-placement-cost.warn { color: #fca5a5; }
 .build-placement-bar .btn {
+  order: 3;
   flex: 0 0 auto;
-  padding: 4px 9px;
-  font-size: 11px;
+  white-space: nowrap;
+  padding: 3px 8px;
+  font-size: 10.5px;
   border: 2px solid #1c1917;
   border-radius: 8px;
 }
@@ -1900,9 +1921,11 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   cursor: not-allowed;
 }
 @media (max-width: 540px) {
-  .build-placement-bar { gap: 5px; padding: 5px 7px; }
+  .build-placement-bar { row-gap: 2px; column-gap: 4px; padding: 4px 7px; }
   .build-placement-title { font-size: 11px; }
-  .build-placement-cost { font-size: 9.5px; }
+  .build-placement-cost { font-size: 9.5px; line-height: 1.24; }
+  .build-worker-select { max-width: 104px; font-size: 9.5px; min-height: 22px; }
+  .build-placement-bar .btn { padding: 2px 7px; font-size: 10px; min-height: 24px; }
 }
 
 /* ==== Building right-click context menu ==== */
@@ -3532,6 +3555,15 @@ body.hook-aiming .toast { opacity: 1 !important; }
     gap: 5px;
     font-size: 9.5px;
     border-width: 2px;
+  }
+  .build-placement-bar {
+    padding: 3px 7px;
+    row-gap: 1px;
+    column-gap: 5px;
+  }
+  .build-placement-cost {
+    -webkit-line-clamp: 1;
+    font-size: 9px;
   }
 
   /* Compact single-row drawer tabs & tighter rows */

@@ -457,6 +457,14 @@ async function main() {
     });
     console.log('[e2e] placement diag', JSON.stringify(placementDiag));
     await page.waitForSelector('#build-placement-bar', { state: 'visible', timeout: 5000 });
+    assert.ok(
+      placementDiag.barRect && placementDiag.barRect.height <= 88,
+      `BUILD-PLACE-01: placement bar height must stay compact on mobile portrait, got ${placementDiag.barRect?.height}`
+    );
+    assert.ok(
+      placementDiag.barRect && placementDiag.barRect.right <= 390,
+      `BUILD-PLACE-01: placement bar must not overflow right edge on mobile portrait, got ${placementDiag.barRect?.right}`
+    );
     const placementTarget = await page.evaluate(() => {
       const g = window.__GAME__;
       const sh = g.shelter;

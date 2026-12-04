@@ -169,6 +169,7 @@ export class ClientHud {
   private diveTextEl!: HTMLElement;
   private lastNoticeTop = -1;
   private lastNoticeLeft = -1;
+  private lastPlacementVisible = false;
   private stormBannerEl!: HTMLElement;
   private weatherBossAlertEl!: HTMLElement;
   private captainLevelEl!: HTMLElement;
@@ -748,7 +749,7 @@ export class ClientHud {
       <select id="build-worker-select" class="build-worker-select" title="谁来完成建造">
         <option value="">玩家（立即）</option>
       </select>
-      <button type="button" id="btn-cancel-build-placement" class="btn btn-sm btn-warm">取消 (Esc)</button>
+      <button type="button" id="btn-cancel-build-placement" class="btn btn-sm btn-warm">✕ 取消</button>
     `;
     this.topHudEl.append(this.buildPlacementBarEl);
 
@@ -2846,7 +2847,8 @@ export class ClientHud {
     const now = performance.now();
     this.toasts = this.toasts.filter((t) => t.expiresAt > now);
     const noticeSig = this.toasts.map((t) => `${t.level}:${t.text}`).join('|');
-    if (noticeSig !== this.lastNoticeSig) {
+    const sigChanged = noticeSig !== this.lastNoticeSig;
+    if (sigChanged) {
       this.lastNoticeSig = noticeSig;
       this.noticeEl.innerHTML = this.toasts
         .map((t) => {
@@ -2854,23 +2856,22 @@ export class ClientHud {
           return `<div class="toast toast-${t.level}${salvage ? ' toast-salvage' : ''}">${t.text}</div>`;
         })
         .join('');
-      if (this.toasts.length > 0) {
-        // Only measure topHudEl when toasts actually appear/change, avoiding per-frame reflows.
-        const topRect = this.topHudEl.getBoundingClientRect();
-        const isShortLandscape = window.innerHeight <= 560 && window.innerWidth > window.innerHeight;
-        const maxNoticeTop = isShortLandscape
-          ? Math.max(48, Math.round(window.innerHeight - 168))
-          : Math.max(80, Math.round(window.innerHeight - 220));
-        const noticeTop = Math.min(Math.round(topRect.bottom + 4), maxNoticeTop);
-        const noticeLeft = Math.round(topRect.left);
-        if (noticeTop !== this.lastNoticeTop) {
-          this.noticeEl.style.top = `${noticeTop}px`;
-          this.lastNoticeTop = noticeTop;
-        }
-        if (noticeLeft !== this.lastNoticeLeft) {
-          this.noticeEl.style.left = `${noticeLeft}px`;
-          this.lastNoticeLeft = noticeLeft;
-        }
+    }
+    if ((sigChanged || this.lastNoticeTop < 0) && this.toasts.length > 0) {
+      const topRect = this.topHudEl.getBoundingClientRect();
+      const isShortLandscape = window.innerHeight <= 560 && window.innerWidth > window.innerHeight;
+      const maxNoticeTop = isShortLandscape
+        ? Math.max(48, Math.round(window.innerHeight - 168))
+        : Math.max(80, Math.round(window.innerHeight - 220));
+      const noticeTop = Math.min(Math.round(topRect.bottom + 4), maxNoticeTop);
+      const noticeLeft = Math.round(topRect.left);
+      if (noticeTop !== this.lastNoticeTop) {
+        this.noticeEl.style.top = `${noticeTop}px`;
+        this.lastNoticeTop = noticeTop;
+      }
+      if (noticeLeft !== this.lastNoticeLeft) {
+        this.noticeEl.style.left = `${noticeLeft}px`;
+        this.lastNoticeLeft = noticeLeft;
       }
     }
   }
@@ -3062,6 +3063,17 @@ export class ClientHud {
 
   private syncBuildPlacementBar(): void {
     if (!this.buildPlacementBarEl) return;
+    const prevVisible = this.lastPlacementVisible;
+    this.syncBuildPlacementBarInner();
+    const nextVisible = this.buildPlacementBarEl.style.display !== 'none';
+    if (nextVisible !== prevVisible) {
+      this.lastPlacementVisible = nextVisible;
+      this.lastNoticeTop = -1;
+      this.syncToasts();
+    }
+  }
+
+  private syncBuildPlacementBarInner(): void {
     const snap0 = this.latestSnap;
     const workerSel = this.buildPlacementBarEl.querySelector<HTMLSelectElement>('#build-worker-select');
     if (workerSel && snap0) {
@@ -3082,6 +3094,13 @@ export class ClientHud {
       }
       workerSel.value = this.buildWorkerUid ?? '';
     }
+    const showWorkerSelect =
+      !this.relocatingUid &&
+      !this.deckPlacementMode &&
+      Boolean(this.selectedBuildKind) &&
+      this.selectedBuildKind !== 'barricade' &&
+      !isWallKind(this.selectedBuildKind);
+    if (workerSel) workerSel.style.display = showWorkerSelect ? '' : 'none';
     if (this.relocatingUid && snap0 && snap0.mode === 'SHELTER') {
       const targetB = snap0.shelter.buildings.find((x) => x.uid === this.relocatingUid);
       if (targetB) {
@@ -3132,26 +3151,18 @@ export class ClientHud {
       const costW = wallDef.buildCosts
         .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
         .join(' · ');
-      const space =
-        wallDef.footprint === 'deck_full'
-          ? '占 1 整格甲板'
-          : wallDef.footprint === 'deck_half'
-            ? '只占半个甲板格'
-            : '部署在水面 · 不占甲板';
       const where =
         wallDef.footprint === 'water_cell'
-          ? '点甲板外侧水面高亮 · 自动朝海 · 直接浮在水上，不铺甲板'
-          : '点甲板边缘或相邻水面高亮 · 自动朝海 · 水面格会自动铺一块甲板';
+          ? '点外侧水面高亮浮装'
+          : '点边缘/相邻水面高亮(自动铺板)';
       const deckCost =
         wallDef.footprint === 'water_cell'
           ? ''
-          : ` · 自动铺板另耗 ${RAFT_GRID_CONFIG.expandCost
+          : ` +铺板 ${RAFT_GRID_CONFIG.expandCost
               .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
               .join('+')}`;
       this.buildPlacementTitleEl.textContent = `🧱 选位建造：${wallDef.name}`;
-      this.buildPlacementCostEl.textContent = `${where} · ${space} · 耐久 ${spec.maxHp} · 反伤 ${Math.round(
-        spec.reflectRatio * 100
-      )}%+${spec.reflectFlat} · ${costW}${deckCost}${missingW.length ? ' · 材料不足' : ''}`;
+      this.buildPlacementCostEl.textContent = `${where} · ${costW}${deckCost}${missingW.length ? ' · 材料不足' : ''}`;
       this.buildPlacementCostEl.classList.toggle('warn', missingW.length > 0);
       this.buildPlacementBarEl.style.display = 'flex';
       return;
