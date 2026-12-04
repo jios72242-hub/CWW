@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createSeaSharkModel, createLootBagModel, createPirateBoatModel, createPlayerRaftActor, createReturnBeaconModel } from '../src/client/render/entityModels.ts';
+import { createShelterBuildingModel } from '../src/client/render/buildingModels.ts';
 import { createHostileFishModel } from '../src/client/render/fishModels.ts';
 import { createNpcModel } from '../src/client/render/npcModels.ts';
 import { createMooredBoatModel } from '../src/client/render/sceneryModels.ts';
@@ -289,5 +290,36 @@ describe('Round 23: 3D Modeling Upgrades & Bug Fixes', () => {
     expect(room.shelter.links?.length).toBe(1);
     expect(Number.isFinite(session.shelterPos.x)).toBe(true);
     expect(Number.isFinite(session.shelterPos.z)).toBe(true);
+  });
+
+  it('builds 5 distinct Camp Core evolution stages (Lv1-Lv5) within collision footprint and strict height growth', () => {
+    const kit = makeMockKit();
+    const heights: number[] = [];
+    for (const stage of [1, 2, 3, 4, 5] as const) {
+      const mesh = createShelterBuildingModel(kit, 'camp_core', Math.min(3, stage) as 1 | 2 | 3, {
+        campStage: stage
+      });
+      const size = measureSize(mesh);
+      expect(size.x / 2).toBeLessThanOrEqual(2.65);
+      expect(size.z / 2).toBeLessThanOrEqual(2.65);
+      heights.push(size.y);
+    }
+    expect(heights[0]).toBeLessThan(heights[1]);
+    expect(heights[1]).toBeLessThan(heights[2]);
+    expect(heights[2]).toBeLessThan(heights[3]);
+    expect(heights[3]).toBeLessThan(heights[4]);
+    expect(heights[4]).toBeGreaterThanOrEqual(heights[0] * 2.2);
+  });
+
+  it('builds redesigned dormitory, storage_chest, and water_purifier Lv1-Lv3 with clear progression', () => {
+    const kit = makeMockKit();
+    for (const kind of ['dormitory', 'storage_chest', 'water_purifier'] as const) {
+      const h1 = measureSize(createShelterBuildingModel(kit, kind, 1)).y;
+      const h2 = measureSize(createShelterBuildingModel(kit, kind, 2)).y;
+      const h3 = measureSize(createShelterBuildingModel(kit, kind, 3)).y;
+      expect(h1).toBeGreaterThan(0.8);
+      expect(h2).toBeGreaterThan(h1);
+      expect(h3).toBeGreaterThan(h2);
+    }
   });
 });

@@ -240,6 +240,7 @@ export class SceneRenderer {
       mesh: THREE.Group;
       demolishRing: THREE.Mesh;
       constructionFrame: THREE.Group;
+      upgradePopSec: number;
       anim: {
         spin: THREE.Object3D | undefined;
         pulse: THREE.Object3D | undefined;
@@ -2270,21 +2271,24 @@ export class SceneRenderer {
               golden: (buildingAdjacency.koiChance.get(b.uid) ?? 0) > 0
             })
           : undefined;
-      const visualLevel = (
+      const campStage = (
         b.kind === 'camp_core'
-          ? Math.min(3, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1))
+          ? Math.max(1, Math.min(5, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1)))
           : b.level
-      ) as 1 | 2 | 3;
-      const sig = `${b.kind}:${visualLevel}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
+      ) as 1 | 2 | 3 | 4 | 5;
+      const visualLevel = Math.min(3, campStage) as 1 | 2 | 3;
+      const sig = `${b.kind}:${campStage}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
       const existing = this.buildingMeshes.get(b.uid);
       if (!existing || existing.sig !== sig) {
+        const isUpgrade = Boolean(existing);
         if (existing) {
           this.shelterGroup.remove(existing.mesh);
           this.disposeObject3D(existing.mesh);
         }
         const mesh = createShelterBuildingModel(this.kit, b.kind as BuildingKind, visualLevel, {
           worker,
-          fishSpecies
+          fishSpecies,
+          campStage
         });
         const demolishRing = new THREE.Mesh(
           new THREE.RingGeometry(0.72, 1.02, 20),
@@ -2304,11 +2308,18 @@ export class SceneRenderer {
         mesh.add(demolishRing, constructionFrame);
         this.shelterGroup.add(mesh);
         const swims = b.kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
+        const bcSpawn = buildingCenter(b.gx, b.gz, b.kind, step);
+        if (isUpgrade) {
+          const burstCount = b.kind === 'camp_core' ? 12 : 6;
+          this.pools.spawnBurst(bcSpawn.x, 1.4, bcSpawn.z, 0xfde047, burstCount);
+          this.pools.spawnBurst(bcSpawn.x, 1.6, bcSpawn.z, 0x22d3ee, burstCount);
+        }
         this.buildingMeshes.set(b.uid, {
           sig,
           mesh,
           demolishRing,
           constructionFrame,
+          upgradePopSec: isUpgrade ? 0.65 : 0,
           anim: {
             spin: mesh.getObjectByName('spinner'),
             pulse: mesh.getObjectByName('pulse'),
@@ -2336,8 +2347,14 @@ export class SceneRenderer {
         entry.constructionFrame.visible = true;
         entry.constructionFrame.scale.set(1, 1 / sy, 1);
       } else {
-        entry.mesh.scale.setScalar(1);
         entry.constructionFrame.visible = false;
+        if (entry.upgradePopSec > 0) {
+          entry.upgradePopSec = Math.max(0, entry.upgradePopSec - dt);
+          const s = 1 + Math.sin((entry.upgradePopSec / 0.65) * Math.PI) * 0.14;
+          entry.mesh.scale.set(s, s, s);
+        } else {
+          entry.mesh.scale.setScalar(1);
+        }
       }
       entry.demolishRing.visible = demolishMode;
       if (demolishMode) {
@@ -2431,15 +2448,20 @@ export class SceneRenderer {
           this.pools.spawnBurst(bx + 0.5, 0.8, bz - 0.3, 0xfde047, 1);
           fxNext = this.animTime + 1.6;
         } else if (b.kind === 'camp_core') {
-          const coreLv = Math.min(3, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1));
-          this.pools.spawnBurst(
-            bx + (coreLv >= 3 ? 1.64 : 0.78),
-            coreLv >= 3 ? 1.55 : 5.45,
-            bz + (coreLv >= 3 ? 1.24 : -1.04),
-            coreLv >= 3 ? 0x22d3ee : 0xfde047,
-            2
-          );
-          fxNext = this.animTime + 1.6;
+          const coreLv = Math.max(1, Math.min(5, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1)));
+          if (coreLv === 1) {
+            this.pools.spawnBurst(bx + 0.85, 2.5, bz - 0.65, 0xfde047, 2);
+          } else if (coreLv === 2) {
+            this.pools.spawnBurst(bx + 0.72, 3.9, bz - 0.6, 0xe2e8f0, 2);
+          } else if (coreLv === 3) {
+            this.pools.spawnBurst(bx + 0.35, 5.2, bz + 0.5, 0xfde047, 2);
+          } else if (coreLv === 4) {
+            this.pools.spawnBurst(bx + 1.55, 1.65, bz + 1.2, 0x22d3ee, 2);
+          } else {
+            this.pools.spawnBurst(bx, 4.1, bz, 0x22d3ee, 2);
+            this.pools.spawnBurst(bx, 7.2, bz, 0xfde047, 1);
+          }
+          fxNext = this.animTime + 1.5;
         } else {
           fxNext = this.animTime + 2.5;
         }
@@ -2946,8 +2968,15 @@ export class SceneRenderer {
     for (const b of snap.shelter.buildings) {
       if (b.hp <= 0 || (b.constructionSec ?? 0) > 0) continue;
       const isFire = fireUids.has(b.uid);
-      const isCyan = b.kind === 'eel_generator' || b.kind === 'respawn_beacon' || b.kind === 'puffer_oxygen';
-      const isWarm = b.kind === 'camp_core' || b.kind === 'dormitory';
+      const campStage = b.kind === 'camp_core'
+        ? Math.max(1, Math.min(5, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1)))
+        : b.level;
+      const isCyan =
+        b.kind === 'eel_generator' ||
+        b.kind === 'respawn_beacon' ||
+        b.kind === 'puffer_oxygen' ||
+        (b.kind === 'camp_core' && campStage >= 4);
+      const isWarm = (b.kind === 'camp_core' && campStage < 4) || b.kind === 'dormitory';
       if (!isFire && !isCyan && !isWarm) continue;
       const key = `${b.uid}:${isFire ? 'fire' : isCyan ? 'cyan' : 'warm'}`;
       active.add(key);
@@ -2960,8 +2989,8 @@ export class SceneRenderer {
         this.lanternSprites.set(key, sp);
       }
       const bc = buildingCenter(b.gx, b.gz, b.kind, step);
-      const y = b.kind === 'camp_core' ? 2.4 : isFire ? 1.55 : 1.35;
-      const scale = b.kind === 'camp_core' ? 6.4 : isFire ? 3.8 : 3.4;
+      const y = b.kind === 'camp_core' ? 2.0 + campStage * 0.65 : isFire ? 1.55 : 1.35;
+      const scale = b.kind === 'camp_core' ? 5.2 + campStage * 0.85 : isFire ? 3.8 : 3.4;
       sp.position.set(bc.x, y, bc.z);
       sp.scale.set(scale, scale, 1);
     }

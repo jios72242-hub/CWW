@@ -338,73 +338,177 @@ function finalize(root: THREE.Group, kit: MaterialKit, outlineThickness = OUTLIN
 function buildWaterPurifier(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   const orange = toonColor(kit, 0xe8792a);
   const panelBlue = toonColor(kit, 0x2c7fb0);
-  add(root, box(0.96, 0.22, 0.9), panelBlue, 0.02, 0.5, 0);
-  // rusty-orange housing on the left with a blue inspection hatch
-  add(root, box(0.64, 0.92, 0.76), orange, -0.32, 0.98, 0);
-  add(root, box(0.5, 0.36, 0.03), panelBlue, -0.32, 1.02, 0.39);
-  add(root, box(0.36, 0.1, 0.03), kit.steel, -0.32, 0.76, 0.39);
-  addBoltRow(root, kit, 'x', 0.4, 1.32);
-  // horizontal glass filter drum (spins)
-  add(root, cyl(0.27, 0.27, 0.6, 14), kit.glassCyan, 0.28, 1.08, 0, Math.PI / 2, 0, 0, {
-    name: 'spinner'
-  });
-  add(root, cyl(0.17, 0.17, 0.58, 10), kit.glowCyan, 0.28, 1.08, 0, Math.PI / 2, 0, 0, {
-    noOutline: true
-  });
-  for (const z of [-0.32, 0.32]) {
-    add(root, cyl(0.24, 0.24, 0.08, 12), kit.steel, 0.28, 1.08, z, Math.PI / 2);
-    add(root, torus(0.25, 0.02, 5, 14), kit.darkSteel, 0.28, 1.08, z);
-  }
-  add(root, cyl(0.035, 0.035, 0.9, 8), kit.darkSteel, 0.28, 1.08, 0, Math.PI / 2);
-  add(root, sphere(0.055, 8, 6), kit.brassGold, 0.28, 1.08, 0.48);
-  // top U-pipe with a copper valve wheel
-  add(root, cyl(0.055, 0.055, 0.26, 8), kit.steel, -0.32, 1.56, 0);
-  add(root, cyl(0.055, 0.055, 0.7, 8), kit.steel, 0, 1.68, 0, 0, 0, Math.PI / 2);
-  add(root, cyl(0.055, 0.055, 0.3, 8), kit.steel, 0.32, 1.62, 0);
-  add(root, sphere(0.075, 8, 6), kit.steel, -0.32, 1.69, 0);
-  add(root, sphere(0.075, 8, 6), kit.steel, 0.32, 1.69, 0);
-  add(root, torus(0.12, 0.035, 6, 12), kit.copper, 0, 1.78, 0, Math.PI / 2);
-  for (let i = 0; i < 3; i++) {
-    add(root, box(0.022, 0.22, 0.022), kit.copper, 0, 1.78, 0, 0, 0, (i * Math.PI) / 3);
-  }
-  add(root, cyl(0.05, 0.05, 0.08, 8), kit.brassGold, 0, 1.82, 0);
-  add(root, sphere(0.045, 8, 6), kit.hullRed, 0, 1.88, 0);
-  // pressure gauge
-  add(root, cyl(0.075, 0.075, 0.05, 12), kit.ceramicWhite, -0.16, 1.3, 0.42, Math.PI / 2);
-  add(root, torus(0.08, 0.016, 5, 12), kit.brassGold, -0.16, 1.3, 0.44);
-  add(root, box(0.018, 0.075, 0.012), kit.hullRed, -0.16, 1.32, 0.47);
-  // side feed pipes from the housing into the drum
-  add(root, cyl(0.045, 0.045, 0.42, 8), kit.steel, 0.06, 0.94, 0.22, 0, 0, Math.PI / 2);
-  add(root, sphere(0.06, 8, 6), kit.steel, 0.28, 0.94, 0.22);
-  // outlet + water tray with drips
-  add(root, cyl(0.05, 0.05, 0.4, 8), kit.steel, 0.28, 0.72, 0.34);
-  add(root, box(0.44, 0.1, 0.34), kit.darkSteel, 0.32, 0.5, 0.36);
-  add(root, box(0.36, 0.06, 0.26), kit.steel, 0.32, 0.5, 0.36);
-  add(root, box(0.3, 0.03, 0.2), kit.glowCyan, 0.32, 0.545, 0.36, 0, 0, 0, {
-    noOutline: true
-  });
-  for (const [dx, dz] of [
-    [-0.06, 0.03],
-    [0.04, -0.04]
-  ]) {
-    add(root, sphere(0.035, 6, 5), kit.glowCyan, 0.32 + dx, 0.66, 0.36 + dz, 0, 0, 0, {
+
+  if (level === 1) {
+    // Lv.1 Humble rustic tin boiler piped to horizontal spinning cyan filter drum + red handwheel
+    add(root, box(1.14, 0.14, 0.92), panelBlue, 0, 0.44, 0);
+    add(root, cyl(0.32, 0.34, 0.86, 12), orange, -0.34, 0.92, -0.06);
+    add(root, cyl(0.34, 0.32, 0.1, 12), kit.darkSteel, -0.34, 1.36, -0.06);
+    add(root, cyl(0.14, 0.14, 0.12, 10), kit.brassGold, -0.34, 1.44, -0.06);
+    add(root, torus(0.345, 0.025, 5, 14), kit.rustIron, -0.34, 0.82, -0.06, Math.PI / 2);
+
+    // Horizontal cyan filter drum (spins around local Y)
+    add(root, cyl(0.26, 0.26, 0.62, 14), kit.glassCyan, 0.28, 0.96, 0.04, Math.PI / 2, 0, 0, {
+      name: 'spinner'
+    });
+    add(root, cyl(0.16, 0.16, 0.58, 10), kit.glowCyan, 0.28, 0.96, 0.04, Math.PI / 2, 0, 0, {
       noOutline: true
     });
+    for (const z of [-0.28, 0.36]) {
+      add(root, cyl(0.24, 0.24, 0.08, 12), kit.steel, 0.28, 0.96, z, Math.PI / 2);
+      add(root, torus(0.255, 0.022, 5, 14), kit.darkSteel, 0.28, 0.96, z);
+    }
+    for (const z of [-0.14, 0.22]) {
+      add(root, box(0.09, 0.38, 0.1), kit.steel, 0.28, 0.68, z);
+    }
+    add(root, cyl(0.035, 0.035, 0.9, 8), kit.darkSteel, 0.28, 0.96, 0.04, Math.PI / 2);
+    add(root, sphere(0.06, 8, 6), kit.brassGold, 0.28, 0.96, 0.5);
+
+    // Top curved copper arch pipe + handwheel
+    add(
+      root,
+      curvedPipe(
+        'wp_lv1_arch',
+        [
+          new THREE.Vector3(-0.34, 1.48, -0.06),
+          new THREE.Vector3(-0.14, 1.72, 0),
+          new THREE.Vector3(0.22, 1.62, 0.04),
+          new THREE.Vector3(0.28, 1.24, 0.04)
+        ],
+        0.045
+      ),
+      kit.copper
+    );
+    add(root, torus(0.12, 0.032, 6, 12), kit.hullRed, 0.06, 1.76, 0.02, Math.PI / 2);
+    add(root, cyl(0.035, 0.035, 0.12, 6), kit.brassGold, 0.06, 1.7, 0.02);
+
+    // Side spout & drip pan
+    add(root, cyl(0.045, 0.045, 0.34, 8), kit.copper, 0.28, 0.68, 0.38);
+    add(root, box(0.4, 0.08, 0.3), kit.darkSteel, 0.28, 0.48, 0.42);
+    add(root, box(0.32, 0.03, 0.22), kit.glowCyan, 0.28, 0.525, 0.42, 0, 0, 0, { noOutline: true });
+    return;
   }
-  if (level >= 2) {
-    // second smaller filter + brass band
-    add(root, cyl(0.13, 0.13, 0.4, 10), kit.glassCyan, -0.62, 0.92, -0.34, 0, 0, 0.2);
-    add(root, torus(0.145, 0.03, 5, 12), kit.brassGold, -0.62, 0.92, -0.34, Math.PI / 2);
-    add(root, box(0.5, 0.16, 0.16), kit.rustIron, -0.36, 0.52, -0.5);
+
+  if (level === 2) {
+    // Lv.2 Twin-Condenser Industrial Skid: elevated steel boiler + dual gauges + twin copper-capped cyan condensers
+    add(root, box(1.26, 0.14, 1.12), kit.darkSteel, 0, 0.44, 0);
+    for (const sx of [-0.52, 0.04]) {
+      for (const sz of [-0.46, 0.06]) {
+        add(root, box(0.09, 0.52, 0.09), kit.steel, sx, 0.76, sz);
+      }
+    }
+    add(root, box(0.68, 0.08, 0.64), kit.steel, -0.24, 1.02, -0.2);
+
+    // Elevated steel pressure boiler
+    add(root, cyl(0.29, 0.29, 0.72, 12), kit.steel, -0.24, 1.42, -0.2);
+    add(root, sphere(0.29, 12, 8), kit.steel, -0.24, 1.76, -0.2);
+    for (const ty of [1.22, 1.62]) {
+      add(root, torus(0.3, 0.024, 5, 14), kit.darkSteel, -0.24, ty, -0.2, Math.PI / 2);
+    }
+    // Dual front brass pressure gauges
+    for (const [gx, gy] of [
+      [-0.46, 1.18],
+      [-0.2, 1.24]
+    ]) {
+      add(root, cyl(0.09, 0.09, 0.05, 12), kit.ceramicWhite, gx, gy, 0.14, Math.PI / 2);
+      add(root, torus(0.095, 0.018, 5, 12), kit.brassGold, gx, gy, 0.17);
+      add(root, box(0.018, 0.075, 0.014), kit.hullRed, gx, gy + 0.015, 0.2);
+    }
+
+    // Twin cyan condenser columns connected by sweeping copper U-arches
+    for (const [cx, cz, isFront] of [
+      [0.36, -0.24, false],
+      [0.24, 0.34, true]
+    ] as const) {
+      add(root, cyl(0.2, 0.2, 0.62, 12), kit.glassCyan, cx, 0.88, cz, 0, 0, 0, isFront ? { name: 'spinner' } : {});
+      add(root, cyl(0.13, 0.13, 0.58, 10), kit.glowCyan, cx, 0.88, cz, 0, 0, 0, { noOutline: true });
+      add(root, cyl(0.22, 0.22, 0.1, 12), kit.copper, cx, 1.22, cz);
+      add(root, cyl(0.22, 0.22, 0.1, 12), kit.brassGold, cx, 0.54, cz);
+      for (const gy of [0.74, 0.92, 1.08]) {
+        add(root, torus(0.205, 0.022, 5, 12), kit.brassGold, cx, gy, cz, Math.PI / 2);
+      }
+    }
+    add(
+      root,
+      curvedPipe(
+        'wp_lv2_u1',
+        [
+          new THREE.Vector3(-0.24, 1.98, -0.2),
+          new THREE.Vector3(0.08, 2.26, -0.22),
+          new THREE.Vector3(0.36, 2.02, -0.24),
+          new THREE.Vector3(0.36, 1.26, -0.24)
+        ],
+        0.048
+      ),
+      kit.copper
+    );
+    add(
+      root,
+      curvedPipe(
+        'wp_lv2_u2',
+        [
+          new THREE.Vector3(0.36, 1.26, -0.24),
+          new THREE.Vector3(0.3, 1.72, 0.05),
+          new THREE.Vector3(0.24, 1.56, 0.34),
+          new THREE.Vector3(0.24, 1.26, 0.34)
+        ],
+        0.045
+      ),
+      kit.copper
+    );
+    add(root, box(0.46, 0.08, 0.32), kit.darkSteel, -0.26, 0.54, 0.44);
+    add(root, box(0.36, 0.03, 0.22), kit.glowCyan, -0.26, 0.585, 0.44, 0, 0, 0, { noOutline: true });
+    return;
   }
-  if (level >= 3) {
-    // brass header tank + glow band
-    add(root, cyl(0.24, 0.26, 0.3, 10), kit.brassGold, -0.32, 1.58, -0.36);
-    add(root, torus(0.24, 0.03, 5, 14), kit.glowCyan, -0.32, 1.5, -0.36, Math.PI / 2, 0, 0, {
+
+  // Lv.3 Tall Gleaming Brass-and-Steel Pressurized Desalination Tower
+  add(root, cyl(0.56, 0.62, 0.18, 12), kit.darkSteel, 0, 0.46, 0);
+  // Central brass & steel multi-ring reactor tower
+  add(root, cyl(0.38, 0.42, 1.66, 14), kit.steel, -0.06, 1.38, -0.1);
+  add(root, sphere(0.39, 14, 10), kit.brassGold, -0.06, 2.2, -0.1);
+  add(root, cyl(0.11, 0.14, 0.22, 10), kit.brassGold, -0.06, 2.6, -0.1);
+  add(root, torus(0.14, 0.03, 5, 12), kit.copper, -0.06, 2.72, -0.1, Math.PI / 2);
+
+  // Three glowing cyan pressurized condenser rings
+  for (const ry of [0.95, 1.38, 1.82]) {
+    add(root, torus(0.41, 0.048, 6, 16), kit.brassGold, -0.06, ry - 0.1, -0.1, Math.PI / 2);
+    add(root, torus(0.39, 0.045, 6, 16), kit.glowCyan, -0.06, ry, -0.1, Math.PI / 2, 0, 0, {
       noOutline: true
     });
-    add(root, cyl(0.05, 0.05, 0.5, 6), kit.steel, -0.32, 1.9, -0.36);
+    add(root, torus(0.41, 0.048, 6, 16), kit.brassGold, -0.06, ry + 0.1, -0.1, Math.PI / 2);
   }
+
+  // Twin flanking vertical cyan glass purification columns + manifold pipes
+  const colPositions: Array<[number, number, boolean]> = [
+    [0.44, 0.18, true],
+    [0.18, 0.48, false]
+  ];
+  for (const [cx, cz, isSpin] of colPositions) {
+    add(root, cyl(0.16, 0.18, 0.14, 10), kit.brassGold, cx, 0.56, cz);
+    add(root, cyl(0.15, 0.15, 0.88, 12), kit.glassCyan, cx, 1.06, cz, 0, 0, 0, isSpin ? { name: 'spinner' } : {});
+    add(root, cyl(0.1, 0.1, 0.84, 10), kit.glowCyan, cx, 1.06, cz, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.17, 0.17, 0.12, 10), kit.brassGold, cx, 1.54, cz);
+    add(
+      root,
+      curvedPipe(
+        `wp_lv3_pipe_${cx}`,
+        [
+          new THREE.Vector3(-0.06, 2.08, -0.1),
+          new THREE.Vector3((cx - 0.06) * 0.55, 2.22, (cz - 0.1) * 0.55),
+          new THREE.Vector3(cx, 1.9, cz),
+          new THREE.Vector3(cx, 1.58, cz)
+        ],
+        0.045
+      ),
+      kit.copper
+    );
+  }
+  add(root, cyl(0.055, 0.055, 0.55, 8), kit.brassGold, -0.48, 0.72, 0.25, 0, 0, 0.35);
+  add(root, box(0.42, 0.09, 0.3), kit.darkSteel, -0.44, 0.52, 0.42);
+  add(root, box(0.32, 0.03, 0.22), kit.glowCyan, -0.44, 0.57, 0.42, 0, 0, 0, {
+    name: 'pulse',
+    noOutline: true
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -545,317 +649,541 @@ function buildSaltRack(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
 /* ------------------------------------------------------------------ */
 /* 2x2 蓝顶双层大本营（1:1 实寸多级演变：双层总部 -> 电气化 -> 钢铁要塞）     */
 /* ------------------------------------------------------------------ */
-function buildCampCore(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+function addCampUtilityPorts(root: THREE.Group, kit: MaterialKit): void {
+  add(root, box(0.22, 0.18, 0.16), kit.portRed, -1.62, 0.46, 2.3, 0, 0, 0, { noOutline: true });
+  add(root, box(0.22, 0.18, 0.16), kit.portBlue, -1.32, 0.46, 2.3, 0, 0, 0, { noOutline: true });
+  add(root, box(0.22, 0.18, 0.16), kit.portYellow, 1.38, 0.46, 2.3, 0, 0, 0, { noOutline: true });
+}
+
+function addCampCornerBumpers(
+  root: THREE.Group,
+  kit: MaterialKit,
+  tireMat: THREE.Material,
+  withSteelRim: boolean
+): void {
+  if (withSteelRim) {
+    for (const z of [-2.34, 2.34]) add(root, box(4.78, 0.14, 0.14), kit.steel, 0, 0.34, z);
+    for (const x of [-2.38, 2.38]) add(root, box(0.14, 0.14, 4.68), kit.steel, x, 0.34, 0);
+  }
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.36, 0.24, 0.36), withSteelRim ? kit.darkSteel : kit.woodTrim, sx * 2.18, 0.28, sz * 2.14);
+      add(root, torus(0.25, 0.08, 6, 12), tireMat, sx * 2.14, 0.27, sz * 2.1, Math.PI / 2);
+    }
+  }
+}
+
+function buildCampCore(root: THREE.Group, kit: MaterialKit, stage: 1 | 2 | 3 | 4 | 5): void {
   const teal = toonColor(kit, 0x16879c);
   const tealDark = toonColor(kit, 0x0d586a);
-  const cloth = toonColor(kit, 0xf1d69c);
-  const woodLight = toonColor(kit, 0xdca45f);
+  const cloth = toonColor(kit, 0xf3dfae);
+  const patchOrange = toonColor(kit, 0xe07a3b);
+  const obsidian = toonColor(kit, 0x1e293b);
   const tireMat = toonColor(kit, 0x232830);
   const solarBlue = toonColor(kit, 0x1d4ed8);
   const dark = toonColor(kit, 0x15242c);
 
-  // Shared 2x2 heavy deck foundation (native 5.0m x 4.9m footprint inside collision bounds)
-  add(root, box(4.86, 0.24, 4.76), kit.darkSteel, 0, 0.22, 0);
-  add(root, box(4.56, 0.12, 4.46), kit.woodDeck, 0, 0.36, 0);
-  for (const z of [-2.36, 2.36]) add(root, box(4.82, 0.14, 0.14), kit.steel, 0, 0.34, z);
-  for (const x of [-2.4, 2.4]) add(root, box(0.14, 0.14, 4.72), kit.steel, x, 0.34, 0);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      add(root, box(0.38, 0.26, 0.38), kit.darkSteel, sx * 2.26, 0.3, sz * 2.22);
-      add(root, torus(0.26, 0.085, 6, 12), tireMat, sx * 2.22, 0.28, sz * 2.18, Math.PI / 2);
+  // =========================================================================
+  // STAGE 1: 拼贴避风港 — Humble 1-story driftwood hut & patched canvas awning (~2.95m)
+  // =========================================================================
+  if (stage === 1) {
+    add(root, box(4.64, 0.2, 4.54), kit.woodDeck, 0, 0.22, 0);
+    for (const z of [-2.22, 2.22]) add(root, box(4.68, 0.12, 0.14), kit.woodTrim, 0, 0.32, z);
+    for (const x of [-2.28, 2.28]) add(root, box(0.14, 0.12, 4.46), kit.woodTrim, x, 0.32, 0);
+    addCampCornerBumpers(root, kit, tireMat, false);
+    add(root, box(1.24, 0.1, 0.4), kit.woodTrim, -0.35, 0.28, 2.26);
+    addCampUtilityPorts(root, kit);
+
+    // 1-story scrap-wood cabin
+    add(root, box(2.85, 1.32, 2.45), kit.woodTrim, -0.1, 0.98, -0.25);
+    for (let i = -3; i <= 3; i++) {
+      add(root, box(0.08, 1.24, 2.5), kit.woodDeck, -0.1 + i * 0.38, 0.98, -0.25);
     }
-  }
-  // Front stepped boarding threshold + hazard curbs + mooring bollards + port strip
-  add(root, box(1.36, 0.1, 0.44), kit.woodTrim, -0.45, 0.3, 2.34);
-  add(root, box(1.32, 0.08, 0.3), kit.woodDeck, -0.45, 0.38, 2.18);
-  for (const hx of [-1.62, 1.08]) add(root, box(1.15, 0.12, 0.12), kit.hazard, hx, 0.42, 2.36);
-  for (const bx of [-1.22, 0.32]) {
-    add(root, cyl(0.11, 0.12, 0.56, 8), kit.woodTrim, bx, 0.54, 2.22);
-    add(root, torus(0.125, 0.028, 5, 10), kit.ropeTan, bx, 0.64, 2.22, Math.PI / 2);
-  }
-  add(root, box(0.22, 0.18, 0.16), kit.portRed, -1.62, 0.48, 2.32, 0, 0, 0, { noOutline: true });
-  add(root, box(0.22, 0.18, 0.16), kit.portBlue, -1.32, 0.48, 2.32, 0, 0, 0, { noOutline: true });
-  add(root, box(0.22, 0.18, 0.16), kit.portYellow, 1.38, 0.48, 2.32, 0, 0, 0, { noOutline: true });
+    // Dark doorway with warm glow strip
+    add(root, box(0.82, 1.06, 0.1), dark, -0.15, 0.88, 0.99);
+    add(root, box(0.62, 0.88, 0.05), kit.glowYellow, -0.15, 0.82, 1.02, 0, 0, 0, { noOutline: true });
+    // Front rough wooden porch posts & hanging oil lantern
+    for (const px of [-1.52, 1.32]) {
+      add(root, cyl(0.07, 0.085, 1.68, 7), kit.woodTrim, px, 1.15, 1.35);
+    }
+    add(root, cyl(0.045, 0.045, 0.56, 6), kit.woodTrim, -1.32, 1.78, 1.35, 0, 0, Math.PI / 2);
+    add(root, cyl(0.09, 0.11, 0.22, 8), kit.glowYellow, -1.1, 1.54, 1.35, 0, 0, 0, { noOutline: true });
+    add(root, cone(0.15, 0.12, 8), kit.brassGold, -1.1, 1.68, 1.35);
 
-  // Ground floor (deep ocean-teal corrugated workshop + I-beam columns + shopfront)
-  const bx = -0.18;
-  const bz = -0.22;
-  add(root, box(3.56, 1.78, 2.98), tealDark, bx, 1.31, bz);
-  for (const cx of [-1.76, -0.6, 0.6, 1.76]) {
-    add(root, box(0.16, 1.84, 0.16), kit.darkSteel, bx + cx, 1.33, bz + 1.49);
-    add(root, box(0.16, 1.84, 0.16), kit.darkSteel, bx + cx, 1.33, bz - 1.49);
-  }
-  for (let i = 0; i < 8; i++) {
-    add(root, box(0.1, 1.68, 0.07), teal, bx - 1.45 + i * 0.42, 1.32, bz + 1.5);
-    add(root, box(0.07, 1.68, 0.1), teal, bx + 1.79, 1.32, bz - 1.2 + i * 0.34);
-  }
-  // Rust-iron shopfront apron + recessed armored doorway + overhead caged lamp
-  add(root, box(3.46, 0.64, 0.08), kit.rustIron, bx, 0.86, bz + 1.5);
-  add(root, box(1.02, 1.48, 0.12), kit.darkSteel, bx - 0.78, 1.18, bz + 1.5);
-  add(root, box(0.84, 1.32, 0.09), teal, bx - 0.78, 1.14, bz + 1.55);
-  add(root, box(0.46, 0.56, 0.06), kit.portBlue, bx - 0.78, 1.36, bz + 1.59, 0, 0, 0, { noOutline: true });
-  add(root, sphere(0.055, 7, 5), kit.brassGold, bx - 0.48, 1.12, bz + 1.62);
-  add(root, box(0.28, 0.12, 0.18), kit.glowYellow, bx - 0.78, 1.98, bz + 1.58, 0, 0, 0, { noOutline: true });
+    // Pitched cream canvas tarp roof + 2 stitched rust-orange cloth patches (kept clear of inner gable)
+    add(root, gableWall(2.86, 0.58, 2.42), kit.woodTrim, -0.1, 1.6, -0.25);
+    add(root, box(1.94, 0.1, 3.16), cloth, -0.94, 2.02, 0.06, 0, 0, 0.42);
+    add(root, box(1.94, 0.1, 3.16), cloth, 0.74, 2.02, 0.06, 0, 0, -0.42);
+    add(root, box(0.86, 0.06, 0.94), patchOrange, -1.0, 2.08, -0.35, 0, 0, 0.42);
+    add(root, box(0.78, 0.06, 0.86), patchOrange, 0.8, 2.04, 0.52, 0, 0, -0.42);
+    add(root, cyl(0.08, 0.08, 3.2, 8), kit.woodTrim, -0.1, 2.44, 0.06, Math.PI / 2);
 
-  // Ground-floor wide bay window + warm interior glow + striped awning + supply drums/crates
-  add(root, box(1.18, 0.74, 0.1), dark, bx + 0.68, 1.44, bz + 1.5);
-  add(root, box(0.98, 0.56, 0.07), kit.glassCyan, bx + 0.68, 1.44, bz + 1.54);
-  add(root, box(0.76, 0.18, 0.05), kit.glowYellow, bx + 0.68, 1.32, bz + 1.52, 0, 0, 0, { noOutline: true });
-  add(root, box(1.36, 0.1, 0.56), cloth, bx + 0.68, 1.9, bz + 1.74, 0.25, 0, 0);
-  add(root, box(0.42, 0.09, 0.57), teal, bx + 0.68, 1.91, bz + 1.74, 0.25, 0, 0);
-  add(root, cyl(0.24, 0.24, 0.62, 10), kit.barrelBlue, -2.06, 0.72, 1.36);
-  add(root, cyl(0.22, 0.22, 0.54, 10), kit.barrelYellow, -1.62, 0.68, 1.56);
-  add(root, box(0.68, 0.52, 0.58), kit.hazard, 1.35, 0.68, 1.55, 0, -0.15, 0);
-
-  // Exterior angled steel staircase on the right flank climbing to the 2nd-floor catwalk
-  for (const sz of [0.16, 0.78]) {
-    add(root, box(0.1, 0.12, 2.35), kit.darkSteel, 1.9, 1.35, bz + sz + 0.35, -0.78, 0, 0);
-    add(root, box(0.06, 0.06, 2.35), kit.steel, 1.9, 1.78, bz + sz + 0.35, -0.78, 0, 0);
-  }
-  for (let s = 0; s < 6; s++) {
-    add(root, box(0.56, 0.07, 0.18), kit.steel, 1.9, 0.62 + s * 0.32, bz + 1.15 - s * 0.28);
+    // Supply barrels, stove pipe & short driftwood flag pole with gentle pennant
+    add(root, cyl(0.23, 0.23, 0.58, 10), kit.barrelBlue, 1.48, 0.62, 1.25);
+    add(root, cyl(0.21, 0.21, 0.5, 10), kit.barrelYellow, 1.02, 0.58, 1.48);
+    add(root, cyl(0.09, 0.11, 0.85, 7), kit.rustIron, 0.82, 2.25, -0.82);
+    add(root, cyl(0.045, 0.055, 1.05, 6), kit.woodTrim, 0.0, 2.68, -0.95);
+    const banner = new THREE.Group();
+    banner.name = 'sway';
+    banner.position.set(0.0, 3.05, -0.95);
+    add(banner, box(0.55, 0.26, 0.03), patchOrange, 0.28, 0, 0);
+    root.add(banner);
+    return;
   }
 
-  // Second floor: cantilevered catwalk balcony, hazard trim, safety rails, and blue upper cabin
-  add(root, box(3.96, 0.16, 3.38), kit.darkSteel, bx + 0.1, 2.24, bz + 0.08);
-  add(root, box(4.0, 0.11, 0.1), kit.hazard, bx + 0.1, 2.27, bz + 1.78);
-  for (const rx of [-1.82, -0.9, 0.05, 1.0, 1.96]) {
-    add(root, cyl(0.035, 0.035, 0.56, 6), kit.steel, bx + rx, 2.58, bz + 1.72);
+  // =========================================================================
+  // STAGE 2: 铁皮工坊楼 — 1.5-story ocean-teal workshop + awning + rooftop barrel lookout (~4.3m)
+  // =========================================================================
+  if (stage === 2) {
+    add(root, box(4.78, 0.22, 4.68), kit.darkSteel, 0, 0.22, 0);
+    add(root, box(4.52, 0.12, 4.42), kit.woodDeck, 0, 0.35, 0);
+    addCampCornerBumpers(root, kit, tireMat, true);
+    add(root, box(1.3, 0.1, 0.42), kit.woodTrim, -0.35, 0.29, 2.32);
+    addCampUtilityPorts(root, kit);
+
+    const bx = -0.12;
+    const bz = -0.2;
+    // Tall 1.5-story corrugated teal metal shed
+    add(root, box(3.48, 1.88, 2.88), tealDark, bx, 1.34, bz);
+    for (let i = 0; i < 8; i++) {
+      add(root, box(0.11, 1.78, 0.06), teal, bx - 1.46 + i * 0.42, 1.34, bz + 1.45);
+      add(root, box(0.06, 1.78, 0.11), teal, bx + 1.75, 1.34, bz - 1.15 + i * 0.33);
+    }
+    // Left bay window + orange tin hood & Right doorway + red-cream striped awning
+    add(root, box(1.16, 0.78, 0.24), dark, bx - 0.88, 1.36, bz + 1.48);
+    add(root, box(0.96, 0.58, 0.08), kit.glowYellow, bx - 0.88, 1.36, bz + 1.6, 0, 0, 0, { noOutline: true });
+    add(root, box(1.28, 0.1, 0.48), patchOrange, bx - 0.88, 1.84, bz + 1.66, 0.25, 0, 0);
+    add(root, box(0.92, 1.42, 0.12), kit.woodTrim, bx + 0.72, 1.12, bz + 1.46);
+    add(root, box(0.5, 0.54, 0.05), kit.portBlue, bx + 0.72, 1.34, bz + 1.53, 0, 0, 0, { noOutline: true });
+    // Striped shopfront awning
+    for (let i = 0; i < 5; i++) {
+      add(
+        root,
+        box(0.24, 0.1, 0.62),
+        i % 2 === 0 ? kit.hullRed : cloth,
+        bx + 0.24 + i * 0.24,
+        1.94,
+        bz + 1.7,
+        0.26,
+        0,
+        0
+      );
+    }
+
+    // Sloped corrugated roof on right + elevated wooden lookout deck on left
+    add(root, box(2.15, 0.12, 3.05), kit.rustIron, bx + 0.72, 2.52, bz, 0, 0, -0.4);
+    add(root, box(1.62, 0.14, 2.75), kit.woodDeck, bx - 0.92, 2.48, bz);
+    for (const px of [-1.66, -0.92, -0.18]) {
+      add(root, cyl(0.04, 0.04, 0.52, 6), kit.woodTrim, bx + px, 2.8, bz + 1.32);
+    }
+    add(root, cyl(0.04, 0.04, 1.54, 6), kit.woodTrim, bx - 0.92, 3.04, bz + 1.32, 0, 0, Math.PI / 2);
+
+    // Left vertical ladder + rooftop blue rainwater cistern + tall exhaust pipe + pennant
+    for (const lz of [-0.28, 0.22]) {
+      add(root, cyl(0.035, 0.035, 2.18, 6), kit.darkSteel, bx - 1.82, 1.46, bz + lz);
+    }
+    for (let r = 0; r < 6; r++) {
+      add(root, cyl(0.024, 0.024, 0.5, 6), kit.steel, bx - 1.82, 0.62 + r * 0.34, bz - 0.03, Math.PI / 2);
+    }
+    add(root, cyl(0.42, 0.44, 0.88, 12), kit.barrelBlue, bx - 0.92, 2.98, bz - 0.1);
+    add(root, torus(0.44, 0.03, 5, 12), kit.darkSteel, bx - 0.92, 3.22, bz - 0.1, Math.PI / 2);
+    add(root, cyl(0.11, 0.13, 1.18, 8), kit.steel, bx + 0.96, 3.12, bz - 0.55);
+    add(root, cyl(0.04, 0.05, 1.25, 6), kit.darkSteel, bx - 0.22, 3.45, bz - 0.95);
+    const banner = new THREE.Group();
+    banner.name = 'sway';
+    banner.position.set(bx - 0.22, 3.92, bz - 0.95);
+    add(banner, box(0.6, 0.28, 0.03), kit.hazard, 0.3, 0, 0);
+    root.add(banner);
+    add(root, cyl(0.23, 0.23, 0.58, 10), kit.barrelBlue, -1.96, 0.68, 1.46);
+    add(root, cyl(0.21, 0.21, 0.52, 10), kit.barrelYellow, 1.66, 0.66, 1.54);
+    return;
   }
-  add(root, cyl(0.036, 0.036, 3.84, 6), kit.steel, bx + 0.08, 2.86, bz + 1.72, 0, 0, Math.PI / 2);
 
-  add(root, box(3.16, 1.52, 2.58), teal, bx - 0.04, 3.04, bz - 0.08);
-  for (const px of [-1.54, 0, 1.54]) {
-    add(root, box(0.14, 1.56, 0.14), kit.darkSteel, bx - 0.04 + px, 3.04, bz + 1.21);
-  }
-  // Three bright command windows across the upper front facade
-  for (const wx of [-0.94, 0, 0.94]) {
-    add(root, box(0.68, 0.52, 0.09), dark, bx - 0.04 + wx, 3.12, bz + 1.22);
-    add(root, box(0.54, 0.38, 0.06), level >= 2 ? kit.glowCyan : kit.portBlue, bx - 0.04 + wx, 3.12, bz + 1.26, 0, 0, 0, {
-      noOutline: true
-    });
-  }
-  add(root, box(3.1, 0.1, 0.34), kit.darkSteel, bx - 0.04, 3.46, bz + 1.32, 0.2, 0, 0);
+  // =========================================================================
+  // STAGE 3: 电气化浮岛 — 2-Story Loft + Exterior Stairs + Solar + Wind Turbine (~5.85m)
+  // =========================================================================
+  if (stage === 3) {
+    add(root, box(4.86, 0.24, 4.76), kit.darkSteel, 0, 0.22, 0);
+    add(root, box(4.56, 0.12, 4.46), kit.woodDeck, 0, 0.36, 0);
+    addCampCornerBumpers(root, kit, tireMat, true);
+    add(root, box(1.36, 0.1, 0.44), kit.woodTrim, -0.45, 0.3, 2.34);
+    for (const hx of [-1.62, 1.08]) add(root, box(1.15, 0.12, 0.12), kit.hazard, hx, 0.42, 2.36);
+    addCampUtilityPorts(root, kit);
 
-  // Filled ExtrudeGeometry gable wall + dual-slope pitched timber & rust-iron roof + ridge cap
-  add(root, gableWall(3.18, 0.88, 2.58), teal, bx - 0.04, 3.8, bz - 0.08);
-  add(root, box(2.08, 0.13, 3.04), kit.woodTrim, bx - 0.84, 4.12, bz - 0.08, 0, 0, 0.52);
-  add(root, box(2.08, 0.13, 3.04), kit.rustIron, bx + 0.76, 4.12, bz - 0.08, 0, 0, -0.52);
-  add(root, box(0.95, 0.055, 1.1), kit.woodDeck, bx - 0.88, 4.2, bz + 0.38, 0, 0, 0.52);
-  add(root, cyl(0.11, 0.11, 3.14, 8), kit.woodTrim, bx - 0.04, 4.66, bz - 0.08, Math.PI / 2);
+    const bx = -0.14;
+    const bz = -0.2;
+    add(root, box(3.52, 1.76, 2.94), tealDark, bx, 1.3, bz);
+    for (const cx of [-1.74, -0.58, 0.58, 1.74]) {
+      add(root, box(0.16, 1.82, 0.16), kit.darkSteel, bx + cx, 1.32, bz + 1.46);
+      add(root, box(0.16, 1.82, 0.16), kit.darkSteel, bx + cx, 1.32, bz - 1.46);
+    }
+    add(root, box(0.96, 1.44, 0.12), kit.darkSteel, bx - 0.72, 1.14, bz + 1.48);
+    add(root, box(1.16, 0.74, 0.1), dark, bx + 0.7, 1.42, bz + 1.48);
+    add(root, box(0.96, 0.54, 0.06), kit.glowCyan, bx + 0.7, 1.42, bz + 1.53, 0, 0, 0, { noOutline: true });
 
-  // Rooftop blue rainwater cistern tank + curved blue supply pipe down left flank
-  add(root, box(0.96, 0.24, 0.86), kit.darkSteel, bx - 0.92, 4.46, bz - 0.45);
-  add(root, cyl(0.42, 0.44, 0.92, 12), kit.barrelBlue, bx - 0.92, 5.02, bz - 0.45);
-  for (const ty of [4.76, 5.28]) {
-    add(root, torus(0.44, 0.032, 5, 12), kit.darkSteel, bx - 0.92, ty, bz - 0.45, Math.PI / 2);
-  }
-  add(
-    root,
-    curvedPipe(
-      `camp_water_${level}`,
-      [
-        new THREE.Vector3(bx - 1.28, 4.82, bz - 0.35),
-        new THREE.Vector3(-2.12, 4.2, bz + 0.15),
-        new THREE.Vector3(-2.14, 2.3, bz + 0.85),
-        new THREE.Vector3(-1.95, 0.85, bz + 1.25)
-      ],
-      0.075
-    ),
-    kit.portBlue
-  );
+    // Exterior diagonal steel staircase (right flank) climbing to cantilevered 2nd floor catwalk
+    for (const sz of [0.16, 0.78]) {
+      add(root, box(0.1, 0.12, 2.3), kit.darkSteel, 1.88, 1.34, bz + sz + 0.35, -0.78, 0, 0);
+      add(root, box(0.06, 0.06, 2.3), kit.steel, 1.88, 1.76, bz + sz + 0.35, -0.78, 0, 0);
+    }
+    for (let s = 0; s < 6; s++) {
+      add(root, box(0.54, 0.07, 0.18), kit.steel, 1.88, 0.62 + s * 0.32, bz + 1.15 - s * 0.28);
+    }
 
-  // Chimney + radio mast + animated swaying banner
-  add(root, cyl(0.12, 0.14, 1.05, 8), kit.rustIron, bx + 0.96, 4.78, bz - 0.82);
-  add(root, cyl(0.18, 0.18, 0.1, 8), kit.darkSteel, bx + 0.96, 5.34, bz - 0.82);
-  add(root, cyl(0.04, 0.055, 1.38, 7), kit.darkSteel, bx + 1.05, 5.18, bz + 0.28);
-  add(root, sphere(0.08, 7, 5), level >= 3 ? kit.portRed : kit.glowYellow, bx + 1.05, 5.9, bz + 0.28, 0, 0, 0, {
-    noOutline: true
-  });
-  const banner = new THREE.Group();
-  banner.name = 'sway';
-  banner.position.set(bx + 1.05, 5.62, bz + 0.28);
-  add(banner, box(0.62, 0.3, 0.03), kit.hazard, 0.32, 0, 0);
-  root.add(banner);
+    // 2nd floor balcony with hazard trim & 4 glowing yellow command windows
+    add(root, box(3.96, 0.16, 3.36), kit.darkSteel, bx + 0.08, 2.24, bz + 0.08);
+    add(root, box(4.0, 0.11, 0.1), kit.hazard, bx + 0.08, 2.27, bz + 1.76);
+    for (const rx of [-1.82, -0.9, 0.05, 1.0, 1.94]) {
+      add(root, cyl(0.035, 0.035, 0.56, 6), kit.steel, bx + rx, 2.58, bz + 1.72);
+    }
+    add(root, cyl(0.036, 0.036, 3.8, 6), kit.steel, bx + 0.06, 2.86, bz + 1.72, 0, 0, Math.PI / 2);
 
-  if (level >= 2) {
-    // Lv2 Electrical upgrade: tilted blue solar array, spinning rooftop wind turbine & catenary yellow power cable
-    add(root, box(1.24, 0.08, 0.92), solarBlue, bx + 0.58, 4.54, bz - 0.12, 0.24, 0, -0.45);
-    add(root, cyl(0.055, 0.075, 1.15, 8), kit.steel, bx + 0.32, 4.92, bz + 0.62);
-    add(root, cyl(0.11, 0.11, 0.32, 8), kit.copper, bx + 0.32, 5.5, bz + 0.7, Math.PI / 2);
+    add(root, box(3.16, 1.54, 2.56), teal, bx - 0.04, 3.06, bz - 0.08);
+    for (const wx of [-1.08, -0.36, 0.36, 1.08]) {
+      add(root, box(0.56, 0.52, 0.09), dark, bx - 0.04 + wx, 3.12, bz + 1.21);
+      add(root, box(0.42, 0.38, 0.06), kit.glowYellow, bx - 0.04 + wx, 3.12, bz + 1.25, 0, 0, 0, {
+        noOutline: true
+      });
+    }
+
+    // Pitched timber & rust gable roof + blue solar array + spinning wind turbine + yellow power cable
+    add(root, gableWall(3.18, 0.88, 2.56), teal, bx - 0.04, 3.82, bz - 0.08);
+    add(root, box(2.08, 0.13, 3.02), kit.woodTrim, bx - 0.84, 4.14, bz - 0.08, 0, 0, 0.52);
+    add(root, box(2.08, 0.13, 3.02), kit.rustIron, bx + 0.76, 4.14, bz - 0.08, 0, 0, -0.52);
+    add(root, cyl(0.11, 0.11, 3.1, 8), kit.woodTrim, bx - 0.04, 4.68, bz - 0.08, Math.PI / 2);
+    add(root, box(1.36, 0.08, 1.05), solarBlue, bx - 0.65, 4.46, bz + 0.18, 0.18, 0, 0.45);
+    add(root, cyl(0.06, 0.08, 1.2, 8), kit.steel, bx + 0.58, 4.92, bz - 0.25);
+    add(root, cyl(0.11, 0.11, 0.34, 8), kit.copper, bx + 0.58, 5.52, bz - 0.16, Math.PI / 2);
     const turbine = new THREE.Group();
     turbine.name = 'turbine';
-    turbine.position.set(bx + 0.32, 5.5, bz + 0.88);
+    turbine.position.set(bx + 0.58, 5.52, bz + 0.02);
     add(turbine, sphere(0.11, 8, 6), kit.hazard, 0, 0, 0);
     for (let i = 0; i < 3; i++) {
       const a = (i * Math.PI * 2) / 3;
-      add(turbine, box(0.15, 0.68, 0.035), i === 0 ? kit.hazard : kit.steel, -Math.sin(a) * 0.38, Math.cos(a) * 0.38, 0, 0, 0, a);
+      add(turbine, box(0.16, 0.74, 0.035), i === 0 ? kit.hazard : kit.steel, -Math.sin(a) * 0.41, Math.cos(a) * 0.41, 0, 0, 0, a);
     }
     root.add(turbine);
 
-    // Front-right electrical breaker manifold + curved yellow catenary power cable
-    add(root, box(0.42, 0.48, 0.32), kit.darkSteel, 1.62, 0.74, 1.98);
-    add(root, box(0.44, 0.09, 0.34), kit.hazard, 1.62, 1.01, 1.98);
-    add(root, sphere(0.13, 8, 6), kit.portYellow, 1.62, 0.76, 2.16, 0, 0, 0, { noOutline: true });
+    add(root, box(0.42, 0.48, 0.32), kit.darkSteel, 1.56, 0.72, 1.92);
+    add(root, sphere(0.12, 8, 6), kit.portYellow, 1.56, 0.74, 2.09, 0, 0, 0, { noOutline: true });
     add(
       root,
       curvedPipe(
-        `camp_pwr_${level}`,
+        'camp_lv3_pwr',
         [
-          new THREE.Vector3(bx + 0.32, 5.32, bz + 0.66),
-          new THREE.Vector3(1.58, 3.85, 1.15),
-          new THREE.Vector3(1.86, 2.15, 1.68),
-          new THREE.Vector3(1.62, 0.96, 1.98)
+          new THREE.Vector3(bx + 0.58, 5.2, bz - 0.15),
+          new THREE.Vector3(1.58, 3.7, 0.9),
+          new THREE.Vector3(1.82, 2.0, 1.58),
+          new THREE.Vector3(1.56, 0.94, 1.92)
         ],
         0.048
       ),
       kit.portYellow
     );
+    return;
   }
 
-  if (level >= 3) {
-    // Lv3 Sea Citadel upgrade: dual curved exhausts, Neon Industrial Core, drydock crane & rotating parabolic wok-radar
-    for (const dz of [-0.45, 0.25]) {
-      add(
-        root,
-        curvedPipe(
-          `camp_exh_${dz}`,
-          [
-            new THREE.Vector3(bx - 1.78, 1.35, bz + dz),
-            new THREE.Vector3(bx - 2.04, 1.72, bz + dz),
-            new THREE.Vector3(bx - 2.04, 2.78, bz + dz)
-          ],
-          0.085
-        ),
-        kit.rustIron
-      );
-      add(root, cyl(0.12, 0.12, 0.14, 8), kit.darkSteel, bx - 2.04, 2.84, bz + dz);
-    }
+  // =========================================================================
+  // STAGE 4: 海上钢铁要塞 — 3-Tier Riveted Steel Citadel + Corner Bastions + Crane + Radar (~7.25m)
+  // =========================================================================
+  if (stage === 4) {
+    add(root, box(4.86, 0.28, 4.76), kit.darkSteel, 0, 0.24, 0);
+    add(root, box(4.62, 0.1, 4.52), kit.steel, 0, 0.4, 0);
+    addCampCornerBumpers(root, kit, tireMat, true);
+    for (const hx of [-1.58, 1.04]) add(root, box(1.18, 0.12, 0.12), kit.hazard, hx, 0.47, 2.34);
+    addCampUtilityPorts(root, kit);
 
-    // Front-right Hero Neon Industrial Core
-    const cx = 1.64;
-    const cz = 1.24;
-    add(root, cyl(0.46, 0.54, 0.38, 8), kit.darkSteel, cx, 0.61, cz);
-    add(root, cyl(0.44, 0.44, 0.2, 8), kit.darkSteel, cx, 1.62, cz);
-    add(root, torus(0.44, 0.04, 6, 14), kit.copper, cx, 0.82, cz, Math.PI / 2);
-    add(root, torus(0.44, 0.04, 6, 14), kit.copper, cx, 1.52, cz, Math.PI / 2);
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3 + 0.4;
-      add(root, cyl(0.036, 0.036, 0.86, 6), kit.copper, cx + Math.cos(a) * 0.38, 1.18, cz + Math.sin(a) * 0.38);
+    const bx = -0.18;
+    const bz = -0.22;
+    // Heavy riveted 2-story steel keep + 4 towering corner octagonal bastions
+    add(root, box(3.48, 2.15, 3.04), kit.darkSteel, bx, 1.52, bz);
+    add(root, box(3.16, 1.72, 2.72), obsidian, bx, 3.38, bz);
+    for (const sx of [-1.62, 1.62]) {
+      for (const sz of [-1.42, 1.42]) {
+        add(root, cyl(0.46, 0.52, 3.45, 8), kit.darkSteel, bx + sx, 2.15, bz + sz);
+        add(root, cyl(0.52, 0.5, 0.22, 8), kit.steel, bx + sx, 3.92, bz + sz);
+      }
     }
-    add(root, cyl(0.34, 0.34, 0.74, 12), kit.glassCyan, cx, 1.18, cz);
-    add(root, cyl(0.22, 0.22, 0.72, 10), kit.glowCyan, cx, 1.18, cz, 0, 0, 0, {
+    // Recessed heavy blast doors (Lv1 floor + Lv2 floor)
+    add(root, box(1.12, 1.45, 0.14), kit.steel, bx - 0.15, 1.18, bz + 1.54);
+    add(root, box(0.84, 1.22, 0.1), obsidian, bx - 0.15, 1.1, bz + 1.6);
+    add(root, box(0.92, 1.18, 0.12), kit.steel, bx, 3.16, bz + 1.38);
+    // Steel bridge catwalk across 2nd floor front
+    add(root, box(3.55, 0.14, 0.72), kit.steel, bx, 2.62, bz + 1.56);
+    add(root, box(3.55, 0.08, 0.08), kit.hazard, bx, 2.98, bz + 1.9);
+
+    // Front-right Hero Cyan Industrial Reactor Core wrapped in 3 copper coils
+    const cx = 1.62;
+    const cz = 1.42;
+    add(root, cyl(0.46, 0.54, 0.36, 8), kit.darkSteel, cx, 0.62, cz);
+    add(root, cyl(0.44, 0.44, 0.2, 8), kit.darkSteel, cx, 1.92, cz);
+    add(root, cyl(0.35, 0.35, 1.08, 12), kit.glassCyan, cx, 1.29, cz);
+    add(root, cyl(0.24, 0.24, 1.04, 10), kit.glowCyan, cx, 1.29, cz, 0, 0, 0, {
       name: 'pulse',
       noOutline: true
     });
+    for (const cy of [0.96, 1.29, 1.62]) {
+      add(root, torus(0.42, 0.042, 6, 14), kit.copper, cx, cy, cz, Math.PI / 2);
+    }
 
-    // Starboard trussed drydock gantry crane (kept inside 2.75m Lv3 collision width)
-    const gx = 2.02;
-    const gz = -0.35;
+    // Starboard yellow trussed gantry crane angled forward so its silhouette reads clearly from 3/4 view
+    const gx = 1.82;
+    const gz = -0.15;
     for (const dx of [-0.12, 0.12]) {
       for (const dz of [-0.12, 0.12]) {
-        add(root, box(0.075, 2.38, 0.075), kit.hazard, gx + dx, 1.62, gz + dz);
+        add(root, box(0.075, 2.95, 0.075), kit.hazard, gx + dx, 1.92, gz + dz);
       }
     }
-    for (const dy of [0.9, 1.75, 2.55]) add(root, box(0.32, 0.08, 0.32), kit.darkSteel, gx, dy, gz);
-    add(root, box(0.95, 0.15, 0.24), kit.hazard, gx + 0.32, 2.86, gz, 0, 0, 0.14);
-    add(root, cyl(0.14, 0.14, 0.28, 9), kit.copper, gx + 0.04, 2.98, gz, Math.PI / 2);
-    add(root, cyl(0.025, 0.025, 0.78, 6), kit.steel, gx + 0.64, 2.45, gz);
-    add(root, box(0.18, 0.16, 0.14), kit.hazard, gx + 0.64, 2.02, gz);
+    for (const dy of [1.15, 2.05, 3.0]) add(root, box(0.32, 0.08, 0.32), kit.darkSteel, gx, dy, gz);
+    add(root, box(0.24, 0.16, 1.35), kit.hazard, gx + 0.06, 3.48, gz + 0.48, -0.12, 0, 0);
+    add(root, cyl(0.024, 0.024, 0.92, 6), kit.steel, gx + 0.06, 2.98, gz + 0.98);
+    add(root, box(0.18, 0.16, 0.16), kit.hazard, gx + 0.06, 2.48, gz + 0.98);
 
-    // Tier-3 armored cupola + rotating closed-thickness LatheGeometry wok-lid radar dish
-    add(root, box(1.36, 0.76, 1.24), kit.darkSteel, bx - 0.04, 5.02, bz - 0.08);
-    add(root, box(1.48, 0.12, 1.36), kit.steel, bx - 0.04, 5.42, bz - 0.08);
+    // Dual heavy dark-steel smokestacks (left flank)
+    for (const dz of [-0.45, 0.25]) {
+      add(root, cyl(0.14, 0.16, 2.2, 8), kit.darkSteel, bx - 1.74, 4.15, bz + dz);
+      add(root, cyl(0.18, 0.18, 0.16, 8), kit.steel, bx - 1.74, 5.26, bz + dz);
+    }
+
+    // Tier-3 Armored Octagonal Cupola + Rotating Wok Radar Dish
+    add(root, cyl(1.06, 1.18, 1.05, 8), kit.darkSteel, bx, 4.74, bz);
+    add(root, cyl(1.16, 1.16, 0.14, 8), kit.steel, bx, 5.32, bz);
     const radar = new THREE.Group();
     radar.name = 'radar';
-    radar.position.set(bx - 0.04, 5.5, bz - 0.08);
-    add(radar, cyl(0.1, 0.14, 0.36, 8), kit.steel, 0, 0.18, 0);
+    radar.position.set(bx, 5.4, bz);
+    add(radar, cyl(0.14, 0.18, 0.45, 8), kit.steel, 0, 0.22, 0);
     const dishTilt = new THREE.Group();
-    dishTilt.position.set(0, 0.46, 0.05);
+    dishTilt.position.set(0, 0.58, 0.06);
     dishTilt.rotation.x = 0.72;
-    add(dishTilt, wokDish(0.75), kit.steel, 0, 0, 0);
-    add(dishTilt, torus(0.09, 0.024, 5, 10, Math.PI), kit.darkSteel, -0.62, 0.32, 0, 0, 0, Math.PI * 0.5);
-    add(dishTilt, torus(0.09, 0.024, 5, 10, Math.PI), kit.darkSteel, 0.62, 0.32, 0, 0, 0, -Math.PI * 0.5);
-    add(dishTilt, cyl(0.02, 0.02, 0.54, 6), kit.copper, 0, 0.32, 0);
-    add(dishTilt, sphere(0.09, 7, 5), kit.portRed, 0, 0.6, 0, 0, 0, 0, { noOutline: true });
+    add(dishTilt, wokDish(0.92), kit.steel, 0, 0, 0);
+    add(dishTilt, cyl(0.025, 0.025, 0.65, 6), kit.copper, 0, 0.38, 0);
+    add(dishTilt, sphere(0.1, 7, 5), kit.portRed, 0, 0.72, 0, 0, 0, 0, { noOutline: true });
     radar.add(dishTilt);
     root.add(radar);
+    return;
   }
+
+  // =========================================================================
+  // STAGE 5: 海皇旗舰堡垒 — Monumental 4-Tier Brass-Trimmed Sovereign Bastion (~8.85m)
+  // =========================================================================
+  add(root, box(4.88, 0.3, 4.78), obsidian, 0, 0.25, 0);
+  add(root, box(4.68, 0.1, 4.58), kit.steel, 0, 0.42, 0);
+  addCampCornerBumpers(root, kit, tireMat, true);
+  addCampUtilityPorts(root, kit);
+
+  const bx = -0.04;
+  const bz = -0.06;
+  // Lower gunmetal/obsidian fortress pedestal + brass cornice trim + gilded blast doorway
+  add(root, box(3.56, 2.05, 3.24), kit.darkSteel, bx, 1.48, bz);
+  add(root, box(3.64, 0.12, 3.32), kit.brassGold, bx, 2.52, bz);
+  add(root, box(1.22, 1.48, 0.16), kit.brassGold, bx, 1.18, bz + 1.65);
+  add(root, box(0.92, 1.24, 0.1), obsidian, bx, 1.12, bz + 1.72);
+
+  // 4 corner towering armored bastions + Brass Crown Caps + Crackling Cyan Tesla Pylons
+  const arcGroup = new THREE.Group();
+  arcGroup.name = 'arc';
+  for (const sx of [-1.72, 1.72]) {
+    for (const sz of [-1.54, 1.54]) {
+      add(root, cyl(0.46, 0.54, 2.45, 8), kit.darkSteel, bx + sx, 1.66, bz + sz);
+      add(root, cyl(0.51, 0.51, 0.15, 8), kit.brassGold, bx + sx, 2.94, bz + sz);
+      // Tesla pylon shaft & coils on top of each corner bastion
+      add(root, cyl(0.16, 0.22, 0.72, 8), obsidian, bx + sx, 3.38, bz + sz);
+      add(root, torus(0.2, 0.036, 5, 12), kit.copper, bx + sx, 3.45, bz + sz, Math.PI / 2);
+      add(root, torus(0.2, 0.036, 5, 12), kit.copper, bx + sx, 3.62, bz + sz, Math.PI / 2);
+      add(root, sphere(0.16, 8, 6), kit.glowCyan, bx + sx, 3.84, bz + sz, 0, 0, 0, { noOutline: true });
+      add(arcGroup, torus(0.28, 0.025, 5, 12), kit.glowCyan, bx + sx, 3.84, bz + sz, Math.PI / 3, 0, 0, {
+        noOutline: true
+      });
+    }
+  }
+  root.add(arcGroup);
+
+  // Giant central Luminous Cyan Crystal Energy Dome cradled by 4 arched steel-and-brass buttress piers
+  add(root, cyl(1.08, 1.2, 0.34, 12), kit.steel, bx, 2.74, bz);
+  add(root, torus(1.1, 0.045, 5, 16), kit.brassGold, bx, 2.9, bz, Math.PI / 2);
+  add(root, sphere(0.92, 16, 12), kit.glassCyan, bx, 3.55, bz);
+  add(root, sphere(0.66, 14, 10), kit.glowCyan, bx, 3.55, bz, 0, 0, 0, {
+    name: 'pulse',
+    noOutline: true
+  });
+  for (const sx of [-1.05, 1.05]) {
+    for (const sz of [-1.02, 1.02]) {
+      add(root, box(0.26, 2.45, 0.26), kit.darkSteel, bx + sx, 3.82, bz + sz);
+      add(root, box(0.3, 0.1, 0.3), kit.brassGold, bx + sx, 5.02, bz + sz);
+    }
+  }
+
+  // Elevated 3rd-Tier Flagship Command Bridge + Wrap-around Gold Panoramic Windows + Searchlights
+  add(root, box(2.85, 0.2, 2.62), kit.steel, bx, 5.14, bz);
+  add(root, box(2.9, 0.07, 2.66), kit.brassGold, bx, 5.26, bz);
+  add(root, box(2.58, 1.12, 2.34), obsidian, bx, 5.82, bz);
+  add(root, box(2.74, 0.12, 2.52), kit.steel, bx, 6.44, bz);
+  add(root, box(2.78, 0.06, 2.56), kit.brassGold, bx, 6.51, bz);
+  for (const wx of [-0.72, 0, 0.72]) {
+    add(root, box(0.56, 0.42, 0.08), kit.glowYellow, bx + wx, 5.88, bz + 1.19, 0, 0, 0, { noOutline: true });
+    add(root, box(0.56, 0.42, 0.08), kit.glowYellow, bx + wx, 5.88, bz - 1.19, 0, 0, 0, { noOutline: true });
+  }
+  for (const lx of [-0.92, 0.92]) {
+    add(root, cyl(0.14, 0.16, 0.28, 8), kit.steel, bx + lx, 6.56, bz + 0.96, Math.PI / 2);
+    add(root, sphere(0.11, 8, 6), kit.glowYellow, bx + lx, 6.56, bz + 1.12, 0, 0, 0, { noOutline: true });
+  }
+
+  // Port high-mounted angled golden gantry crane boom (kept cleanly inside raft collision halfX)
+  add(root, box(0.28, 2.25, 0.28), kit.hazard, bx - 1.62, 5.62, bz - 0.32, 0, 0, 0.28);
+  add(root, cyl(0.025, 0.025, 1.35, 6), kit.steel, bx - 2.02, 5.9, bz - 0.32);
+  add(root, box(0.2, 0.18, 0.16), kit.brassGold, bx - 2.02, 5.18, bz - 0.32);
+
+  // Twin Crimson & Gold Sovereign Commander Flags + Tall Central Comms & Radar Spire (~8.85m peak)
+  const flags = new THREE.Group();
+  flags.name = 'sway';
+  for (const fx of [-1.22, 1.22]) {
+    add(root, cyl(0.04, 0.05, 1.55, 6), kit.brassGold, bx + fx, 7.12, bz + 0.72);
+    add(flags, box(0.94, 0.48, 0.04), kit.hullRed, bx + fx + 0.48, 7.62, bz + 0.72);
+    add(flags, box(0.94, 0.08, 0.05), kit.brassGold, bx + fx + 0.48, 7.38, bz + 0.72);
+  }
+  root.add(flags);
+
+  add(root, box(0.95, 1.15, 0.95), obsidian, bx, 7.05, bz);
+  add(root, cyl(0.06, 0.09, 1.35, 7), kit.steel, bx, 8.15, bz);
+  add(root, sphere(0.11, 8, 6), kit.glowCyan, bx, 8.85, bz, 0, 0, 0, { noOutline: true });
+  const radar = new THREE.Group();
+  radar.name = 'radar';
+  radar.position.set(bx, 7.66, bz);
+  add(radar, cyl(0.11, 0.15, 0.32, 8), kit.brassGold, 0, 0.16, 0);
+  const dishTilt = new THREE.Group();
+  dishTilt.position.set(0, 0.42, 0.05);
+  dishTilt.rotation.x = 0.7;
+  add(dishTilt, wokDish(0.76), kit.steel, 0, 0, 0);
+  add(dishTilt, cyl(0.022, 0.022, 0.52, 6), kit.brassGold, 0, 0.3, 0);
+  add(dishTilt, sphere(0.085, 7, 5), kit.glowCyan, 0, 0.58, 0, 0, 0, 0, { noOutline: true });
+  radar.add(dishTilt);
+  root.add(radar);
 }
 
 function buildDormitory(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  // Old floating camp silhouette, now housing captives.
-  add(root, box(1.42, 0.14, 1.36), kit.darkSteel, 0, 0.32, 0);
-  for (const x of [-0.58, 0.58]) {
-    for (const z of [-0.54, 0.54]) add(root, box(0.1, 0.34, 0.1), kit.rustIron, x, 0.16, z);
+  const teal = toonColor(kit, 0x16879c);
+  const cream = toonColor(kit, 0xf3dfae);
+  const coral = toonColor(kit, 0xe05d3a);
+  const dark = toonColor(kit, 0x15242c);
+
+  if (level === 1) {
+    // Lv.1 Cozy scrap-wood & striped cream/teal canvas A-frame tent shack (~1.65m)
+    add(root, box(1.24, 0.12, 1.18), kit.woodTrim, 0, 0.44, 0);
+    add(root, gableWall(1.06, 0.96, 1.04), cream, 0, 0.5, 0);
+    add(root, box(0.78, 0.08, 1.12), cream, -0.3, 0.96, 0, 0, 0, 1.05);
+    add(root, box(0.78, 0.08, 1.12), cream, 0.3, 0.96, 0, 0, 0, -1.05);
+    // Teal canvas stripes across roof slopes
+    for (const sz of [-0.28, 0.28]) {
+      add(root, box(0.8, 0.09, 0.22), teal, -0.3, 0.97, sz, 0, 0, 1.05);
+      add(root, box(0.8, 0.09, 0.22), teal, 0.3, 0.97, sz, 0, 0, -1.05);
+    }
+    add(root, box(0.42, 0.56, 0.08), dark, 0, 0.78, 0.53);
+    add(root, box(0.28, 0.42, 0.05), kit.glowYellow, 0, 0.72, 0.56, 0, 0, 0, { noOutline: true });
+    add(root, box(0.08, 0.42, 0.76), kit.woodDeck, -0.5, 0.68, 0.05, 0.14, 0, 0);
+    add(root, cyl(0.03, 0.03, 1.15, 6), kit.woodTrim, 0, 1.48, 0, Math.PI / 2);
+    for (const sx of [-0.62, 0.62]) {
+      for (const sz of [-0.54, 0.54]) {
+        add(root, cyl(0.018, 0.018, 0.55, 5), kit.ropeTan, sx * 0.85, 0.68, sz, 0, 0, sx * 0.45);
+      }
+    }
+    return;
   }
-  add(root, box(1.12, 0.78, 0.94), kit.woodTrim, 0, 0.78, 0);
-  add(root, box(1.16, 0.14, 0.98), kit.darkSteel, 0, 1.13, 0);
-  add(root, box(0.28, 0.5, 0.05), kit.darkSteel, -0.2, 0.72, 0.49);
-  add(root, box(0.24, 0.18, 0.04), kit.glowCyan, -0.2, 0.88, 0.52, 0, 0, 0, { noOutline: true });
-  add(root, box(0.22, 0.2, 0.03), kit.hazard, 0.38, 0.86, 0.5);
-  // Sloped scrap roof.
-  add(root, box(1.32, 0.08, 0.62), kit.rustIron, 0, 1.3, -0.22, -0.22, 0, 0);
-  add(root, box(1.32, 0.08, 0.62), kit.rustIron, 0, 1.3, 0.22, 0.22, 0, 0);
-  // Radio mast and flag.
-  add(root, cyl(0.035, 0.05, 1.15, 6), kit.darkSteel, 0.5, 1.72, -0.42);
-  add(root, torus(0.12, 0.018, 4, 10), kit.steel, 0.5, 1.95, -0.42, Math.PI / 2);
-  add(root, box(0.52, 0.3, 0.025), kit.hazard, 0.76, 2.2, -0.42, 0, 0, -0.08);
-  add(root, box(0.1, 0.1, 0.1), kit.glowYellow, 0.5, 2.28, -0.42, 0, 0, 0, { noOutline: true });
-  // Supply barrels and a bench under the eave.
-  add(root, cyl(0.16, 0.17, 0.36, 8), kit.barrelBlue, -0.5, 0.42, 0.5);
-  add(root, cyl(0.14, 0.15, 0.3, 8), kit.barrelYellow, -0.2, 0.39, 0.5);
-  if (level >= 2) {
-    add(root, box(1.08, 0.62, 0.86), kit.woodTrim, 0, 1.5, 0);
-    add(root, box(1.12, 0.1, 0.9), kit.darkSteel, 0, 1.84, 0);
-    add(root, box(0.5, 0.14, 0.32), kit.glowCyan, 0.25, 1.56, 0.44, 0, 0, 0, { noOutline: true });
-    add(root, box(0.72, 0.03, 0.5), kit.steel, -0.15, 1.9, 0.06);
+
+  if (level === 2) {
+    // Lv.2 Sturdy 2-story timber & tin bunkhouse with circular brass portholes & front porch (~2.35m)
+    add(root, box(1.22, 1.42, 0.98), kit.woodTrim, 0, 1.08, -0.06);
+    for (const py of [0.95, 1.48]) {
+      for (const px of [-0.3, 0.3]) {
+        add(root, torus(0.115, 0.028, 6, 12), kit.brassGold, px, py, 0.44);
+        add(root, cyl(0.09, 0.09, 0.04, 10), kit.glowYellow, px, py, 0.43, Math.PI / 2, 0, 0, { noOutline: true });
+      }
+    }
+    // Front wooden porch overhang + handrail + steps
+    add(root, box(0.76, 0.1, 0.36), kit.woodDeck, -0.18, 0.46, 0.56);
+    add(root, box(0.84, 0.08, 0.44), kit.rustIron, -0.18, 1.18, 0.58, 0.22, 0, 0);
+    for (const sx of [-0.52, 0.16]) add(root, cyl(0.035, 0.035, 0.68, 6), kit.woodTrim, sx, 0.82, 0.7);
+    // Pitched tin roof & bent stovepipe chimney
+    add(root, box(1.38, 0.09, 0.68), kit.rustIron, 0, 1.92, -0.26, -0.3, 0, 0);
+    add(root, box(1.38, 0.09, 0.68), kit.steel, 0, 1.92, 0.14, 0.3, 0, 0);
+    add(root, cyl(0.06, 0.07, 0.68, 7), kit.darkSteel, 0.44, 2.2, -0.32);
+    return;
   }
-  if (level >= 3) {
-    add(root, box(0.72, 0.72, 0.62), kit.darkSteel, 0.2, 2.22, -0.12);
-    add(root, torus(0.2, 0.03, 5, 12), kit.glowYellow, 0.2, 2.44, 0.2, 0, 0, Math.PI / 2, {
-      noOutline: true
-    });
-    add(root, box(0.8, 0.05, 0.05), kit.hazard, 0.2, 2.6, 0.2);
-    add(root, cyl(0.06, 0.08, 0.72, 7), kit.rustIron, -0.55, 2.0, -0.3);
+
+  // Lv.3 Offset Stacked Cargo-Container Hostel + Steel Stairs + AC + Neon Sign + Canopy (~3.05m)
+  add(root, box(1.34, 0.84, 0.94), teal, -0.06, 0.84, -0.06);
+  for (let i = -2; i <= 2; i++) add(root, box(0.08, 0.76, 0.98), teal, -0.06 + i * 0.24, 0.84, -0.06);
+  add(root, box(1.26, 0.84, 0.88), coral, 0.06, 1.68, -0.1);
+  for (let i = -2; i <= 2; i++) add(root, box(0.08, 0.76, 0.92), coral, 0.06 + i * 0.24, 1.68, -0.1);
+  // Side AC unit & glowing cyan neon hostel sign
+  add(root, box(0.28, 0.22, 0.24), kit.ceramicWhite, 0.38, 1.56, 0.42);
+  add(root, cyl(0.08, 0.08, 0.04, 10), kit.darkSteel, 0.38, 1.56, 0.55, Math.PI / 2);
+  add(root, box(0.46, 0.2, 0.06), kit.glowCyan, -0.42, 1.02, 0.48, 0, 0, 0, { noOutline: true });
+  // Exterior diagonal steel stair & upper balcony guardrail
+  add(root, box(0.18, 0.08, 1.05), kit.darkSteel, 0.58, 0.94, 0.22, -0.82, 0, 0);
+  add(root, box(1.32, 0.05, 0.05), kit.steel, 0.04, 2.38, 0.36);
+  // Rooftop cream canvas sun-shade canopy on 4 posts
+  for (const px of [-0.56, 0.62]) {
+    for (const pz of [-0.48, 0.32]) add(root, cyl(0.03, 0.035, 0.78, 6), kit.darkSteel, px, 2.48, pz);
   }
+  add(root, box(1.28, 0.06, 0.88), cream, 0.03, 2.88, -0.08, 0.06, 0, 0);
 }
 
 function buildStorageChest(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  // Yellow/black hazard crate with dark steel straps, corner brackets and a brass padlock.
-  add(root, box(1.22, 0.72, 0.92), kit.hazard, 0, 0.82, 0);
-  add(root, box(1.26, 0.18, 0.96), kit.hazard, 0, 1.24, 0);
-  add(root, box(1.28, 0.06, 0.98), kit.steel, 0, 1.34, 0);
-  add(root, box(1.22, 0.06, 0.94), kit.hazard, 0, 1.37, 0);
-  for (const x of [-0.36, 0.36]) {
-    add(root, box(0.13, 0.98, 0.96), kit.darkSteel, x, 0.9, 0);
-    add(root, box(0.17, 0.05, 1.0), kit.steel, x, 1.4, 0);
-  }
-  for (const x of [-0.57, 0.57]) {
-    for (const z of [-0.42, 0.42]) {
-      add(root, box(0.11, 0.8, 0.11), kit.darkSteel, x, 0.82, z);
+  if (level === 1) {
+    // Lv.1 Wooden slatted cargo crate cinched with double rope belt & corner iron (~1.25m)
+    add(root, box(1.14, 0.78, 0.92), kit.woodDeck, 0, 0.8, 0);
+    for (const sx of [-0.48, 0.48]) {
+      for (const sz of [-0.38, 0.38]) add(root, box(0.14, 0.84, 0.14), kit.darkSteel, sx, 0.8, sz);
     }
+    add(root, box(1.18, 0.12, 0.96), kit.woodTrim, 0, 1.18, 0);
+    add(root, box(1.18, 0.07, 0.96), kit.ropeTan, 0, 0.86, 0);
+    add(root, box(1.18, 0.07, 0.96), kit.ropeTan, 0, 0.74, 0);
+    add(root, box(0.12, 0.52, 0.94), kit.woodTrim, 0, 0.8, 0, 0, 0, 0.55);
+    return;
   }
-  for (const z of [-0.43, 0.43]) {
-    add(root, box(1.2, 0.06, 0.08), kit.steel, 0, 1.1, z);
+
+  if (level === 2) {
+    // Lv.2 Heavy yellow/black hazard steel locker + top treasure chest + flanking barrels (~1.65m)
+    add(root, box(1.12, 0.8, 0.88), kit.hazard, 0, 0.82, 0);
+    add(root, box(1.16, 0.14, 0.92), kit.steel, 0, 1.24, 0);
+    for (const x of [-0.52, 0.52]) {
+      for (const z of [-0.4, 0.4]) add(root, box(0.12, 0.88, 0.12), kit.darkSteel, x, 0.84, z);
+    }
+    add(root, cyl(0.08, 0.08, 0.06, 10), kit.brassGold, 0, 0.92, 0.48, Math.PI / 2);
+    // Stacked mini treasure chest on lid + side supply barrels
+    add(root, box(0.56, 0.3, 0.42), kit.woodTrim, 0, 1.44, 0);
+    add(root, box(0.6, 0.07, 0.46), kit.darkSteel, 0, 1.6, 0);
+    add(root, box(0.1, 0.34, 0.44), kit.brassGold, 0, 1.44, 0);
+    add(root, cyl(0.17, 0.18, 0.42, 8), kit.barrelBlue, -0.68, 0.62, 0.12);
+    add(root, cyl(0.16, 0.17, 0.38, 8), kit.barrelYellow, 0.68, 0.6, -0.08);
+    return;
   }
-  add(root, box(0.2, 0.26, 0.08), kit.steel, 0, 1.0, 0.5);
-  add(root, cyl(0.075, 0.075, 0.06, 10), kit.brassGold, 0, 0.98, 0.55, Math.PI / 2);
-  add(root, box(0.3, 0.16, 0.03), kit.ceramicWhite, 0, 1.16, 0.485);
-  add(root, box(0.24, 0.03, 0.02), kit.darkSteel, 0, 1.16, 0.5);
-  for (const x of [-0.65, 0.65]) {
-    add(root, torus(0.1, 0.025, 5, 10), kit.ropeTan, x, 0.9, 0, 0, Math.PI / 2);
+
+  // Lv.3 Armored Steel & Brass Sea Vault with Circular Spoked Wheel Door + Hoist Gantry + Beacon (~2.05m)
+  add(root, box(1.26, 0.94, 0.98), kit.darkSteel, 0, 0.88, 0);
+  for (const x of [-0.58, 0.58]) {
+    for (const z of [-0.44, 0.44]) add(root, box(0.14, 1.0, 0.14), kit.brassGold, x, 0.9, z);
   }
-  if (level >= 2) {
-    add(root, box(0.52, 0.34, 0.44), kit.hazard, 0.02, 1.44, 0.02);
-    add(root, box(0.56, 0.06, 0.48), kit.darkSteel, 0.02, 1.64, 0.02);
-    add(root, box(0.09, 0.36, 0.48), kit.darkSteel, 0.28, 1.44, 0.02);
+  for (const x of [-0.36, 0.36]) add(root, box(0.08, 0.98, 1.02), kit.steel, x, 0.9, 0);
+  add(root, box(1.3, 0.1, 1.02), kit.brassGold, 0, 1.38, 0);
+
+  // Circular spoked brass bank-vault wheel door proud on +Z front face
+  add(root, cyl(0.37, 0.37, 0.09, 14), kit.steel, 0, 0.88, 0.53, Math.PI / 2);
+  add(root, cyl(0.28, 0.28, 0.06, 14), kit.darkSteel, 0, 0.88, 0.57, Math.PI / 2);
+  add(root, torus(0.31, 0.048, 6, 16), kit.brassGold, 0, 0.88, 0.59);
+  for (let i = 0; i < 3; i++) {
+    add(root, box(0.58, 0.05, 0.045), kit.brassGold, 0, 0.88, 0.61, 0, 0, (i * Math.PI) / 3);
   }
-  if (level >= 3) {
-    add(root, box(1.24, 0.06, 0.94), kit.brassGold, 0, 1.4, 0);
-    add(root, box(0.16, 0.16, 0.16), kit.brassGold, -0.5, 1.44, 0.2);
-    add(root, torus(0.12, 0.03, 5, 12), kit.brassGold, 0.6, 0.62, 0.1, 0, Math.PI / 2);
+  add(root, cyl(0.085, 0.085, 0.09, 10), kit.brassGold, 0, 0.88, 0.62, Math.PI / 2);
+
+  // Mini yellow steel rooftop hoist frame + pulsing emerald/cyan status dome beacon
+  for (const x of [-0.42, 0.12]) {
+    add(root, box(0.06, 0.48, 0.06), kit.hazard, x, 1.66, -0.12);
   }
+  add(root, box(0.68, 0.07, 0.08), kit.hazard, -0.15, 1.92, -0.12);
+  add(root, cyl(0.02, 0.02, 0.28, 6), kit.steel, -0.15, 1.74, -0.12);
+  add(root, cyl(0.11, 0.13, 0.12, 10), kit.darkSteel, 0.44, 1.48, 0.26);
+  add(root, sphere(0.1, 10, 8), kit.glowCyan, 0.44, 1.6, 0.26, 0, 0, 0, { name: 'pulse', noOutline: true });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1913,14 +2241,16 @@ export function createShelterBuildingModel(
   kit: MaterialKit,
   kind: BuildingKind,
   level: 1 | 2 | 3,
-  opts?: { worker?: boolean; fishSpecies?: FishSpeciesId }
+  opts?: { worker?: boolean; fishSpecies?: FishSpeciesId; campStage?: 1 | 2 | 3 | 4 | 5 }
 ): THREE.Group {
   const root = new THREE.Group();
   if (kind !== 'camp_core') addBase(root, kit);
   switch (kind) {
-    case 'camp_core':
-      buildCampCore(root, kit, level);
+    case 'camp_core': {
+      const stage = (opts?.campStage ?? level) as 1 | 2 | 3 | 4 | 5;
+      buildCampCore(root, kit, stage);
       break;
+    }
     case 'dormitory':
       buildDormitory(root, kit, level);
       break;
@@ -1979,7 +2309,15 @@ export function createShelterBuildingModel(
       buildStorageChest(root, kit, level);
       break;
   }
-  if (kind !== 'defense_turret' && kind !== 'camp_core') addLevelDressing(root, kit, level);
+  if (
+    kind !== 'defense_turret' &&
+    kind !== 'camp_core' &&
+    kind !== 'dormitory' &&
+    kind !== 'storage_chest' &&
+    kind !== 'water_purifier'
+  ) {
+    addLevelDressing(root, kit, level);
+  }
   finalize(root, kit, kind === 'camp_core' ? 0.025 : OUTLINE_THICKNESS);
   return root;
 }
