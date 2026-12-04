@@ -134,6 +134,72 @@ export const BOAT_CONFIG = {
   dangerRatio: 0.35
 } as const;
 
+export interface BoatTierSpec {
+  level: 1 | 2 | 3;
+  name: string;
+  maxHullHp: number;
+  speedMult: number;
+  loadBonusKg: number;
+  boostCooldownSec: number;
+  boostDurationSec: number;
+  boostSpeedMult: number;
+  boostStaminaCost: number;
+  sonarRadius: number;
+  sonarCooldownSec: number;
+  sonarDurationSec: number;
+}
+
+export const BOAT_TIER_CONFIG: Record<1 | 2 | 3, BoatTierSpec> = {
+  1: {
+    level: 1,
+    name: '红澡盆打捞船',
+    maxHullHp: 140,
+    speedMult: 1.0,
+    loadBonusKg: 0,
+    boostCooldownSec: 14,
+    boostDurationSec: 2.2,
+    boostSpeedMult: 1.32,
+    boostStaminaCost: 6,
+    sonarRadius: 65,
+    sonarCooldownSec: 16,
+    sonarDurationSec: 5.0
+  },
+  2: {
+    level: 2,
+    name: '浮筒摩托打捞艇',
+    maxHullHp: 210,
+    speedMult: 1.12,
+    loadBonusKg: 8,
+    boostCooldownSec: 11,
+    boostDurationSec: 2.6,
+    boostSpeedMult: 1.4,
+    boostStaminaCost: 6,
+    sonarRadius: 95,
+    sonarCooldownSec: 13,
+    sonarDurationSec: 6.0
+  },
+  3: {
+    level: 3,
+    name: '装甲废土打捞驳船',
+    maxHullHp: 300,
+    speedMult: 1.24,
+    loadBonusKg: 18,
+    boostCooldownSec: 8.5,
+    boostDurationSec: 3.0,
+    boostSpeedMult: 1.48,
+    boostStaminaCost: 5,
+    sonarRadius: 135,
+    sonarCooldownSec: 10,
+    sonarDurationSec: 7.0
+  }
+};
+
+export function boatTierConfig(level?: number): BoatTierSpec {
+  if (level === 3) return BOAT_TIER_CONFIG[3];
+  if (level === 2) return BOAT_TIER_CONFIG[2];
+  return BOAT_TIER_CONFIG[1];
+}
+
 /** First-run / teaching-raid tuning (see the first-run optimization brief). */
 export const FIRST_RUN_CONFIG = {
   /** Every raid spawn is this far from the team beacon (outside the 10m interaction radius). */

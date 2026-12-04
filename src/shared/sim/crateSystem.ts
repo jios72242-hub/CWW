@@ -12,6 +12,7 @@ export interface CrateOpenResult {
   kind?: 'rare' | 'surprise' | 'prank';
   items?: ItemStack[];
   prankDamage?: number;
+  techAssisted?: boolean;
 }
 
 function pick<T>(list: readonly T[], rng: () => number): T {
@@ -38,27 +39,32 @@ export function openSealedCrate(
     return { ok: false, reason: '仓库里没有未鉴定密封箱' };
   }
   removeItemFromStacks(shelter.storage, 'sealed_crate', 1);
+  const techAssisted = (shelter.captives ?? []).some(
+    (c) => c.specialty === 'technology' && (c.health ?? 100) > 20 && !c.disease
+  );
+  const rareChance = SEALED_CRATE_CONFIG.rareChance + (techAssisted ? 0.1 : 0);
+  const surpriseChance = SEALED_CRATE_CONFIG.surpriseChance - (techAssisted ? 0.05 : 0);
   const items: ItemStack[] = [];
   const roll = rng();
-  if (roll < SEALED_CRATE_CONFIG.rareChance) {
+  if (roll < rareChance) {
     const picks = rng() < 0.45 ? 3 : 2;
     for (let i = 0; i < picks; i++) {
       const id = pick(SEALED_CRATE_CONFIG.rareMaterials, rng);
       grant(shelter, id, 1 + (rng() < 0.3 ? 1 : 0), items);
     }
-    return { ok: true, kind: 'rare', items };
+    return { ok: true, kind: 'rare', items, techAssisted };
   }
-  if (roll < SEALED_CRATE_CONFIG.rareChance + SEALED_CRATE_CONFIG.surpriseChance) {
+  if (roll < rareChance + surpriseChance) {
     // Surprise: the base rare haul plus a high-value bonus (double-loot feeling).
     for (let i = 0; i < 2; i++) {
       grant(shelter, pick(SEALED_CRATE_CONFIG.rareMaterials, rng), 1, items);
     }
     grant(shelter, pick(SEALED_CRATE_CONFIG.surpriseBonus, rng), 1, items);
-    return { ok: true, kind: 'surprise', items };
+    return { ok: true, kind: 'surprise', items, techAssisted };
   }
   const damage = SEALED_CRATE_CONFIG.prankDamage;
   vitals.hp = Math.max(1, vitals.hp - damage);
-  return { ok: true, kind: 'prank', prankDamage: damage, items };
+  return { ok: true, kind: 'prank', prankDamage: damage, items, techAssisted };
 }
 
 /** Human-readable summary for the HUD toast. */
@@ -67,11 +73,12 @@ export function describeCrateOpen(result: CrateOpenResult): string {
   const list = (result.items ?? [])
     .map((s) => `${ITEMS[s.itemId]?.name ?? s.itemId}×${s.qty}`)
     .join('、');
+  const techTag = result.techAssisted ? '（🔧科技俘虏协助破译）' : '';
   if (result.kind === 'prank') {
     return `🦀 整蛊！箱子里蹦出一只夹人的红螃蟹，扣了 ${result.prankDamage} 点血，什么也没捞到。`;
   }
   if (result.kind === 'surprise') {
-    return `🎉 意外惊喜！密封箱开出额外珍藏：${list}（已直接入库）。`;
+    return `🎉 意外惊喜！${techTag}密封箱开出额外珍藏：${list}（已直接入库）。`;
   }
-  return `📦 拆箱成功：${list}（已直接入库）。`;
+  return `📦 拆箱成功${techTag}：${list}（已直接入库）。`;
 }

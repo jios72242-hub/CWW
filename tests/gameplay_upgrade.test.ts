@@ -154,13 +154,16 @@ function makeSimPlayer(id: string): PlayerSimState {
 }
 
 describe('Module 1 · absurd 1x1 adjacency combos', () => {
-  it('declares the five sheet combos', () => {
+  it('declares the expected adjacency combos', () => {
     expect(ADJACENCY_RULES.map((r) => r.id)).toEqual([
       'organic_fertilizer',
       'mutant_oxygen',
       'golden_koi',
       'wind_dry',
-      'disco_bike'
+      'disco_bike',
+      'luxury_suite',
+      'disco_crops',
+      'lightning_salt'
     ]);
   });
 

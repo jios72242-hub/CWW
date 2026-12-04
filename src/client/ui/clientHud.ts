@@ -33,7 +33,7 @@ import {
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
-import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG, BOAT_LOAD_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG, BOAT_LOAD_CONFIG, boatTierConfig } from '../../shared/config/timeAndSurvival.ts';
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { calcBoatLoad, calcStacksValue, calcStacksWeightKg, countItemInStacks, hasRequiredItems } from '../../shared/sim/inventory.ts';
@@ -43,6 +43,7 @@ import type {
   AvatarStyleId,
   BuildingKind,
   ItemId,
+  RaidPingKind,
   RaidResultSummary,
   WallKind
 } from '../../shared/types.ts';
@@ -200,7 +201,18 @@ export class ClientHud {
   private draftMarkerEl!: HTMLElement;
   private draftTrackEl!: HTMLElement;
   private jettisonBtn!: HTMLButtonElement;
+  private turboBtn!: HTMLButtonElement;
+  private sonarBtn!: HTMLButtonElement;
+  private pingToggleBtn!: HTMLButtonElement;
+  private pingPopoverEl!: HTMLElement;
+  private pingPopoverOpen = false;
+  private bountyBoxEl!: HTMLElement;
+  private bountyHeadEl!: HTMLElement;
+  private bountyBodyEl!: HTMLElement;
+  private bountyExpanded = false;
+  private lastBountySig = '';
   private sharkAlertEl!: HTMLElement;
+  public relocatingUid: string | null = null;
   private npcEventPanelEl!: HTMLElement;
   private npcEventIconEl!: HTMLElement;
   private npcEventNameEl!: HTMLElement;
@@ -467,7 +479,22 @@ export class ClientHud {
         </div>
         <div class="boat-load-foot">
           <span id="shark-alert" class="shark-alert">🦈 鲨鱼接近</span>
-          <button type="button" id="btn-jettison" class="btn btn-sm btn-danger" data-testid="btn-jettison">🦈 甩货引鲨</button>
+          <div class="boat-skill-row">
+            <button type="button" id="btn-turbo" class="btn btn-sm btn-warm" data-testid="btn-turbo" title="船尾电鳗涡轮加速">⚡ 涡轮</button>
+            <button type="button" id="btn-sonar" class="btn btn-sm btn-primary" data-testid="btn-sonar" title="声呐扫描水下高价值目标与地标">📡 声呐</button>
+            <button type="button" id="btn-ping" class="btn btn-sm" data-testid="btn-ping" title="队友快捷战术标点">📍 标点</button>
+            <button type="button" id="btn-jettison" class="btn btn-sm btn-danger" data-testid="btn-jettison">🦈 甩货引鲨</button>
+          </div>
+        </div>
+        <div id="ping-popover" class="ping-popover" style="display:none">
+          <button type="button" class="btn btn-sm btn-warm" data-ping-kind="loot">💎 大货</button>
+          <button type="button" class="btn btn-sm btn-danger" data-ping-kind="danger">🦈 有怪</button>
+          <button type="button" class="btn btn-sm btn-ok" data-ping-kind="extract">🟢 撤离</button>
+          <button type="button" class="btn btn-sm btn-primary" data-ping-kind="help">🆘 救命</button>
+        </div>
+        <div id="raid-bounty-box" class="raid-bounty-box" style="display:none">
+          <div id="raid-bounty-head" class="raid-bounty-head">📋 悬赏 0/2</div>
+          <div id="raid-bounty-body" class="raid-bounty-body" style="display:none"></div>
         </div>
       </div>
       <div class="panel comic-panel npc-event-panel interactive" id="npc-event-panel" style="display:none">
@@ -763,6 +790,17 @@ export class ClientHud {
         const b = this.latestSnap?.shelter.buildings.find((x) => x.uid === uid);
         this.setWireMode(true);
         if (b) this.setWireSource(b.uid, BUILDINGS[b.kind]?.name);
+      } else if (act === 'relocate') {
+        this.demolishMode = false;
+        this.syncDemolishUi();
+        this.setWireMode(false);
+        this.selectedBuildKind = null;
+        this.deckPlacementMode = false;
+        this.activeDrawer = 'none';
+        this.drawerEl.style.display = 'none';
+        this.cb.onSelectBuildKind(null);
+        this.relocatingUid = uid;
+        this.syncBuildPlacementBar();
       } else if (act === 'sleep') {
         this.cb.onToggleCampSleep?.();
       }
@@ -825,6 +863,13 @@ export class ClientHud {
     this.draftMarkerEl = this.topHudEl.querySelector('#draft-marker')!;
     this.draftTrackEl = this.topHudEl.querySelector('#draft-track')!;
     this.jettisonBtn = this.topHudEl.querySelector('#btn-jettison')!;
+    this.turboBtn = this.topHudEl.querySelector('#btn-turbo')!;
+    this.sonarBtn = this.topHudEl.querySelector('#btn-sonar')!;
+    this.pingToggleBtn = this.topHudEl.querySelector('#btn-ping')!;
+    this.pingPopoverEl = this.topHudEl.querySelector('#ping-popover')!;
+    this.bountyBoxEl = this.topHudEl.querySelector('#raid-bounty-box')!;
+    this.bountyHeadEl = this.topHudEl.querySelector('#raid-bounty-head')!;
+    this.bountyBodyEl = this.topHudEl.querySelector('#raid-bounty-body')!;
     this.sharkAlertEl = this.topHudEl.querySelector('#shark-alert')!;
     this.npcEventPanelEl = this.topHudEl.querySelector('#npc-event-panel')!;
     this.npcEventIconEl = this.topHudEl.querySelector('#npc-event-icon')!;
@@ -1128,13 +1173,60 @@ export class ClientHud {
     });
     this.jettisonBtn?.addEventListener('click', () => {
       this.audio.unlock();
-      this.audio.playUiClick();
+      this.audio.playSplash();
       this.cb.onSend({
         type: 'RAID_ACTION',
         protocolVersion: PROTOCOL_VERSION,
         action: 'JETTISON',
         withBots: false
       });
+    });
+    this.turboBtn?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playTurboBoost();
+      this.cb.onSend({
+        type: 'RAID_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'TURBO_BOOST'
+      });
+    });
+    this.sonarBtn?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playSonarPing();
+      this.cb.onSend({
+        type: 'RAID_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'SONAR_PULSE'
+      });
+    });
+    this.pingToggleBtn?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.pingPopoverOpen = !this.pingPopoverOpen;
+      this.pingPopoverEl.style.display = this.pingPopoverOpen ? 'flex' : 'none';
+    });
+    this.pingPopoverEl?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ping-kind]');
+      if (!btn) return;
+      const pingKind = btn.dataset.pingKind as RaidPingKind;
+      this.audio.unlock();
+      this.audio.playPingAlert();
+      this.pingPopoverOpen = false;
+      this.pingPopoverEl.style.display = 'none';
+      this.cb.onSend({
+        type: 'RAID_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'SEND_PING',
+        pingKind,
+        x: this.latestSnap?.selfPos.x,
+        z: this.latestSnap?.selfPos.z
+      });
+    });
+    this.bountyHeadEl?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.bountyExpanded = !this.bountyExpanded;
+      this.bountyBodyEl.style.display = this.bountyExpanded ? 'flex' : 'none';
     });
     this.npcEventOptionsEl?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act="npc-option"]');
@@ -1559,6 +1651,22 @@ export class ClientHud {
           action: 'ASSIGN_SALVAGE',
           captiveUid: btn.dataset.uid ?? ''
         });
+      } else if (act === 'assign-auto-harvest') {
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'CAPTIVE_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'ASSIGN_AUTO_HARVEST',
+          captiveUid: btn.dataset.uid ?? ''
+        });
+      } else if (act === 'assign-maintenance') {
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'CAPTIVE_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'ASSIGN_MAINTENANCE',
+          captiveUid: btn.dataset.uid ?? ''
+        });
       } else if (act === 'treat-captive') {
         this.cb.onSend({
           type: 'CAPTIVE_ACTION',
@@ -1836,6 +1944,7 @@ export class ClientHud {
       this.drawerEl.style.display = 'none';
       this.selectedBuildKind = null;
       this.deckPlacementMode = false;
+      this.relocatingUid = null;
       this.cb.onSelectBuildKind(null);
     } else {
       this.wireSourceUid = null;
@@ -2070,6 +2179,16 @@ export class ClientHud {
           <div><b>安全箱保底物资：</b>${fmtStacks(summary.securedItems)}</div>
           <div><b>海面遗落物资：</b>${fmtStacks(summary.lostItems)}</div>
           <div><b>装备耐久损耗：</b>-${summary.durabilityLost}</div>
+          ${
+            summary.bountyRewards?.length
+              ? `<div><b>📋 悬赏额外奖励：</b>${summary.bountyRewards
+                  .map(
+                    (br) =>
+                      `<span class="inline-item-pill">${renderItemIconHtml(br.itemId, 20)}${ITEMS[br.itemId]?.name ?? br.itemId}×${br.qty} (+${br.xp}XP)</span>`
+                  )
+                  .join(' ')}</div>`
+              : ''
+          }
           ${isOk ? '' : `<div class="result-tip"><b>建议：</b>${suggestion}</div>`}
         </div>
         <button type="button" id="btn-result-confirm" class="btn btn-warm btn-lg" style="width:100%;margin-top:12px">
@@ -2267,6 +2386,43 @@ export class ClientHud {
           ? `🦈 鲨鱼 ${Math.round(nearestShark)}m · 立即甩货`
           : '';
         this.jettisonBtn.classList.toggle('jettison-danger', sharkNear);
+        const turboCd = Math.ceil(meSim?.boatBoostCooldownSec ?? 0);
+        const turboActive = (meSim?.boatBoostSec ?? 0) > 0;
+        const sonarCd = Math.ceil(meSim?.sonarCooldownSec ?? 0);
+        const sonarActive = (meSim?.sonarPulseSec ?? 0) > 0;
+        this.turboBtn.disabled = turboCd > 0;
+        this.turboBtn.textContent = turboActive
+          ? `⚡ 加速 ${Math.ceil(meSim?.boatBoostSec ?? 0)}s`
+          : turboCd > 0
+            ? `⚡ ${turboCd}s`
+            : '⚡ 涡轮';
+        this.sonarBtn.disabled = sonarCd > 0;
+        this.sonarBtn.textContent = sonarActive
+          ? `📡 扫描 ${Math.ceil(meSim?.sonarPulseSec ?? 0)}s`
+          : sonarCd > 0
+            ? `📡 ${sonarCd}s`
+            : '📡 声呐';
+      } else {
+        this.pingPopoverOpen = false;
+        this.pingPopoverEl.style.display = 'none';
+      }
+      const bounties = snap.raid.bounties ?? [];
+      if (bounties.length > 0) {
+        this.bountyBoxEl.style.display = 'block';
+        const doneCount = bounties.filter((b) => b.completed).length;
+        this.bountyHeadEl.textContent = `📋 悬赏 ${doneCount}/${bounties.length} ${this.bountyExpanded ? '▾' : '▸'}`;
+        const bSig = bounties.map((b) => `${b.id}:${b.progress}:${b.completed ? 1 : 0}`).join('|');
+        if (bSig !== this.lastBountySig) {
+          this.lastBountySig = bSig;
+          this.bountyBodyEl.innerHTML = bounties
+            .map(
+              (b) =>
+                `<div class="bounty-row ${b.completed ? 'done' : ''}"><span>${b.completed ? '✓' : '•'} ${b.title}</span><b>${b.progress}/${b.target}</b></div>`
+            )
+            .join('');
+        }
+      } else {
+        this.bountyBoxEl.style.display = 'none';
       }
       const boatHint =
         meSim && meSim.aboardBoat === false
@@ -2764,6 +2920,7 @@ export class ClientHud {
       <div class="bcm-actions">
         ${b.kind === 'camp_core' ? `<button type="button" class="btn btn-sm btn-ok" data-menu-act="sleep" data-uid="${b.uid}">${snap.sleepingInCamp ? '☀ 起床' : '🛏 进屋睡觉'}</button>` : ''}
         ${hasUtilityPorts ? `<button type="button" class="btn btn-sm comic-tab" data-menu-act="wire" data-uid="${b.uid}">🔌 连线</button>` : ''}
+        <button type="button" class="btn btn-sm btn-primary" data-menu-act="relocate" data-uid="${b.uid}" data-testid="btn-relocate" ${(b.constructionSec ?? 0) > 0 ? 'disabled' : ''}>🚚 搬迁</button>
         ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${!levelUnlocked ? `Lv.${buildingUpgradeRequirementText(nextLv)}` : canUpgrade ? '⬆ 升级' : '材料不足'}</button>` : ''}
         <button type="button" class="btn btn-sm btn-danger" data-menu-act="demolish" data-uid="${b.uid}">拆除 (返90%)</button>
       </div>
@@ -2871,9 +3028,10 @@ export class ClientHud {
   }
 
   public cancelBuildPlacement(): void {
-    if (this.selectedBuildKind === null && !this.deckPlacementMode) return;
+    if (this.selectedBuildKind === null && !this.deckPlacementMode && !this.relocatingUid) return;
     this.selectedBuildKind = null;
     this.deckPlacementMode = false;
+    this.relocatingUid = null;
     this.cb.onSelectBuildKind(null);
     this.syncBuildPlacementBar();
     this.lastDrawerSig = '';
@@ -2889,6 +3047,7 @@ export class ClientHud {
     this.audio.unlock();
     this.audio.playUiClick();
     this.selectedBuildKind = null;
+    this.relocatingUid = null;
     this.deckPlacementMode = true;
     this.activeDrawer = 'none';
     this.drawerEl.style.display = 'none';
@@ -2917,6 +3076,17 @@ export class ClientHud {
         this.buildWorkerUid = null;
       }
       workerSel.value = this.buildWorkerUid ?? '';
+    }
+    if (this.relocatingUid && snap0 && snap0.mode === 'SHELTER') {
+      const targetB = snap0.shelter.buildings.find((x) => x.uid === this.relocatingUid);
+      if (targetB) {
+        this.buildPlacementTitleEl.textContent = `🚚 搬迁设施：${BUILDINGS[targetB.kind].name}`;
+        this.buildPlacementCostEl.textContent = '点击绿色高亮甲板免费搬迁（保留等级、耐久与水电连线 · Esc 取消）';
+        this.buildPlacementCostEl.classList.remove('warn');
+        this.buildPlacementBarEl.style.display = 'flex';
+        return;
+      }
+      this.relocatingUid = null;
     }
     if (this.deckPlacementMode && snap0 && snap0.mode === 'SHELTER') {
       const cost = RAFT_GRID_CONFIG.expandCost
@@ -3017,7 +3187,7 @@ export class ClientHud {
       ),
       walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
       captives: (snap.shelter.captives ?? []).map(
-        (c) => `${c.uid}:${Math.round(c.morale)}:${Math.round(c.hunger)}:${c.assignmentUid ?? ''}`
+        (c) => `${c.uid}:${Math.round(c.morale)}:${Math.round(c.hunger)}:${c.workKind ?? ''}:${c.assignmentUid ?? ''}`
       ),
       power: `${Math.round(snap.shelter.power?.charge ?? 0)}:${
         snap.shelter.power?.overload ? 1 : 0
@@ -3414,6 +3584,7 @@ export class ClientHud {
       const buildings = snap.shelter.buildings;
       const pedalGens = buildings.filter((b) => b.kind === 'pedal_generator' && b.hp > 0);
       const purifiers = buildings.filter((b) => b.kind === 'water_purifier' && b.hp > 0);
+      const turrets = buildings.filter((b) => b.kind === 'defense_turret' && b.hp > 0);
       const occupied = new Set(
         captives.map((c) => c.assignmentUid).filter((uid): uid is string => Boolean(uid))
       );
@@ -3432,16 +3603,23 @@ export class ClientHud {
           const workLabel =
             c.workKind === 'salvage'
               ? '下海打捞'
-              : c.workKind === 'construction'
-                ? '建造中'
-                : assigned
-                  ? assigned.kind === 'pedal_generator'
-                    ? '蹬脚踏发电机'
-                    : '手摇海水过滤器'
-                  : '宿舍待命';
+              : c.workKind === 'auto_harvest'
+                ? '自动巡收产物'
+                : c.workKind === 'maintenance'
+                  ? '基地损管维修'
+                  : c.workKind === 'turret_gunner'
+                    ? '驻守防御炮台'
+                    : c.workKind === 'construction'
+                      ? '建造中'
+                      : assigned
+                        ? assigned.kind === 'pedal_generator'
+                          ? '蹬脚踏发电机'
+                          : '手摇海水过滤器'
+                        : '宿舍待命';
           const eff = Math.round(captiveEfficiency(c, c.workKind ?? undefined) * 100);
           const idlePedal = pedalGens.find((b) => !occupied.has(b.uid));
           const idlePurifier = purifiers.find((b) => !occupied.has(b.uid));
+          const idleTurret = turrets.find((b) => !occupied.has(b.uid));
           const selected = this.selectedCaptives.has(c.uid);
           return `<div class="drawer-row captive-row ${selected ? 'captive-selected' : ''}">
             <div class="row-item-title">
@@ -3460,6 +3638,9 @@ export class ClientHud {
             <div class="row-btns">
               ${idlePedal ? `<button type="button" class="btn btn-sm btn-primary" data-act="assign-captive" data-uid="${c.uid}" data-building="${idlePedal.uid}" data-testid="btn-assign-captive">🚲 发电</button>` : ''}
               ${idlePurifier ? `<button type="button" class="btn btn-sm btn-primary" data-act="assign-captive" data-uid="${c.uid}" data-building="${idlePurifier.uid}">💧 滤水</button>` : ''}
+              ${idleTurret ? `<button type="button" class="btn btn-sm btn-primary" data-act="assign-captive" data-uid="${c.uid}" data-building="${idleTurret.uid}">🎯 驻炮</button>` : ''}
+              <button type="button" class="btn btn-sm ${c.workKind === 'auto_harvest' ? 'btn-warm' : 'btn-ok'}" data-act="assign-auto-harvest" data-uid="${c.uid}">📦 巡收</button>
+              <button type="button" class="btn btn-sm ${c.workKind === 'maintenance' ? 'btn-warm' : 'btn-ok'}" data-act="assign-maintenance" data-uid="${c.uid}">🔧 损管</button>
               <button type="button" class="btn btn-sm ${c.workKind === 'salvage' ? 'btn-warm' : 'btn-ok'}" data-act="assign-salvage" data-uid="${c.uid}">🌊 打捞</button>
               ${c.workKind ? `<button type="button" class="btn btn-sm" data-act="unassign-captive" data-uid="${c.uid}">待命</button>` : ''}
               <button type="button" class="btn btn-sm btn-ok" data-act="feed-captive" data-uid="${c.uid}" data-testid="btn-feed-captive">🐟 投喂</button>
@@ -3527,7 +3708,9 @@ export class ClientHud {
           ? WEAPON_ICON_URLS[r.targetLevel]
           : r.kind === 'hook'
             ? HOOK_SLING_ICON_URL
-            : '';
+            : r.kind === 'boat'
+              ? TUB_BOAT_ICON_URL
+              : '';
       const iconHtml = iconUrl
         ? `<img src="${iconUrl}" alt="${r.title}" width="36" height="36" class="comic-sprite-icon" />`
         : r.kind === 'oxygen'
@@ -3541,7 +3724,9 @@ export class ClientHud {
             ? g.oxygenLevel
             : r.kind === 'weapon'
               ? g.weaponLevel
-              : Math.max(1, g.securePodSlots);
+              : r.kind === 'boat'
+                ? (g.boatLevel ?? 1)
+                : Math.max(1, g.securePodSlots);
       const alreadyOwned = currentLv >= r.targetLevel;
       const needsPrevTier = r.kind !== 'securePod' && r.targetLevel === 3 && currentLv < 2;
       const disabled = hookLocked || alreadyOwned || needsPrevTier || levelLocked;
@@ -3578,7 +3763,7 @@ export class ClientHud {
 
     this.drawerEl.innerHTML = `
       <div class="drawer-head">
-        <b>🛠 河豚整备工坊 (钩Lv${g.hookLevel} · 气瓶Lv${g.oxygenLevel} · 武器Lv${g.weaponLevel} · 安全箱${g.securePodSlots}格 · 耐久${g.durability}/${g.maxDurability})</b>
+        <b>🛠 河豚整备工坊 (船Lv${g.boatLevel ?? 1} · 钩Lv${g.hookLevel} · 气瓶Lv${g.oxygenLevel} · 武器Lv${g.weaponLevel} · 安全箱${g.securePodSlots}格 · 耐久${g.durability}/${g.maxDurability})</b>
         <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
       </div>
       <div style="margin-bottom:8px">

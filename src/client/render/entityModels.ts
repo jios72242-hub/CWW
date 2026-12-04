@@ -6,6 +6,9 @@ import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 export interface PlayerActorRig {
   root: THREE.Group;
   boatGroup: THREE.Group;
+  boatLv2Group: THREE.Group;
+  boatLv3Group: THREE.Group;
+  boatBoostFlame: THREE.Mesh;
   boatMarkerRing: THREE.Group;
   diverGroup: THREE.Group;
   bodyGroup: THREE.Group;
@@ -616,6 +619,60 @@ export function createPlayerRaftActor(
     motorHead,
     propeller
   );
+
+  // Boat Lv2 upgrades: twin yellow side pontoons + bow steel cargo rack + dual exhausts
+  const boatLv2Group = new THREE.Group();
+  for (const sx of [-1.42, 1.42]) {
+    const pontoon = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.9, 5, 10), kit.barrelYellow);
+    pontoon.rotation.x = Math.PI / 2;
+    pontoon.position.set(sx, 0.08, 0.05);
+    boatLv2Group.add(pontoon);
+  }
+  const cargoRack = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 0.72), kit.steel);
+  cargoRack.position.set(0, 0.56, 1.32);
+  boatLv2Group.add(cargoRack);
+  for (const sx of [-0.28, 0.28]) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.52, 8), kit.rustIron);
+    pipe.position.set(sx, 0.82, -1.78);
+    pipe.rotation.x = -0.35;
+    boatLv2Group.add(pipe);
+  }
+  boatLv2Group.visible = false;
+  boatGroup.add(boatLv2Group);
+
+  // Boat Lv3 upgrades: armored prow ram + steel side shields + glowing cyan eel-turbo + bow floodlight mast
+  const boatLv3Group = new THREE.Group();
+  const prow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.15, 6), kit.steel);
+  prow.rotation.x = Math.PI / 2;
+  prow.position.set(0, 0.25, 2.22);
+  boatLv3Group.add(prow);
+  for (const sx of [-1.2, 1.2]) {
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 2.35), kit.darkSteel);
+    plate.position.set(sx, 0.34, 0.05);
+    boatLv3Group.add(plate);
+  }
+  const turboPod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.65, 10), kit.glowCyan);
+  turboPod.rotation.x = Math.PI / 2;
+  turboPod.position.set(0, 0.55, -1.96);
+  const floodMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.1, 8), kit.steel);
+  floodMast.position.set(0.68, 0.85, 0.85);
+  const floodLamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.22), kit.glowYellow);
+  floodLamp.position.set(0.68, 1.38, 0.92);
+  boatLv3Group.add(turboPod, floodMast, floodLamp);
+  boatLv3Group.visible = false;
+  boatGroup.add(boatLv3Group);
+
+  const boatBoostFlame = markNoOutline(
+    new THREE.Mesh(
+      new THREE.ConeGeometry(0.26, 1.25, 8),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
+    )
+  );
+  boatBoostFlame.rotation.x = -Math.PI / 2;
+  boatBoostFlame.position.set(0, 0.32, -2.55);
+  boatBoostFlame.visible = false;
+  boatGroup.add(boatBoostFlame);
+
   addComicOutline(boatGroup, kit.outlineMat, 1.045);
 
   // Boarding halo ring + beacon buoy shown when the player leaves the boat to dive
@@ -925,6 +982,9 @@ export function createPlayerRaftActor(
   return {
     root,
     boatGroup,
+    boatLv2Group,
+    boatLv3Group,
+    boatBoostFlame,
     boatMarkerRing,
     diverGroup,
     bodyGroup,

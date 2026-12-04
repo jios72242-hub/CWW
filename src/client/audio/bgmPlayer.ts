@@ -199,6 +199,11 @@ export class BgmPlayer {
     this.syncGain();
   }
 
+  public setUnderwater(submerged: boolean): void {
+    const now = this.ctx.currentTime;
+    this.lpFilter.frequency.setTargetAtTime(submerged ? 440 : 3400, now, 0.14);
+  }
+
   private syncGain(): void {
     const now = this.ctx.currentTime;
     const gainVal = this.running && !this.muted ? this.targetVolume : 0;

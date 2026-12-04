@@ -14,6 +14,7 @@ import {
   GEAR_CONFIG,
   SALVAGE_CONFIG,
   TIME_CONFIG,
+  boatTierConfig,
   evaluateDaylight
 } from '../config/timeAndSurvival.ts';
 import { ITEMS } from '../config/items.ts';
@@ -26,7 +27,13 @@ import type {
   PirateTier,
   PlayerSimState,
   ProjectileState,
+  RaidBountyKind,
+  RaidBountyState,
+  RaidPingKind,
+  RaidPingState,
   ReturnBeaconState,
+  SeaPoiKind,
+  SeaPoiState,
   SeaRaidSnapshot,
   SeaSharkState,
   WorldLootBag,
@@ -114,6 +121,170 @@ const TEAM_COLORS = ['#22c55e', '#38bdf8', '#f59e0b', '#a855f7', '#fb7185', '#fa
 
 function allocUid(runtime: SeaRaidRuntime, prefix: string): string {
   return `${prefix}_${runtime.uidCounter++}`;
+}
+
+const POI_TEMPLATES: ReadonlyArray<{
+  kind: SeaPoiKind;
+  name: string;
+  dist: number;
+  rewardHint: string;
+  drops: ItemId[];
+}> = [
+  {
+    kind: 'sunken_store',
+    name: '沉没便利店屋顶',
+    dist: 145,
+    rewardHint: '密封箱 / 净水滤芯',
+    drops: ['sealed_crate', 'filter_core', 'water_pouch', 'copper_coil']
+  },
+  {
+    kind: 'cargo_barge',
+    name: '漂流集装箱驳船',
+    dist: 185,
+    rewardHint: '铜线圈 / 钛合构件',
+    drops: ['copper_coil', 'titanium_frame', 'scrap_alloy', 'sealed_crate']
+  },
+  {
+    kind: 'pirate_wreck',
+    name: '海盗交火残骸堆',
+    dist: 220,
+    rewardHint: '沉船秘匣 / 蓝图芯片',
+    drops: ['treasure_cask', 'blueprint_chip', 'titanium_frame', 'sealed_crate']
+  }
+];
+
+const BOUNTY_TEMPLATES: ReadonlyArray<Omit<RaidBountyState, 'progress' | 'completed'>> = [
+  {
+    id: 'bounty_salvage',
+    npcId: 'lao_sui',
+    title: '老隋托运：打捞 6 件物资',
+    kind: 'salvage_qty',
+    target: 6,
+    rewardItemId: 'scrap_alloy',
+    rewardQty: 4,
+    rewardXp: 24
+  },
+  {
+    id: 'bounty_rare',
+    npcId: 'tao_shen',
+    title: '陶婶急单：捞取 2 件稀有/深海货',
+    kind: 'rare_loot',
+    target: 2,
+    rewardItemId: 'med_gel',
+    rewardQty: 2,
+    rewardXp: 28
+  },
+  {
+    id: 'bounty_threat',
+    npcId: 'cen_jie',
+    title: '岑姐清场：击沉 1 艘海盗或击杀鲨鱼',
+    kind: 'kill_threat',
+    target: 1,
+    rewardItemId: 'copper_coil',
+    rewardQty: 3,
+    rewardXp: 32
+  },
+  {
+    id: 'bounty_poi',
+    npcId: 'a_wei',
+    title: '阿蔚勘探：撬开 1 处海域地标',
+    kind: 'open_poi',
+    target: 1,
+    rewardItemId: 'titanium_frame',
+    rewardQty: 2,
+    rewardXp: 35
+  },
+  {
+    id: 'bounty_capture',
+    npcId: 'lao_sui',
+    title: '老隋抓丁：钩捕 1 名落水海盗',
+    kind: 'capture_pirate',
+    target: 1,
+    rewardItemId: 'sealed_crate',
+    rewardQty: 1,
+    rewardXp: 40
+  }
+];
+
+function advanceRaidBounty(
+  runtime: SeaRaidRuntime,
+  kind: RaidBountyKind,
+  amount: number,
+  notices: RaidNotice[]
+): void {
+  const bounties = runtime.snapshot.bounties;
+  if (!bounties || amount <= 0) return;
+  for (const b of bounties) {
+    if (b.completed || b.kind !== kind) continue;
+    b.progress = Math.min(b.target, b.progress + amount);
+    if (b.progress >= b.target) {
+      b.completed = true;
+      notices.push({
+        level: 'success',
+        text: `📋 悬赏完成【${b.title}】！安全撤离后将发放 ${ITEMS[b.rewardItemId].name}×${b.rewardQty}！`
+      });
+    }
+  }
+}
+
+function recordSalvageBounties(
+  runtime: SeaRaidRuntime,
+  itemId: ItemId,
+  qty: number,
+  notices: RaidNotice[]
+): void {
+  if (qty <= 0) return;
+  advanceRaidBounty(runtime, 'salvage_qty', qty, notices);
+  const rarity = ITEMS[itemId]?.rarity;
+  if (rarity === 'rare' || rarity === 'epic') {
+    advanceRaidBounty(runtime, 'rare_loot', qty, notices);
+  }
+}
+
+function spawnSeaPois(runtime: SeaRaidRuntime): SeaPoiState[] {
+  const pois: SeaPoiState[] = [];
+  const beacons = runtime.snapshot.beacons;
+  for (let i = 0; i < POI_TEMPLATES.length; i++) {
+    const tpl = POI_TEMPLATES[i];
+    let bestX = Math.cos(i * 2.1) * tpl.dist;
+    let bestZ = Math.sin(i * 2.1) * tpl.dist;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const ang = runtime.rng.range(0, Math.PI * 2);
+      const cx = Math.round(Math.cos(ang) * tpl.dist);
+      const cz = Math.round(Math.sin(ang) * tpl.dist);
+      const farEnough = beacons.every((b) => Math.hypot(cx - b.x, cz - b.z) >= 105);
+      const clearOfOtherPoi = pois.every((p) => Math.hypot(cx - p.x, cz - p.z) >= 85);
+      if (farEnough && clearOfOtherPoi) {
+        bestX = cx;
+        bestZ = cz;
+        break;
+      }
+    }
+    pois.push({
+      uid: allocUid(runtime, 'poi'),
+      kind: tpl.kind,
+      name: tpl.name,
+      x: bestX,
+      z: bestZ,
+      radius: 9.5,
+      looted: false,
+      progressSec: 0,
+      channelRequiredSec: 5.5,
+      rewardHint: tpl.rewardHint
+    });
+  }
+  return pois;
+}
+
+function pickRaidBounties(rng: SeededRng): RaidBountyState[] {
+  const pool = [...BOUNTY_TEMPLATES];
+  const picked: RaidBountyState[] = [];
+  while (picked.length < 2 && pool.length > 0) {
+    const idx = Math.floor(rng.range(0, pool.length)) % pool.length;
+    const [tpl] = pool.splice(idx, 1);
+    picked.push({ ...tpl, progress: 0, completed: false });
+  }
+  return picked;
 }
 
 export function spawnLootNodesForSea(
@@ -368,7 +539,10 @@ export function createSeaRaidRuntime(params: {  raidId: string;
     trashTide: false,
     trashTideSec: 0,
     fogIntensity: 0,
-    radarOwned: false
+    radarOwned: false,
+    pois: [],
+    bounties: [],
+    pings: []
   };
 
   const runtime: SeaRaidRuntime = {
@@ -394,6 +568,8 @@ export function createSeaRaidRuntime(params: {  raidId: string;
   // Teaching raids start with an empty sea: pirates only start showing up after the
   // protection window so the first salvage is not interrupted.
   if (!teaching) {
+    snapshot.pois = spawnSeaPois(runtime);
+    snapshot.bounties = pickRaidBounties(rng);
     for (let i = 0; i < PIRATE_SPAWN_CONFIG.targetMaxPirates; i++) {
       const pirate = spawnPirateInSea(
         rng,
@@ -426,12 +602,18 @@ export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimStat
   player.vx = 0;
   player.vy = 0;
   player.vz = 0;
+  const boatCfg = boatTierConfig(player.gear.boatLevel);
   player.inWater = false;
   player.aboardBoat = true;
   player.boatX = player.x;
   player.boatZ = player.z;
-  player.boatHp = BOAT_CONFIG.maxHullHp;
-  player.boatMaxHp = BOAT_CONFIG.maxHullHp;
+  player.boatHp = boatCfg.maxHullHp;
+  player.boatMaxHp = boatCfg.maxHullHp;
+  player.inventory.maxWeightKg = GEAR_CONFIG.backpackMaxWeightKg + boatCfg.loadBonusKg;
+  player.boatBoostSec = 0;
+  player.boatBoostCooldownSec = 0;
+  player.sonarPulseSec = 0;
+  player.sonarCooldownSec = 0;
   // Boat faces away from the beacon so the first salvage is straight ahead.
   player.facingAngle = runtime.snapshot.teaching ? Math.PI : Math.atan2(dir.x, dir.z);
   player.boatFacing = player.facingAngle;
@@ -514,6 +696,7 @@ function collectHookLoot(
       tier: target.tier
     };
     runtime.capturedPirates.push(captured);
+    advanceRaidBounty(runtime, 'capture_pirate', 1, notices);
     notices.push({
       playerId: player.playerId,
       level: 'success',
@@ -548,6 +731,7 @@ function collectHookLoot(
     else collected.push({ itemId: node.itemId, qty: added });
     node.qty -= added;
     if (node.qty <= 0) node.collected = true;
+    recordSalvageBounties(runtime, node.itemId, added, notices);
   }
   const summary = collected.map((stack) => `${ITEMS[stack.itemId].name}×${stack.qty}`).join('、');
   if (collected.length > 0) {
@@ -781,6 +965,7 @@ export function pickupNearbyInRaid(
       if (added > 0) {
         st.qty -= added;
         totalAdded += added;
+        recordSalvageBounties(runtime, st.itemId, added, []);
         if (st.qty <= 0) bag.items.splice(i, 1);
       }
     }
@@ -811,6 +996,7 @@ export function pickupNearbyInRaid(
     }
     node.qty -= added;
     if (node.qty <= 0) node.collected = true;
+    recordSalvageBounties(runtime, node.itemId, added, []);
     return { ok: true, itemsAdded: added };
   }
 
@@ -874,6 +1060,104 @@ export interface JettisonResult {
  * 甩货引鲨: throws the cheapest low-value cargo overboard as chum, boosts the boat briefly and
  * pulls nearby sharks to the drop point for a few seconds.
  */
+export function activateBoatTurboBoost(
+  _runtime: SeaRaidRuntime,
+  player: PlayerSimState
+): { ok: boolean; reason?: string } {
+  if (!player.alive || player.extracted) return { ok: false, reason: '当前状态无法启动涡轮' };
+  if (player.aboardBoat === false || player.inWater) {
+    return { ok: false, reason: '需要回到船上才能启动涡轮加速' };
+  }
+  if ((player.boatBoostCooldownSec ?? 0) > 0) {
+    return { ok: false, reason: `涡轮冷却中（${Math.ceil(player.boatBoostCooldownSec ?? 0)}s）` };
+  }
+  const boatCfg = boatTierConfig(player.gear.boatLevel);
+  if (player.vitals.stamina < boatCfg.boostStaminaCost) {
+    return { ok: false, reason: '体力不足，无法触发船尾涡轮' };
+  }
+  player.vitals.stamina = Math.max(0, player.vitals.stamina - boatCfg.boostStaminaCost);
+  player.boatBoostSec = boatCfg.boostDurationSec;
+  player.boatBoostCooldownSec = boatCfg.boostCooldownSec;
+  return { ok: true };
+}
+
+export function activateBoatSonar(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState
+): { ok: boolean; reason?: string; detectedCount: number } {
+  if (!player.alive || player.extracted) {
+    return { ok: false, reason: '当前状态无法使用声呐', detectedCount: 0 };
+  }
+  if ((player.sonarCooldownSec ?? 0) > 0) {
+    return {
+      ok: false,
+      reason: `声呐充能中（${Math.ceil(player.sonarCooldownSec ?? 0)}s）`,
+      detectedCount: 0
+    };
+  }
+  const boatCfg = boatTierConfig(player.gear.boatLevel);
+  player.sonarPulseSec = boatCfg.sonarDurationSec;
+  player.sonarCooldownSec = boatCfg.sonarCooldownSec;
+  let detectedCount = 0;
+  for (const node of runtime.snapshot.lootNodes) {
+    if (node.collected) continue;
+    if (node.y < -0.5 || node.rarity === 'rare' || node.rarity === 'epic') {
+      if (Math.hypot(node.x - player.x, node.z - player.z) <= boatCfg.sonarRadius) {
+        detectedCount += 1;
+      }
+    }
+  }
+  for (const poi of runtime.snapshot.pois ?? []) {
+    if (!poi.looted && Math.hypot(poi.x - player.x, poi.z - player.z) <= boatCfg.sonarRadius) {
+      detectedCount += 1;
+    }
+  }
+  for (const pir of runtime.snapshot.pirates) {
+    if (Math.hypot(pir.x - player.x, pir.z - player.z) <= boatCfg.sonarRadius) {
+      detectedCount += 1;
+    }
+  }
+  for (const sh of runtime.snapshot.sharks) {
+    if (Math.hypot(sh.x - player.x, sh.z - player.z) <= boatCfg.sonarRadius) {
+      detectedCount += 1;
+    }
+  }
+  return { ok: true, detectedCount };
+}
+
+const PING_LABELS: Record<RaidPingKind, string> = {
+  loot: '💎 发现大货',
+  danger: '🦈 危险预警',
+  extract: '🟢 集合撤离',
+  help: '🆘 请求支援'
+};
+
+export function addRaidPing(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  kind: RaidPingKind,
+  x?: number,
+  z?: number
+): RaidPingState {
+  if (!runtime.snapshot.pings) runtime.snapshot.pings = [];
+  const ping: RaidPingState = {
+    uid: allocUid(runtime, 'ping'),
+    playerId: player.playerId,
+    playerName: player.name,
+    teamId: player.teamId,
+    kind,
+    label: PING_LABELS[kind] ?? '📍 标点',
+    x: Number.isFinite(x) ? Number(x) : player.x,
+    z: Number.isFinite(z) ? Number(z) : player.z,
+    ttlSec: 10
+  };
+  runtime.snapshot.pings.push(ping);
+  if (runtime.snapshot.pings.length > 12) {
+    runtime.snapshot.pings.splice(0, runtime.snapshot.pings.length - 12);
+  }
+  return ping;
+}
+
 export function jettisonCargo(runtime: SeaRaidRuntime, player: PlayerSimState): JettisonResult {
   if (!player.alive || player.extracted) return { ok: false, reason: '已经无法甩货了' };
   if (player.aboardBoat === false) return { ok: false, reason: '必须先回到打捞船上才能甩货' };
@@ -1293,13 +1577,21 @@ export function stepSeaRaidTick(
     }
 
     player.jettisonBoostSec = Math.max(0, (player.jettisonBoostSec ?? 0) - dt);
+    player.boatBoostSec = Math.max(0, (player.boatBoostSec ?? 0) - dt);
+    player.boatBoostCooldownSec = Math.max(0, (player.boatBoostCooldownSec ?? 0) - dt);
+    player.sonarPulseSec = Math.max(0, (player.sonarPulseSec ?? 0) - dt);
+    player.sonarCooldownSec = Math.max(0, (player.sonarCooldownSec ?? 0) - dt);
+    const boatCfg = boatTierConfig(player.gear.boatLevel);
     const loadMult = player.aboardBoat
       ? calcBoatLoad(player.inventory).speedMult
       : calcOverloadSpeedMultiplier(player.inventory);
     const boostMult =
-      (player.jettisonBoostSec ?? 0) > 0 ? BOAT_LOAD_CONFIG.jettisonBoostMult : 1;
+      ((player.jettisonBoostSec ?? 0) > 0 ? BOAT_LOAD_CONFIG.jettisonBoostMult : 1) *
+      (player.aboardBoat && (player.boatBoostSec ?? 0) > 0 ? boatCfg.boostSpeedMult : 1);
     const stormMoveMult = s.weatherPhase === 'STORM_ACTIVE' ? STORM_CONFIG.moveSpeedMultiplier : 1;
-    const baseSpeed = player.aboardBoat ? GEAR_CONFIG.baseBoatSpeed : GEAR_CONFIG.baseSwimSpeed;
+    const baseSpeed = player.aboardBoat
+      ? GEAR_CONFIG.baseBoatSpeed * boatCfg.speedMult
+      : GEAR_CONFIG.baseSwimSpeed;
     const effSpeed = baseSpeed * vitalsRes.speedMultiplier * loadMult * stormMoveMult * boostMult;
 
     player.vx = nx * effSpeed;
@@ -1326,6 +1618,7 @@ export function stepSeaRaidTick(
           if (added > 0) {
             node.qty -= added;
             if (node.qty <= 0) node.collected = true;
+            recordSalvageBounties(runtime, node.itemId, added, notices);
           }
         }
       }
@@ -1401,6 +1694,54 @@ export function stepSeaRaidTick(
     }
   }
 
+  // Step sea POIs (channel/pry open when an alive human player holds position inside radius)
+  for (const poi of s.pois ?? []) {
+    if (poi.looted) continue;
+    const nearbyPlayer = s.players.find(
+      (p) => !p.isBot && p.alive && !p.extracted && Math.hypot(p.x - poi.x, p.z - poi.z) <= poi.radius
+    );
+    if (!nearbyPlayer) {
+      poi.progressSec = Math.max(0, poi.progressSec - dt * 0.4);
+      continue;
+    }
+    poi.progressSec = Math.min(poi.channelRequiredSec, poi.progressSec + dt);
+    if (poi.progressSec >= poi.channelRequiredSec) {
+      poi.looted = true;
+      const tpl = POI_TEMPLATES.find((t) => t.kind === poi.kind) ?? POI_TEMPLATES[0];
+      for (let k = 0; k < tpl.drops.length; k++) {
+        const itemId = tpl.drops[k];
+        const ang = (k / tpl.drops.length) * Math.PI * 2 + 0.4;
+        const dist = 2.8 + (k % 2) * 1.4;
+        const depth = SURFACE_LOOT_IDS.has(itemId) ? 0 : -1.5;
+        s.lootNodes.push({
+          uid: allocUid(runtime, 'poiloot'),
+          itemId,
+          qty: 1,
+          x: poi.x + Math.cos(ang) * dist,
+          y: depth,
+          z: poi.z + Math.sin(ang) * dist,
+          band: 3,
+          rarity: ITEMS[itemId].rarity,
+          collected: false
+        });
+      }
+      advanceRaidBounty(runtime, 'open_poi', 1, notices);
+      notices.push({
+        playerId: nearbyPlayer.playerId,
+        level: 'success',
+        text: `📦 成功撬开【${poi.name}】！周边浮出大批高价值物资，快用钩爪捞取！`
+      });
+    }
+  }
+
+  // Age out tactical team pings
+  if (s.pings && s.pings.length > 0) {
+    for (let i = s.pings.length - 1; i >= 0; i--) {
+      s.pings[i].ttlSec -= dt;
+      if (s.pings[i].ttlSec <= 0) s.pings.splice(i, 1);
+    }
+  }
+
   // Step pirate AI (first-run teaching raids keep pirates from aggroing during protection)
   stepPiratesAi({
     pirates: s.pirates,
@@ -1438,6 +1779,7 @@ export function stepSeaRaidTick(
             const bag = createPirateLootBag(runtime.rng, allocUid(runtime, 'pbag'), pir);
             s.lootBags.push(bag);
             s.pirates.splice(pi, 1);
+            advanceRaidBounty(runtime, 'kill_threat', 1, notices);
             notices.push({
               playerId: proj.ownerId,
               level: 'success',
@@ -1508,6 +1850,7 @@ export function stepSeaRaidTick(
             ttlSec: SEA_MAP_CONFIG.lootBagTtlSec
           });
           s.sharks.splice(si, 1);
+          advanceRaidBounty(runtime, 'kill_threat', 1, notices);
           notices.push({
             playerId: proj.ownerId,
             level: 'success',

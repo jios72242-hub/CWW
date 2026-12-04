@@ -1,9 +1,11 @@
 import { SEA_MAP_CONFIG } from '../shared/config/lootTables.ts';
 import { MULTIPLAYER_CONFIG } from '../shared/config/threatsAndWeather.ts';
 import {
+  BOAT_CONFIG,
   GEAR_CONFIG,
   SURVIVAL_CONFIG,
-  TICK_DT
+  TICK_DT,
+  boatTierConfig
 } from '../shared/config/timeAndSurvival.ts';
 import { parseClientMessage, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../shared/protocol/messages.ts';
 import { generateRoomCode } from '../shared/rng.ts';
@@ -34,6 +36,8 @@ import {
   captiveExtractionFailureChance,
   abandonCaptive,
   assignCaptive,
+  assignCaptiveToAutoHarvest,
+  assignCaptiveToMaintenance,
   assignCaptiveToSalvage,
   extinguishFire,
   feedCaptive,
@@ -42,8 +46,10 @@ import {
   tryAddCaptive,
   unassignCaptive
 } from '../shared/sim/powerSystem.ts';
-import { BOAT_CONFIG } from '../shared/config/timeAndSurvival.ts';
 import {
+  activateBoatSonar,
+  activateBoatTurboBoost,
+  addRaidPing,
   createSeaRaidRuntime,
   firePlayerHook,
   firePlayerWeapon,
@@ -66,6 +72,7 @@ import {
   demolishBuilding,
   expandRaftTile,
   placeBuilding,
+  relocateBuilding,
   startBuildingConstruction,
   reinforceRaftTile,
   repairGearAtBench,
@@ -87,6 +94,7 @@ import type {
   AvatarStyleId,
   ClientInputState,
   GameMode,
+  ItemId,
   PlayerSimState,
   ProjectileState,
   RoomMemberInfo,
@@ -680,6 +688,19 @@ export class AuthoritativeServerCore {
               this.sendRoomNotice(room, 'success', text);
             }
           }
+        } else if (msg.action === 'RELOCATE' && msg.uid) {
+          const playerPoints: Array<{ x: number; z: number }> = [];
+          for (const pid of room.memberIds) {
+            const ms = this.sessionsByPlayerId.get(pid);
+            if (ms && ms.online && ms.mode === 'SHELTER') {
+              playerPoints.push({ x: ms.shelterPos.x, z: ms.shelterPos.z });
+            }
+          }
+          const r = relocateBuilding(sh, msg.uid, msg.gx, msg.gz, playerPoints);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? `🚚 已免费搬迁 ${BUILDINGS[r.building!.kind].name} 至新甲板位`
+            : (r.reason ?? '搬迁失败');
         } else if (msg.action === 'PLACE_BARRICADE') {
           const r = placeBarricade(sh, msg.gx, msg.gz, msg.side ?? 'N');
           ok = r.ok;
@@ -948,6 +969,14 @@ export class AuthoritativeServerCore {
           const r = assignCaptiveToSalvage(sh, msg.captiveUid);
           ok = r.ok;
           resultMsg = r.ok ? '俘虏已下海打捞，产物会自动入库' : (r.reason ?? '安排打捞失败');
+        } else if (msg.action === 'ASSIGN_AUTO_HARVEST') {
+          const r = assignCaptiveToAutoHarvest(sh, msg.captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok ? '📦 俘虏开始自动巡收设施产出入库' : (r.reason ?? '安排巡收失败');
+        } else if (msg.action === 'ASSIGN_MAINTENANCE') {
+          const r = assignCaptiveToMaintenance(sh, msg.captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok ? '🔧 俘虏担任损管维修员，将自动灭火与修补甲板/围墙' : (r.reason ?? '安排损管失败');
         } else if (msg.action === 'ASSIGN') {
           if (!msg.buildingUid) {
             ok = false;
@@ -957,7 +986,11 @@ export class AuthoritativeServerCore {
             ok = r.ok;
             resultMsg = r.ok
               ? `俘虏已上工：${
-                  r.workKind === 'pedal_generator' ? '蹬脚踏发电机' : '手摇海水过滤器'
+                  r.workKind === 'pedal_generator'
+                    ? '蹬脚踏发电机'
+                    : r.workKind === 'turret_gunner'
+                      ? '驻守防御炮台（射速/伤害提升并优先拦截威胁鱼）'
+                      : '手摇海水过滤器'
                 }`
               : (r.reason ?? '安排工作失败');
           }
@@ -1034,6 +1067,10 @@ export class AuthoritativeServerCore {
                     )}`
                   : '未知装备配方'
               };
+          if (r.ok && recipe?.kind === 'boat') {
+            session.profile.inventory.maxWeightKg =
+              GEAR_CONFIG.backpackMaxWeightKg + boatTierConfig(session.profile.gear.boatLevel).loadBonusKg;
+          }
           this.sendNotice(session.playerId, r.ok ? 'success' : 'warn', r.ok ? '装备升级成功！' : (r.reason ?? '升级失败'));
         } else if (msg.action === 'REPAIR_GEAR') {
           const r = repairGearAtBench(sh, session.profile.gear);
@@ -1097,6 +1134,42 @@ export class AuthoritativeServerCore {
                 : `甩出 ${itemName} 减重，船身获得 2 秒加速。`
               : (res.reason ?? '甩货失败')
           );
+          this.sendSnapshotToPlayer(session);
+          return;
+        }
+        if (msg.action === 'TURBO_BOOST' || msg.action === 'SONAR_PULSE' || msg.action === 'SEND_PING') {
+          if (session.mode !== 'SEA_RAID' || !session.activeRaidId) {
+            this.sendNotice(session.playerId, 'warn', '只有出海时才能使用船艇技能或战术标点');
+            return;
+          }
+          const container = this.raids.get(session.activeRaidId);
+          const sim = container?.runtime.snapshot.players.find(
+            (p) => p.playerId === session.playerId
+          );
+          if (!container || !sim) {
+            this.sendNotice(session.playerId, 'warn', '当前海域状态异常');
+            return;
+          }
+          if (msg.action === 'TURBO_BOOST') {
+            const res = activateBoatTurboBoost(container.runtime, sim);
+            this.sendNotice(
+              session.playerId,
+              res.ok ? 'success' : 'warn',
+              res.ok ? '⚡ 船尾电鳗涡轮点火加速！' : (res.reason ?? '涡轮启动失败')
+            );
+          } else if (msg.action === 'SONAR_PULSE') {
+            const res = activateBoatSonar(container.runtime, sim);
+            this.sendNotice(
+              session.playerId,
+              res.ok ? 'success' : 'warn',
+              res.ok
+                ? `📡 声呐扫描完成：探测到 ${res.detectedCount} 处高价值目标或威胁！`
+                : (res.reason ?? '声呐扫描失败')
+            );
+          } else {
+            const ping = addRaidPing(container.runtime, sim, msg.pingKind ?? 'loot', msg.x, msg.z);
+            this.sendRoomNotice(room, 'info', `📍 ${session.name} 标记了【${ping.label}】`);
+          }
           this.sendSnapshotToPlayer(session);
           return;
         }
@@ -1522,6 +1595,7 @@ export class AuthoritativeServerCore {
         let summaryExtracted = comp.extractedItems;
         let summaryLost = comp.lostItems;
         let summaryValue = comp.totalValue;
+        const bountyRewards: Array<{ title: string; itemId: ItemId; qty: number; xp: number }> = [];
         if (room) {
           if (comp.outcome === 'EXTRACTED') {
             let banked = [...comp.extractedItems, ...comp.securedItems];
@@ -1541,6 +1615,23 @@ export class AuthoritativeServerCore {
             }
             for (const item of banked) {
               addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
+            }
+            for (const b of rt.snapshot.bounties ?? []) {
+              if (!b.completed) continue;
+              addItemToUnlimitedStacks(room.save.shelter.storage, b.rewardItemId, b.rewardQty);
+              this.awardRoomXp(room, b.rewardXp);
+              bountyRewards.push({
+                title: b.title,
+                itemId: b.rewardItemId,
+                qty: b.rewardQty,
+                xp: b.rewardXp
+              });
+            }
+            if (bountyRewards.length > 0) {
+              const txt = bountyRewards
+                .map((br) => `${ITEMS[br.itemId].name}×${br.qty}`)
+                .join('、');
+              this.sendNotice(s.playerId, 'success', `📋 悬赏结算入库：${txt}！`);
             }
             room.save.shelter.totalRaidsCompleted += 1;
             room.save.shelter.totalExtractedValue += summaryValue;
@@ -1608,7 +1699,8 @@ export class AuthoritativeServerCore {
             lostItems: summaryLost,
             totalValue: summaryValue,
             durabilityLost: comp.durabilityLost,
-            durationSec: comp.durationSec
+            durationSec: comp.durationSec,
+            bountyRewards: bountyRewards.length > 0 ? bountyRewards : undefined
           }
         });
       }

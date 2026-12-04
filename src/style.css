@@ -2275,7 +2275,61 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.boat-skill-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.boat-skill-row .btn {
+  min-height: 22px;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+.ping-popover {
+  display: none;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+}
+.ping-popover .btn {
+  min-height: 22px;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+.raid-bounty-box {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.26);
+  font-size: 10px;
+  color: #fef08a;
+}
+.raid-bounty-head {
+  cursor: pointer;
+  font-weight: 800;
+  user-select: none;
+}
+.raid-bounty-body {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 3px;
+}
+.bounty-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: #e0f2fe;
+}
+.bounty-row.done {
+  color: #86efac;
+  text-decoration: line-through;
 }
 .shark-alert {
   display: none;

@@ -11,9 +11,12 @@ export class AudioSystem {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
+  private ambientFilter: BiquadFilterNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
+  private sfxNoiseBuffer: AudioBuffer | null = null;
   private bgmPlayer: BgmPlayer | null = null;
   private muted = false;
+  private underwater = false;
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -32,6 +35,7 @@ export class AudioSystem {
         this.masterGain.connect(this.ctx.destination);
         this.bgmPlayer = new BgmPlayer(this.ctx, this.masterGain);
         this.bgmPlayer.setMuted(this.muted);
+        this.sfxNoiseBuffer = this.buildSfxNoiseBuffer();
         this.syncGains();
         this.startAmbientLoop();
         this.bgmPlayer.start();
@@ -101,10 +105,36 @@ export class AudioSystem {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 320;
+    filter.frequency.value = this.underwater ? 160 : 320;
     src.connect(filter).connect(this.ambientGain);
     src.start();
+    this.ambientFilter = filter;
     this.ambientSource = src;
+  }
+
+  private buildSfxNoiseBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    try {
+      const len = this.ctx.sampleRate;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      return buf;
+    } catch {
+      return null;
+    }
+  }
+
+  public setUnderwater(depthMeters: number): void {
+    const next = depthMeters > 0.6;
+    if (next === this.underwater) return;
+    this.underwater = next;
+    this.bgmPlayer?.setUnderwater(next);
+    if (this.ctx && this.ambientFilter) {
+      this.ambientFilter.frequency.setTargetAtTime(next ? 160 : 320, this.ctx.currentTime, 0.14);
+    }
   }
 
   public playUiClick(): void {
@@ -112,11 +142,37 @@ export class AudioSystem {
   }
 
   public playHookFire(): void {
-    this.tone(260, 740, 0.12, 'triangle', 0.13);
+    this.tone(240, 760, 0.14, 'triangle', 0.12);
+    this.noiseBurst(900, 'bandpass', 0.09, 0.06, 0.03);
   }
 
   public playHarpoonFire(): void {
-    this.tone(680, 210, 0.14, 'sawtooth', 0.14);
+    this.tone(680, 190, 0.15, 'sawtooth', 0.13);
+    this.noiseBurst(1200, 'bandpass', 0.08, 0.08, 0);
+  }
+
+  public playSplash(): void {
+    this.noiseBurst(750, 'bandpass', 0.22, 0.11, 0);
+    this.tone(240, 130, 0.14, 'sine', 0.07, 0.02);
+  }
+
+  public playTurboBoost(): void {
+    this.tone(160, 480, 0.28, 'sawtooth', 0.11, 0);
+    this.noiseBurst(520, 'lowpass', 0.32, 0.11, 0.02);
+  }
+
+  public playSonarPing(): void {
+    this.tone(1180, 1180, 0.26, 'sine', 0.13, 0);
+    this.tone(1760, 1760, 0.32, 'sine', 0.07, 0.14);
+  }
+
+  public playPingAlert(): void {
+    this.tone(880, 1320, 0.12, 'triangle', 0.11, 0);
+    this.tone(1320, 1560, 0.14, 'sine', 0.09, 0.09);
+  }
+
+  public playHitMarker(): void {
+    this.tone(980, 520, 0.07, 'triangle', 0.11, 0);
   }
 
   public playCollect(): void {
@@ -130,7 +186,8 @@ export class AudioSystem {
   }
 
   public playBuild(): void {
-    this.tone(240, 360, 0.09, 'triangle', 0.12);
+    this.tone(210, 340, 0.1, 'triangle', 0.12);
+    this.noiseBurst(600, 'lowpass', 0.07, 0.08, 0.01);
   }
 
   public playAlert(): void {
@@ -138,7 +195,43 @@ export class AudioSystem {
   }
 
   public playStormThunder(): void {
-    this.tone(115, 42, 0.45, 'sawtooth', 0.15);
+    this.tone(115, 38, 0.55, 'sawtooth', 0.15);
+    this.noiseBurst(280, 'lowpass', 0.6, 0.14, 0.02);
+  }
+
+  private noiseBurst(
+    freq: number,
+    filterType: BiquadFilterType,
+    dur: number,
+    vol: number,
+    delay = 0
+  ): void {
+    if (!this.ctx || !this.sfxGain || !this.sfxNoiseBuffer || this.muted) return;
+    try {
+      const t0 = this.ctx.currentTime + delay;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.sfxNoiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(freq, t0);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      src.connect(filter).connect(g).connect(this.sfxGain);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          filter.disconnect();
+          g.disconnect();
+        } catch {
+          /* ignore */
+        }
+      };
+      src.start(t0);
+      src.stop(t0 + dur + 0.02);
+    } catch {
+      /* ignore audio errors */
+    }
   }
 
   public playExtractSuccess(): void {

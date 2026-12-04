@@ -1,9 +1,12 @@
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
 import { CAPTIVE_CONFIG, CAPTIVE_FEED_ITEMS, POWER_CONFIG } from '../config/power.ts';
+import { createEmptyFishCaught, fishDropsFor, rollFishSpecies } from '../config/fishCatalog.ts';
 import type { AdjacencySnapshot } from '../config/adjacency.ts';
 import type {
+  BuildingKind,
   CaptiveState,
   CaptiveWorkKind,
+  FishSpeciesId,
   ItemId,
   PlacedBuilding,
   ShelterPowerState,
@@ -12,6 +15,77 @@ import type {
 } from '../types.ts';
 import { addItemToUnlimitedStacks, countItemInStacks, removeItemFromStacks } from './inventory.ts';
 import { pushDefenseEvent, pushShatter } from './shelterDefense.ts';
+
+export interface HarvestPickup {
+  buildingUid: string;
+  buildingKind: BuildingKind;
+  itemId: ItemId;
+  qty: number;
+  fishSpecies?: FishSpeciesId;
+  fishMutation?: 'oxygen' | 'golden' | 'storm' | null;
+}
+
+/** Shared harvest helper used by both manual collect and auto-harvest captives. */
+export function harvestShelterProduction(
+  shelter: ShelterState,
+  adjacency: AdjacencySnapshot,
+  rng: () => number = Math.random,
+  opts?: { excludeKinds?: readonly BuildingKind[] }
+): HarvestPickup[] {
+  const collected: HarvestPickup[] = [];
+  if (!shelter.fishCaught) shelter.fishCaught = { ...createEmptyFishCaught() };
+  for (const b of shelter.buildings) {
+    if (b.readyQty <= 0) continue;
+    if (opts?.excludeKinds?.includes(b.kind)) continue;
+    const def = BUILDINGS[b.kind];
+    if (!def.producesItemId) continue;
+    if (b.kind === 'fish_farm') {
+      const buffs = {
+        storm: shelter.weatherPhase === 'STORM_ACTIVE',
+        oxygen: (adjacency.glowChance.get(b.uid) ?? 0) > 0,
+        golden: (adjacency.koiChance.get(b.uid) ?? 0) > 0
+      };
+      const totals = new Map<ItemId, number>();
+      let lastSpecies: FishSpeciesId | null = null;
+      let lastMutation: 'oxygen' | 'golden' | 'storm' | null = null;
+      for (let i = 0; i < b.readyQty; i++) {
+        const roll = rollFishSpecies(buffs, rng);
+        lastSpecies = roll.species;
+        lastMutation = roll.mutation;
+        shelter.fishCaught[roll.species] = (shelter.fishCaught[roll.species] ?? 0) + 1;
+        for (const drop of fishDropsFor(roll.species)) {
+          totals.set(drop.itemId, (totals.get(drop.itemId) ?? 0) + drop.qty);
+        }
+      }
+      for (const [itemId, qty] of totals) {
+        if (qty <= 0) continue;
+        addItemToUnlimitedStacks(shelter.storage, itemId, qty);
+        collected.push({
+          buildingUid: b.uid,
+          buildingKind: b.kind,
+          itemId,
+          qty,
+          fishSpecies: lastSpecies ?? undefined,
+          fishMutation: lastMutation
+        });
+      }
+      b.readyQty = 0;
+      continue;
+    }
+    addItemToUnlimitedStacks(shelter.storage, def.producesItemId, b.readyQty);
+    collected.push({
+      buildingUid: b.uid,
+      buildingKind: b.kind,
+      itemId: def.producesItemId,
+      qty: b.readyQty
+    });
+    b.readyQty = 0;
+    if (b.kind === 'water_purifier' && b.runState === 'OUTPUT_FULL') {
+      b.runState = 'RUNNING';
+    }
+  }
+  return collected;
+}
 
 export function createInitialPowerState(): ShelterPowerState {
   return {
@@ -124,6 +198,30 @@ export function assignCaptiveToSalvage(
   if (c.disease) return { ok: false, reason: '带病俘虏不能下海打捞，先治疗' };
   c.assignmentUid = null;
   c.workKind = 'salvage';
+  c.salvageProgressSec = 0;
+  return { ok: true };
+}
+
+export function assignCaptiveToAutoHarvest(
+  shelter: ShelterState,
+  captiveUid: string
+): { ok: boolean; reason?: string } {
+  const c = captiveByUid(shelter, captiveUid);
+  if (!c) return { ok: false, reason: '未找到该俘虏' };
+  c.assignmentUid = null;
+  c.workKind = 'auto_harvest';
+  c.salvageProgressSec = 0;
+  return { ok: true };
+}
+
+export function assignCaptiveToMaintenance(
+  shelter: ShelterState,
+  captiveUid: string
+): { ok: boolean; reason?: string } {
+  const c = captiveByUid(shelter, captiveUid);
+  if (!c) return { ok: false, reason: '未找到该俘虏' };
+  c.assignmentUid = null;
+  c.workKind = 'maintenance';
   c.salvageProgressSec = 0;
   return { ok: true };
 }
@@ -357,10 +455,20 @@ export function stepLightning(shelter: ShelterState, phase: WeatherPhase, dt: nu
     const gain = POWER_CONFIG.lightningChargeByRodLevel[rod.level];
     power.charge = Math.min(POWER_CONFIG.maxCharge, power.charge + gain);
     rod.hp = Math.max(1, rod.hp - POWER_CONFIG.lightningRodHpLoss);
+    let saltBurstCount = 0;
+    for (const b of shelter.buildings) {
+      if (b.kind !== 'salt_rack' || b.hp <= 0 || (b.constructionSec ?? 0) > 0) continue;
+      if (Math.abs(b.gx - rod.gx) + Math.abs(b.gz - rod.gz) === 1) {
+        b.readyQty = Math.min(10, b.readyQty + 3);
+        saltBurstCount += 1;
+      }
+    }
     pushDefenseEvent(
       shelter.defense,
       'success',
-      `⚡ 铜丝避雷针接引雷电，电池 +${gain}%！避雷针轻微烧蚀。`
+      saltBurstCount > 0
+        ? `⚡ 铜丝避雷针接引雷电，电池 +${gain}%！触发【雷暴焦香烤盐】，${saltBurstCount} 座晒盐架瞬间暴产海盐！`
+        : `⚡ 铜丝避雷针接引雷电，电池 +${gain}%！避雷针轻微烧蚀。`
     );
     return;
   }
@@ -474,8 +582,9 @@ export function stepCaptives(
       c.morale = Math.max(0, c.morale - 1);
     }
     if (!c.workKind && dormCapacity > 0) {
-      c.stamina = Math.min(100, (c.stamina ?? 70) + 0.06 * dt);
-      c.morale = Math.min(100, c.morale + 0.05 * dt);
+      const suiteMult = adjacency.hasLuxurySuite ? 1.6 : 1.0;
+      c.stamina = Math.min(100, (c.stamina ?? 70) + 0.06 * suiteMult * dt);
+      c.morale = Math.min(100, c.morale + 0.05 * suiteMult * dt);
     }
     const hungry = c.hunger > 70;
     let moraleDelta =
@@ -525,6 +634,59 @@ export function stepCaptives(
       }
     }
 
+    if (c.workKind === 'auto_harvest') {
+      c.salvageProgressSec = (c.salvageProgressSec ?? 0) + dt * captiveEfficiency(c, 'auto_harvest');
+      if ((c.salvageProgressSec ?? 0) >= 12) {
+        c.salvageProgressSec = 0;
+        const excludeKinds: BuildingKind[] = shelter.tutorial?.completed ? [] : ['water_purifier'];
+        harvestShelterProduction(shelter, adjacency, Math.random, { excludeKinds });
+      }
+    }
+
+    if (c.workKind === 'maintenance') {
+      c.salvageProgressSec = (c.salvageProgressSec ?? 0) + dt * captiveEfficiency(c, 'maintenance');
+      if ((c.salvageProgressSec ?? 0) >= 8) {
+        c.salvageProgressSec = 0;
+        if (shelter.power?.fires?.length) {
+          const [fire] = shelter.power.fires.splice(0, 1);
+          const burned = buildingByUid(shelter, fire.uid);
+          if (burned && burned.hp > 0) {
+            burned.hp = Math.min(
+              burned.maxHp,
+              burned.hp + Math.round(burned.maxHp * POWER_CONFIG.extinguishRepairPct)
+            );
+          }
+          if (shelter.defense) {
+            pushDefenseEvent(shelter.defense, 'info', `🔧 损管俘虏 ${c.name} 扑灭了设备火情并抢修耐久！`);
+          }
+        } else {
+          let lowestTarget: { ratio: number; heal: () => void } | null = null;
+          for (const w of shelter.walls ?? []) {
+            if (w.hp <= 0 || w.hp >= w.maxHp) continue;
+            const ratio = w.hp / Math.max(1, w.maxHp);
+            if (!lowestTarget || ratio < lowestTarget.ratio) {
+              lowestTarget = { ratio, heal: () => { w.hp = Math.min(w.maxHp, w.hp + 15); } };
+            }
+          }
+          for (const b of shelter.buildings) {
+            if (b.hp <= 0 || b.hp >= b.maxHp) continue;
+            const ratio = b.hp / Math.max(1, b.maxHp);
+            if (!lowestTarget || ratio < lowestTarget.ratio) {
+              lowestTarget = { ratio, heal: () => { b.hp = Math.min(b.maxHp, b.hp + 15); } };
+            }
+          }
+          for (const t of shelter.tiles) {
+            if (t.hp <= 0 || t.hp >= t.maxHp) continue;
+            const ratio = t.hp / Math.max(1, t.maxHp);
+            if (!lowestTarget || ratio < lowestTarget.ratio) {
+              lowestTarget = { ratio, heal: () => { t.hp = Math.min(t.maxHp, t.hp + 15); } };
+            }
+          }
+          lowestTarget?.heal();
+        }
+      }
+    }
+
     if (c.assignmentUid) {
       const b = buildingByUid(shelter, c.assignmentUid);
       const kindOk =
@@ -532,6 +694,7 @@ export function stepCaptives(
         b.hp > 0 &&
         ((c.workKind === 'pedal_generator' && b.kind === 'pedal_generator') ||
           (c.workKind === 'water_purifier' && b.kind === 'water_purifier') ||
+          (c.workKind === 'turret_gunner' && b.kind === 'defense_turret') ||
           (c.workKind === 'construction' && (b.constructionSec ?? 0) > 0));
       if (!kindOk) {
         c.assignmentUid = null;
@@ -570,15 +733,15 @@ export function assignCaptive(
   if (!captive) return { ok: false, reason: '未找到该俘虏' };
   const b = buildingByUid(shelter, buildingUid);
   if (!b || b.hp <= 0) return { ok: false, reason: '未找到可安排的工作设施' };
-  if (b.kind !== 'pedal_generator' && b.kind !== 'water_purifier') {
-    return { ok: false, reason: '只有脚踏发电机或集露净水器需要俘虏劳作' };
+  if (b.kind !== 'pedal_generator' && b.kind !== 'water_purifier' && b.kind !== 'defense_turret') {
+    return { ok: false, reason: '只有脚踏发电机、集露净水器或防御炮台可以安排俘虏驻守' };
   }
   const occupied = (shelter.captives ?? []).find(
     (c) => c.uid !== captiveUid && c.assignmentUid === buildingUid
   );
   if (occupied) return { ok: false, reason: '该设施已经有俘虏在干活了' };
   captive.assignmentUid = b.uid;
-  captive.workKind = b.kind as CaptiveWorkKind;
+  captive.workKind = b.kind === 'defense_turret' ? 'turret_gunner' : (b.kind as CaptiveWorkKind);
   return { ok: true, workKind: captive.workKind };
 }
 

@@ -10,7 +10,7 @@ import {
   PROGRESSION_CONFIG,
   xpToNextLevel
 } from '../config/progression.ts';
-import { DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
+import { boatTierConfig, DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
   BuildingKind,
@@ -158,6 +158,7 @@ export function createDefaultPlayerProfile(
       oxygenLevel: 1,
       weaponLevel: 1,
       securePodSlots: GEAR_CONFIG.defaultSecurePodSlots,
+      boatLevel: 1,
       durability: GEAR_CONFIG.maxDurability,
       maxDurability: GEAR_CONFIG.maxDurability
     },
@@ -318,10 +319,12 @@ function normalizeProfile(raw: unknown): PlayerProfileSave | null {
     p.avatar === 'cyan_ranger' || p.avatar === 'lime_tinker' ? p.avatar : 'orange_diver'
   );
   const gear = { ...base.gear, ...(p.gear ?? {}) };
+  gear.boatLevel = gear.boatLevel === 3 ? 3 : gear.boatLevel === 2 ? 2 : 1;
   const vitals = { ...base.vitals, ...(p.vitals ?? {}) };
   const inventory = {
     ...base.inventory,
     ...(p.inventory ?? {}),
+    maxWeightKg: GEAR_CONFIG.backpackMaxWeightKg + boatTierConfig(gear.boatLevel).loadBonusKg,
     backpack: Array.isArray(p.inventory?.backpack) ? p.inventory!.backpack : [],
     securePod: Array.isArray(p.inventory?.securePod) ? p.inventory!.securePod : []
   };
@@ -408,7 +411,10 @@ function normalizeCaptives(raw: unknown): CaptiveState[] {
       c.workKind === 'pedal_generator' ||
       c.workKind === 'water_purifier' ||
       c.workKind === 'salvage' ||
-      c.workKind === 'construction'
+      c.workKind === 'construction' ||
+      c.workKind === 'auto_harvest' ||
+      c.workKind === 'maintenance' ||
+      c.workKind === 'turret_gunner'
         ? c.workKind
         : null;
     let seed = 0;
@@ -453,7 +459,11 @@ function normalizeCaptives(raw: unknown): CaptiveState[] {
           ? Math.max(0, c.diseaseSec)
           : 0,
       assignmentUid:
-        typeof c.assignmentUid === 'string' && workKind && workKind !== 'salvage'
+        typeof c.assignmentUid === 'string' &&
+        workKind &&
+        workKind !== 'salvage' &&
+        workKind !== 'auto_harvest' &&
+        workKind !== 'maintenance'
           ? c.assignmentUid
           : null,
       workKind,

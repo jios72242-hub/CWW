@@ -733,10 +733,19 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
         (it) => it.uid === otherUid && it.hp > 0 && (it.constructionSec ?? 0) <= 0
       );
     });
+    const gunner = (shelter.captives ?? []).find(
+      (c) =>
+        c.workKind === 'turret_gunner' &&
+        c.assignmentUid === b.uid &&
+        (c.stamina ?? 70) >= 20 &&
+        (c.health ?? 100) > 0
+    );
+    const gunnerRateMult = gunner ? 1.25 * (gunner.specialty === 'defense' ? 1.15 : 1) : 1;
+    const gunnerDmgMult = gunner ? 1.2 * (gunner.specialty === 'defense' ? 1.15 : 1) : 1;
     const cooldown =
       (cfg.turretCooldownSec *
         ((b.rustedSec ?? 0) > 0 ? 2 : 1)) /
-      ((overloaded ? POWER_CONFIG.overloadTurretRateMult : 1) * (wiredPower ? 1.15 : 1));
+      ((overloaded ? POWER_CONFIG.overloadTurretRateMult : 1) * (wiredPower ? 1.15 : 1) * gunnerRateMult);
     if (b.progressSec < cooldown) continue;
     const radar = shelter.buildings.some((it) => it.kind === 'wok_radar' && it.hp > 0);
     const frostPenalty = !radar && (def.microWeather ?? []).some((z) => z.type === 'frost_fog_hail');
@@ -746,11 +755,21 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     const tx = b.gx * step;
     const tz = b.gz * step;
     let best: ShelterFishState | null = null;
-    let bestD = Number.POSITIVE_INFINITY;
+    let bestScore = Number.POSITIVE_INFINITY;
     for (const f of def.fish) {
       const d = Math.hypot(f.x - tx, f.z - tz);
-      if (d < bestD && d <= range) {
-        bestD = d;
+      if (d > range) continue;
+      // Manned gunners prioritize telegraphing or special hostile fish in range.
+      const priorityBias = gunner
+        ? f.aiState === 'TELEGRAPH'
+          ? -12
+          : f.attackKind !== 'bite'
+            ? -5
+            : 0
+        : 0;
+      const score = d + priorityBias;
+      if (score < bestScore) {
+        bestScore = score;
         best = f;
       }
     }
@@ -762,7 +781,8 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     const damage =
       (cfg.turretDamageBase + (b.level - 1) * cfg.turretDamagePerLevel) *
       (overloaded ? POWER_CONFIG.overloadTurretDamageMult : 1) *
-      (wiredPower ? 1.15 : 1);
+      (wiredPower ? 1.15 : 1) *
+      gunnerDmgMult;
     if (overloaded && power) {
       power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
     }

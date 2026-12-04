@@ -4,6 +4,7 @@ import type {
   BuildingKind,
   ClientInputState,
   ItemId,
+  RaidPingKind,
   RaidResultSummary,
   WallKind
 } from '../types.ts';
@@ -67,6 +68,7 @@ export type ClientMessage =
         | 'REINFORCE_TILE'
         | 'REPAIR_TILE'
         | 'PLACE'
+        | 'RELOCATE'
         | 'UPGRADE'
         | 'UPGRADE_CAMP'
         | 'DEMOLISH'
@@ -98,7 +100,15 @@ export type ClientMessage =
   | {
       type: 'CAPTIVE_ACTION';
       protocolVersion: number;
-      action: 'FEED' | 'ASSIGN' | 'UNASSIGN' | 'ABANDON' | 'TREAT' | 'ASSIGN_SALVAGE';
+      action:
+        | 'FEED'
+        | 'ASSIGN'
+        | 'UNASSIGN'
+        | 'ABANDON'
+        | 'TREAT'
+        | 'ASSIGN_SALVAGE'
+        | 'ASSIGN_AUTO_HARVEST'
+        | 'ASSIGN_MAINTENANCE';
       captiveUid: string;
       buildingUid?: string;
     }
@@ -117,8 +127,18 @@ export type ClientMessage =
   | {
       type: 'RAID_ACTION';
       protocolVersion: number;
-      action: 'START_RAID' | 'RESPAWN_SHELTER' | 'SKIP_TUTORIAL' | 'JETTISON';
+      action:
+        | 'START_RAID'
+        | 'RESPAWN_SHELTER'
+        | 'SKIP_TUTORIAL'
+        | 'JETTISON'
+        | 'TURBO_BOOST'
+        | 'SONAR_PULSE'
+        | 'SEND_PING';
       withBots?: boolean;
+      pingKind?: RaidPingKind;
+      x?: number;
+      z?: number;
     }
   | {
       type: 'DEFENSE_ACTION';
@@ -327,6 +347,7 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'REINFORCE_TILE',
         'REPAIR_TILE',
         'PLACE',
+        'RELOCATE',
         'UPGRADE',
         'UPGRADE_CAMP',
         'DEMOLISH',
@@ -379,7 +400,9 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         raw.action !== 'UNASSIGN' &&
         raw.action !== 'ABANDON' &&
         raw.action !== 'TREAT' &&
-        raw.action !== 'ASSIGN_SALVAGE'
+        raw.action !== 'ASSIGN_SALVAGE' &&
+        raw.action !== 'ASSIGN_AUTO_HARVEST' &&
+        raw.action !== 'ASSIGN_MAINTENANCE'
       ) {
         return { ok: false, reason: 'Invalid CAPTIVE_ACTION action' };
       }
@@ -444,17 +467,30 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         raw.action !== 'START_RAID' &&
         raw.action !== 'RESPAWN_SHELTER' &&
         raw.action !== 'SKIP_TUTORIAL' &&
-        raw.action !== 'JETTISON'
+        raw.action !== 'JETTISON' &&
+        raw.action !== 'TURBO_BOOST' &&
+        raw.action !== 'SONAR_PULSE' &&
+        raw.action !== 'SEND_PING'
       ) {
         return { ok: false, reason: 'Invalid RAID_ACTION' };
       }
+      const pingKind: RaidPingKind | undefined =
+        raw.pingKind === 'loot' ||
+        raw.pingKind === 'danger' ||
+        raw.pingKind === 'extract' ||
+        raw.pingKind === 'help'
+          ? raw.pingKind
+          : undefined;
       return {
         ok: true,
         msg: {
           type: 'RAID_ACTION',
           protocolVersion: PROTOCOL_VERSION,
           action: raw.action,
-          withBots: raw.withBots === undefined ? true : Boolean(raw.withBots)
+          withBots: raw.withBots === undefined ? true : Boolean(raw.withBots),
+          pingKind,
+          x: isFiniteNum(raw.x) ? clamp(raw.x, -2000, 2000) : undefined,
+          z: isFiniteNum(raw.z) ? clamp(raw.z, -2000, 2000) : undefined
         }
       };
     }

@@ -431,6 +431,26 @@ export const GEAR_UPGRADE_RECIPES: GearUpgradeRecipe[] = [
       { itemId: 'titanium_frame', qty: 2 },
       { itemId: 'blueprint_chip', qty: 2 }
     ]
+  },
+  {
+    kind: 'boat',
+    targetLevel: 2,
+    title: '浮筒摩托打捞艇 Lv2（+70耐久/+8kg/+12%航速）',
+    costs: [
+      { itemId: 'driftwood', qty: 4 },
+      { itemId: 'polymer_scrap', qty: 4 },
+      { itemId: 'scrap_alloy', qty: 3 }
+    ]
+  },
+  {
+    kind: 'boat',
+    targetLevel: 3,
+    title: '装甲废土打捞驳船 Lv3（+160耐久/+18kg/+24%航速）',
+    costs: [
+      { itemId: 'titanium_frame', qty: 2 },
+      { itemId: 'copper_coil', qty: 3 },
+      { itemId: 'blueprint_chip', qty: 1 }
+    ]
   }
 ];
 

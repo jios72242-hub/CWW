@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
-import { GEAR_CONFIG, SALVAGE_CONFIG } from '../../shared/config/timeAndSurvival.ts';
+import { GEAR_CONFIG, SALVAGE_CONFIG, boatTierConfig } from '../../shared/config/timeAndSurvival.ts';
 import {
   canLinkBuildings,
   getBuildingUtilityPorts,
@@ -20,6 +20,9 @@ import type {
   BarricadeSide,
   BuildingKind,
   NpcId,
+  RaidPingKind,
+  SeaPoiKind,
+  SeaRaidSnapshot,
   ShelterState,
   WallKind
 } from '../../shared/types.ts';
@@ -42,7 +45,7 @@ import {
   createSkyBackdrop,
   createSunkenCityScenery
 } from './oceanShader.ts';
-import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
+import { addComicOutline, createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 import { calcBoatLoad } from '../../shared/sim/inventory.ts';
 import { createNpcModel } from './npcModels.ts';
 import { createHostileFishModel } from './fishModels.ts';
@@ -218,6 +221,15 @@ export class SceneRenderer {
   private salvageReticle!: THREE.Group;
   private salvageRingMat!: THREE.MeshBasicMaterial;
   private salvageFillMat!: THREE.MeshBasicMaterial;
+  private poiMeshes = new Map<string, { group: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh }>();
+  private pingMeshes = new Map<string, { group: THREE.Group; diamond: THREE.Mesh }>();
+  private sonarRingMesh!: THREE.Mesh;
+  private sonarRingMat!: THREE.MeshBasicMaterial;
+  private haloTexture: THREE.CanvasTexture | null = null;
+  private haloWarmMat!: THREE.SpriteMaterial;
+  private haloCyanMat!: THREE.SpriteMaterial;
+  private haloFireMat!: THREE.SpriteMaterial;
+  private lanternSprites = new Map<string, THREE.Sprite>();
   private buildingMeshes = new Map<
     string,
     {
@@ -476,6 +488,50 @@ export class SceneRenderer {
     this.salvageReticle.userData.noOutline = true;
     this.raidGroup.add(this.salvageReticle);
 
+    this.sonarRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false
+    });
+    this.sonarRingMesh = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48), this.sonarRingMat);
+    this.sonarRingMesh.rotation.x = -Math.PI / 2;
+    this.sonarRingMesh.position.y = 0.14;
+    this.sonarRingMesh.visible = false;
+    this.sonarRingMesh.userData.noOutline = true;
+    this.raidGroup.add(this.sonarRingMesh);
+
+    const haloTex = this.createHaloTexture();
+    this.haloTexture = haloTex;
+    this.haloWarmMat = new THREE.SpriteMaterial({
+      map: haloTex ?? undefined,
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.haloCyanMat = new THREE.SpriteMaterial({
+      map: haloTex ?? undefined,
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.haloFireMat = new THREE.SpriteMaterial({
+      map: haloTex ?? undefined,
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.haloWarmMat.userData.sharedMat = true;
+    this.haloCyanMat.userData.sharedMat = true;
+    this.haloFireMat.userData.sharedMat = true;
+
     this.hookCastClaw = createGrapplingClawModel(this.kit);
     this.hookCastClaw.scale.setScalar(0.8);
     this.hookCastClaw.visible = false;
@@ -670,7 +726,8 @@ export class SceneRenderer {
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null = null,
     deckPlacement = false,
     wireMode = false,
-    wireSourceUid: string | null = null
+    wireSourceUid: string | null = null,
+    relocateUid: string | null = null
   ): void {
     if (this.renderer) {
       const cw = Math.max(1, this.canvas.clientWidth || window.innerWidth);
@@ -842,8 +899,10 @@ export class SceneRenderer {
         buildPlacementKind,
         deckPlacement,
         wireMode,
-        wireSourceUid
+        wireSourceUid,
+        relocateUid
       );
+      this.syncLanternHalos(snap, daylight, storm);
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
@@ -1254,6 +1313,12 @@ export class SceneRenderer {
         return `晒盐 +${pct}%`;
       case 'power':
         return `发电 +${pct}%`;
+      case 'dorm_rest':
+        return `休整恢复 +${pct}%`;
+      case 'crop_bonus':
+        return `菜圃增速 +${pct}%`;
+      case 'lightning_salt':
+        return `晒盐 +${pct}% · 接雷暴产`;
       default:
         return `+${pct}%`;
     }
@@ -1266,6 +1331,33 @@ export class SceneRenderer {
     const entries: Array<{ key: string; text: string; x: number; y: number; z: number; cls: string }> = [];
 
     if (inRaid && snap.raid) {
+      for (const poi of snap.raid.pois ?? []) {
+        if (poi.looted) continue;
+        const d = Math.hypot(poi.x - snap.selfPos.x, poi.z - snap.selfPos.z);
+        const selfSim = snap.raid.players.find((p) => p.playerId === snap.youPlayerId);
+        const sonarBoost = (selfSim?.sonarPulseSec ?? 0) > 0;
+        if (d <= 125 || sonarBoost) {
+          const pct = Math.round((poi.progressSec / Math.max(0.1, poi.channelRequiredSec)) * 100);
+          entries.push({
+            key: `poi:${poi.uid}`,
+            text: pct > 0 ? `📦 ${poi.name} 撬锁 ${pct}%` : `📦 ${poi.name} (${Math.round(d)}m)`,
+            x: poi.x,
+            y: 3.1,
+            z: poi.z,
+            cls: 'floating-combo'
+          });
+        }
+      }
+      for (const ping of snap.raid.pings ?? []) {
+        entries.push({
+          key: `ping:${ping.uid}`,
+          text: `${ping.label} · ${ping.playerName}`,
+          x: ping.x,
+          y: 3.6,
+          z: ping.z,
+          cls: ping.kind === 'danger' ? 'floating-fire' : 'floating-npc'
+        });
+      }
       for (const shark of snap.raid.sharks ?? []) {
         if (shark.hp >= shark.maxHp) continue;
         entries.push({
@@ -2076,7 +2168,8 @@ export class SceneRenderer {
     buildPlacementKind: BuildingKind | 'barricade' | WallKind | null,
     deckPlacement: boolean,
     wireMode = false,
-    wireSourceUid: string | null = null
+    wireSourceUid: string | null = null,
+    relocateUid: string | null = null
   ): void {
     this.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null, dt, snap.shelter);
     this.syncUtilityLinks(snap.shelter, wireMode, wireSourceUid);
@@ -2092,7 +2185,25 @@ export class SceneRenderer {
     );
     this.pools.syncBarricades(snap.shelter.barricades ?? []);
     this.syncWalls(snap.shelter);
-    if (deckPlacement) {
+    if (relocateUid) {
+      const targetB = snap.shelter.buildings.find((x) => x.uid === relocateUid);
+      const spots: Array<{ gx: number; gz: number }> = [];
+      if (targetB) {
+        const tempShelter: ShelterState = {
+          ...snap.shelter,
+          buildings: snap.shelter.buildings.filter((x) => x.uid !== relocateUid)
+        };
+        for (const t of snap.shelter.tiles) {
+          if (t.gx === targetB.gx && t.gz === targetB.gz) continue;
+          const check = validateBuildingPlacement(tempShelter, targetB.kind, t.gx, t.gz, {
+            checkCosts: false,
+            avoidPoints: [{ x: selfPos.x, z: selfPos.z }]
+          });
+          if (check.ok) spots.push({ gx: t.gx, gz: t.gz });
+        }
+      }
+      this.pools.syncBuildHints(spots);
+    } else if (deckPlacement) {
       const spots: Array<{ gx: number; gz: number }> = [];
       for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
         for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
@@ -2609,6 +2720,12 @@ export class SceneRenderer {
       }
     }
 
+    this.syncSeaPois(raid);
+    this.syncRaidPings(raid);
+    const selfPlayer = raid.players.find((p) => p.playerId === snap.youPlayerId);
+    const selfSonarActive = (selfPlayer?.sonarPulseSec ?? 0) > 0;
+    this.syncSonarRing(selfPlayer, selfPos);
+
     const activePirates = new Set<string>();
     for (const pir of raid.pirates) {
       activePirates.add(pir.uid);
@@ -2621,9 +2738,9 @@ export class SceneRenderer {
       const pos = interpolator.interpolatePirate(pir, alpha);
       pm.position.set(pos.x, Math.sin(this.animTime * 3 + pir.x) * 0.12, pos.z);
       pm.rotation.y = pos.facingAngle;
-      // Heavy fog hides distant pirate boats unless the team built the wok radar.
+      // Heavy fog hides distant pirate boats unless the team built the wok radar or pulsed sonar.
       const fogDist = Math.hypot(pir.x - snap.selfPos.x, pir.z - snap.selfPos.z);
-      pm.visible = raid.radarOwned || raid.fogIntensity <= 0.5 || fogDist <= 42;
+      pm.visible = raid.radarOwned || selfSonarActive || raid.fogIntensity <= 0.5 || fogDist <= 42;
     }
     for (const [uid, pm] of this.pirateMeshes) {
       if (!activePirates.has(uid)) {
@@ -2699,6 +2816,15 @@ export class SceneRenderer {
         bz
       );
       actor.boatGroup.rotation.y = bYaw;
+      const boatLv = pl.gear.boatLevel ?? 1;
+      actor.boatLv2Group.visible = boatLv >= 2;
+      actor.boatLv3Group.visible = boatLv >= 3;
+      const boosting = aboardBoat && (pl.boatBoostSec ?? 0) > 0;
+      actor.boatBoostFlame.visible = boosting;
+      if (boosting) {
+        const pulse = 0.85 + Math.sin(this.animTime * 34) * 0.25;
+        actor.boatBoostFlame.scale.set(pulse, 0.9 + Math.sin(this.animTime * 28) * 0.28, pulse);
+      }
       actor.boatMarkerRing.visible = !aboardBoat && pl.playerId === snap.youPlayerId;
       actor.propeller.rotation.z = aboardBoat ? this.animTime * 16 : this.animTime * 2.5;
 
@@ -2788,6 +2914,224 @@ export class SceneRenderer {
         actor.boatMarkerRing.visible = false;
         actor.hookLine.visible = false;
         actor.clawMesh.visible = false;
+      }
+    }
+  }
+
+  private createHaloTexture(): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    grad.addColorStop(0.38, 'rgba(255, 255, 255, 0.45)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private syncLanternHalos(snap: AuthoritativeWorldSnapshot, daylight: number, storm: number): void {
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    const duskStrength = Math.max(
+      THREE.MathUtils.clamp((0.68 - daylight) / 0.45, 0, 1),
+      THREE.MathUtils.clamp(storm * 0.9, 0, 0.9)
+    );
+    this.haloWarmMat.opacity = 0.12 + duskStrength * 0.52;
+    this.haloCyanMat.opacity = 0.18 + duskStrength * 0.56;
+    this.haloFireMat.opacity = 0.65 + Math.sin(this.animTime * 15) * 0.18;
+
+    const active = new Set<string>();
+    const fireUids = new Set((snap.shelter.power?.fires ?? []).map((f) => f.uid));
+
+    for (const b of snap.shelter.buildings) {
+      if (b.hp <= 0 || (b.constructionSec ?? 0) > 0) continue;
+      const isFire = fireUids.has(b.uid);
+      const isCyan = b.kind === 'eel_generator' || b.kind === 'respawn_beacon' || b.kind === 'puffer_oxygen';
+      const isWarm = b.kind === 'camp_core' || b.kind === 'dormitory';
+      if (!isFire && !isCyan && !isWarm) continue;
+      const key = `${b.uid}:${isFire ? 'fire' : isCyan ? 'cyan' : 'warm'}`;
+      active.add(key);
+      let sp = this.lanternSprites.get(key);
+      if (!sp) {
+        const mat = isFire ? this.haloFireMat : isCyan ? this.haloCyanMat : this.haloWarmMat;
+        sp = new THREE.Sprite(mat);
+        sp.userData.sharedMat = true;
+        this.shelterGroup.add(sp);
+        this.lanternSprites.set(key, sp);
+      }
+      const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+      const y = b.kind === 'camp_core' ? 2.4 : isFire ? 1.55 : 1.35;
+      const scale = b.kind === 'camp_core' ? 6.4 : isFire ? 3.8 : 3.4;
+      sp.position.set(bc.x, y, bc.z);
+      sp.scale.set(scale, scale, 1);
+    }
+
+    for (const [key, sp] of this.lanternSprites) {
+      if (!active.has(key)) {
+        this.shelterGroup.remove(sp);
+        this.lanternSprites.delete(key);
+      }
+    }
+  }
+
+  private createPoiMesh(kind: SeaPoiKind): { group: THREE.Group; ring: THREE.Mesh; beam: THREE.Mesh } {
+    const group = new THREE.Group();
+    if (kind === 'sunken_store') {
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.7, 2.8), this.kit.hullRed);
+      roof.position.y = 0.32;
+      roof.rotation.z = 0.14;
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.9, 0.25), this.kit.barrelYellow);
+      sign.position.set(0, 1.35, 0.7);
+      sign.rotation.z = -0.08;
+      group.add(roof, sign);
+    } else if (kind === 'cargo_barge') {
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.65, 2.6), this.kit.rustIron);
+      hull.position.y = 0.22;
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.15, 1.4), this.kit.barrelBlue);
+      c1.position.set(-0.9, 1.05, 0);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.15, 1.4), this.kit.barrelYellow);
+      c2.position.set(0.95, 1.05, 0.15);
+      group.add(hull, c1, c2);
+    } else {
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 4.0, 8), this.kit.woodDeck);
+      hull.rotation.z = Math.PI / 2;
+      hull.rotation.y = 0.35;
+      hull.position.y = 0.28;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 2.9, 6), this.kit.woodTrim);
+      mast.position.set(0.3, 1.4, 0);
+      mast.rotation.z = 0.28;
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.08), this.kit.hullRed);
+      flag.position.set(0.75, 2.4, 0);
+      group.add(hull, mast, flag);
+    }
+    addComicOutline(group, this.kit.outlineMat, 1.045);
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.55, 8.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    beam.position.y = 4.3;
+    beam.userData.noOutline = true;
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(8.8, 9.5, 40),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.12;
+    ring.userData.noOutline = true;
+    group.add(beam, ring);
+    return { group, ring, beam };
+  }
+
+  private syncSeaPois(raid: SeaRaidSnapshot): void {
+    const active = new Set<string>();
+    for (const poi of raid.pois ?? []) {
+      active.add(poi.uid);
+      let entry = this.poiMeshes.get(poi.uid);
+      if (!entry) {
+        entry = this.createPoiMesh(poi.kind);
+        this.raidGroup.add(entry.group);
+        this.poiMeshes.set(poi.uid, entry);
+      }
+      entry.group.position.set(poi.x, Math.sin(this.animTime * 1.8 + poi.x) * 0.1, poi.z);
+      entry.beam.visible = !poi.looted;
+      entry.ring.visible = !poi.looted;
+      const progress = Math.max(0, Math.min(1, poi.progressSec / Math.max(0.1, poi.channelRequiredSec)));
+      (entry.ring.material as THREE.MeshBasicMaterial).color.setHex(progress > 0 ? 0x4ade80 : 0xfacc15);
+      entry.ring.scale.setScalar(progress > 0 ? 1 - progress * 0.35 : 1);
+      if (poi.looted) entry.group.scale.setScalar(0.86);
+    }
+    for (const [uid, entry] of this.poiMeshes) {
+      if (!active.has(uid)) {
+        this.raidGroup.remove(entry.group);
+        this.disposeObject3D(entry.group);
+        this.poiMeshes.delete(uid);
+      }
+    }
+  }
+
+  private syncSonarRing(
+    selfPlayer: SeaRaidSnapshot['players'][number] | undefined,
+    selfPos: { x: number; y: number; z: number }
+  ): void {
+    const pulse = selfPlayer?.sonarPulseSec ?? 0;
+    if (!selfPlayer || pulse <= 0) {
+      this.sonarRingMesh.visible = false;
+      return;
+    }
+    const cfg = boatTierConfig(selfPlayer.gear.boatLevel);
+    const t = 1 - Math.max(0, Math.min(1, pulse / Math.max(0.1, cfg.sonarDurationSec)));
+    const wave = (t * 2.4) % 1;
+    this.sonarRingMesh.visible = true;
+    this.sonarRingMesh.position.set(selfPos.x, 0.16, selfPos.z);
+    this.sonarRingMesh.scale.setScalar(Math.max(4, wave * cfg.sonarRadius));
+    this.sonarRingMat.opacity = (1 - wave) * 0.68;
+  }
+
+  private syncRaidPings(raid: SeaRaidSnapshot): void {
+    const colorMap: Record<RaidPingKind, number> = {
+      loot: 0xfacc15,
+      danger: 0xef4444,
+      extract: 0x22c55e,
+      help: 0x38bdf8
+    };
+    const active = new Set<string>();
+    for (const ping of raid.pings ?? []) {
+      active.add(ping.uid);
+      let entry = this.pingMeshes.get(ping.uid);
+      if (!entry) {
+        const group = new THREE.Group();
+        const hex = colorMap[ping.kind] ?? 0xfacc15;
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.36, 9, 10, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: hex,
+            transparent: true,
+            opacity: 0.42,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          })
+        );
+        beam.position.y = 4.5;
+        const diamond = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.65, 0),
+          new THREE.MeshBasicMaterial({ color: hex })
+        );
+        diamond.position.y = 2.8;
+        group.add(beam, diamond);
+        group.userData.noOutline = true;
+        this.raidGroup.add(group);
+        entry = { group, diamond };
+        this.pingMeshes.set(ping.uid, entry);
+      }
+      entry.group.position.set(ping.x, 0, ping.z);
+      entry.diamond.rotation.y = this.animTime * 3.2;
+      entry.diamond.position.y = 2.8 + Math.sin(this.animTime * 4) * 0.35;
+    }
+    for (const [uid, entry] of this.pingMeshes) {
+      if (!active.has(uid)) {
+        this.raidGroup.remove(entry.group);
+        this.disposeObject3D(entry.group);
+        this.pingMeshes.delete(uid);
       }
     }
   }

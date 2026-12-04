@@ -496,7 +496,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (hud.closeBuildingMenu()) return;
-    if (hud.selectedBuildKind || hud.deckPlacementMode) {
+    if (hud.selectedBuildKind || hud.deckPlacementMode || hud.relocatingUid) {
       hud.cancelBuildPlacement();
       return;
     }
@@ -1072,6 +1072,22 @@ canvas.addEventListener('pointerdown', (e) => {
       gz
     });
     // Stay in deck placement mode: keep tapping green cells until the player cancels.
+  } else if (latestSnap.mode === 'SHELTER' && hud.relocatingUid) {
+    const hit = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+    if (!hit) return;
+    const { gx, gz } = renderer.worldToRaftGrid(hit.x, hit.z);
+    if (latestSnap.shelter.tiles.some((t) => t.gx === gx && t.gz === gz)) {
+      audio.playBuild();
+      transport.send({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'RELOCATE',
+        gx,
+        gz,
+        uid: hud.relocatingUid
+      });
+      hud.cancelBuildPlacement();
+    }
   } else if (latestSnap.mode === 'SHELTER' && hud.selectedBuildKind) {
     const selection = hud.selectedBuildKind;
     // Modular walls: click the rim (or an adjacent water cell) and the facing side auto-picks.
@@ -1237,13 +1253,16 @@ function frame(nowMs: number): void {
     latestSnap,
     interpolator,
     realDt,
-    hud.selectedBuildKind !== null || hud.isBuildDrawerOpen() || hud.deckPlacementMode,
+    hud.selectedBuildKind !== null || hud.isBuildDrawerOpen() || hud.deckPlacementMode || hud.relocatingUid !== null,
     hud.demolishMode,
     hud.selectedBuildKind,
     hud.deckPlacementMode,
     hud.wireMode,
-    hud.wireSourceUid
+    hud.wireSourceUid,
+    hud.relocatingUid
   );
+  const predPos = interpolator.getPredictedSelfPos();
+  audio.setUnderwater(latestSnap?.mode === 'SEA_RAID' ? Math.max(0, -predPos.y) : 0);
   hud.update(latestSnap);
 
   requestAnimationFrame(frame);

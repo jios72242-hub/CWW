@@ -47,13 +47,14 @@ export interface ItemStack {
   qty: number;
 }
 
-export type GearKind = 'hook' | 'oxygen' | 'weapon' | 'securePod';
+export type GearKind = 'hook' | 'oxygen' | 'weapon' | 'securePod' | 'boat';
 
 export interface PlayerGear {
   hookLevel: 1 | 2 | 3;
   oxygenLevel: 1 | 2 | 3;
   weaponLevel: 1 | 2 | 3;
   securePodSlots: 0 | 1 | 2 | 3;
+  boatLevel?: 1 | 2 | 3;
   durability: number;
   maxDurability: number;
 }
@@ -432,7 +433,10 @@ export type CaptiveWorkKind =
   | 'pedal_generator'
   | 'water_purifier'
   | 'salvage'
-  | 'construction';
+  | 'construction'
+  | 'auto_harvest'
+  | 'maintenance'
+  | 'turret_gunner';
 
 export type CaptiveGender = 'male' | 'female';
 export type CaptiveSpecialty = 'defense' | 'construction' | 'exploration' | 'technology';
@@ -639,6 +643,14 @@ export interface PlayerSimState {
   grabFlashSec?: number;
   /** Temporary speed boost after tossing cargo to a shark (seconds remaining). */
   jettisonBoostSec?: number;
+  /** Active boat turbo boost duration remaining (seconds). */
+  boatBoostSec?: number;
+  /** Remaining cooldown before boat turbo boost can fire again (seconds). */
+  boatBoostCooldownSec?: number;
+  /** Active sonar pulse highlight duration remaining (seconds). */
+  sonarPulseSec?: number;
+  /** Remaining cooldown before boat sonar pulse can fire again (seconds). */
+  sonarCooldownSec?: number;
   fireCooldownSec: number;
   attackCooldownSec: number;
   extractionProgressSec: number;
@@ -665,6 +677,55 @@ export interface RoomMemberInfo {
   weaponLevel: 1 | 2 | 3;
 }
 
+export type SeaPoiKind = 'sunken_store' | 'cargo_barge' | 'pirate_wreck';
+
+export interface SeaPoiState {
+  uid: string;
+  kind: SeaPoiKind;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  looted: boolean;
+  progressSec: number;
+  channelRequiredSec: number;
+  rewardHint: string;
+}
+
+export type RaidBountyKind =
+  | 'salvage_qty'
+  | 'rare_loot'
+  | 'kill_threat'
+  | 'open_poi'
+  | 'capture_pirate';
+
+export interface RaidBountyState {
+  id: string;
+  npcId: NpcId;
+  title: string;
+  kind: RaidBountyKind;
+  target: number;
+  progress: number;
+  completed: boolean;
+  rewardItemId: ItemId;
+  rewardQty: number;
+  rewardXp: number;
+}
+
+export type RaidPingKind = 'loot' | 'danger' | 'extract' | 'help';
+
+export interface RaidPingState {
+  uid: string;
+  playerId: string;
+  playerName: string;
+  teamId: string;
+  kind: RaidPingKind;
+  label: string;
+  x: number;
+  z: number;
+  ttlSec: number;
+}
+
 export interface RaidResultSummary {
   raidId: string;
   outcome: 'EXTRACTED' | 'DIED' | 'TIMEOUT';
@@ -675,6 +736,7 @@ export interface RaidResultSummary {
   totalValue: number;
   durabilityLost: number;
   durationSec: number;
+  bountyRewards?: Array<{ title: string; itemId: ItemId; qty: number; xp: number }>;
 }
 
 export interface SeaRaidSnapshot {
@@ -705,6 +767,12 @@ export interface SeaRaidSnapshot {
   fogIntensity: number;
   /** The team's raft has a 旧锅盖雷达, so fog no longer hides pirate boats. */
   radarOwned: boolean;
+  /** High-value sea landmarks to pry/channel during non-teaching raids. */
+  pois?: SeaPoiState[];
+  /** Per-raid NPC bounty contracts settled upon extraction. */
+  bounties?: RaidBountyState[];
+  /** Team tactical pings visible in 3D and HUD. */
+  pings?: RaidPingState[];
 }
 
 /** A large shark circling/chasing salvage boats; jettisoned cargo makes it feed. */

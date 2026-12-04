@@ -70,9 +70,9 @@ export const CAPTIVE_CONFIG = {
     technology: 1.0
   } as Record<'defense' | 'construction' | 'exploration' | 'technology', number>,
   specialtyWorkBonus: {
-    defense: { defense: 1.45 },
-    construction: { construction: 1.5 },
-    exploration: { salvage: 1.55, exploration: 1.4 },
+    defense: { defense: 1.45, turret_gunner: 1.45 },
+    construction: { construction: 1.5, maintenance: 1.4, auto_harvest: 1.35 },
+    exploration: { salvage: 1.55, exploration: 1.4, auto_harvest: 1.2 },
     technology: { technology: 1.45, water_purifier: 1.3, pedal_generator: 1.25 }
   } as Record<string, Record<string, number>>
 } as const;

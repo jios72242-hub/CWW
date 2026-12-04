@@ -185,7 +185,7 @@ export function buildingUpgradeRequirementText(nextLevel: 2 | 3): string {
   return `Lv.${req.level} + 大本营 Lv.${req.campLevel}`;
 }
 
-export type GearUnlockKind = 'hook' | 'oxygen' | 'weapon' | 'securePod';
+export type GearUnlockKind = 'hook' | 'oxygen' | 'weapon' | 'securePod' | 'boat';
 
 const GEAR_LEVEL_GATES: Record<string, { level: number; campLevel: number }> = {
   'hook:2': { level: 3, campLevel: 1 },
@@ -195,7 +195,9 @@ const GEAR_LEVEL_GATES: Record<string, { level: number; campLevel: number }> = {
   'weapon:2': { level: 4, campLevel: 1 },
   'weapon:3': { level: 10, campLevel: 2 },
   'securePod:2': { level: 5, campLevel: 1 },
-  'securePod:3': { level: 12, campLevel: 2 }
+  'securePod:3': { level: 12, campLevel: 2 },
+  'boat:2': { level: 4, campLevel: 1 },
+  'boat:3': { level: 11, campLevel: 2 }
 };
 
 export function gearUnlockRequirement(

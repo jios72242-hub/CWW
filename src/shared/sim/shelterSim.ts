@@ -27,6 +27,7 @@ import { stepShelterDefense } from './shelterDefense.ts';
 import {
   captiveByUid,
   captiveEfficiency,
+  harvestShelterProduction,
   stepCaptives,
   stepLightning,
   stepPowerGrid
@@ -1008,6 +1009,72 @@ export function upgradeBuilding(
   return { ok: true, building: b };
 }
 
+/** Relocates an existing completed building to another valid deck coordinate for free. */
+export function relocateBuilding(
+  shelter: ShelterState,
+  uid: string,
+  targetGx: number,
+  targetGz: number,
+  occupiedPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }>
+): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  const b = shelter.buildings.find((it) => it.uid === uid);
+  if (!b || b.hp <= 0) return { ok: false, reason: '未找到可搬迁的建筑' };
+  if ((b.constructionSec ?? 0) > 0) return { ok: false, reason: '建造中的设施暂不能搬迁' };
+  if (targetGx === b.gx && targetGz === b.gz) return { ok: false, reason: '设施已经在目标位置' };
+
+  const def = BUILDINGS[b.kind];
+  const cells = buildingCells(targetGx, targetGz, b.kind);
+  for (const cell of cells) {
+    if (!hasTileAt(shelter, cell.gx, cell.gz)) {
+      return {
+        ok: false,
+        reason: b.kind === 'camp_core' ? '大本营搬迁需要完整的 2×2 甲板' : '目标位置没有木筏甲板'
+      };
+    }
+  }
+
+  const occupied = new Set<string>();
+  for (const other of shelter.buildings) {
+    if (other.uid === b.uid) continue;
+    for (const cell of buildingCells(other.gx, other.gz, other.kind)) occupied.add(`${cell.gx},${cell.gz}`);
+  }
+  for (const cell of cells) {
+    if (occupied.has(`${cell.gx},${cell.gz}`)) {
+      return { ok: false, reason: '目标区域已有其他设施' };
+    }
+    if ((shelter.walls ?? []).some((w) => w.gx === cell.gx && w.gz === cell.gz)) {
+      return { ok: false, reason: '目标区域已有围墙' };
+    }
+    if ((shelter.barricades ?? []).some((w) => w.gx === cell.gx && w.gz === cell.gz)) {
+      return { ok: false, reason: '目标区域已有护板' };
+    }
+  }
+  if (def.requiresEdgeWater && !isEdgeWaterTile(shelter, targetGx, targetGz)) {
+    return { ok: false, reason: `${def.name}必须摆放在临海边缘甲板上` };
+  }
+
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const newBox = getBuildingCollisionBox(b.kind, b.level);
+  const newCenter = buildingCenter(targetGx, targetGz, b.kind, step);
+  for (const other of shelter.buildings) {
+    if (other.uid === b.uid) continue;
+    const otherBox = getBuildingCollisionBox(other.kind, other.level);
+    const otherCenter = buildingCenter(other.gx, other.gz, other.kind, step);
+    if (buildingBoxesOverlap(newCenter.x, newCenter.z, newBox, otherCenter.x, otherCenter.z, otherBox)) {
+      return { ok: false, reason: '与相邻设施碰撞体积重叠，请留出一点空隙' };
+    }
+  }
+  for (const p of occupiedPoints ?? []) {
+    if (pointIntersectsFacilityBox(p.x, p.z, p.radius ?? SHELTER_PLAYER_RADIUS, newCenter.x, newCenter.z, newBox)) {
+      return { ok: false, reason: '有船员站在目标位置，请先让开再搬迁' };
+    }
+  }
+
+  b.gx = targetGx;
+  b.gz = targetGz;
+  return { ok: true, building: b };
+}
+
 export function demolishBuilding(
   shelter: ShelterState,
   uid: string
@@ -1221,61 +1288,11 @@ export function stopBuilding(
 /** Harvests every building with stored output, reporting which building produced what. */
 export function collectShelterProductionDetailed(
   shelter: ShelterState,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  opts?: { excludeKinds?: readonly BuildingKind[] }
 ): ShelterProductionPickup[] {
-  const collected: ShelterProductionPickup[] = [];
   const adjacency = computeAdjacency(shelter.buildings);
-  if (!shelter.fishCaught) shelter.fishCaught = { ...createEmptyFishCaught() };
-  for (const b of shelter.buildings) {
-    if (b.readyQty <= 0) continue;
-    const def = BUILDINGS[b.kind];
-    if (!def.producesItemId) continue;
-    if (b.kind === 'fish_farm') {
-      const buffs = {
-        storm: shelter.weatherPhase === 'STORM_ACTIVE',
-        oxygen: (adjacency.glowChance.get(b.uid) ?? 0) > 0,
-        golden: (adjacency.koiChance.get(b.uid) ?? 0) > 0
-      };
-      const totals = new Map<ItemId, number>();
-      let lastSpecies: FishSpeciesId | null = null;
-      let lastMutation: 'oxygen' | 'golden' | 'storm' | null = null;
-      for (let i = 0; i < b.readyQty; i++) {
-        const roll = rollFishSpecies(buffs, rng);
-        lastSpecies = roll.species;
-        lastMutation = roll.mutation;
-        shelter.fishCaught[roll.species] = (shelter.fishCaught[roll.species] ?? 0) + 1;
-        for (const drop of fishDropsFor(roll.species)) {
-          totals.set(drop.itemId, (totals.get(drop.itemId) ?? 0) + drop.qty);
-        }
-      }
-      for (const [itemId, qty] of totals) {
-        if (qty <= 0) continue;
-        addItemToUnlimitedStacks(shelter.storage, itemId, qty);
-        collected.push({
-          buildingUid: b.uid,
-          buildingKind: b.kind,
-          itemId,
-          qty,
-          fishSpecies: lastSpecies ?? undefined,
-          fishMutation: lastMutation
-        });
-      }
-      b.readyQty = 0;
-      continue;
-    }
-    addItemToUnlimitedStacks(shelter.storage, def.producesItemId, b.readyQty);
-    collected.push({
-      buildingUid: b.uid,
-      buildingKind: b.kind,
-      itemId: def.producesItemId,
-      qty: b.readyQty
-    });
-    b.readyQty = 0;
-    if (b.kind === 'water_purifier' && b.runState === 'OUTPUT_FULL') {
-      b.runState = 'RUNNING';
-    }
-  }
-  return collected;
+  return harvestShelterProduction(shelter, adjacency, rng, opts);
 }
 
 export function collectAllShelterProduction(shelter: ShelterState): ItemStack[] {
@@ -1452,7 +1469,9 @@ export function upgradeGearAtBench(
         ? gear.oxygenLevel
         : recipe.kind === 'weapon'
           ? gear.weaponLevel
-          : Math.max(1, gear.securePodSlots);
+          : recipe.kind === 'boat'
+            ? (gear.boatLevel ?? 1)
+            : Math.max(1, gear.securePodSlots);
 
   if (currentLv >= recipe.targetLevel) {
     return { ok: false, reason: '该装备已达到或超过此等级' };
@@ -1471,6 +1490,8 @@ export function upgradeGearAtBench(
     vitals.oxygen = vitals.maxOxygen;
   } else if (recipe.kind === 'weapon') {
     gear.weaponLevel = recipe.targetLevel;
+  } else if (recipe.kind === 'boat') {
+    gear.boatLevel = recipe.targetLevel;
   } else if (recipe.kind === 'securePod') {
     gear.securePodSlots = recipe.targetLevel as 2 | 3;
   }
