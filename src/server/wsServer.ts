@@ -14,6 +14,32 @@ interface WsClientConn {
   buffer: Buffer;
   playerId: string | null;
   closed: boolean;
+  supportsDeltaShelter: boolean;
+  lastShelterJson: string | null;
+  lastShelterSentAtMs: number;
+  lastSnapshotMode: string | null;
+}
+
+function roundFloatReplacer(_key: string, value: unknown): unknown {
+  if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
+    return Math.round(value * 1000) / 1000;
+  }
+  return value;
+}
+
+const SHELTER_CLOCK_KEYS = new Set([
+  'worldTimeSec',
+  'weatherTimerSec',
+  'nextFireSec',
+  'nextLightningSec',
+  'nextEventSec',
+  'surgeTimerSec',
+  'surgeWarnSec'
+]);
+
+function shelterStructReplacer(key: string, value: unknown): unknown {
+  if (SHELTER_CLOCK_KEYS.has(key)) return undefined;
+  return roundFloatReplacer(key, value);
 }
 
 function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
@@ -39,7 +65,7 @@ function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
 
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 const MAX_WS_BUFFER_BYTES = 128 * 1024;
-const MAX_OUTBOUND_QUEUE_BYTES = 512 * 1024;
+const MAX_SNAPSHOT_QUEUE_BYTES = 64 * 1024;
 
 function decodeWsFrames(
   buffer: Buffer
@@ -133,6 +159,10 @@ export class SeaWsServer {
         socket.destroy();
         return;
       }
+      const tcp = socket as net.Socket;
+      tcp.setNoDelay(true);
+      tcp.setKeepAlive(true, 15_000);
+
       const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
       socket.write(
         [
@@ -147,10 +177,14 @@ export class SeaWsServer {
 
       const conn: WsClientConn = {
         id: this.nextConnId++,
-        socket: socket as net.Socket,
+        socket: tcp,
         buffer: Buffer.alloc(0),
         playerId: null,
-        closed: false
+        closed: false,
+        supportsDeltaShelter: false,
+        lastShelterJson: null,
+        lastShelterSentAtMs: 0,
+        lastSnapshotMode: null
       };
       this.conns.set(conn.id, conn);
 
@@ -195,6 +229,12 @@ export class SeaWsServer {
       if (f.opcode === 0x1) {
         try {
           const parsed = JSON.parse(f.payload.toString('utf8'));
+          if (parsed && typeof parsed === 'object' && parsed.type === 'HELLO') {
+            conn.supportsDeltaShelter = parsed.supportsDeltaShelter === true;
+            conn.lastShelterJson = null;
+            conn.lastShelterSentAtMs = 0;
+            conn.lastSnapshotMode = null;
+          }
           this.core.handleRawPacket(conn.playerId, parsed, (boundId) => {
             if (conn.playerId && conn.playerId !== boundId) {
               const prev = this.playerToConn.get(conn.playerId);
@@ -226,11 +266,51 @@ export class SeaWsServer {
   private sendToPlayer(playerId: string, msg: ServerMessage): void {
     const conn = this.playerToConn.get(playerId);
     if (!conn || conn.closed || conn.socket.destroyed) return;
-    if (conn.socket.writableLength > MAX_OUTBOUND_QUEUE_BYTES) {
-      if (msg.type === 'WORLD_SNAPSHOT') return;
+    if (msg.type === 'WORLD_SNAPSHOT' && conn.socket.writableLength > MAX_SNAPSHOT_QUEUE_BYTES) {
+      return;
     }
+    if (msg.type === 'WELCOME') {
+      conn.lastShelterJson = null;
+      conn.lastShelterSentAtMs = 0;
+      conn.lastSnapshotMode = null;
+    }
+
+    let payloadStr: string;
+    if (msg.type === 'WORLD_SNAPSHOT' && conn.supportsDeltaShelter) {
+      const snap = msg.snapshot;
+      const now = Date.now();
+      const refreshIntervalMs = snap.mode === 'SEA_RAID' ? 1500 : 500;
+      let omitShelter = false;
+      if (
+        snap.mode === 'SEA_RAID' &&
+        conn.lastSnapshotMode === 'SEA_RAID' &&
+        conn.lastShelterJson !== null &&
+        now - conn.lastShelterSentAtMs < refreshIntervalMs
+      ) {
+        omitShelter = true;
+      } else {
+        const shelterSig = JSON.stringify(snap.shelter, shelterStructReplacer);
+        if (
+          conn.lastShelterJson === shelterSig &&
+          conn.lastSnapshotMode === snap.mode &&
+          now - conn.lastShelterSentAtMs < refreshIntervalMs
+        ) {
+          omitShelter = true;
+        } else {
+          conn.lastShelterJson = shelterSig;
+          conn.lastShelterSentAtMs = now;
+        }
+      }
+      conn.lastSnapshotMode = snap.mode;
+      payloadStr = omitShelter
+        ? JSON.stringify({ ...msg, snapshot: { ...snap, shelter: undefined } }, roundFloatReplacer)
+        : JSON.stringify(msg, roundFloatReplacer);
+    } else {
+      payloadStr = JSON.stringify(msg, roundFloatReplacer);
+    }
+
     try {
-      conn.socket.write(encodeWsFrame(0x1, Buffer.from(JSON.stringify(msg), 'utf8')));
+      conn.socket.write(encodeWsFrame(0x1, Buffer.from(payloadStr, 'utf8')));
     } catch {
       this.onSocketClose(conn);
     }

@@ -281,6 +281,7 @@ export class ClientHud {
   private shelterWeaponBtnImg!: HTMLImageElement;
   private campSleepBtn!: HTMLButtonElement;
   private lastModeRendered = '';
+  private networkRttMs: number | null = null;
 
   constructor(
     root: HTMLElement,
@@ -295,6 +296,10 @@ export class ClientHud {
     this.chosenSlot = initialSlot;
     this.wsUrlDefault = initialWsUrl;
     this.buildStaticDom();
+  }
+
+  public setNetworkRtt(rttMs: number | null): void {
+    this.networkRttMs = rttMs;
   }
 
   private buildStaticDom(): void {
@@ -2328,7 +2333,10 @@ export class ClientHud {
     }
 
     const onlineCount = snap.members.filter((m) => m.online).length;
-    this.statusChipEl.textContent = `房间 ${snap.roomCode} · ${onlineCount}人`;
+    this.statusChipEl.textContent =
+      this.networkRttMs !== null
+        ? `房间 ${snap.roomCode} · ${onlineCount}人 · ${this.networkRttMs}ms`
+        : `房间 ${snap.roomCode} · ${onlineCount}人`;
 
     if (inRaid && snap.raid) {
       this.timerBadgeEl.style.display = 'inline-flex';

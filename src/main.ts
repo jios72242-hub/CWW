@@ -75,8 +75,8 @@ let inputSeq = 1;
 let paused = false;
 /** True while the salvage hook tool is selected: the next left-click on the sea casts it. */
 let hookArmed = false;
-/** Latches a single-tap/single-press R or return-button extract until the next INPUT_FRAME flush. */
-let pendingExtractTap = false;
+/** Latches a single-tap/single-press R or return-button extract across at least one server tick. */
+let extractLatchUntilMs = 0;
 /** Touch double-tap detector for the durability inspector. */
 let lastDurabilityTapAt = 0;
 let lastDurabilityTapX = 0;
@@ -89,6 +89,8 @@ let lastBuiltInput: ClientInputState = {
   sprint: false,
   extractHold: false
 };
+let lastSentInput: ClientInputState | null = null;
+let smoothedRttMs: number | null = null;
 
 function isLocalMode(): boolean {
   return transport?.kind === 'local';
@@ -97,23 +99,31 @@ function isLocalMode(): boolean {
 function clearInputs(): void {
   codesDown.clear();
   keysDown.clear();
-  pendingExtractTap = false;
+  extractLatchUntilMs = 0;
   hud.resetInputs();
 }
 
-function triggerExtractTap(): void {
-  if (!latestSnap || latestSnap.mode !== 'SEA_RAID' || !transport || paused) return;
-  pendingExtractTap = true;
+function flushInputFrame(inp: ClientInputState, nowMs = performance.now()): void {
+  if (!transport) return;
   inputSeq += 1;
-  const inp = buildCurrentInput();
   inp.seq = inputSeq;
-  inp.extractHold = true;
   lastBuiltInput = inp;
+  lastSentInput = { ...inp };
+  interpolator.recordSentInput(inp, nowMs);
   transport.send({
     type: 'INPUT_FRAME',
     protocolVersion: PROTOCOL_VERSION,
     input: inp
   });
+  netSendAccum = 0;
+}
+
+function triggerExtractTap(): void {
+  if (!latestSnap || latestSnap.mode !== 'SEA_RAID' || !transport || paused) return;
+  extractLatchUntilMs = performance.now() + 150;
+  const inp = buildCurrentInput();
+  inp.extractHold = true;
+  flushInputFrame(inp);
 }
 
 function disarmHook(notify = false): void {
@@ -177,6 +187,10 @@ function connectTransport(
   transport?.disconnect();
   transport = nextTransport;
   paused = false;
+  interpolator.reset();
+  lastSentInput = null;
+  smoothedRttMs = null;
+  hud.setNetworkRtt(null);
   hud.setPaused(false);
 
   unsubscribeMsg = nextTransport.onMessage((msg) => {
@@ -188,7 +202,7 @@ function connectTransport(
       latestSnap = msg.snapshot;
       interpolator.pushSnapshot(msg.snapshot);
       if (msg.snapshot.mode !== 'SEA_RAID') {
-        pendingExtractTap = false;
+        extractLatchUntilMs = 0;
         disarmHook(false);
       }
     } else if (msg.type === 'EVENT_NOTICE') {
@@ -200,6 +214,11 @@ function connectTransport(
     } else if (msg.type === 'RAID_RESULT') {
       lastResult = msg.summary;
       hud.showRaidResult(msg.summary);
+    } else if (msg.type === 'PONG' && nextTransport.kind === 'ws') {
+      const sample = Math.max(1, Math.min(9999, Math.round(Date.now() - msg.clientTimeMs)));
+      smoothedRttMs =
+        smoothedRttMs === null ? sample : Math.round(smoothedRttMs * 0.65 + sample * 0.35);
+      hud.setNetworkRtt(smoothedRttMs);
     }
   });
 
@@ -1207,7 +1226,8 @@ function buildCurrentInput(): ClientInputState {
   const sprint =
     hud.touchSprint || isPressed('ShiftLeft', 'shift') || isPressed('ShiftRight', 'shift');
 
-  const extractHold = pendingExtractTap || hud.touchExtract || isPressed('KeyR', 'r');
+  const extractHold =
+    performance.now() < extractLatchUntilMs || hud.touchExtract || isPressed('KeyR', 'r');
   hud.extractHoldInput = extractHold;
 
   return {
@@ -1229,17 +1249,15 @@ function frame(nowMs: number): void {
   if (!paused) interpolator.stepLocalPrediction(inp, realDt);
 
   netSendAccum += realDt;
-  if (!paused && transport && netSendAccum >= 0.05) {
-    netSendAccum = 0;
-    inputSeq += 1;
-    inp.seq = inputSeq;
-    lastBuiltInput = inp;
-    transport.send({
-      type: 'INPUT_FRAME',
-      protocolVersion: PROTOCOL_VERSION,
-      input: inp
-    });
-    pendingExtractTap = false;
+  const inputChanged =
+    !lastSentInput ||
+    Math.abs(inp.moveX - lastSentInput.moveX) > 0.04 ||
+    Math.abs(inp.moveZ - lastSentInput.moveZ) > 0.04 ||
+    Math.abs(inp.diveDelta - lastSentInput.diveDelta) > 0.04 ||
+    inp.sprint !== lastSentInput.sprint ||
+    inp.extractHold !== lastSentInput.extractHold;
+  if (!paused && transport && (netSendAccum >= 0.05 || (inputChanged && netSendAccum >= 0.016))) {
+    flushInputFrame(inp, nowMs);
   }
 
   transport?.stepLocal?.(realDt);

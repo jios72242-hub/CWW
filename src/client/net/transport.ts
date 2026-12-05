@@ -2,7 +2,7 @@ import { AuthoritativeServerCore } from '../../server/authoritativeCore.ts';
 import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../../shared/protocol/messages.ts';
 import { migrateSaveData, type RoomSaveDataV2 } from '../../shared/save/saveMigration.ts';
 import type { SaveStore } from '../../shared/save/saveStore.ts';
-import type { AvatarStyleId } from '../../shared/types.ts';
+import type { AvatarStyleId, ShelterState } from '../../shared/types.ts';
 
 export type ServerMsgListener = (msg: ServerMessage) => void;
 
@@ -197,6 +197,7 @@ export class WebSocketTransport implements GameTransport {
   private manuallyClosed = false;
   private queuedActions: ClientMessage[] = [];
   private notifiedReconnect = false;
+  private lastShelter: ShelterState | null = null;
 
   constructor(url: string) {
     this.url = url;
@@ -209,11 +210,13 @@ export class WebSocketTransport implements GameTransport {
     this.currentRoomCode = hello.roomCode;
     this.reconnectAttempts = 0;
     this.notifiedReconnect = false;
+    this.lastShelter = null;
     this.openSocket();
   }
 
   private openSocket(): void {
     if (this.manuallyClosed || !this.pendingHello) return;
+    this.lastShelter = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -239,7 +242,8 @@ export class WebSocketTransport implements GameTransport {
             playerName: this.pendingHello.playerName,
             avatar: this.pendingHello.avatar,
             roomCode,
-            createRoom
+            createRoom,
+            supportsDeltaShelter: true
           } satisfies ClientMessage)
         );
       }
@@ -262,9 +266,25 @@ export class WebSocketTransport implements GameTransport {
           this.currentRoomCode = msg.roomCode;
           this.reconnectAttempts = 0;
           this.notifiedReconnect = false;
+          this.lastShelter = null;
           while (this.queuedActions.length > 0 && this.ws?.readyState === WebSocket.OPEN) {
             const next = this.queuedActions.shift()!;
             this.ws.send(JSON.stringify(next));
+          }
+          if (this.ws?.readyState === WebSocket.OPEN) {
+            this.send({
+              type: 'PING',
+              protocolVersion: PROTOCOL_VERSION,
+              clientTimeMs: Date.now()
+            });
+          }
+        } else if (msg.type === 'WORLD_SNAPSHOT') {
+          if (msg.snapshot.shelter) {
+            this.lastShelter = msg.snapshot.shelter;
+          } else if (this.lastShelter) {
+            msg.snapshot.shelter = this.lastShelter;
+          } else {
+            return;
           }
         }
         for (const l of this.listeners) l(msg);
@@ -364,6 +384,7 @@ export class WebSocketTransport implements GameTransport {
   public disconnect(): void {
     this.manuallyClosed = true;
     this.queuedActions = [];
+    this.lastShelter = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

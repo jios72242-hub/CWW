@@ -20,6 +20,7 @@ export type ClientMessage =
       avatar: AvatarStyleId;
       roomCode?: string;
       createRoom?: boolean;
+      supportsDeltaShelter?: boolean;
     }
   | {
       type: 'INPUT_FRAME';
@@ -234,7 +235,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           playerName: name || '海员',
           avatar,
           roomCode,
-          createRoom: Boolean(raw.createRoom)
+          createRoom: Boolean(raw.createRoom),
+          supportsDeltaShelter: raw.supportsDeltaShelter === true ? true : undefined
         }
       };
     }
