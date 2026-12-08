@@ -200,6 +200,9 @@ export class SceneRenderer {
   private qualityMode: 'hd' | 'smooth' = 'hd';
   private frameTimeEma = 1 / 60;
   private qualityCooldownSec = 0;
+  private dynamicDprScale = 1;
+  private resizeObserver: ResizeObserver | null = null;
+  private shatterBoxGeo: THREE.BoxGeometry | null = null;
   private prevGrabFlash = new Map<string, number>();
   private cameraFollow = new THREE.Vector3();
   private cameraLook = new THREE.Vector3();
@@ -578,11 +581,25 @@ export class SceneRenderer {
     this.underwaterRuins = createUnderwaterRuins(this.kit);
     this.scene.add(this.underwaterRuins);
     this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver((entries) => {
+        const rect = entries[0]?.contentRect;
+        if (!rect) return;
+        const cw = Math.max(1, Math.round(rect.width));
+        const ch = Math.max(1, Math.round(rect.height));
+        if (cw !== this.lastCanvasW || ch !== this.lastCanvasH) {
+          this.resize();
+        }
+      });
+      this.resizeObserver.observe(this.canvas);
+    }
   }
 
   /** Switches render resolution between crisp (hd) and battery-friendly (smooth). */
   public setQuality(mode: 'hd' | 'smooth'): void {
     this.qualityMode = mode === 'smooth' ? 'smooth' : 'hd';
+    this.dynamicDprScale = 1;
+    this.qualityCooldownSec = 2;
     this.applyRenderPixelRatio();
   }
 
@@ -593,12 +610,13 @@ export class SceneRenderer {
   private applyRenderPixelRatio(): void {
     if (!this.renderer) return;
     const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    // HD gives phones a visibly sharper canvas (cap 1.75 instead of the old 1.25); the
-    // in-lobby quality toggle can drop to 1.0 for weak devices.
+    // HD gives phones a visibly sharper canvas (cap 1.95); smooth drops lower for weak devices.
     const cap = this.qualityMode === 'smooth'
       ? (coarsePointer ? 1.15 : 1.3)
       : (coarsePointer ? 1.95 : 2.0);
-    this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, cap);
+    const baseDpr = Math.min(window.devicePixelRatio || 1, cap);
+    const floorDpr = Math.min(baseDpr, 1.0);
+    this.targetPixelRatio = Math.max(floorDpr, Math.min(baseDpr, baseDpr * this.dynamicDprScale));
     this.renderer.setPixelRatio(this.targetPixelRatio);
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
@@ -621,7 +639,7 @@ export class SceneRenderer {
   private disposeObject3D(root: THREE.Object3D): void {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.geometry && !mesh.userData?.sharedGeo) {
+      if (mesh.geometry && !mesh.userData?.sharedGeo && !mesh.geometry.userData?.sharedGeo) {
         mesh.geometry.dispose();
       }
       const mat = mesh.material;
@@ -736,7 +754,7 @@ export class SceneRenderer {
     wireSourceUid: string | null = null,
     relocateUid: string | null = null
   ): void {
-    if (this.renderer) {
+    if (this.renderer && !this.resizeObserver) {
       const cw = Math.max(1, this.canvas.clientWidth || window.innerWidth);
       const ch = Math.max(1, this.canvas.clientHeight || window.innerHeight);
       if (cw !== this.lastCanvasW || ch !== this.lastCanvasH) {
@@ -745,6 +763,20 @@ export class SceneRenderer {
     }
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
+    if (this.renderer && dt > 0.001 && dt < 0.12) {
+      this.frameTimeEma = this.frameTimeEma * 0.92 + dt * 0.08;
+      if (this.qualityCooldownSec > 0) {
+        this.qualityCooldownSec = Math.max(0, this.qualityCooldownSec - dt);
+      } else if (this.frameTimeEma > 0.028 && this.dynamicDprScale > 0.65) {
+        this.dynamicDprScale = Math.max(0.65, Number((this.dynamicDprScale - 0.15).toFixed(2)));
+        this.qualityCooldownSec = 2.5;
+        this.applyRenderPixelRatio();
+      } else if (this.frameTimeEma < 0.0185 && this.dynamicDprScale < 1) {
+        this.dynamicDprScale = Math.min(1, Number((this.dynamicDprScale + 0.1).toFixed(2)));
+        this.qualityCooldownSec = 6.0;
+        this.applyRenderPixelRatio();
+      }
+    }
     this.updateSalvageHookCast(dt);
     if (!this.warmupDone) {
       this.warmupDone = true;
@@ -1277,10 +1309,10 @@ export class SceneRenderer {
   }
 
   public projectWorld(x: number, y: number, z: number): { x: number; y: number } | null {
-    const width = this.canvas.clientWidth;
-    const height = this.canvas.clientHeight;
+    const width = this.lastCanvasW || this.canvas.clientWidth;
+    const height = this.lastCanvasH || this.canvas.clientHeight;
     if (!width || !height) return null;
-    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    const v = this.tmpVec.set(x, y, z).project(this.camera);
     if (v.z < -1 || v.z > 1) return null;
     return { x: (v.x * 0.5 + 0.5) * width, y: (-v.y * 0.5 + 0.5) * height };
   }
@@ -1576,16 +1608,20 @@ export class SceneRenderer {
       this.lastShatterId = shatter.id;
       const color = new THREE.Color(shatter.color || '#b45309');
       const pieceCount = shatter.kind === 'tile' ? 10 : 8;
+      if (!this.shatterBoxGeo) {
+        this.shatterBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+        this.shatterBoxGeo.userData.sharedGeo = true;
+      }
       for (let i = 0; i < pieceCount; i++) {
         const size = 0.12 + Math.random() * 0.22;
-        const geo = new THREE.BoxGeometry(size, size * 0.55, size * 0.8);
         const mat = new THREE.MeshToonMaterial({
           color,
           gradientMap: this.kit.toonGradient,
           transparent: true,
           opacity: 1
         });
-        const mesh = new THREE.Mesh(geo, mat);
+        const mesh = new THREE.Mesh(this.shatterBoxGeo, mat);
+        mesh.scale.set(size, size * 0.55, size * 0.8);
         mesh.position.set(shatter.x + (Math.random() - 0.5) * 0.9, 0.55, shatter.z + (Math.random() - 0.5) * 0.9);
         mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
         this.shelterGroup.add(mesh);
@@ -1611,7 +1647,6 @@ export class SceneRenderer {
       d.life -= dt;
       if (d.life <= 0) {
         this.shelterGroup.remove(d.mesh);
-        d.mesh.geometry.dispose();
         (d.mesh.material as THREE.Material).dispose();
         this.shatterDebris.splice(i, 1);
         continue;
@@ -1639,14 +1674,14 @@ export class SceneRenderer {
       window.setTimeout(() => this.lightningFlashEl.classList.remove('on'), 280);
       this.lightningPillar.position.set(power.lightningX, 8.5, power.lightningZ);
       this.lightningPillar.visible = true;
-      const points: THREE.Vector3[] = [];
+      const posAttr = this.lightningBolt.geometry.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i <= 8; i++) {
         const t = i / 8;
         const jitter = i === 0 || i === 8 ? 0 : (Math.random() - 0.5) * 1.1;
-        points.push(new THREE.Vector3(power.lightningX + jitter, 17 * (1 - t), power.lightningZ + jitter * 0.5));
+        posAttr.setXYZ(i, power.lightningX + jitter, 17 * (1 - t), power.lightningZ + jitter * 0.5);
       }
-      this.lightningBolt.geometry.dispose();
-      this.lightningBolt.geometry = new THREE.BufferGeometry().setFromPoints(points);
+      posAttr.needsUpdate = true;
+      this.lightningBolt.geometry.computeBoundingSphere();
       this.lightningBolt.visible = true;
       this.lightningLight.position.set(power.lightningX, 6, power.lightningZ);
       this.pools.spawnBurst(power.lightningX, 0.6, power.lightningZ, 0xe0f2fe, 24);
@@ -1903,6 +1938,7 @@ export class SceneRenderer {
     for (const [id, group] of this.microWeatherActors) {
       if (!seen.has(id)) {
         this.shelterGroup.remove(group);
+        this.disposeObject3D(group);
         this.microWeatherActors.delete(id);
       }
     }
@@ -2561,7 +2597,9 @@ export class SceneRenderer {
   /** Frees the merged geometry of a wall model (materials/textures are shared by the kit). */
   private disposeWallGroup(group: THREE.Object3D): void {
     group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+      if (obj instanceof THREE.Mesh && !obj.geometry.userData?.sharedGeo) {
+        obj.geometry.dispose();
+      }
     });
   }
 
@@ -3300,6 +3338,35 @@ export class SceneRenderer {
   }
 
   public dispose(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.clearBuildingAttackRange();
+    for (const [, entry] of this.buildingMeshes) {
+      this.shelterGroup.remove(entry.mesh);
+      this.disposeObject3D(entry.mesh);
+    }
+    this.buildingMeshes.clear();
+    for (const [, entry] of this.wallMeshes) {
+      this.shelterGroup.remove(entry.mesh);
+      this.disposeWallGroup(entry.mesh);
+    }
+    this.wallMeshes.clear();
+    for (const [, actor] of this.hostileFishActors) {
+      this.shelterGroup.remove(actor.group);
+    }
+    this.hostileFishActors.clear();
+    for (const [, group] of this.microWeatherActors) {
+      this.shelterGroup.remove(group);
+      this.disposeObject3D(group);
+    }
+    this.microWeatherActors.clear();
+    for (const d of this.shatterDebris) {
+      this.shelterGroup.remove(d.mesh);
+      (d.mesh.material as THREE.Material).dispose();
+    }
+    this.shatterDebris = [];
+    this.shatterBoxGeo?.dispose();
+    this.shatterBoxGeo = null;
     for (const [, entry] of this.poiMeshes) {
       this.raidGroup.remove(entry.group);
       this.disposeObject3D(entry.group);

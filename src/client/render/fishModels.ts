@@ -35,6 +35,7 @@ function mergeByMaterial(root: THREE.Group, kit: MaterialKit): void {
   for (const [mat, geos] of buckets) {
     const merged = mergeGeometries(geos, false);
     if (!merged) continue;
+    merged.userData.sharedGeo = true;
     const mesh = new THREE.Mesh(merged, mat);
     mesh.frustumCulled = false;
     root.add(mesh);
@@ -42,9 +43,11 @@ function mergeByMaterial(root: THREE.Group, kit: MaterialKit): void {
   // One back-face shell expanded along normals gives the fish the same bold ink
   // outline as the rest of the comic art without detaching on elongated silhouettes.
   const mergedAll = mergeGeometries(all, false);
+  for (const g of all) g.dispose();
   if (mergedAll) {
     const expanded = expandNormals(mergedAll, 0.032);
     mergedAll.dispose();
+    expanded.userData.sharedGeo = true;
     const outline = new THREE.Mesh(expanded, kit.outlineMat);
     outline.frustumCulled = false;
     outline.userData.isOutline = true;

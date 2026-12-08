@@ -129,6 +129,7 @@ interface RoomRuntime {
   save: RoomSaveDataV2;
   memberIds: Set<string>;
   dirty?: boolean;
+  lastActiveAtMs: number;
 }
 
 interface RaidContainer {
@@ -155,15 +156,18 @@ export class AuthoritativeServerCore {
   private raidSeq = 1;
   private autosaveAccumSec = 0;
   private nowMsFn: () => number;
+  private idleRoomTtlMs: number;
 
   constructor(options?: {
     store?: SaveStore;
     sender?: OutboundSender;
     nowMsFn?: () => number;
+    idleRoomTtlMs?: number;
   }) {
     this.store = options?.store ?? new MemorySaveStore();
     this.send = options?.sender ?? (() => undefined);
     this.nowMsFn = options?.nowMsFn ?? (() => Date.now());
+    this.idleRoomTtlMs = options?.idleRoomTtlMs ?? 10 * 60_000;
   }
 
   public setSender(sender: OutboundSender): void {
@@ -188,7 +192,7 @@ export class AuthoritativeServerCore {
     if (existing) return existing;
     const loaded = this.store.loadRoom(code);
     if (!loaded) return null;
-    const rt: RoomRuntime = { roomCode: code, save: loaded, memberIds: new Set() };
+    const rt: RoomRuntime = { roomCode: code, save: loaded, memberIds: new Set(), lastActiveAtMs: this.nowMsFn() };
     this.rooms.set(code, rt);
     return rt;
   }
@@ -200,7 +204,7 @@ export class AuthoritativeServerCore {
     }
     const save = createNewRoomSaveV2(code, false);
     this.store.saveRoom(save);
-    const rt: RoomRuntime = { roomCode: code, save, memberIds: new Set() };
+    const rt: RoomRuntime = { roomCode: code, save, memberIds: new Set(), lastActiveAtMs: this.nowMsFn() };
     this.rooms.set(code, rt);
     return rt;
   }
@@ -1729,16 +1733,53 @@ export class AuthoritativeServerCore {
       }
     }
 
-    // 4. Periodic persistence every 5 seconds (only active or dirty rooms)
+    // 4. Periodic persistence every 5 seconds & idle offline room eviction
     this.autosaveAccumSec += dt;
     if (this.autosaveAccumSec >= 5) {
       this.autosaveAccumSec = 0;
-      for (const room of this.rooms.values()) {
-        if (room.dirty || room.memberIds.size > 0) {
+      const nowMs = this.nowMsFn();
+      for (const [code, room] of [...this.rooms.entries()]) {
+        let hasOnline = false;
+        for (const pid of room.memberIds) {
+          if (this.sessionsByPlayerId.get(pid)?.online) {
+            hasOnline = true;
+            break;
+          }
+        }
+        if (hasOnline) {
+          room.lastActiveAtMs = nowMs;
           this.persistRoom(room);
+        } else {
+          if (room.dirty) {
+            this.persistRoom(room);
+          }
+          if (this.idleRoomTtlMs > 0 && nowMs - room.lastActiveAtMs >= this.idleRoomTtlMs) {
+            for (const pid of room.memberIds) {
+              const sess = this.sessionsByPlayerId.get(pid);
+              if (sess && !sess.online) {
+                this.sessionsByPlayerId.delete(pid);
+                if (this.tokenToPlayerId.get(sess.authToken) === pid) {
+                  this.tokenToPlayerId.delete(sess.authToken);
+                }
+              }
+            }
+            this.rooms.delete(code);
+          }
         }
       }
     }
+  }
+
+  /** Flushes all active/dirty rooms to the save store (called on graceful shutdown). */
+  public persistAllRooms(): void {
+    for (const room of this.rooms.values()) {
+      this.persistRoom(room);
+    }
+  }
+
+  /** Number of rooms currently held in memory (diagnostics & tests). */
+  public get loadedRoomCount(): number {
+    return this.rooms.size;
   }
 
   /** Manual save entry point for the local mode's “存档” button. */

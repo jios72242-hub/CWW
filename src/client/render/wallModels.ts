@@ -713,6 +713,8 @@ function buildWaterBoom(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): 
   }
 }
 
+const wallTemplateCache = new WeakMap<MaterialKit, Map<string, THREE.Group>>();
+
 /** Merges the wall into a handful of material batches plus exactly one ink outline mesh. */
 function finalizeWall(root: THREE.Group, kit: MaterialKit): void {
   root.updateMatrixWorld(true);
@@ -730,11 +732,19 @@ function finalizeWall(root: THREE.Group, kit: MaterialKit): void {
   }
   for (const [mat, geos] of buckets) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+    if (geos.length > 1) {
+      for (const g of geos) g.dispose();
+    }
     if (!merged) continue;
+    merged.userData.sharedGeo = true;
     root.add(new THREE.Mesh(merged, mat));
   }
   const outline = outlineParts.length === 1 ? outlineParts[0] : mergeGeometries(outlineParts, false);
+  if (outlineParts.length > 1) {
+    for (const g of outlineParts) g.dispose();
+  }
   if (outline) {
+    outline.userData.sharedGeo = true;
     const shell = new THREE.Mesh(outline, kit.outlineMat);
     shell.userData.isOutline = true;
     root.add(shell);
@@ -746,6 +756,15 @@ export function createRaftWallModel(
   kind: WallKind,
   level: 1 | 2 | 3
 ): THREE.Group {
+  let byKey = wallTemplateCache.get(kit);
+  if (!byKey) {
+    byKey = new Map();
+    wallTemplateCache.set(kit, byKey);
+  }
+  const cacheKey = `${kind}:${level}`;
+  const cached = byKey.get(cacheKey);
+  if (cached) return cached.clone(true);
+
   const root = new THREE.Group();
   switch (kind) {
     case 'scrap_seawall':
@@ -765,5 +784,6 @@ export function createRaftWallModel(
       break;
   }
   finalizeWall(root, kit);
-  return root;
+  byKey.set(cacheKey, root);
+  return root.clone(true);
 }

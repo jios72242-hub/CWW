@@ -1,46 +1,46 @@
 import type { AvatarStyleId, BuildingKind, ItemId, WallKind } from '../../shared/types.ts';
 
-export const HERO_SCENE_URL = './art/hero_scene.png';
-export const TUB_BOAT_ICON_URL = './art/icons/tub_boat.png';
-export const HOOK_SLING_ICON_URL = './art/icons/hook_sling.png';
+export const HERO_SCENE_URL = './art/hero_scene.webp';
+export const TUB_BOAT_ICON_URL = './art/icons/tub_boat.webp';
+export const HOOK_SLING_ICON_URL = './art/icons/hook_sling.webp';
 export const RAFT_TILE_ICON_URLS: Record<1 | 2 | 3, string> = {
-  1: './art/icons/raft_lv1.png',
-  2: './art/icons/raft_lv2.png',
-  3: './art/icons/raft_lv3.png'
+  1: './art/icons/raft_lv1.webp',
+  2: './art/icons/raft_lv2.webp',
+  3: './art/icons/raft_lv3.webp'
 };
 
 export const AVATAR_PORTRAIT_URLS: Record<AvatarStyleId, string> = {
-  orange_diver: './art/chars/orange_diver.png',
-  cyan_ranger: './art/chars/cyan_ranger.png',
-  lime_tinker: './art/chars/lime_tinker.png'
+  orange_diver: './art/chars/orange_diver.webp',
+  cyan_ranger: './art/chars/cyan_ranger.webp',
+  lime_tinker: './art/chars/lime_tinker.webp'
 };
 
 export const WEAPON_ICON_URLS: Record<1 | 2 | 3, string> = {
-  1: './art/icons/wpn_lv1.png',
-  2: './art/icons/wpn_lv2.png',
-  3: './art/icons/wpn_lv3.png'
+  1: './art/icons/wpn_lv1.webp',
+  2: './art/icons/wpn_lv2.webp',
+  3: './art/icons/wpn_lv3.webp'
 };
 
 const ITEM_PNG_MAP: Partial<Record<ItemId, string>> = {
-  driftwood: './art/icons/driftwood.png',
-  polymer_scrap: './art/icons/polymer_scrap.png',
-  scrap_alloy: './art/icons/scrap_alloy.png',
-  copper_coil: './art/icons/copper_coil.png',
-  titanium_frame: './art/icons/shredder.png',
-  blueprint_chip: './art/icons/blueprint_chip.png',
-  treasure_cask: './art/icons/treasure_cask.png',
-  abyssal_core: './art/icons/abyssal_core.png'
+  driftwood: './art/icons/driftwood.webp',
+  polymer_scrap: './art/icons/polymer_scrap.webp',
+  scrap_alloy: './art/icons/scrap_alloy.webp',
+  copper_coil: './art/icons/copper_coil.webp',
+  titanium_frame: './art/icons/shredder.webp',
+  blueprint_chip: './art/icons/blueprint_chip.webp',
+  treasure_cask: './art/icons/treasure_cask.webp',
+  abyssal_core: './art/icons/abyssal_core.webp'
 };
 
 const BUILDING_PNG_MAP: Partial<Record<BuildingKind, string>> = {
-  water_purifier: './art/icons/water_purifier.png',
-  sea_purifier: './art/icons/sea_purifier.png',
-  eel_generator: './art/icons/eel_generator.png',
-  crop_planter: './art/icons/crop_planter.png',
-  salt_rack: './art/icons/salt_rack.png',
-  storage_chest: './art/icons/storage_chest.png',
-  gear_bench: './art/icons/gear_bench.png',
-  respawn_beacon: './art/icons/respawn_beacon.png'
+  water_purifier: './art/icons/water_purifier.webp',
+  sea_purifier: './art/icons/sea_purifier.webp',
+  eel_generator: './art/icons/eel_generator.webp',
+  crop_planter: './art/icons/crop_planter.webp',
+  salt_rack: './art/icons/salt_rack.webp',
+  storage_chest: './art/icons/storage_chest.webp',
+  gear_bench: './art/icons/gear_bench.webp',
+  respawn_beacon: './art/icons/respawn_beacon.webp'
 };
 
 function makeComicSvg(inner: string, size = 26): string {
@@ -113,7 +113,7 @@ export function getItemIconTextureUrl(itemId: ItemId): string {
 export function renderItemIconHtml(itemId: ItemId, size = 34): string {
   const png = ITEM_PNG_MAP[itemId];
   if (png) {
-    return `<img src="${png}" alt="${itemId}" width="${size}" height="${size}" class="comic-sprite-icon" />`;
+    return `<img src="${png}" alt="${itemId}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
   switch (itemId) {
     case 'water_pouch':
@@ -180,11 +180,11 @@ export function renderItemIconHtml(itemId: ItemId, size = 34): string {
 export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40): string {
   if (kind === 'defense_turret') {
     const lv = level === 3 ? 3 : level === 2 ? 2 : 1;
-    return `<img src="./art/icons/turret_lv${lv}.png" alt="${kind}" width="${size}" height="${size}" class="comic-sprite-icon" />`;
+    return `<img src="./art/icons/turret_lv${lv}.webp" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
   const png = BUILDING_PNG_MAP[kind];
   if (png) {
-    return `<img src="${png}" alt="${kind}" width="${size}" height="${size}" class="comic-sprite-icon" />`;
+    return `<img src="${png}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
   switch (kind) {
     case 'camp_core':

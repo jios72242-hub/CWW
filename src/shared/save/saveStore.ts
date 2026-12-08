@@ -4,6 +4,7 @@ export interface SaveStore {
   loadRoom(roomCode: string): RoomSaveDataV2 | null;
   saveRoom(data: RoomSaveDataV2): void;
   deleteRoom?(roomCode: string): void;
+  flush?(): Promise<void>;
 }
 
 export class MemorySaveStore implements SaveStore {

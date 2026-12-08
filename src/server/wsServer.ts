@@ -18,6 +18,9 @@ interface WsClientConn {
   lastShelterJson: string | null;
   lastShelterSentAtMs: number;
   lastSnapshotMode: string | null;
+  lastActivityAtMs: number;
+  msgWindowStartMs: number;
+  msgCountInWindow: number;
 }
 
 function roundFloatReplacer(_key: string, value: unknown): unknown {
@@ -66,6 +69,10 @@ function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 const MAX_WS_BUFFER_BYTES = 128 * 1024;
 const MAX_SNAPSHOT_QUEUE_BYTES = 64 * 1024;
+const MAX_MSGS_PER_SECOND = 120;
+const KILL_MSGS_PER_SECOND = 400;
+const IDLE_PING_MS = 20_000;
+const IDLE_TIMEOUT_MS = 55_000;
 
 function decodeWsFrames(
   buffer: Buffer
@@ -127,14 +134,18 @@ function decodeWsFrames(
  */
 export class SeaWsServer {
   public readonly core: AuthoritativeServerCore;
+  private store?: SaveStore;
   private httpServer: http.Server;
   private conns = new Map<number, WsClientConn>();
   private playerToConn = new Map<string, WsClientConn>();
+  private shelterSigCache = new Map<string, { tick: number; sig: string }>();
   private nextConnId = 1;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private boundPort = 0;
 
   constructor(store?: SaveStore) {
+    this.store = store;
     this.core = new AuthoritativeServerCore({
       store,
       sender: (playerId, msg) => this.sendToPlayer(playerId, msg)
@@ -175,6 +186,7 @@ export class SeaWsServer {
         ].join('\r\n')
       );
 
+      const now = Date.now();
       const conn: WsClientConn = {
         id: this.nextConnId++,
         socket: tcp,
@@ -184,7 +196,10 @@ export class SeaWsServer {
         supportsDeltaShelter: false,
         lastShelterJson: null,
         lastShelterSentAtMs: 0,
-        lastSnapshotMode: null
+        lastSnapshotMode: null,
+        lastActivityAtMs: now,
+        msgWindowStartMs: now,
+        msgCountInWindow: 0
       };
       this.conns.set(conn.id, conn);
 
@@ -208,6 +223,8 @@ export class SeaWsServer {
       return;
     }
     conn.buffer = remaining;
+    const now = Date.now();
+    conn.lastActivityAtMs = now;
 
     for (const f of frames) {
       if (f.opcode === 0x8) {
@@ -226,7 +243,23 @@ export class SeaWsServer {
         conn.socket.write(encodeWsFrame(0xA, f.payload));
         continue;
       }
+      if (f.opcode === 0xA) {
+        continue;
+      }
       if (f.opcode === 0x1) {
+        if (now - conn.msgWindowStartMs >= 1000) {
+          conn.msgWindowStartMs = now;
+          conn.msgCountInWindow = 0;
+        }
+        conn.msgCountInWindow += 1;
+        if (conn.msgCountInWindow > KILL_MSGS_PER_SECOND) {
+          conn.socket.destroy();
+          this.onSocketClose(conn);
+          return;
+        }
+        if (conn.msgCountInWindow > MAX_MSGS_PER_SECOND) {
+          continue;
+        }
         try {
           const parsed = JSON.parse(f.payload.toString('utf8'));
           if (parsed && typeof parsed === 'object' && parsed.type === 'HELLO') {
@@ -289,7 +322,13 @@ export class SeaWsServer {
       ) {
         omitShelter = true;
       } else {
-        const shelterSig = JSON.stringify(snap.shelter, shelterStructReplacer);
+        let cached = this.shelterSigCache.get(snap.roomCode);
+        if (!cached || cached.tick !== snap.tick) {
+          cached = { tick: snap.tick, sig: JSON.stringify(snap.shelter, shelterStructReplacer) };
+          this.shelterSigCache.set(snap.roomCode, cached);
+          if (this.shelterSigCache.size > 256) this.shelterSigCache.clear();
+        }
+        const shelterSig = cached.sig;
         if (
           conn.lastShelterJson === shelterSig &&
           conn.lastSnapshotMode === snap.mode &&
@@ -330,6 +369,25 @@ export class SeaWsServer {
       this.core.stepTick(TICK_DT);
     }, Math.round(1000 / TICK_RATE));
 
+    this.watchdogTimer = setInterval(() => {
+      const now = Date.now();
+      for (const conn of [...this.conns.values()]) {
+        if (conn.closed || conn.socket.destroyed) continue;
+        const idle = now - conn.lastActivityAtMs;
+        if (idle > IDLE_TIMEOUT_MS) {
+          conn.socket.destroy();
+          this.onSocketClose(conn);
+        } else if (idle > IDLE_PING_MS) {
+          try {
+            conn.socket.write(encodeWsFrame(0x9, Buffer.alloc(0)));
+          } catch {
+            this.onSocketClose(conn);
+          }
+        }
+      }
+    }, 15_000);
+    this.watchdogTimer.unref?.();
+
     return this.boundPort;
   }
 
@@ -342,12 +400,19 @@ export class SeaWsServer {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
     for (const c of this.conns.values()) {
       c.closed = true;
       c.socket.destroy();
     }
     this.conns.clear();
     this.playerToConn.clear();
+    this.shelterSigCache.clear();
+    this.core.persistAllRooms();
+    await this.store?.flush?.();
     await new Promise<void>((resolve) => {
       this.httpServer.close(() => resolve());
     });

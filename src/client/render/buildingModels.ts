@@ -36,6 +36,7 @@ function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferG
   const hit = geometryCache.get(key);
   if (hit) return hit;
   const geo = make();
+  geo.userData.sharedGeo = true;
   geometryCache.set(key, geo);
   return geo;
 }
@@ -224,6 +225,9 @@ function mergeChildMeshes(parent: THREE.Object3D): void {
   }
   for (const [mat, geos] of buckets) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+    if (geos.length > 1) {
+      for (const g of geos) g.dispose();
+    }
     if (!merged) continue;
     parent.add(new THREE.Mesh(merged, mat));
   }
@@ -316,6 +320,9 @@ function finalize(root: THREE.Group, kit: MaterialKit, outlineThickness = OUTLIN
   }
   for (const [mat, geos] of buckets) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+    if (geos.length > 1) {
+      for (const g of geos) g.dispose();
+    }
     if (!merged) continue;
     const mesh = new THREE.Mesh(merged, mat);
     mesh.userData.hasMergedOutline = true;
@@ -323,6 +330,9 @@ function finalize(root: THREE.Group, kit: MaterialKit, outlineThickness = OUTLIN
   }
   if (staticOutlines.length > 0) {
     const mergedInk = staticOutlines.length === 1 ? staticOutlines[0] : mergeGeometries(staticOutlines, false);
+    if (staticOutlines.length > 1) {
+      for (const g of staticOutlines) g.dispose();
+    }
     if (mergedInk) {
       const inkMesh = new THREE.Mesh(mergedInk, kit.outlineMat);
       inkMesh.userData.isOutline = true;

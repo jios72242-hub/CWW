@@ -676,13 +676,13 @@ export class ClientHud {
     // ID-specific fallback gradients cannot override the bitmap skins.
     const artBase = import.meta.env.BASE_URL || './';
     const ART_BUTTONS: Array<[string, string]> = [
-      ['#btn-dive-down', 'btn-dive.png'],
-      ['#btn-dive-up', 'btn-surface.png'],
-      ['#btn-pickup', 'btn-interact-green.png'],
-      ['#btn-collect-all', 'btn-interact-blue.png'],
-      ['#btn-fire-hook', 'btn-blueout.png'],
-      ['#btn-sprint', 'btn-accel.png'],
-      ['#btn-return-hold', 'btn-emergency.png']
+      ['#btn-dive-down', 'btn-dive.webp'],
+      ['#btn-dive-up', 'btn-surface.webp'],
+      ['#btn-pickup', 'btn-interact-green.webp'],
+      ['#btn-collect-all', 'btn-interact-blue.webp'],
+      ['#btn-fire-hook', 'btn-blueout.webp'],
+      ['#btn-sprint', 'btn-accel.webp'],
+      ['#btn-return-hold', 'btn-emergency.webp']
     ];
     for (const [selector, file] of ART_BUTTONS) {
       const el = this.controlsEl.querySelector(selector) as HTMLElement | null;
@@ -1632,6 +1632,19 @@ export class ClientHud {
             captiveUid: uid
           });
         }
+      } else if (act === 'feed-needy-captives') {
+        const needy = (this.latestSnap?.shelter.captives ?? []).filter(
+          (c) => c.morale < 65 || c.hunger > 45
+        );
+        for (const c of needy) {
+          this.cb.onSend({
+            type: 'CAPTIVE_ACTION',
+            protocolVersion: PROTOCOL_VERSION,
+            action: 'FEED',
+            captiveUid: c.uid
+          });
+        }
+        if (needy.length > 0) this.audio.playEatDrink();
       } else if (act === 'salvage-selected') {
         for (const uid of this.selectedCaptives) {
           this.cb.onSend({
@@ -1840,6 +1853,37 @@ export class ClientHud {
           gx: Number(btn.dataset.gx),
           gz: Number(btn.dataset.gz)
         });
+      } else if (act === 'repair-all-shelter') {
+        const snap = this.latestSnap;
+        if (snap) {
+          let sentAny = false;
+          for (const t of snap.shelter.tiles) {
+            if (t.hp < t.maxHp) {
+              sentAny = true;
+              this.cb.onSend({
+                type: 'BUILD_ACTION',
+                protocolVersion: PROTOCOL_VERSION,
+                action: 'REPAIR_TILE',
+                gx: t.gx,
+                gz: t.gz
+              });
+            }
+          }
+          for (const w of snap.shelter.walls ?? []) {
+            if (w.hp < w.maxHp) {
+              sentAny = true;
+              this.cb.onSend({
+                type: 'BUILD_ACTION',
+                protocolVersion: PROTOCOL_VERSION,
+                action: 'REPAIR_WALL',
+                gx: 0,
+                gz: 0,
+                uid: w.uid
+              });
+            }
+          }
+          if (sentAny) this.audio.playBuild();
+        }
       } else if (act === 'craft') {
         this.audio.playBuild();
         this.cb.onSend({
@@ -3190,6 +3234,14 @@ export class ClientHud {
     this.buildPlacementBarEl.style.display = 'flex';
   }
 
+  private setDrawerHtml(html: string): void {
+    const prevScrollTop = this.drawerEl.scrollTop;
+    this.drawerEl.innerHTML = html;
+    if (prevScrollTop > 0) {
+      this.drawerEl.scrollTop = prevScrollTop;
+    }
+  }
+
   private renderDrawer(snap: AuthoritativeWorldSnapshot): void {
     if (this.activeDrawer === 'none') {
       this.drawerEl.style.display = 'none';
@@ -3198,28 +3250,55 @@ export class ClientHud {
     this.drawerEl.classList.toggle('drawer-captives', this.activeDrawer === 'captives');
 
     if (this.drawerInteracting) return;
-    const sig = JSON.stringify({
-      d: this.activeDrawer,
-      cat: this.buildCategory,
-      mode: snap.mode,
-      b: snap.selfInventory.backpack,
-      p: snap.selfInventory.securePod,
-      st: snap.shelter.storage,
-      tiles: snap.shelter.tiles.length,
-      bld: snap.shelter.buildings.map(
-        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}`
-      ),
-      walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
-      captives: (snap.shelter.captives ?? []).map(
-        (c) => `${c.uid}:${Math.round(c.morale)}:${Math.round(c.hunger)}:${c.workKind ?? ''}:${c.assignmentUid ?? ''}`
-      ),
-      power: `${Math.round(snap.shelter.power?.charge ?? 0)}:${
-        snap.shelter.power?.overload ? 1 : 0
-      }:${snap.shelter.power?.fires.length ?? 0}`,
-      gear: snap.selfGear,
-      unlock: snap.unlockedHookLv2,
-      sel: this.selectedBuildKind
-    });
+    const prog = snap.shelter.progression;
+    let sigObj: Record<string, unknown>;
+    if (this.activeDrawer === 'bag') {
+      sigObj = {
+        d: 'bag',
+        mode: snap.mode,
+        b: snap.selfInventory.backpack,
+        p: snap.selfInventory.securePod,
+        st: snap.shelter.storage,
+        podSlots: snap.selfGear.securePodSlots,
+        maxKg: snap.selfInventory.maxWeightKg
+      };
+    } else if (this.activeDrawer === 'build') {
+      sigObj = {
+        d: 'build',
+        cat: this.buildCategory,
+        st: snap.shelter.storage,
+        tiles: snap.shelter.tiles.map((t) => `${t.gx},${t.gz}:${t.tier}:${t.hp < t.maxHp ? 1 : 0}`),
+        bld: snap.shelter.buildings.map(
+          (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${Math.floor(x.progressSec)}`
+        ),
+        walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
+        lv: prog?.level ?? 1,
+        clv: prog?.campLevel ?? 1,
+        sel: this.selectedBuildKind,
+        qa: this.quickBuildAnchor ? `${this.quickBuildAnchor.gx},${this.quickBuildAnchor.gz}` : ''
+      };
+    } else if (this.activeDrawer === 'captives') {
+      sigObj = {
+        d: 'captives',
+        bld: snap.shelter.buildings.map((x) => `${x.uid}:${x.kind}:${x.level}:${x.hp > 0 ? 1 : 0}`),
+        captives: (snap.shelter.captives ?? []).map(
+          (c) =>
+            `${c.uid}:${Math.round(c.morale)}:${Math.round(c.hunger)}:${Math.round(c.stamina ?? 70)}:${c.disease ?? ''}:${c.workKind ?? ''}:${c.assignmentUid ?? ''}`
+        ),
+        selCap: [...this.selectedCaptives].sort()
+      };
+    } else {
+      sigObj = {
+        d: 'workshop',
+        st: snap.shelter.storage,
+        gear: snap.selfGear,
+        unlock: snap.unlockedHookLv2,
+        lv: prog?.level ?? 1,
+        clv: prog?.campLevel ?? 1,
+        fish: snap.shelter.fishCaught ?? {}
+      };
+    }
+    const sig = JSON.stringify(sigObj);
     if (sig === this.lastDrawerSig) return;
     this.lastDrawerSig = sig;
     this.drawerEl.style.display = 'block';
@@ -3268,7 +3347,7 @@ export class ClientHud {
         })
         .join('');
 
-      this.drawerEl.innerHTML = `
+      this.setDrawerHtml(`
         <div class="drawer-head">
           <b>🎒 背包 (${bw}/${snap.selfInventory.maxWeightKg}kg) & 安全箱 (${snap.selfInventory.securePod.length}/${snap.selfGear.securePodSlots})</b>
           <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
@@ -3276,7 +3355,7 @@ export class ClientHud {
         <div class="drawer-sec"><b>随身背包</b>${bpRows || '<div class="dim">空背包</div>'}</div>
         <div class="drawer-sec"><b>密封安全箱（死亡保底不掉）</b>${podRows || '<div class="dim">空</div>'}</div>
         <div class="drawer-sec"><b>庇护所团队仓库（总价值 ${calcStacksValue(snap.shelter.storage)}）</b>${storageRows || '<div class="dim">仓库为空</div>'}</div>
-      `;
+      `);
       return;
     }
 
@@ -3289,7 +3368,9 @@ export class ClientHud {
           }
         }
       }
-      const damagedTile = snap.shelter.tiles.find((t) => t.hp < t.maxHp);
+      const damagedTilesCount = snap.shelter.tiles.filter((t) => t.hp < t.maxHp).length;
+      const damagedWallsCount = (snap.shelter.walls ?? []).filter((w) => w.hp < w.maxHp).length;
+      const damagedTotal = damagedTilesCount + damagedWallsCount;
       const canUpgradeLv2 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCost);
       const canUpgradeLv3 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCostLv3);
       const upgradeableTile =
@@ -3519,7 +3600,7 @@ export class ClientHud {
         })
         .join('');
 
-      this.drawerEl.innerHTML = `
+      this.setDrawerHtml(`
         <div class="drawer-head">
           <b>🔨 木筏扩建与设施建造 (${snap.shelter.tiles.length} 块甲板)</b>
           <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
@@ -3539,10 +3620,15 @@ export class ClientHud {
         ${
           this.buildCategory === 'deck'
             ? `<div class="row-btns" style="margin-bottom:8px">
-                <button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="start-deck-placement"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" class="comic-sprite-icon" /> 选位扩建甲板</button>
+                <button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="start-deck-placement"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" loading="lazy" decoding="async" class="comic-sprite-icon" /> 选位扩建甲板</button>
                 ${
                   upgradeableTile
-                    ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
+                    ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" loading="lazy" decoding="async" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
+                    : ''
+                }
+                ${
+                  damagedTotal > 0
+                    ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-all-shelter">🔧 一键修补受损 (${damagedTotal})</button>`
                     : ''
                 }
               </div>
@@ -3555,7 +3641,11 @@ export class ClientHud {
         }
         ${
           this.buildCategory === 'built'
-            ? `<div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 点击建筑可右键检查/升级/拆除）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
+            ? `${
+                damagedTotal > 0
+                  ? `<div class="row-btns" style="margin-bottom:8px"><button type="button" class="btn btn-sm btn-warm" data-act="repair-all-shelter">🔧 一键修补受损甲板/围墙 (${damagedTotal})</button></div>`
+                  : ''
+              }<div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 点击建筑可右键检查/升级/拆除）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
                <div class="drawer-sec"><b>🧱 已建围墙（${(snap.shelter.walls ?? []).length} 座）</b>${wallRows || '<div class="dim">暂无围墙</div>'}</div>`
             : ''
         }
@@ -3598,7 +3688,7 @@ export class ClientHud {
                </div>`
             : ''
         }
-      `;
+      `);
       return;
     }
 
@@ -3675,13 +3765,15 @@ export class ClientHud {
         })
         .join('');
       const selectedCount = this.selectedCaptives.size;
-      this.drawerEl.innerHTML = `
+      const needyCount = captives.filter((c) => c.morale < 65 || c.hunger > 45).length;
+      this.setDrawerHtml(`
         <div class="drawer-head">
           <b>⛓ 俘虏宿舍 ${captives.length}/${capacity}</b>
           <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
         </div>
         <div class="drawer-sec"><b>批量管理（已选 ${selectedCount}）</b>
           <div class="row-btns">
+            ${needyCount > 0 ? `<button type="button" class="btn btn-sm btn-warm" data-act="feed-needy-captives">🐟 一键投喂饥饿/低士气 (${needyCount})</button>` : ''}
             <button type="button" class="btn btn-sm btn-ok" data-act="feed-selected" ${selectedCount ? '' : 'disabled'}>🐟 投喂已选</button>
             <button type="button" class="btn btn-sm" data-act="salvage-selected" ${selectedCount ? '' : 'disabled'}>🌊 派去捕捞</button>
             <button type="button" class="btn btn-sm btn-danger" data-act="abandon-selected" ${selectedCount ? '' : 'disabled'}>放逐已选</button>
@@ -3697,7 +3789,7 @@ export class ClientHud {
           <div class="dim">· 疾病：流感 / 肠胃病 / 坏血症。治疗消耗医疗凝胶×1。</div>
           <div class="dim">· 打捞会产出物资，但每轮有死亡概率；俘虏越多撤离失败概率越高。</div>
         </div>
-      `;
+      `);
       return;
     }
 
@@ -3818,7 +3910,7 @@ export class ClientHud {
       </div>`;
     }).join('');
 
-    this.drawerEl.innerHTML = `
+    this.setDrawerHtml(`
       <div class="drawer-head">
         <b>🛠 河豚整备工坊 (船Lv${g.boatLevel ?? 1} · 钩Lv${g.hookLevel} · 气瓶Lv${g.oxygenLevel} · 武器Lv${g.weaponLevel} · 安全箱${g.securePodSlots}格 · 耐久${g.durability}/${g.maxDurability})</b>
         <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
@@ -3847,6 +3939,6 @@ export class ClientHud {
       </div>
       <div class="drawer-sec"><b>DIY 武器与潜航装备升级</b>${gearRows}</div>
       <div class="drawer-sec"><b>补给加工</b>${craftRows}</div>
-    `;
+    `);
   }
 }

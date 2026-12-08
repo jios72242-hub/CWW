@@ -43,26 +43,42 @@ async function waitForHttp(url, timeoutMs = 25000) {
 
 async function launchBrowser() {
   const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH;
-  const channel = process.env.PLAYWRIGHT_CHANNEL || 'msedge';
+  const envChannel = process.env.PLAYWRIGHT_CHANNEL;
   const args = ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'];
-  try {
-    if (executablePath) {
-      return await chromium.launch({
-        executablePath,
-        headless: true,
-        args
-      });
+  const attempts = [];
+  if (executablePath) {
+    attempts.push({ executablePath });
+  } else if (envChannel) {
+    attempts.push({ channel: envChannel });
+  } else {
+    // Auto-detect installed browser cleanly across Windows, macOS, and Linux.
+    if (process.platform === 'win32') {
+      attempts.push({ channel: 'msedge' }, { channel: 'chrome' }, {});
+    } else {
+      for (const candidate of [
+        '/usr/bin/google-chrome',
+        '/usr/bin/chromium',
+        '/usr/bin/chromium-browser',
+        '/snap/bin/chromium',
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+      ]) {
+        if (fs.existsSync(candidate)) attempts.push({ executablePath: candidate });
+      }
+      attempts.push({ channel: 'chrome' }, { channel: 'msedge' }, {});
     }
-    return await chromium.launch({
-      channel,
-      headless: true,
-      args
-    });
-  } catch (err) {
-    throw new Error(
-      `无法启动浏览器 channel=${channel} executablePath=${executablePath || 'auto'}。请安装 Edge/Chrome，或设置 PLAYWRIGHT_CHANNEL / PLAYWRIGHT_EXECUTABLE_PATH 重试。原始错误: ${err}`
-    );
   }
+  let lastErr = null;
+  for (const opts of attempts) {
+    try {
+      return await chromium.launch({ ...opts, headless: true, args });
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw new Error(
+    `无法启动浏览器 channel=${envChannel || 'auto'} executablePath=${executablePath || 'auto'}。请安装 Edge/Chrome/Chromium，或设置 PLAYWRIGHT_CHANNEL / PLAYWRIGHT_EXECUTABLE_PATH 重试。原始错误: ${lastErr}`
+  );
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
