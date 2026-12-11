@@ -30,6 +30,7 @@ import {
   createSunkenCityScenery
 } from './oceanShader.ts';
 import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
+import { ModelAssetManager } from './modelLoader.ts';
 import { disposeObject3D as disposeModelTree } from './geometryOwnership.ts';
 import { createFloodDebris } from './floodDebris.ts';
 import { createUnderwaterRuins } from './underwaterRuins.ts';
@@ -49,6 +50,8 @@ export class SceneRenderer {
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.FogExp2;
   public kit: MaterialKit;
+  public modelLoader = new ModelAssetManager();
+  public isDisposed = false;
   public pools: InstancedPools;
   private dayCycle: DayCycleSample = createDayCycleSample();
   private skyMat: THREE.ShaderMaterial;
@@ -256,6 +259,7 @@ export class SceneRenderer {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    this.ghostWallMat.userData.sharedMat = true;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x9ce3ff);
     this.fog = new THREE.FogExp2(0xc7f0ff, 0.0032);
@@ -1324,6 +1328,7 @@ export class SceneRenderer {
   }
 
   public dispose(): void {
+    this.isDisposed = true;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     // Prototype models outlive every instance, so their buffers are released here.
@@ -1362,6 +1367,13 @@ export class SceneRenderer {
       this.disposeWallGroup(entry.mesh);
     }
     this.wallMeshes.clear();
+    if (this.ghostWallMesh) {
+      this.shelterGroup.remove(this.ghostWallMesh);
+      this.disposeWallGroup(this.ghostWallMesh);
+      this.ghostWallMesh = null;
+      this.ghostWallKind = null;
+    }
+    this.modelLoader.dispose();
     for (const [, actor] of this.hostileFishActors) {
       this.shelterGroup.remove(actor.group);
     }
@@ -1404,6 +1416,7 @@ export class SceneRenderer {
     this.haloTexture = null;
     this.scaffoldMat?.dispose();
     this.scaffoldMat = null;
+    this.ghostWallMat.dispose();
     this.renderer?.dispose();
   }
 }

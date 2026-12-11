@@ -6,6 +6,7 @@ import {
   bakeGeometry,
   cloneSharedModel,
   markModelGeometryShared,
+  markSharedGeometry,
   releaseMergeInputs
 } from './geometryOwnership.ts';
 import {
@@ -39,6 +40,75 @@ import {
 
 const OUTLINE_THICKNESS = 0.02;
 
+const wallGeoCache = new Map<string, THREE.BufferGeometry>();
+
+/** Watertight sine-corrugated iron sheet geometry spanning X/Y with Z corrugations. */
+function corrugatedSheetGeo(
+  width: number,
+  height: number,
+  thickness: number,
+  waves: number,
+  amp: number
+): THREE.BufferGeometry {
+  const key = `corr:${width}:${height}:${thickness}:${waves}:${amp}`;
+  const hit = wallGeoCache.get(key);
+  if (hit) return hit;
+
+  const cols = Math.max(8, waves * 4);
+  const hx = width * 0.5;
+  const hy = height * 0.5;
+  const hz = thickness * 0.5;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+
+  const pushTri = (
+    ax: number, ay: number, az: number, au: number, av: number,
+    bx: number, by: number, bz: number, bu: number, bv: number,
+    cx: number, cy: number, cz: number, cu: number, cv: number
+  ) => {
+    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    uvs.push(au, av, bu, bv, cu, cv);
+  };
+  const pushQuad = (
+    ax: number, ay: number, az: number, au: number, av: number,
+    bx: number, by: number, bz: number, bu: number, bv: number,
+    cx: number, cy: number, cz: number, cu: number, cv: number,
+    dx: number, dy: number, dz: number, du: number, dv: number
+  ) => {
+    pushTri(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv);
+    pushTri(ax, ay, az, au, av, cx, cy, cz, cu, cv, dx, dy, dz, du, dv);
+  };
+
+  for (let i = 0; i < cols; i++) {
+    const t0 = i / cols;
+    const t1 = (i + 1) / cols;
+    const x0 = -hx + t0 * width;
+    const x1 = -hx + t1 * width;
+    const z0 = amp * Math.sin(t0 * waves * Math.PI * 2);
+    const z1 = amp * Math.sin(t1 * waves * Math.PI * 2);
+
+    // Front (+Z) & Back (-Z)
+    pushQuad(x0, -hy, z0 + hz, t0, 0, x1, -hy, z1 + hz, t1, 0, x1, hy, z1 + hz, t1, 1, x0, hy, z0 + hz, t0, 1);
+    pushQuad(x1, -hy, z1 - hz, t1, 0, x0, -hy, z0 - hz, t0, 0, x0, hy, z0 - hz, t0, 1, x1, hy, z1 - hz, t1, 1);
+    // Top (+Y) & Bottom (-Y)
+    pushQuad(x0, hy, z0 + hz, t0, 0, x1, hy, z1 + hz, t1, 0, x1, hy, z1 - hz, t1, 1, x0, hy, z0 - hz, t0, 1);
+    pushQuad(x0, -hy, z0 - hz, t0, 0, x1, -hy, z1 - hz, t1, 0, x1, -hy, z1 + hz, t1, 1, x0, -hy, z0 + hz, t0, 1);
+  }
+  // Left & Right end caps
+  const zL = 0;
+  const zR = amp * Math.sin(waves * Math.PI * 2);
+  pushQuad(-hx, -hy, zL - hz, 0, 0, -hx, -hy, zL + hz, 1, 0, -hx, hy, zL + hz, 1, 1, -hx, hy, zL - hz, 0, 1);
+  pushQuad(hx, -hy, zR + hz, 0, 0, hx, -hy, zR - hz, 1, 0, hx, hy, zR - hz, 1, 1, hx, hy, zR + hz, 0, 1);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  markSharedGeometry(geo);
+  wallGeoCache.set(key, geo);
+  return geo;
+}
+
 /** Rope band wrapping a log that runs along X (hole axis = X). */
 function ropeBandX(root: THREE.Group, kit: MaterialKit, x: number, y: number, z: number, r: number): void {
   add(root, torus(r, 0.03, 5, 10), kit.ropeTan, x, y, z, 0, Math.PI / 2, 0);
@@ -54,7 +124,7 @@ function steelBandX(root: THREE.Group, kit: MaterialKit, x: number, y: number, z
   add(root, torus(r, 0.035, 5, 12), kit.darkSteel, x, y, z, 0, Math.PI / 2, 0);
 }
 
-/** Wooden spike with a forged steel tip. `base` is the anchor point, `dir` points outwards. */
+/** Wooden spike with a forged steel ferrule and tip. `base` is the anchor point, `dir` points outwards. */
 function addSpike(
   root: THREE.Group,
   kit: MaterialKit,
@@ -67,10 +137,17 @@ function addSpike(
   const d = dir.clone().normalize();
   const bodyLen = length * 0.56;
   const tipLen = length * 0.44;
-  addDirected(root, cyl(radius * 0.7, radius, bodyLen, 6), wood, base.clone().addScaledVector(d, bodyLen / 2), d);
+  addDirected(root, cyl(radius * 0.72, radius, bodyLen, 6), wood, base.clone().addScaledVector(d, bodyLen / 2), d);
   addDirected(
     root,
-    cone(radius * 0.72, tipLen, 6),
+    cyl(radius * 0.78, radius * 0.82, 0.055, 7),
+    kit.darkSteel,
+    base.clone().addScaledVector(d, bodyLen),
+    d
+  );
+  addDirected(
+    root,
+    cone(radius * 0.74, tipLen, 6),
     kit.steel,
     base.clone().addScaledVector(d, bodyLen + tipLen / 2),
     d
@@ -128,7 +205,7 @@ function addWireCoil(
   add(root, cyl(0.011, 0.011, Math.abs(x1 - x0), 4), kit.darkSteel, (x0 + x1) / 2, y, z, 0, 0, Math.PI / 2);
 }
 
-/** Rusted chain of torus links hanging down from an anchor point, with a grappling hook. */
+/** Rusted chain of torus links hanging down from an anchor shackle, with a grappling hook. */
 function addChainHook(
   root: THREE.Group,
   kit: MaterialKit,
@@ -138,6 +215,10 @@ function addChainHook(
   links: number,
   scale = 1
 ): void {
+  // Top clevis anchor shackle & pin
+  add(root, torus(0.052 * scale, 0.018 * scale, 4, 8), kit.steel, x, y + 0.04 * scale, z, 0, Math.PI / 2, 0);
+  add(root, cyl(0.016 * scale, 0.016 * scale, 0.11 * scale, 6), kit.darkSteel, x, y + 0.02 * scale, z, 0, 0, Math.PI / 2);
+
   for (let i = 0; i < links; i++) {
     const ly = y - i * 0.115 * scale;
     add(
@@ -154,6 +235,7 @@ function addChainHook(
   }
   const hookY = y - links * 0.115 * scale - 0.04;
   add(root, cyl(0.028 * scale, 0.028 * scale, 0.16 * scale, 5), kit.darkSteel, x, hookY, z);
+  add(root, torus(0.042 * scale, 0.015 * scale, 4, 8), kit.steel, x, hookY + 0.02 * scale, z, Math.PI / 2, 0, 0);
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.4;
     const dir = new THREE.Vector3(Math.cos(a) * 0.85, -0.5, Math.sin(a) * 0.85);
@@ -184,7 +266,9 @@ function addBarrel(
   for (const f of [0.18, 0.5, 0.82]) {
     add(root, torus(radius, 0.026, 5, 14), kit.steel, x, baseY + height * f, z, Math.PI / 2, 0, tilt);
   }
+  add(root, torus(radius * 0.98, 0.022, 5, 14), kit.darkSteel, x, baseY + height, z, Math.PI / 2, 0, tilt);
   add(root, cyl(radius * 0.94, radius * 0.94, 0.045, 12), kit.darkSteel, x, baseY + height + 0.01, z);
+  add(root, cyl(0.042, 0.042, 0.035, 8), kit.brassGold, x + radius * 0.35, baseY + height + 0.03, z + radius * 0.2);
   // Rope lashing that ties the barrel to the wall frame.
   add(root, torus(radius + 0.012, 0.033, 5, 14), kit.ropeTan, x, baseY + height * 0.62, z, Math.PI / 2, 0, tilt);
   add(root, box(0.055, height * 0.62, 0.055), kit.ropeTan, x + radius * 0.72, baseY + height * 0.32, z + radius * 0.7);
@@ -236,9 +320,11 @@ function buildScrapSeawall(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3
     const [y, z, tilt, r] = logs[i];
     add(root, cyl(r, r * 1.06, 2.34, 8), i % 2 === 0 ? logLight : logMid, 0, y, z, 0, 0, Math.PI / 2 + tilt);
     for (const x of [-0.78, 0, 0.78]) ropeBandX(root, kit, x, y, z, r + 0.03);
-    // broken end caps so the logs never read as clean pipes
-    add(root, cyl(r * 0.88, r * 0.9, 0.04, 7), logDark, 1.18, y, z, 0, 0, Math.PI / 2);
-    add(root, cyl(r * 0.88, r * 0.9, 0.04, 7), logDark, -1.18, y, z, 0, 0, Math.PI / 2);
+    // beveled bark end caps so the logs read as cut timber, not clean pipes
+    add(root, cyl(r * 0.88, r * 0.95, 0.05, 8), logDark, 1.18, y, z, 0, 0, Math.PI / 2);
+    add(root, cyl(r * 0.88, r * 0.95, 0.05, 8), logDark, -1.18, y, z, 0, 0, Math.PI / 2);
+    add(root, torus(r * 0.96, 0.018, 4, 9), logDark, 1.16, y, z, 0, Math.PI / 2, 0);
+    add(root, torus(r * 0.96, 0.018, 4, 9), logDark, -1.16, y, z, 0, Math.PI / 2, 0);
   }
 
   // Diagonal leaning posts that pin the stack to the pallet.
@@ -303,6 +389,12 @@ function buildScrapSeawall(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3
       add(root, box(0.055, 0.09, 0.08), tireTread, x + Math.cos(a) * 0.37, 0.62 + Math.sin(a) * 0.37, z + 0.06, 0, 0, a);
     }
     add(root, cyl(0.13, 0.13, 0.07, 10), kit.darkSteel, x, 0.62, z - 0.01, Math.PI / 2);
+    for (let h = 0; h < 4; h++) {
+      const ha = (h / 4) * Math.PI * 2 + 0.4;
+      add(root, sphere(0.022, 5, 4), kit.steel, x + Math.cos(ha) * 0.08, 0.62 + Math.sin(ha) * 0.08, z + 0.03, 0, 0, 0, {
+        noOutline: true
+      });
+    }
     add(root, box(0.05, 0.86, 0.05), kit.ropeTan, x, 0.62, z + 0.17, 0.62);
     add(root, box(0.05, 0.86, 0.05), kit.ropeTan, x, 0.62, z + 0.17, -0.62);
     add(root, sphere(0.045, 6, 5), kit.rustIron, x + 0.22, 0.7, z + 0.15, 0, 0, 0, { noOutline: true });
@@ -363,15 +455,9 @@ function buildBarrelWall(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3):
     add(root, box(0.06, 0.62, 0.06), kit.darkSteel, x, 0.6, 0.62, 0.5, 0, 0);
   }
 
-  // --- Corrugated rusted iron sheet ---
+  // --- Corrugated rusted iron sheet (true sine-corrugation geometry) ---
   const rustWarm = toonColor(kit, 0xb06b3e);
-  const rustLight = toonColor(kit, 0xc98a5e);
-  add(root, box(2.12, 1.74, 0.07), rustWarm, 0, 1.06, 1.0);
-  for (let i = 0; i < 9; i++) {
-    const x = -0.96 + i * 0.24;
-    add(root, box(0.1, 1.74, 0.05), rustLight, x, 1.06, 1.045);
-    add(root, box(0.035, 1.74, 0.07), kit.darkSteel, x + 0.12, 1.06, 1.005);
-  }
+  add(root, corrugatedSheetGeo(2.12, 1.74, 0.055, 8, 0.032), rustWarm, 0, 1.06, 1.015);
   add(root, box(2.16, 0.08, 0.11), kit.darkSteel, 0, 1.96, 1.0);
 
   // --- Mismatched scrap plates ---
@@ -396,6 +482,7 @@ function buildBarrelWall(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3):
   add(root, box(2.14, 0.22, 0.05), kit.hazard, 0, 1.82, 1.06);
   add(root, box(0.24, 0.3, 0.14), kit.darkSteel, 0.86, 0.5, 1.12);
   add(root, box(0.12, 0.09, 0.035), kit.portYellow, 0.86, 0.52, 1.2, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.032, 0.032, 0.04, 6), kit.brassGold, 0.8, 0.36, 1.14);
   add(root, cyl(0.02, 0.02, 0.34, 5), kit.darkSteel, 0.78, 0.35, 1.18, 0.35, 0, 0.3);
   add(root, cyl(0.02, 0.02, 0.3, 5), kit.darkSteel, 0.68, 0.22, 1.2, -0.4, 0, 0.2);
 
@@ -441,8 +528,11 @@ function buildBarrelWall(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3):
   }
   if (level >= 3) {
     // Live electric grid welded onto the barbed wire (design sheet upgrade).
-    add(root, cyl(0.05, 0.06, 0.2, 6), kit.ceramicWhite, -0.98, 2.42, 0.98);
-    add(root, cyl(0.05, 0.06, 0.2, 6), kit.ceramicWhite, 0.98, 2.42, 0.98);
+    for (const ix of [-0.98, 0.98]) {
+      add(root, cyl(0.05, 0.06, 0.2, 6), kit.ceramicWhite, ix, 2.42, 0.98);
+      add(root, torus(0.062, 0.015, 4, 10), kit.ceramicWhite, ix, 2.38, 0.98, Math.PI / 2);
+      add(root, torus(0.058, 0.015, 4, 10), kit.ceramicWhite, ix, 2.46, 0.98, Math.PI / 2);
+    }
     add(root, cyl(0.018, 0.018, 1.96, 4), kit.glowCyan, 0, 2.46, 0.95, 0, 0, Math.PI / 2, {
       noOutline: true
     });
@@ -466,7 +556,10 @@ function buildSpikeFortress(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
   // --- Inflatable buoyancy pontoons ---
   for (const z of [0.34, 1.02]) {
     add(root, cyl(0.33, 0.33, 2.16, 12), kit.barrelBlue, 0, 0.2, z, 0, 0, Math.PI / 2);
-    for (const x of [-0.98, 0.98]) steelBandX(root, kit, x, 0.2, z, 0.35);
+    for (const x of [-0.98, 0.98]) {
+      steelBandX(root, kit, x, 0.2, z, 0.35);
+      add(root, box(0.08, 0.1, 0.08), kit.steel, x, 0.52, z);
+    }
     for (const x of [-1.13, 1.13]) {
       add(root, sphere(0.33, 10, 8), kit.barrelBlue, x, 0.2, z).scale.set(0.45, 1, 1);
     }
@@ -517,9 +610,11 @@ function buildSpikeFortress(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
     add(root, cyl(0.062, 0.062, 1.3, 8), kit.steel, x, 1.32, 1.07);
     add(root, cyl(0.075, 0.075, 0.07, 8), kit.darkSteel, x, 0.74, 1.07);
     add(root, cyl(0.075, 0.075, 0.07, 8), kit.darkSteel, x, 1.2, 1.07);
+    add(root, torus(0.072, 0.016, 4, 10), kit.brassGold, x, 1.66, 1.07, Math.PI / 2);
   }
   add(root, cyl(0.05, 0.05, 0.34, 8), kit.steel, 0.52, 1.94, 1.07, 0, 0, Math.PI / 2);
   add(root, cyl(0.13, 0.16, 0.46, 8), kit.darkSteel, 0.82, 2.55, 0.9);
+  add(root, torus(0.148, 0.022, 4, 10), kit.brassGold, 0.82, 2.42, 0.9, Math.PI / 2);
   add(root, cyl(0.17, 0.17, 0.06, 8), kit.steel, 0.82, 2.8, 0.9);
   add(root, box(0.28, 0.3, 0.16), kit.darkSteel, -0.98, 0.78, 1.06);
   add(root, box(0.14, 0.12, 0.05), kit.portRed, -0.98, 0.82, 1.15, 0, 0, 0, { noOutline: true });
@@ -605,13 +700,19 @@ function buildWaterBoom(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): 
   const woodMid = toonColor(kit, 0xa06f3e);
   const woodDark = toonColor(kit, 0x7d552f);
 
-  // --- Floats under the raft ---
+  // --- Floats under the raft with chamfered endcaps ---
   for (const z of [-0.72, 0.72]) {
     add(root, cyl(0.19, 0.19, 0.6, 10), buoyOrange, -0.7, 0.02, z, 0, 0, Math.PI / 2);
+    add(root, cyl(0.12, 0.19, 0.08, 10), buoyOrange, -1.04, 0.02, z, 0, 0, Math.PI / 2);
+    add(root, cyl(0.19, 0.12, 0.08, 10), buoyOrange, -0.36, 0.02, z, 0, 0, Math.PI / 2);
     add(root, cyl(0.19, 0.19, 0.6, 10), buoyYellow, 0.7, 0.02, z, 0, 0, Math.PI / 2);
+    add(root, cyl(0.19, 0.12, 0.08, 10), buoyYellow, 1.04, 0.02, z, 0, 0, Math.PI / 2);
+    add(root, cyl(0.12, 0.19, 0.08, 10), buoyYellow, 0.36, 0.02, z, 0, 0, Math.PI / 2);
   }
   for (const x of [-0.72, 0.72]) {
     add(root, cyl(0.17, 0.17, 0.5, 10), buoyOrange, x, -0.01, 0, Math.PI / 2, 0, 0);
+    add(root, cyl(0.17, 0.11, 0.07, 10), buoyOrange, x, -0.01, 0.285, Math.PI / 2, 0, 0);
+    add(root, cyl(0.11, 0.17, 0.07, 10), buoyOrange, x, -0.01, -0.285, Math.PI / 2, 0, 0);
   }
   // --- Wooden frame logs ---
   for (const z of [-0.78, 0.78]) {

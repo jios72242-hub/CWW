@@ -1,0 +1,55 @@
+<mujoco model="puffer_oxygen_lv3">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="visual">
+      <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+    </default>
+    <default class="collision">
+      <geom group="3" type="mesh" contype="1" conaffinity="1" condim="4" friction="0.75 0.02 0.005" solref="0.004 1" margin="0" rgba="0.200 0.750 0.350 0.500"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="puffer_oxygen_lv3_basecolor" type="2d" file="puffer_oxygen_lv3_basecolor.png" colorspace="sRGB"/>
+    <texture name="puffer_oxygen_lv3_roughness" type="2d" file="puffer_oxygen_lv3_roughness.png" colorspace="linear"/>
+    <texture name="puffer_oxygen_lv3_normal" type="2d" file="puffer_oxygen_lv3_normal.png" colorspace="linear"/>
+    <texture name="puffer_oxygen_lv3_metallic" type="2d" file="puffer_oxygen_lv3_metallic.png" colorspace="linear"/>
+
+    <material name="puffer_oxygen_lv3_atlas" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="puffer_oxygen_lv3_basecolor" role="rgb"/>
+      <layer texture="puffer_oxygen_lv3_roughness" role="roughness"/>
+      <layer texture="puffer_oxygen_lv3_normal" role="normal"/>
+      <layer texture="puffer_oxygen_lv3_metallic" role="metallic"/>
+    </material>
+    <material name="mat_glow_yellow" rgba="0.9922 0.8784 0.2784 1.0000" metallic="0.000" roughness="0.200" emission="0.650"/>
+    <material name="mat_port_blue" rgba="0.2196 0.7412 0.9725 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_red" rgba="0.9373 0.2667 0.2667 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_yellow" rgba="0.9804 0.8000 0.0824 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+
+    <mesh name="puffer_oxygen_lv3_atlas_vis" file="puffer_oxygen_lv3_atlas_vis.obj" inertia="shell"/>
+    <mesh name="puffer_oxygen_lv3_mat_port_red_vis" file="puffer_oxygen_lv3_mat_port_red_vis.obj" inertia="shell"/>
+    <mesh name="puffer_oxygen_lv3_mat_port_blue_vis" file="puffer_oxygen_lv3_mat_port_blue_vis.obj" inertia="shell"/>
+    <mesh name="puffer_oxygen_lv3_mat_port_yellow_vis" file="puffer_oxygen_lv3_mat_port_yellow_vis.obj" inertia="shell"/>
+    <mesh name="puffer_oxygen_lv3_mat_glow_yellow_vis" file="puffer_oxygen_lv3_mat_glow_yellow_vis.obj" inertia="shell"/>
+    <mesh name="puffer_oxygen_lv3_pulse_atlas_vis" file="puffer_oxygen_lv3_pulse_atlas_vis.obj" inertia="shell"/>
+    <mesh name="puffer_oxygen_lv3_upper_0_col" file="puffer_oxygen_lv3_upper_0_col.obj" maxhullvert="64"/>
+    <mesh name="puffer_oxygen_lv3_upper_1_col" file="puffer_oxygen_lv3_upper_1_col.obj" maxhullvert="64"/>
+    <mesh name="puffer_oxygen_lv3_upper_2_col" file="puffer_oxygen_lv3_upper_2_col.obj" maxhullvert="64"/>
+  </asset>
+
+  <worldbody>
+    <body name="puffer_oxygen_lv3" pos="0 0 0" quat="1 0 0 0">
+      <geom name="puffer_oxygen_lv3_atlas_vis" class="visual" mesh="puffer_oxygen_lv3_atlas_vis" material="puffer_oxygen_lv3_atlas"/>
+      <geom name="puffer_oxygen_lv3_mat_port_red_vis" class="visual" mesh="puffer_oxygen_lv3_mat_port_red_vis" material="mat_port_red"/>
+      <geom name="puffer_oxygen_lv3_mat_port_blue_vis" class="visual" mesh="puffer_oxygen_lv3_mat_port_blue_vis" material="mat_port_blue"/>
+      <geom name="puffer_oxygen_lv3_mat_port_yellow_vis" class="visual" mesh="puffer_oxygen_lv3_mat_port_yellow_vis" material="mat_port_yellow"/>
+      <geom name="puffer_oxygen_lv3_mat_glow_yellow_vis" class="visual" mesh="puffer_oxygen_lv3_mat_glow_yellow_vis" material="mat_glow_yellow"/>
+      <geom name="puffer_oxygen_lv3_pulse_atlas_vis" class="visual" mesh="puffer_oxygen_lv3_pulse_atlas_vis" material="puffer_oxygen_lv3_atlas"/>
+      <geom name="puffer_oxygen_lv3_base_col" class="collision" type="box" pos="0.00000 0.00000 0.14000" size="0.84000 0.81000 0.14000" rgba="0.200 0.750 0.350 0.500" mass="55.8607"/>
+      <geom name="puffer_oxygen_lv3_upper_0_col" class="collision" mesh="puffer_oxygen_lv3_upper_0_col" rgba="0.250 0.550 0.900 0.450" mass="93.0025"/>
+      <geom name="puffer_oxygen_lv3_upper_1_col" class="collision" mesh="puffer_oxygen_lv3_upper_1_col" rgba="0.250 0.550 0.900 0.450" mass="50.9861"/>
+      <geom name="puffer_oxygen_lv3_upper_2_col" class="collision" mesh="puffer_oxygen_lv3_upper_2_col" rgba="0.250 0.550 0.900 0.450" mass="20.1507"/>
+    </body>
+  </worldbody>
+</mujoco>

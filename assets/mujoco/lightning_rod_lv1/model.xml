@@ -1,0 +1,66 @@
+<mujoco model="lightning_rod_lv1">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="visual">
+      <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+    </default>
+    <default class="collision">
+      <geom group="3" type="mesh" contype="1" conaffinity="1" condim="4" friction="0.75 0.02 0.005" solref="0.004 1" margin="0" rgba="0.200 0.750 0.350 0.500"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="lightning_rod_lv1_basecolor" type="2d" file="lightning_rod_lv1_basecolor.png" colorspace="sRGB"/>
+    <texture name="lightning_rod_lv1_roughness" type="2d" file="lightning_rod_lv1_roughness.png" colorspace="linear"/>
+    <texture name="lightning_rod_lv1_normal" type="2d" file="lightning_rod_lv1_normal.png" colorspace="linear"/>
+    <texture name="lightning_rod_lv1_metallic" type="2d" file="lightning_rod_lv1_metallic.png" colorspace="linear"/>
+
+    <material name="lightning_rod_lv1_atlas" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="lightning_rod_lv1_basecolor" role="rgb"/>
+      <layer texture="lightning_rod_lv1_roughness" role="roughness"/>
+      <layer texture="lightning_rod_lv1_normal" role="normal"/>
+      <layer texture="lightning_rod_lv1_metallic" role="metallic"/>
+    </material>
+    <material name="mat_glow_cyan" rgba="0.1333 0.8275 0.9333 1.0000" metallic="0.000" roughness="0.200" emission="0.650"/>
+    <material name="mat_port_blue" rgba="0.2196 0.7412 0.9725 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_red" rgba="0.9373 0.2667 0.2667 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_yellow" rgba="0.9804 0.8000 0.0824 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+
+    <mesh name="lightning_rod_lv1_atlas_vis" file="lightning_rod_lv1_atlas_vis.obj" inertia="shell"/>
+    <mesh name="lightning_rod_lv1_mat_port_red_vis" file="lightning_rod_lv1_mat_port_red_vis.obj" inertia="shell"/>
+    <mesh name="lightning_rod_lv1_mat_port_blue_vis" file="lightning_rod_lv1_mat_port_blue_vis.obj" inertia="shell"/>
+    <mesh name="lightning_rod_lv1_mat_port_yellow_vis" file="lightning_rod_lv1_mat_port_yellow_vis.obj" inertia="shell"/>
+    <mesh name="lightning_rod_lv1_arc_mat_glow_cyan_vis" file="lightning_rod_lv1_arc_mat_glow_cyan_vis.obj" inertia="shell"/>
+    <mesh name="lightning_rod_lv1_arc_col" file="lightning_rod_lv1_arc_col.obj" maxhullvert="64"/>
+    <mesh name="lr_tower_lo" file="lr_tower_lo.obj" maxhullvert="64"/>
+    <mesh name="lr_tower_mid" file="lr_tower_mid.obj" maxhullvert="64"/>
+    <mesh name="lr_ant_col" file="lr_ant_col.obj" maxhullvert="64"/>
+    <mesh name="lr_sign_col" file="lr_sign_col.obj" maxhullvert="64"/>
+    <mesh name="lr_ports_col" file="lr_ports_col.obj" maxhullvert="64"/>
+  </asset>
+
+  <worldbody>
+    <body name="lightning_rod_lv1" pos="0 0 0" quat="1 0 0 0">
+      <geom name="lightning_rod_lv1_atlas_vis" class="visual" mesh="lightning_rod_lv1_atlas_vis" material="lightning_rod_lv1_atlas"/>
+      <geom name="lightning_rod_lv1_mat_port_red_vis" class="visual" mesh="lightning_rod_lv1_mat_port_red_vis" material="mat_port_red"/>
+      <geom name="lightning_rod_lv1_mat_port_blue_vis" class="visual" mesh="lightning_rod_lv1_mat_port_blue_vis" material="mat_port_blue"/>
+      <geom name="lightning_rod_lv1_mat_port_yellow_vis" class="visual" mesh="lightning_rod_lv1_mat_port_yellow_vis" material="mat_port_yellow"/>
+      <geom name="lightning_rod_lv1_base_col" class="collision" type="box" pos="0.00000 0.00000 0.14000" size="0.78000 0.78000 0.14000" rgba="0.200 0.750 0.350 0.500" mass="53.2124"/>
+      <geom name="lr_tower_lo" class="collision" mesh="lr_tower_lo" rgba="0.250 0.550 0.900 0.450" mass="48.3241"/>
+      <geom name="lr_tower_mid" class="collision" mesh="lr_tower_mid" rgba="0.250 0.550 0.900 0.450" mass="16.7836"/>
+      <geom name="lr_ant_col" class="collision" mesh="lr_ant_col" rgba="0.250 0.550 0.900 0.450" mass="5.5506"/>
+      <geom name="lr_sign_col" class="collision" mesh="lr_sign_col" rgba="0.250 0.550 0.900 0.450" mass="3.8933"/>
+      <geom name="lr_ports_col" class="collision" mesh="lr_ports_col" rgba="0.250 0.550 0.900 0.450" mass="1.8360"/>
+      <body name="lightning_rod_lv1_arc" pos="0.00000 0.00000 2.34000">
+        <joint name="arc_joint" type="hinge" axis="0.0 0.0 1.0" range="-3.14159 3.14159" damping="0.2000" armature="0.0100"/>
+        <geom name="lightning_rod_lv1_arc_mat_glow_cyan_vis" class="visual" mesh="lightning_rod_lv1_arc_mat_glow_cyan_vis" material="mat_glow_cyan"/>
+        <geom name="lightning_rod_lv1_arc_col" class="collision" mesh="lightning_rod_lv1_arc_col" rgba="0.95 0.55 0.15 0.50" mass="0.4000"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude name="excl_lightning_rod_lv1_arc" body1="lightning_rod_lv1" body2="lightning_rod_lv1_arc"/>
+  </contact>
+</mujoco>

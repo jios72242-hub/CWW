@@ -49,9 +49,19 @@ function addPart(
   return m;
 }
 
+const rigToonCache = new WeakMap<MaterialKit, Map<number, THREE.MeshToonMaterial>>();
+
 function toon(kit: MaterialKit, color: number): THREE.MeshToonMaterial {
+  let byColor = rigToonCache.get(kit);
+  if (!byColor) {
+    byColor = new Map();
+    rigToonCache.set(kit, byColor);
+  }
+  const hit = byColor.get(color);
+  if (hit) return hit;
   const m = new THREE.MeshToonMaterial({ color, gradientMap: kit.toonGradient });
   m.userData.sharedMat = true;
+  byColor.set(color, m);
   return m;
 }
 
@@ -106,20 +116,30 @@ export class ShelterBaseRig {
 
   private buildSharedBase(kit: MaterialKit): void {
     const g = this.baseGroup;
-    // Shared floating platform frame & colorful plastic drum pontoons
+    // Shared floating platform frame & colorful plastic drum pontoons with endcaps + twin straps
     addPart(g, new THREE.BoxGeometry(4.2, 0.2, 3.8), kit.woodTrim, 0, 0.12, 0);
+    // Perimeter steel trim rails + corner bollards
+    addPart(g, new THREE.BoxGeometry(4.28, 0.08, 0.12), kit.darkSteel, 0, 0.21, 1.9);
+    addPart(g, new THREE.BoxGeometry(4.28, 0.08, 0.12), kit.darkSteel, 0, 0.21, -1.9);
+    addPart(g, new THREE.BoxGeometry(0.12, 0.08, 3.88), kit.darkSteel, 2.1, 0.21, 0);
+    addPart(g, new THREE.BoxGeometry(0.12, 0.08, 3.88), kit.darkSteel, -2.1, 0.21, 0);
     for (const x of [-1.75, 1.75]) {
       for (const z of [-1.35, 1.35]) {
+        const pontoonMat = x < 0 ? kit.barrelBlue : kit.hullRed;
         addPart(
           g,
-          new THREE.CylinderGeometry(0.36, 0.36, 1.25, 10),
-          x < 0 ? kit.barrelBlue : kit.hullRed,
+          new THREE.CylinderGeometry(0.36, 0.36, 1.25, 12),
+          pontoonMat,
           x,
           -0.38,
           z,
           Math.PI / 2
         );
-        addPart(g, new THREE.TorusGeometry(0.36, 0.035, 5, 10), kit.darkSteel, x, -0.38, z + 0.38);
+        // Domed endcaps & dual retaining straps
+        addPart(g, new THREE.SphereGeometry(0.355, 10, 6), pontoonMat, x, -0.38, z + 0.62);
+        addPart(g, new THREE.SphereGeometry(0.355, 10, 6), pontoonMat, x, -0.38, z - 0.62);
+        addPart(g, new THREE.TorusGeometry(0.365, 0.036, 5, 12), kit.darkSteel, x, -0.38, z + 0.38);
+        addPart(g, new THREE.TorusGeometry(0.365, 0.036, 5, 12), kit.darkSteel, x, -0.38, z - 0.38);
       }
     }
   }
@@ -145,9 +165,13 @@ export class ShelterBaseRig {
         (i - 3) * 0.02
       );
     }
-    // Hemp rope lashings
+    // Hemp rope lashings & log end collars
     for (const z of [-1.15, 0, 1.15]) {
-      addPart(g, new THREE.BoxGeometry(3.9, 0.08, 0.1), ropeMat, 0, 0.45, z);
+      addPart(g, new THREE.BoxGeometry(3.92, 0.08, 0.1), ropeMat, 0, 0.45, z);
+    }
+    for (const lx of [-1.75, 0, 1.73]) {
+      addPart(g, new THREE.TorusGeometry(0.23, 0.032, 5, 10), ropeMat, lx, 0.28, 1.45);
+      addPart(g, new THREE.TorusGeometry(0.23, 0.032, 5, 10), ropeMat, lx, 0.28, -1.45);
     }
     // Old scrap tires + colorful plastic floats
     addPart(g, new THREE.TorusGeometry(0.42, 0.14, 6, 12), tireMat, -1.9, 0.22, 1.1, Math.PI / 2);
@@ -198,17 +222,28 @@ export class ShelterBaseRig {
     }
     addPart(g, new THREE.BoxGeometry(1.3, 0.05, 1.1), kit.rustIron, 1.05, 0.34, 0.65);
     addPart(g, new THREE.BoxGeometry(0.95, 0.05, 0.85), kit.steel, -1.15, 0.34, -0.9);
+    for (const [rx, rz] of [
+      [0.45, 0.15],
+      [1.65, 0.15],
+      [0.45, 1.15],
+      [1.65, 1.15]
+    ]) {
+      addPart(g, new THREE.CylinderGeometry(0.025, 0.025, 0.03, 6), kit.darkSteel, rx, 0.37, rz, 0, 0, 0, true);
+    }
     // Simple wooden perimeter fence (front gap left open)
     for (const x of [-1.95, -0.95, 0.95, 1.95]) {
       addPart(g, new THREE.BoxGeometry(0.12, 0.68, 0.12), kit.woodTrim, x, 0.64, -1.8);
+      addPart(g, new THREE.BoxGeometry(0.16, 0.05, 0.16), kit.woodDeck, x, 0.99, -1.8);
     }
     addPart(g, new THREE.BoxGeometry(4.0, 0.1, 0.08), kit.woodDeck, 0, 0.82, -1.8);
-    // Canvas tent canopy on timber posts
+    // Canvas tent canopy on timber posts with ridge pole
     for (const x of [-1.45, 1.05]) {
       for (const z of [-1.25, 0.95]) {
         addPart(g, new THREE.CylinderGeometry(0.06, 0.07, 1.95, 7), kit.woodTrim, x, 1.25, z);
+        addPart(g, new THREE.BoxGeometry(0.16, 0.06, 0.16), kit.darkSteel, x, 0.35, z);
       }
     }
+    addPart(g, new THREE.CylinderGeometry(0.05, 0.05, 2.86, 8), kit.woodTrim, -0.2, 2.48, 0, 0, 0, Math.PI / 2);
     addPart(g, new THREE.BoxGeometry(2.8, 0.1, 1.5), cloth, -0.2, 2.25, -0.55, -0.32, 0, 0);
     addPart(g, new THREE.BoxGeometry(2.8, 0.1, 1.45), cloth, -0.2, 2.25, 0.55, 0.32, 0, 0);
     addPart(g, new THREE.BoxGeometry(1.1, 0.05, 0.95), teal, 0.4, 2.35, -0.45, -0.32, 0, 0);
@@ -257,10 +292,15 @@ export class ShelterBaseRig {
     for (let y = 0.65; y <= 2.35; y += 0.34) {
       addPart(g, new THREE.CylinderGeometry(0.025, 0.025, 0.36, 5), kit.steel, 1.45, y, 0.68, 0, 0, Math.PI / 2);
     }
-    // Exposed yellow power cable tray & blue water pipe manifold + standard anchors
+    // Exposed yellow power cable tray & blue water pipe manifold w/ flanged collars + standard anchors
     addPart(g, new THREE.BoxGeometry(1.6, 0.14, 0.18), kit.portYellow, 0.65, 2.15, 0.98, 0, 0, 0, true);
     addPart(g, new THREE.CylinderGeometry(0.09, 0.09, 1.9, 8), kit.portBlue, -1.8, 1.45, 0.6, 0, 0, 0, true);
+    for (const py of [0.65, 1.45, 2.25]) {
+      addPart(g, new THREE.TorusGeometry(0.115, 0.024, 5, 10), kit.darkSteel, -1.8, py, 0.6, Math.PI / 2);
+    }
     addPart(g, new THREE.CylinderGeometry(0.45, 0.45, 0.95, 12), kit.barrelBlue, 0.6, 4.18, -0.6);
+    addPart(g, new THREE.TorusGeometry(0.46, 0.032, 5, 14), kit.darkSteel, 0.6, 3.88, -0.6, Math.PI / 2);
+    addPart(g, new THREE.TorusGeometry(0.46, 0.032, 5, 14), kit.darkSteel, 0.6, 4.48, -0.6, Math.PI / 2);
 
     const pAnchor = new THREE.Group();
     pAnchor.name = 'anchor_power_in';
@@ -311,18 +351,23 @@ export class ShelterBaseRig {
       true
     );
     addPart(g, new THREE.TorusGeometry(0.42, 0.05, 6, 14), kit.copper, 1.15, 1.45, 0.85, Math.PI / 2);
+    addPart(g, new THREE.TorusGeometry(0.42, 0.05, 6, 14), kit.copper, 1.15, 0.78, 0.85, Math.PI / 2);
     // Solar panel + rainwater collector on side roof
     addPart(g, new THREE.BoxGeometry(1.4, 0.08, 1.0), toon(kit, 0x1d4ed8), -1.35, 3.92, 0.45, 0.35, 0, 0.15);
+    addPart(g, new THREE.CylinderGeometry(0.05, 0.05, 0.45, 6), kit.darkSteel, -1.35, 3.65, 0.45);
     addPart(g, new THREE.CylinderGeometry(0.42, 0.25, 0.55, 10), kit.barrelBlue, 1.2, 3.95, -0.7);
-    // Independent tub-boat drydock gantry arm
+    // Independent tub-boat drydock gantry arm with pulley wheel
     addPart(g, new THREE.BoxGeometry(0.22, 2.2, 0.22), kit.hazard, 2.05, 1.4, 0.2);
     addPart(g, new THREE.BoxGeometry(1.35, 0.18, 0.22), kit.hazard, 2.6, 2.45, 0.2);
+    addPart(g, new THREE.TorusGeometry(0.11, 0.03, 5, 10), kit.darkSteel, 3.1, 2.34, 0.2);
     addPart(g, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), kit.steel, 3.1, 1.95, 0.2);
-    // Rotating top wok-lid radar dish
+    // Rotating top wok-lid radar dish with rim collar
     this.radarDish = new THREE.Group();
     this.radarDish.position.set(-0.2, 5.15, -0.3);
     addPart(this.radarDish, new THREE.CylinderGeometry(0.1, 0.14, 0.5, 8), kit.steel, 0, 0.15, 0);
+    addPart(this.radarDish, new THREE.TorusGeometry(0.145, 0.025, 5, 10), kit.darkSteel, 0, -0.08, 0, Math.PI / 2);
     addPart(this.radarDish, new THREE.CylinderGeometry(0.75, 0.18, 0.26, 14), kit.steel, 0, 0.55, 0.1, 0.45, 0, 0);
+    addPart(this.radarDish, new THREE.TorusGeometry(0.75, 0.025, 5, 14), kit.darkSteel, 0, 0.61, 0.04, Math.PI / 2 + 0.45, 0, 0);
     addPart(this.radarDish, new THREE.SphereGeometry(0.11, 8, 6), kit.portRed, 0, 0.72, 0.36, 0, 0, 0, true);
     g.add(this.radarDish);
 
@@ -400,9 +445,13 @@ export class ShelterBaseRig {
   }
 
   public dispose(): void {
+    const disposedGeos = new Set<THREE.BufferGeometry>();
     this.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        if (obj.geometry && !obj.geometry.userData?.sharedGeo) obj.geometry.dispose();
+        if (obj.geometry && !obj.geometry.userData?.sharedGeo && !disposedGeos.has(obj.geometry)) {
+          disposedGeos.add(obj.geometry);
+          obj.geometry.dispose();
+        }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           if (m && !m.userData?.sharedMat) m.dispose();

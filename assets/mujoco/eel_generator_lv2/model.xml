@@ -1,0 +1,72 @@
+<mujoco model="eel_generator_lv2">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="visual">
+      <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+    </default>
+    <default class="collision">
+      <geom group="3" type="mesh" contype="1" conaffinity="1" condim="4" friction="0.75 0.02 0.005" solref="0.004 1" margin="0" rgba="0.200 0.750 0.350 0.500"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="eel_generator_lv2_basecolor" type="2d" file="eel_generator_lv2_basecolor.png" colorspace="sRGB"/>
+    <texture name="eel_generator_lv2_roughness" type="2d" file="eel_generator_lv2_roughness.png" colorspace="linear"/>
+    <texture name="eel_generator_lv2_normal" type="2d" file="eel_generator_lv2_normal.png" colorspace="linear"/>
+    <texture name="eel_generator_lv2_metallic" type="2d" file="eel_generator_lv2_metallic.png" colorspace="linear"/>
+
+    <material name="eel_generator_lv2_atlas" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="eel_generator_lv2_basecolor" role="rgb"/>
+      <layer texture="eel_generator_lv2_roughness" role="roughness"/>
+      <layer texture="eel_generator_lv2_normal" role="normal"/>
+      <layer texture="eel_generator_lv2_metallic" role="metallic"/>
+    </material>
+    <material name="mat_glass_cyan" rgba="0.2196 0.7412 0.9725 0.6200" metallic="0.050" roughness="0.120"/>
+    <material name="mat_glow_cyan" rgba="0.1333 0.8275 0.9333 1.0000" metallic="0.000" roughness="0.200" emission="0.650"/>
+    <material name="mat_glow_yellow" rgba="0.9922 0.8784 0.2784 1.0000" metallic="0.000" roughness="0.200" emission="0.650"/>
+    <material name="mat_port_blue" rgba="0.2196 0.7412 0.9725 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_red" rgba="0.9373 0.2667 0.2667 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_yellow" rgba="0.9804 0.8000 0.0824 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+
+    <mesh name="eel_generator_lv2_atlas_vis" file="eel_generator_lv2_atlas_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_mat_port_red_vis" file="eel_generator_lv2_mat_port_red_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_mat_port_blue_vis" file="eel_generator_lv2_mat_port_blue_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_mat_port_yellow_vis" file="eel_generator_lv2_mat_port_yellow_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_mat_glass_cyan_vis" file="eel_generator_lv2_mat_glass_cyan_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_mat_glow_cyan_vis" file="eel_generator_lv2_mat_glow_cyan_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_pulse_atlas_vis" file="eel_generator_lv2_pulse_atlas_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_pulse_mat_glow_yellow_vis" file="eel_generator_lv2_pulse_mat_glow_yellow_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_arc_mat_glow_yellow_vis" file="eel_generator_lv2_arc_mat_glow_yellow_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_arc_mat_glow_cyan_vis" file="eel_generator_lv2_arc_mat_glow_cyan_vis.obj" inertia="shell"/>
+    <mesh name="eel_generator_lv2_arc_col" file="eel_generator_lv2_arc_col.obj" maxhullvert="64"/>
+    <mesh name="eg_tank_col" file="eg_tank_col.obj" maxhullvert="64"/>
+    <mesh name="eg_dynamo_col" file="eg_dynamo_col.obj" maxhullvert="64"/>
+  </asset>
+
+  <worldbody>
+    <body name="eel_generator_lv2" pos="0 0 0" quat="1 0 0 0">
+      <geom name="eel_generator_lv2_atlas_vis" class="visual" mesh="eel_generator_lv2_atlas_vis" material="eel_generator_lv2_atlas"/>
+      <geom name="eel_generator_lv2_mat_port_red_vis" class="visual" mesh="eel_generator_lv2_mat_port_red_vis" material="mat_port_red"/>
+      <geom name="eel_generator_lv2_mat_port_blue_vis" class="visual" mesh="eel_generator_lv2_mat_port_blue_vis" material="mat_port_blue"/>
+      <geom name="eel_generator_lv2_mat_port_yellow_vis" class="visual" mesh="eel_generator_lv2_mat_port_yellow_vis" material="mat_port_yellow"/>
+      <geom name="eel_generator_lv2_mat_glass_cyan_vis" class="visual" mesh="eel_generator_lv2_mat_glass_cyan_vis" material="mat_glass_cyan"/>
+      <geom name="eel_generator_lv2_mat_glow_cyan_vis" class="visual" mesh="eel_generator_lv2_mat_glow_cyan_vis" material="mat_glow_cyan"/>
+      <geom name="eel_generator_lv2_pulse_atlas_vis" class="visual" mesh="eel_generator_lv2_pulse_atlas_vis" material="eel_generator_lv2_atlas"/>
+      <geom name="eel_generator_lv2_pulse_mat_glow_yellow_vis" class="visual" mesh="eel_generator_lv2_pulse_mat_glow_yellow_vis" material="mat_glow_yellow"/>
+      <geom name="eel_generator_lv2_base_col" class="collision" type="box" pos="0.00000 0.00000 0.14000" size="0.94000 0.94000 0.14000" rgba="0.200 0.750 0.350 0.500" mass="71.8585"/>
+      <geom name="eg_tank_col" class="collision" mesh="eg_tank_col" rgba="0.250 0.550 0.900 0.450" mass="104.9686"/>
+      <geom name="eg_dynamo_col" class="collision" mesh="eg_dynamo_col" rgba="0.250 0.550 0.900 0.450" mass="32.7729"/>
+      <body name="eel_generator_lv2_arc" pos="-0.04000 -0.28000 1.20000">
+        <joint name="arc_joint" type="hinge" axis="0.0 0.0 1.0" range="-3.14159 3.14159" damping="0.2000" armature="0.0100"/>
+        <geom name="eel_generator_lv2_arc_mat_glow_yellow_vis" class="visual" mesh="eel_generator_lv2_arc_mat_glow_yellow_vis" material="mat_glow_yellow"/>
+        <geom name="eel_generator_lv2_arc_mat_glow_cyan_vis" class="visual" mesh="eel_generator_lv2_arc_mat_glow_cyan_vis" material="mat_glow_cyan"/>
+        <geom name="eel_generator_lv2_arc_col" class="collision" mesh="eel_generator_lv2_arc_col" rgba="0.95 0.55 0.15 0.50" mass="0.4000"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude name="excl_eel_generator_lv2_arc" body1="eel_generator_lv2" body2="eel_generator_lv2_arc"/>
+  </contact>
+</mujoco>

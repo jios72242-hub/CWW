@@ -1,0 +1,71 @@
+<mujoco model="defense_turret_lv2">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="visual">
+      <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+    </default>
+    <default class="collision">
+      <geom group="3" type="mesh" contype="1" conaffinity="1" condim="4" friction="0.75 0.02 0.005" solref="0.004 1" margin="0" rgba="0.200 0.750 0.350 0.500"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="defense_turret_lv2_basecolor" type="2d" file="defense_turret_lv2_basecolor.png" colorspace="sRGB"/>
+    <texture name="defense_turret_lv2_roughness" type="2d" file="defense_turret_lv2_roughness.png" colorspace="linear"/>
+    <texture name="defense_turret_lv2_normal" type="2d" file="defense_turret_lv2_normal.png" colorspace="linear"/>
+    <texture name="defense_turret_lv2_metallic" type="2d" file="defense_turret_lv2_metallic.png" colorspace="linear"/>
+
+    <material name="defense_turret_lv2_atlas" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="defense_turret_lv2_basecolor" role="rgb"/>
+      <layer texture="defense_turret_lv2_roughness" role="roughness"/>
+      <layer texture="defense_turret_lv2_normal" role="normal"/>
+      <layer texture="defense_turret_lv2_metallic" role="metallic"/>
+    </material>
+    <material name="mat_port_blue" rgba="0.2196 0.7412 0.9725 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_red" rgba="0.9373 0.2667 0.2667 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_yellow" rgba="0.9804 0.8000 0.0824 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+
+    <mesh name="defense_turret_lv2_atlas_vis" file="defense_turret_lv2_atlas_vis.obj" inertia="shell"/>
+    <mesh name="defense_turret_lv2_mat_port_red_vis" file="defense_turret_lv2_mat_port_red_vis.obj" inertia="shell"/>
+    <mesh name="defense_turret_lv2_mat_port_blue_vis" file="defense_turret_lv2_mat_port_blue_vis.obj" inertia="shell"/>
+    <mesh name="defense_turret_lv2_mat_port_yellow_vis" file="defense_turret_lv2_mat_port_yellow_vis.obj" inertia="shell"/>
+    <mesh name="defense_turret_lv2_turbine_atlas_vis" file="defense_turret_lv2_turbine_atlas_vis.obj" inertia="shell"/>
+    <mesh name="defense_turret_lv2_turbine_col" file="defense_turret_lv2_turbine_col.obj" maxhullvert="64"/>
+    <mesh name="defense_turret_lv2_spinner_atlas_vis" file="defense_turret_lv2_spinner_atlas_vis.obj" inertia="shell"/>
+    <mesh name="defense_turret_lv2_spinner_col" file="defense_turret_lv2_spinner_col.obj" maxhullvert="64"/>
+    <mesh name="dt2_ped_col" file="dt2_ped_col.obj" maxhullvert="64"/>
+    <mesh name="dt2_horn_col" file="dt2_horn_col.obj" maxhullvert="64"/>
+    <mesh name="dt2_air_col" file="dt2_air_col.obj" maxhullvert="64"/>
+    <mesh name="dt2_mast_col" file="dt2_mast_col.obj" maxhullvert="64"/>
+  </asset>
+
+  <worldbody>
+    <body name="defense_turret_lv2" pos="0 0 0" quat="1 0 0 0">
+      <geom name="defense_turret_lv2_atlas_vis" class="visual" mesh="defense_turret_lv2_atlas_vis" material="defense_turret_lv2_atlas"/>
+      <geom name="defense_turret_lv2_mat_port_red_vis" class="visual" mesh="defense_turret_lv2_mat_port_red_vis" material="mat_port_red"/>
+      <geom name="defense_turret_lv2_mat_port_blue_vis" class="visual" mesh="defense_turret_lv2_mat_port_blue_vis" material="mat_port_blue"/>
+      <geom name="defense_turret_lv2_mat_port_yellow_vis" class="visual" mesh="defense_turret_lv2_mat_port_yellow_vis" material="mat_port_yellow"/>
+      <geom name="defense_turret_lv2_base_col" class="collision" type="box" pos="0.00000 0.00000 0.14000" size="0.85000 0.98000 0.14000" rgba="0.200 0.750 0.350 0.500" mass="71.0536"/>
+      <geom name="dt2_ped_col" class="collision" mesh="dt2_ped_col" rgba="0.250 0.550 0.900 0.450" mass="52.5929"/>
+      <geom name="dt2_horn_col" class="collision" mesh="dt2_horn_col" rgba="0.250 0.550 0.900 0.450" mass="46.0218"/>
+      <geom name="dt2_air_col" class="collision" mesh="dt2_air_col" rgba="0.250 0.550 0.900 0.450" mass="5.7172"/>
+      <geom name="dt2_mast_col" class="collision" mesh="dt2_mast_col" rgba="0.250 0.550 0.900 0.450" mass="4.4145"/>
+      <body name="defense_turret_lv2_turbine" pos="0.28397 -0.07338 1.16000">
+        <joint name="turbine_joint" type="hinge" axis="0.9427546858787537 -0.3334870934486389 0.0" range="-3.14159 3.14159" damping="0.1500" armature="0.0100"/>
+        <geom name="defense_turret_lv2_turbine_atlas_vis" class="visual" mesh="defense_turret_lv2_turbine_atlas_vis" material="defense_turret_lv2_atlas"/>
+        <geom name="defense_turret_lv2_turbine_col" class="collision" mesh="defense_turret_lv2_turbine_col" rgba="0.95 0.55 0.15 0.50" mass="4.0000"/>
+      </body>
+      <body name="defense_turret_lv2_spinner" pos="-0.30000 0.13000 2.52000">
+        <joint name="spinner_joint" type="hinge" axis="0.0 0.0 1.0" range="-3.14159 3.14159" damping="0.1000" armature="0.0080"/>
+        <geom name="defense_turret_lv2_spinner_atlas_vis" class="visual" mesh="defense_turret_lv2_spinner_atlas_vis" material="defense_turret_lv2_atlas"/>
+        <geom name="defense_turret_lv2_spinner_col" class="collision" mesh="defense_turret_lv2_spinner_col" rgba="0.95 0.55 0.15 0.50" mass="1.2000"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude name="excl_defense_turret_lv2_turbine" body1="defense_turret_lv2" body2="defense_turret_lv2_turbine"/>
+    <exclude name="excl_defense_turret_lv2_spinner" body1="defense_turret_lv2" body2="defense_turret_lv2_spinner"/>
+  </contact>
+</mujoco>

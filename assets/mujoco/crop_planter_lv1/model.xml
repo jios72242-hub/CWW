@@ -1,0 +1,62 @@
+<mujoco model="crop_planter_lv1">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="visual">
+      <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+    </default>
+    <default class="collision">
+      <geom group="3" type="mesh" contype="1" conaffinity="1" condim="4" friction="0.75 0.02 0.005" solref="0.004 1" margin="0" rgba="0.200 0.750 0.350 0.500"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="crop_planter_lv1_basecolor" type="2d" file="crop_planter_lv1_basecolor.png" colorspace="sRGB"/>
+    <texture name="crop_planter_lv1_roughness" type="2d" file="crop_planter_lv1_roughness.png" colorspace="linear"/>
+    <texture name="crop_planter_lv1_normal" type="2d" file="crop_planter_lv1_normal.png" colorspace="linear"/>
+    <texture name="crop_planter_lv1_metallic" type="2d" file="crop_planter_lv1_metallic.png" colorspace="linear"/>
+
+    <material name="crop_planter_lv1_atlas" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="crop_planter_lv1_basecolor" role="rgb"/>
+      <layer texture="crop_planter_lv1_roughness" role="roughness"/>
+      <layer texture="crop_planter_lv1_normal" role="normal"/>
+      <layer texture="crop_planter_lv1_metallic" role="metallic"/>
+    </material>
+    <material name="mat_glow_cyan" rgba="0.1333 0.8275 0.9333 1.0000" metallic="0.000" roughness="0.200" emission="0.650"/>
+    <material name="mat_port_blue" rgba="0.2196 0.7412 0.9725 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_red" rgba="0.9373 0.2667 0.2667 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_yellow" rgba="0.9804 0.8000 0.0824 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+
+    <mesh name="crop_planter_lv1_atlas_vis" file="crop_planter_lv1_atlas_vis.obj" inertia="shell"/>
+    <mesh name="crop_planter_lv1_mat_port_red_vis" file="crop_planter_lv1_mat_port_red_vis.obj" inertia="shell"/>
+    <mesh name="crop_planter_lv1_mat_port_blue_vis" file="crop_planter_lv1_mat_port_blue_vis.obj" inertia="shell"/>
+    <mesh name="crop_planter_lv1_mat_port_yellow_vis" file="crop_planter_lv1_mat_port_yellow_vis.obj" inertia="shell"/>
+    <mesh name="crop_planter_lv1_mat_glow_cyan_vis" file="crop_planter_lv1_mat_glow_cyan_vis.obj" inertia="shell"/>
+    <mesh name="crop_planter_lv1_sway_atlas_vis" file="crop_planter_lv1_sway_atlas_vis.obj" inertia="shell"/>
+    <mesh name="crop_planter_lv1_sway_col" file="crop_planter_lv1_sway_col.obj" maxhullvert="64"/>
+    <mesh name="crop_planter_lv1_upper_0_col" file="crop_planter_lv1_upper_0_col.obj" maxhullvert="64"/>
+    <mesh name="crop_planter_lv1_upper_1_col" file="crop_planter_lv1_upper_1_col.obj" maxhullvert="64"/>
+  </asset>
+
+  <worldbody>
+    <body name="crop_planter_lv1" pos="0 0 0" quat="1 0 0 0">
+      <geom name="crop_planter_lv1_atlas_vis" class="visual" mesh="crop_planter_lv1_atlas_vis" material="crop_planter_lv1_atlas"/>
+      <geom name="crop_planter_lv1_mat_port_red_vis" class="visual" mesh="crop_planter_lv1_mat_port_red_vis" material="mat_port_red"/>
+      <geom name="crop_planter_lv1_mat_port_blue_vis" class="visual" mesh="crop_planter_lv1_mat_port_blue_vis" material="mat_port_blue"/>
+      <geom name="crop_planter_lv1_mat_port_yellow_vis" class="visual" mesh="crop_planter_lv1_mat_port_yellow_vis" material="mat_port_yellow"/>
+      <geom name="crop_planter_lv1_mat_glow_cyan_vis" class="visual" mesh="crop_planter_lv1_mat_glow_cyan_vis" material="mat_glow_cyan"/>
+      <geom name="crop_planter_lv1_base_col" class="collision" type="box" pos="0.00000 0.00000 0.14000" size="0.84000 0.81000 0.14000" rgba="0.200 0.750 0.350 0.500" mass="39.3179"/>
+      <geom name="crop_planter_lv1_upper_0_col" class="collision" mesh="crop_planter_lv1_upper_0_col" rgba="0.250 0.550 0.900 0.450" mass="52.4884"/>
+      <geom name="crop_planter_lv1_upper_1_col" class="collision" mesh="crop_planter_lv1_upper_1_col" rgba="0.250 0.550 0.900 0.450" mass="26.9938"/>
+      <body name="crop_planter_lv1_sway" pos="0.00000 0.00000 0.85000">
+        <joint name="sway_joint" type="hinge" axis="1.0 0.0 0.0" range="-0.10000 0.10000" damping="0.6000" armature="0.0200"/>
+        <geom name="crop_planter_lv1_sway_atlas_vis" class="visual" mesh="crop_planter_lv1_sway_atlas_vis" material="crop_planter_lv1_atlas"/>
+        <geom name="crop_planter_lv1_sway_col" class="collision" mesh="crop_planter_lv1_sway_col" rgba="0.95 0.55 0.15 0.50" mass="1.2000"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude name="excl_crop_planter_lv1_sway" body1="crop_planter_lv1" body2="crop_planter_lv1_sway"/>
+  </contact>
+</mujoco>

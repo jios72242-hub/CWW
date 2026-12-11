@@ -50,6 +50,11 @@ import { animateAdjacencyFx, syncAdjacencyFx } from './adjacencyFx.ts';
 import { syncCaptiveActors } from './captiveActors.ts';
 import { createHostileFishModel } from './fishModels.ts';
 import { disposeObject3D as disposeModelTree } from './geometryOwnership.ts';
+import {
+  attachFishFarmSpeciesVisuals,
+  getBuildingAssetKey,
+  getWallAssetKey
+} from './modelLoader.ts';
 import { NPC_POS, WALL_SIDE_YAW } from './sceneConsts.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
 
@@ -81,12 +86,14 @@ export type ShelterRendererHost = Pick<
   | 'hostileFishActors'
   | 'hostileFishFxAt'
   | 'hostileFishLastPos'
+  | 'isDisposed'
   | 'kit'
   | 'kitMaterials'
   | 'lastRenderDt'
   | 'lastWireLinkSig'
   | 'lastWirePortSig'
   | 'microWeatherActors'
+  | 'modelLoader'
   | 'npcActors'
   | 'npcWander'
   | 'oceanMat'
@@ -114,6 +121,37 @@ export type ShelterRendererHost = Pick<
   | 'wireLinksGroup'
   | 'wirePortsGroup'
 >;
+
+function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
+  const swims = kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
+  return {
+    spin: mesh.getObjectByName('spinner'),
+    pulse: mesh.getObjectByName('pulse'),
+    jaw: mesh.getObjectByName('jaw'),
+    sway: mesh.getObjectByName('sway'),
+    arc: mesh.getObjectByName('arc'),
+    turbine: mesh.getObjectByName('turbine'),
+    radar: mesh.getObjectByName('radar'),
+    pedalWheel: mesh.getObjectByName('pedalWheel'),
+    pedalWheelR: mesh.getObjectByName('pedalWheelR'),
+    rider: mesh.getObjectByName('rider'),
+    throwArm: mesh.getObjectByName('throwArm'),
+    throwStone: mesh.getObjectByName('throwStone'),
+    swims
+  };
+}
+
+function applyGhostWallMaterial(model: THREE.Group, ghostMat: THREE.Material): void {
+  model.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData.isOutline) {
+      obj.visible = false;
+      return;
+    }
+    obj.material = ghostMat;
+  });
+  model.userData.isGhost = true;
+}
 
 export function syncShelterScene(
   self: ShelterRendererHost,
@@ -320,11 +358,48 @@ export function syncShelterScene(
         self.shelterGroup.remove(existing.mesh);
         self.disposeObject3D(existing.mesh);
       }
-      const mesh = createShelterBuildingModel(self.kit, b.kind as BuildingKind, visualLevel, {
+      const assetKey = getBuildingAssetKey(b.kind as BuildingKind, visualLevel, {
         worker,
-        fishSpecies,
         campStage
       });
+      let createdEntry: NonNullable<ReturnType<typeof self.buildingMeshes.get>>;
+      const mesh = self.modelLoader.loadOrFallback(
+        assetKey,
+        () =>
+          createShelterBuildingModel(self.kit, b.kind as BuildingKind, visualLevel, {
+            worker,
+            fishSpecies,
+            campStage
+          }),
+        self.kit,
+        (glbClone) => {
+          if (
+            self.isDisposed ||
+            self.buildingMeshes.get(b.uid) !== createdEntry ||
+            createdEntry.sig !== sig
+          ) {
+            self.disposeObject3D(glbClone);
+            return;
+          }
+          const oldMesh = createdEntry.mesh;
+          glbClone.position.copy(oldMesh.position);
+          if (b.kind === 'defense_turret') glbClone.rotation.order = 'YXZ';
+          glbClone.rotation.copy(oldMesh.rotation);
+          glbClone.scale.copy(oldMesh.scale);
+          glbClone.add(createdEntry.demolishRing, createdEntry.constructionFrame);
+          if (b.kind === 'fish_farm') {
+            attachFishFarmSpeciesVisuals(glbClone, self.kit, visualLevel, fishSpecies);
+          }
+          createdEntry.anim = bindBuildingAnim(b.kind as BuildingKind, glbClone);
+          self.shelterGroup.remove(oldMesh);
+          self.shelterGroup.add(glbClone);
+          createdEntry.mesh = glbClone;
+          self.disposeObject3D(oldMesh);
+        }
+      );
+      if (b.kind === 'fish_farm' && mesh.userData?.isGlbAsset) {
+        attachFishFarmSpeciesVisuals(mesh, self.kit, visualLevel, fishSpecies);
+      }
       // Turrets turn like a turntable and kick back on release: yaw first, then local pitch.
       if (b.kind === 'defense_turret') mesh.rotation.order = 'YXZ';
       const demolishRing = new THREE.Mesh(
@@ -344,35 +419,21 @@ export function syncShelterScene(
       constructionFrame.visible = false;
       mesh.add(demolishRing, constructionFrame);
       self.shelterGroup.add(mesh);
-      const swims = b.kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
       const bcSpawn = buildingCenter(b.gx, b.gz, b.kind, step);
       if (isUpgrade) {
         const burstCount = b.kind === 'camp_core' ? 12 : 6;
         self.pools.spawnBurst(bcSpawn.x, 1.4, bcSpawn.z, 0xfde047, burstCount);
         self.pools.spawnBurst(bcSpawn.x, 1.6, bcSpawn.z, 0x22d3ee, burstCount);
       }
-      self.buildingMeshes.set(b.uid, {
+      createdEntry = {
         sig,
         mesh,
         demolishRing,
         constructionFrame,
         upgradePopSec: isUpgrade ? 0.65 : 0,
-        anim: {
-          spin: mesh.getObjectByName('spinner'),
-          pulse: mesh.getObjectByName('pulse'),
-          jaw: mesh.getObjectByName('jaw'),
-          sway: mesh.getObjectByName('sway'),
-          arc: mesh.getObjectByName('arc'),
-          turbine: mesh.getObjectByName('turbine'),
-          radar: mesh.getObjectByName('radar'),
-          pedalWheel: mesh.getObjectByName('pedalWheel'),
-          pedalWheelR: mesh.getObjectByName('pedalWheelR'),
-          rider: mesh.getObjectByName('rider'),
-          throwArm: mesh.getObjectByName('throwArm'),
-          throwStone: mesh.getObjectByName('throwStone'),
-          swims
-        }
-      });
+        anim: bindBuildingAnim(b.kind as BuildingKind, mesh)
+      };
+      self.buildingMeshes.set(b.uid, createdEntry);
     }
     const entry = self.buildingMeshes.get(b.uid)!;
     const bc = buildingCenter(b.gx, b.gz, b.kind, step);
@@ -766,9 +827,34 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
         self.shelterGroup.remove(entry.mesh);
         self.disposeWallGroup(entry.mesh);
       }
-      const mesh = createRaftWallModel(self.kit, w.kind, w.level);
+      const assetKey = getWallAssetKey(w.kind, w.level);
+      let createdEntry: { sig: string; mesh: THREE.Group };
+      const mesh = self.modelLoader.loadOrFallback(
+        assetKey,
+        () => createRaftWallModel(self.kit, w.kind, w.level),
+        self.kit,
+        (glbClone) => {
+          if (
+            self.isDisposed ||
+            self.wallMeshes.get(w.uid) !== createdEntry ||
+            createdEntry.sig !== sig
+          ) {
+            self.disposeWallGroup(glbClone);
+            return;
+          }
+          const oldMesh = createdEntry.mesh;
+          glbClone.position.copy(oldMesh.position);
+          glbClone.rotation.copy(oldMesh.rotation);
+          glbClone.scale.copy(oldMesh.scale);
+          self.shelterGroup.remove(oldMesh);
+          self.shelterGroup.add(glbClone);
+          createdEntry.mesh = glbClone;
+          self.disposeWallGroup(oldMesh);
+        }
+      );
       self.shelterGroup.add(mesh);
-      entry = { sig, mesh };
+      createdEntry = { sig, mesh };
+      entry = createdEntry;
       self.wallMeshes.set(w.uid, entry);
     }
     const blueprint = WALL_DEFS[w.kind];
@@ -884,16 +970,27 @@ export function setWallGhost(
       self.shelterGroup.remove(self.ghostWallMesh);
       self.disposeWallGroup(self.ghostWallMesh);
     }
-    const model = createRaftWallModel(self.kit, kind, 1);
-    model.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.userData.isOutline) {
-        obj.visible = false;
-        return;
+    const assetKey = getWallAssetKey(kind, 1);
+    const model = self.modelLoader.loadOrFallback(
+      assetKey,
+      () => createRaftWallModel(self.kit, kind, 1),
+      self.kit,
+      (glbClone) => {
+        if (self.isDisposed || self.ghostWallKind !== kind || self.ghostWallMesh !== model) {
+          self.disposeWallGroup(glbClone);
+          return;
+        }
+        applyGhostWallMaterial(glbClone, self.ghostWallMat);
+        glbClone.position.copy(model.position);
+        glbClone.rotation.copy(model.rotation);
+        glbClone.scale.copy(model.scale);
+        self.shelterGroup.remove(model);
+        self.shelterGroup.add(glbClone);
+        self.ghostWallMesh = glbClone;
+        self.disposeWallGroup(model);
       }
-      obj.material = self.ghostWallMat;
-    });
-    model.userData.isGhost = true;
+    );
+    applyGhostWallMaterial(model, self.ghostWallMat);
     self.ghostWallMesh = model;
     self.shelterGroup.add(model);
   }

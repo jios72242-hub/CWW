@@ -5766,6 +5766,8 @@ export function disposeShelterBuildingPrototypes(kit: MaterialKit): void {
   buildingPrototypes.delete(kit);
 }
 
+export { attachFishFarmSpeciesVisuals } from './modelLoader.ts';
+
 
 function egGauge(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number, r: number): void {
   add(parent, cyl(r, r, 0.05, 14), kit.ceramicWhite, x, y, z, Math.PI / 2);

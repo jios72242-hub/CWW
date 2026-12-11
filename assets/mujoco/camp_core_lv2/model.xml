@@ -1,0 +1,76 @@
+<mujoco model="camp_core_lv2">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="visual">
+      <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+    </default>
+    <default class="collision">
+      <geom group="3" type="mesh" contype="1" conaffinity="1" condim="4" friction="0.75 0.02 0.005" solref="0.004 1" margin="0" rgba="0.200 0.750 0.350 0.500"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="camp_core_lv2_basecolor" type="2d" file="camp_core_lv2_basecolor.png" colorspace="sRGB"/>
+    <texture name="camp_core_lv2_roughness" type="2d" file="camp_core_lv2_roughness.png" colorspace="linear"/>
+    <texture name="camp_core_lv2_normal" type="2d" file="camp_core_lv2_normal.png" colorspace="linear"/>
+    <texture name="camp_core_lv2_metallic" type="2d" file="camp_core_lv2_metallic.png" colorspace="linear"/>
+
+    <material name="camp_core_lv2_atlas" rgba="1 1 1 1" metallic="1.0" roughness="1.0">
+      <layer texture="camp_core_lv2_basecolor" role="rgb"/>
+      <layer texture="camp_core_lv2_roughness" role="roughness"/>
+      <layer texture="camp_core_lv2_normal" role="normal"/>
+      <layer texture="camp_core_lv2_metallic" role="metallic"/>
+    </material>
+    <material name="mat_glow_yellow" rgba="0.9922 0.8784 0.2784 1.0000" metallic="0.000" roughness="0.200" emission="0.650"/>
+    <material name="mat_port_blue" rgba="0.2196 0.7412 0.9725 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_red" rgba="0.9373 0.2667 0.2667 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+    <material name="mat_port_yellow" rgba="0.9804 0.8000 0.0824 1.0000" metallic="0.000" roughness="0.250" emission="0.350"/>
+
+    <mesh name="camp_core_lv2_atlas_vis" file="camp_core_lv2_atlas_vis.obj" inertia="shell"/>
+    <mesh name="camp_core_lv2_mat_port_red_vis" file="camp_core_lv2_mat_port_red_vis.obj" inertia="shell"/>
+    <mesh name="camp_core_lv2_mat_port_blue_vis" file="camp_core_lv2_mat_port_blue_vis.obj" inertia="shell"/>
+    <mesh name="camp_core_lv2_mat_port_yellow_vis" file="camp_core_lv2_mat_port_yellow_vis.obj" inertia="shell"/>
+    <mesh name="camp_core_lv2_pulse_mat_glow_yellow_vis" file="camp_core_lv2_pulse_mat_glow_yellow_vis.obj" inertia="shell"/>
+    <mesh name="camp_core_lv2_sway_atlas_vis" file="camp_core_lv2_sway_atlas_vis.obj" inertia="shell"/>
+    <mesh name="camp_core_lv2_sway_col" file="camp_core_lv2_sway_col.obj" maxhullvert="64"/>
+    <mesh name="cc_house_col" file="cc_house_col.obj" maxhullvert="64"/>
+    <mesh name="cc_roof_col" file="cc_roof_col.obj" maxhullvert="64"/>
+    <mesh name="cc_crates_l_col" file="cc_crates_l_col.obj" maxhullvert="64"/>
+    <mesh name="cc_pot_col" file="cc_pot_col.obj" maxhullvert="64"/>
+    <mesh name="cc_lan_col" file="cc_lan_col.obj" maxhullvert="64"/>
+    <mesh name="cc_flue_col" file="cc_flue_col.obj" maxhullvert="64"/>
+    <mesh name="cc_flag_col" file="cc_flag_col.obj" maxhullvert="64"/>
+    <mesh name="cc_balcony_col" file="cc_balcony_col.obj" maxhullvert="64"/>
+    <mesh name="cc_awn_col" file="cc_awn_col.obj" maxhullvert="64"/>
+  </asset>
+
+  <worldbody>
+    <body name="camp_core_lv2" pos="0 0 0" quat="1 0 0 0">
+      <geom name="camp_core_lv2_atlas_vis" class="visual" mesh="camp_core_lv2_atlas_vis" material="camp_core_lv2_atlas"/>
+      <geom name="camp_core_lv2_mat_port_red_vis" class="visual" mesh="camp_core_lv2_mat_port_red_vis" material="mat_port_red"/>
+      <geom name="camp_core_lv2_mat_port_blue_vis" class="visual" mesh="camp_core_lv2_mat_port_blue_vis" material="mat_port_blue"/>
+      <geom name="camp_core_lv2_mat_port_yellow_vis" class="visual" mesh="camp_core_lv2_mat_port_yellow_vis" material="mat_port_yellow"/>
+      <geom name="camp_core_lv2_pulse_mat_glow_yellow_vis" class="visual" mesh="camp_core_lv2_pulse_mat_glow_yellow_vis" material="mat_glow_yellow"/>
+      <geom name="camp_core_lv2_base_col" class="collision" type="box" pos="0.00000 0.00000 0.15000" size="2.38000 2.42000 0.15000" rgba="0.200 0.750 0.350 0.500" mass="466.4271"/>
+      <geom name="cc_house_col" class="collision" mesh="cc_house_col" rgba="0.250 0.550 0.900 0.450" mass="1387.8743"/>
+      <geom name="cc_roof_col" class="collision" mesh="cc_roof_col" rgba="0.250 0.550 0.900 0.450" mass="597.5968"/>
+      <geom name="cc_crates_l_col" class="collision" mesh="cc_crates_l_col" rgba="0.250 0.550 0.900 0.450" mass="11.4427"/>
+      <geom name="cc_pot_col" class="collision" mesh="cc_pot_col" rgba="0.250 0.550 0.900 0.450" mass="1.6272"/>
+      <geom name="cc_lan_col" class="collision" mesh="cc_lan_col" rgba="0.250 0.550 0.900 0.450" mass="3.3268"/>
+      <geom name="cc_flue_col" class="collision" mesh="cc_flue_col" rgba="0.250 0.550 0.900 0.450" mass="9.8703"/>
+      <geom name="cc_flag_col" class="collision" mesh="cc_flag_col" rgba="0.250 0.550 0.900 0.450" mass="4.0335"/>
+      <geom name="cc_balcony_col" class="collision" mesh="cc_balcony_col" rgba="0.250 0.550 0.900 0.450" mass="212.5518"/>
+      <geom name="cc_awn_col" class="collision" mesh="cc_awn_col" rgba="0.250 0.550 0.900 0.450" mass="4.4496"/>
+      <body name="camp_core_lv2_sway" pos="-1.32000 0.00000 3.80000">
+        <joint name="sway_joint" type="hinge" axis="1 0 0" range="-0.25000 0.25000" damping="0.4000" armature="0.0100"/>
+        <geom name="camp_core_lv2_sway_atlas_vis" class="visual" mesh="camp_core_lv2_sway_atlas_vis" material="camp_core_lv2_atlas"/>
+        <geom name="camp_core_lv2_sway_col" class="collision" mesh="camp_core_lv2_sway_col" rgba="0.95 0.55 0.15 0.50" mass="0.8000"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude name="excl_camp_core_lv2_sway" body1="camp_core_lv2" body2="camp_core_lv2_sway"/>
+  </contact>
+</mujoco>

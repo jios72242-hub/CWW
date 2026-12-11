@@ -1,11 +1,30 @@
 import * as THREE from 'three';
 
-function makeCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function makeCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
+  if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
   return [canvas, ctx];
+}
+
+function makeFallbackDataTexture(hex: number, repeatX = 1, repeatY = 1): THREE.DataTexture {
+  const r = (hex >> 16) & 0xff;
+  const g = (hex >> 8) & 0xff;
+  const b = hex & 0xff;
+  const data = new Uint8Array([
+    r, g, b, 255, r, g, b, 255,
+    r, g, b, 255, r, g, b, 255
+  ]);
+  const tex = new THREE.DataTexture(data, 2, 2, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function finalizeTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
@@ -83,145 +102,291 @@ export function createMaterialKit(): MaterialKit {
   toonGradient.generateMipmaps = false;
   toonGradient.needsUpdate = true;
 
-  // 1. Hand-painted stylized warm honey-oak planks with bold comic ink seams
-  const [woodCanvas, wCtx] = makeCanvas(256);
-  wCtx.fillStyle = '#d9914c';
-  wCtx.fillRect(0, 0, 256, 256);
-  const plankPalette = ['#e09b56', '#cc8340', '#e6a35e', '#d28a46'];
-  for (let row = 0; row < 4; row++) {
-    const y = row * 64;
-    const seamX = row % 2 === 0 ? 128 : 64;
-    wCtx.fillStyle = plankPalette[row % plankPalette.length];
-    wCtx.fillRect(0, y + 4, 256, 56);
-    // Bright top bevel stroke
-    wCtx.fillStyle = 'rgba(255, 244, 214, 0.35)';
-    wCtx.fillRect(0, y + 4, 256, 4);
-    // Bold comic plank outline
-    wCtx.fillStyle = '#271a12';
-    wCtx.fillRect(0, y, 256, 4);
-    wCtx.fillRect(seamX, y, 4, 64);
+  // 1. High-craft 512x512 hand-painted warm honey-oak planks with bold comic ink seams
+  const woodPair = makeCanvas(512);
+  let woodTex: THREE.Texture;
+  if (!woodPair) {
+    woodTex = makeFallbackDataTexture(0xd9914c, 1, 1);
+  } else {
+    const [woodCanvas, wCtx] = woodPair;
+    wCtx.fillStyle = '#cf8542';
+    wCtx.fillRect(0, 0, 512, 512);
+    const plankPalette = ['#e29e58', '#cb813d', '#e8a762', '#d48b46'];
+    const plankEdgeBottom = ['rgba(94, 46, 16, 0.34)', 'rgba(84, 38, 12, 0.38)'];
+    for (let row = 0; row < 4; row++) {
+      const y = row * 128;
+      const seamX = row % 2 === 0 ? 256 : 128;
+      const secSeamX = row % 2 === 0 ? 448 : 384;
+      wCtx.fillStyle = plankPalette[row % plankPalette.length];
+      wCtx.fillRect(0, y + 6, 512, 118);
 
-    // Stylised hand-drawn grain marks
-    wCtx.fillStyle = 'rgba(85, 42, 16, 0.25)';
-    for (let g = 0; g < 3; g++) {
-      wCtx.fillRect(((g * 73 + row * 31) % 190) + 12, y + 16 + g * 14, 42, 3);
-    }
-    // Iron nail heads with ink ring
-    for (const [nx, ny] of [
-      [14, y + 18],
-      [14, y + 46],
-      [seamX - 12, y + 18],
-      [seamX - 12, y + 46]
-    ]) {
+      // Bright top bevel stroke & warm lower bevel shadow
+      wCtx.fillStyle = 'rgba(255, 245, 218, 0.38)';
+      wCtx.fillRect(0, y + 6, 512, 6);
+      wCtx.fillStyle = plankEdgeBottom[row % 2];
+      wCtx.fillRect(0, y + 116, 512, 8);
+
+      // Layered wavy wood grain lines
+      for (let g = 0; g < 7; g++) {
+        const gy = y + 18 + g * 15;
+        wCtx.strokeStyle = g % 2 === 0 ? 'rgba(92, 46, 16, 0.24)' : 'rgba(255, 232, 190, 0.16)';
+        wCtx.lineWidth = g % 3 === 0 ? 2.8 : 1.8;
+        wCtx.beginPath();
+        wCtx.moveTo(0, gy);
+        wCtx.bezierCurveTo(140, gy + ((g + row) % 2 === 0 ? 5 : -4), 320, gy + ((g + row) % 2 === 0 ? -4 : 5), 512, gy);
+        wCtx.stroke();
+      }
+
+      // Organic wood knot with concentric grain rings
+      const kx = ((row * 173 + 96) % 360) + 70;
+      const ky = y + 64 + ((row % 2 === 0 ? 1 : -1) * 14);
+      for (let ring = 3; ring >= 1; ring--) {
+        wCtx.strokeStyle = ring === 1 ? 'rgba(54, 24, 8, 0.42)' : 'rgba(92, 46, 16, 0.25)';
+        wCtx.lineWidth = ring === 1 ? 2.4 : 1.6;
+        wCtx.beginPath();
+        wCtx.ellipse(kx, ky, ring * 14, ring * 6.5, 0.08 * (row - 1.5), 0, Math.PI * 2);
+        wCtx.stroke();
+      }
+      wCtx.fillStyle = 'rgba(66, 31, 12, 0.45)';
+      wCtx.beginPath();
+      wCtx.ellipse(kx, ky, 6, 3.2, 0.1, 0, Math.PI * 2);
+      wCtx.fill();
+
+      // Bold comic plank outlines & butt-joint bevels
       wCtx.fillStyle = '#1b242c';
+      wCtx.fillRect(0, y, 512, 6);
+      wCtx.fillRect(seamX, y, 6, 128);
+      wCtx.fillRect(secSeamX, y, 5, 128);
+      wCtx.fillStyle = 'rgba(255, 244, 214, 0.24)';
+      wCtx.fillRect(seamX + 6, y + 8, 3, 114);
+      wCtx.fillRect(secSeamX + 5, y + 8, 3, 114);
+
+      // Iron nail heads with bold ink ring & metallic highlight
+      for (const [nx, ny] of [
+        [24, y + 32],
+        [24, y + 96],
+        [seamX - 20, y + 32],
+        [seamX - 20, y + 96],
+        [seamX + 22, y + 32],
+        [seamX + 22, y + 96],
+        [secSeamX - 18, y + 32],
+        [secSeamX - 18, y + 96]
+      ]) {
+        wCtx.fillStyle = '#1b242c';
+        wCtx.beginPath();
+        wCtx.arc(nx, ny, 7.5, 0, Math.PI * 2);
+        wCtx.fill();
+        wCtx.fillStyle = '#7c8ea3';
+        wCtx.beginPath();
+        wCtx.arc(nx, ny, 4.4, 0, Math.PI * 2);
+        wCtx.fill();
+        wCtx.fillStyle = '#e2e8f0';
+        wCtx.beginPath();
+        wCtx.arc(nx - 1.3, ny - 1.3, 1.8, 0, Math.PI * 2);
+        wCtx.fill();
+      }
+    }
+    // Wasteland weathering: rust bleed around nails, salt streaks & hairline cracks
+    wCtx.fillStyle = 'rgba(116, 56, 20, 0.18)';
+    for (let i = 0; i < 18; i++) {
       wCtx.beginPath();
-      wCtx.arc(nx, ny, 4, 0, Math.PI * 2);
-      wCtx.fill();
-      wCtx.fillStyle = '#94a3b8';
-      wCtx.beginPath();
-      wCtx.arc(nx, ny, 2.2, 0, Math.PI * 2);
+      wCtx.ellipse((i * 89 + 21) % 512, (i * 67 + 15) % 512, 18 + (i % 4) * 9, 6 + (i % 3) * 3, 0.45, 0, Math.PI * 2);
       wCtx.fill();
     }
+    wCtx.fillStyle = 'rgba(226, 240, 246, 0.14)';
+    for (let i = 0; i < 12; i++) {
+      wCtx.fillRect((i * 97 + 33) % 508, (i * 71) % 480, 4, 34 + (i % 4) * 16);
+    }
+    wCtx.strokeStyle = 'rgba(27, 36, 44, 0.34)';
+    wCtx.lineWidth = 2.2;
+    for (let i = 0; i < 10; i++) {
+      const cx = (i * 113 + 41) % 460;
+      const cy = (i * 83 + 19) % 480;
+      wCtx.beginPath();
+      wCtx.moveTo(cx, cy);
+      wCtx.lineTo(cx + 24 + (i % 4) * 10, cy + 9);
+      wCtx.lineTo(cx + 46 + (i % 3) * 8, cy + 3);
+      wCtx.stroke();
+    }
+    woodTex = finalizeTexture(woodCanvas, 1, 1);
   }
-  // Wasteland weathering: rust bleed, salt streaks and hairline cracks over the planks.
-  wCtx.fillStyle = 'rgba(92, 48, 18, 0.16)';
-  for (let i = 0; i < 12; i++) {
-    wCtx.beginPath();
-    wCtx.ellipse((i * 67 + 13) % 256, (i * 43 + 7) % 256, 12 + (i % 3) * 7, 4 + (i % 4) * 2, 0.5, 0, Math.PI * 2);
-    wCtx.fill();
-  }
-  wCtx.fillStyle = 'rgba(210, 226, 232, 0.10)';
-  for (let i = 0; i < 7; i++) {
-    wCtx.fillRect((i * 53 + 19) % 256, (i * 37) % 256, 3, 22 + (i % 4) * 10);
-  }
-  wCtx.strokeStyle = 'rgba(34, 22, 12, 0.28)';
-  wCtx.lineWidth = 1.6;
-  for (let i = 0; i < 6; i++) {
-    const cx = (i * 71 + 31) % 240;
-    const cy = (i * 47 + 11) % 240;
-    wCtx.beginPath();
-    wCtx.moveTo(cx, cy);
-    wCtx.lineTo(cx + 14 + (i % 4) * 6, cy + 6);
-    wCtx.lineTo(cx + 26 + (i % 3) * 5, cy + 2);
-    wCtx.stroke();
-  }
-  const woodTex = finalizeTexture(woodCanvas, 1, 1);
 
-  // 2. Patchwork rusted scrap iron plate texture
-  const [rustCanvas, rCtx] = makeCanvas(256);
-  rCtx.fillStyle = '#78889b';
-  rCtx.fillRect(0, 0, 256, 256);
-  rCtx.fillStyle = '#93a3b5';
-  rCtx.fillRect(6, 6, 118, 118);
-  rCtx.fillStyle = '#c46437';
-  rCtx.fillRect(132, 6, 118, 118);
-  rCtx.fillStyle = '#6b7c90';
-  rCtx.fillRect(6, 132, 118, 118);
-  rCtx.fillStyle = '#a85d3b';
-  rCtx.fillRect(132, 132, 118, 118);
-  rCtx.strokeStyle = '#1b242c';
-  rCtx.lineWidth = 6;
-  rCtx.strokeRect(3, 3, 124, 124);
-  rCtx.strokeRect(129, 3, 124, 124);
-  rCtx.strokeRect(3, 129, 124, 124);
-  rCtx.strokeRect(129, 129, 124, 124);
-  // Rust blooms, weld scratches and chipped paint for the dieselpunk scrap look.
-  for (let i = 0; i < 14; i++) {
-    rCtx.fillStyle = i % 2 === 0 ? 'rgba(150, 70, 26, 0.35)' : 'rgba(60, 44, 36, 0.28)';
-    rCtx.beginPath();
-    rCtx.ellipse((i * 47 + 9) % 256, (i * 71 + 5) % 256, 8 + (i % 4) * 5, 3 + (i % 3) * 3, 0.4, 0, Math.PI * 2);
-    rCtx.fill();
+  // 2. High-craft 512x512 patchwork rusted scrap iron plate texture
+  const rustPair = makeCanvas(512);
+  let rustTex: THREE.Texture;
+  if (!rustPair) {
+    rustTex = makeFallbackDataTexture(0x93a3b5, 1, 1);
+  } else {
+    const [rustCanvas, rCtx] = rustPair;
+    rCtx.fillStyle = '#5f6f82';
+    rCtx.fillRect(0, 0, 512, 512);
+    const panels: Array<{ x: number; y: number; w: number; h: number; base: string; hi: string }> = [
+      { x: 10, y: 10, w: 238, h: 238, base: '#94a4b6', hi: '#b4c2d0' },
+      { x: 262, y: 10, w: 240, h: 238, base: '#c46437', hi: '#db7d4d' },
+      { x: 10, y: 262, w: 238, h: 240, base: '#6d7e92', hi: '#8b9db2' },
+      { x: 262, y: 262, w: 240, h: 240, base: '#a85c3a', hi: '#c77751' }
+    ];
+    for (const p of panels) {
+      rCtx.fillStyle = p.base;
+      rCtx.fillRect(p.x, p.y, p.w, p.h);
+      // Bevel highlight & lower shadow
+      rCtx.fillStyle = p.hi;
+      rCtx.fillRect(p.x, p.y, p.w, 8);
+      rCtx.fillRect(p.x, p.y, 8, p.h);
+      rCtx.fillStyle = 'rgba(27, 36, 44, 0.25)';
+      rCtx.fillRect(p.x, p.y + p.h - 10, p.w, 10);
+      rCtx.fillRect(p.x + p.w - 10, p.y, 10, p.h);
+      // Bold comic ink panel seam
+      rCtx.strokeStyle = '#1b242c';
+      rCtx.lineWidth = 9;
+      rCtx.strokeRect(p.x - 4, p.y - 4, p.w + 8, p.h + 8);
+      // Corner rivets with ink ring + specular dot
+      for (const [rx, ry] of [
+        [p.x + 22, p.y + 22],
+        [p.x + p.w - 22, p.y + 22],
+        [p.x + 22, p.y + p.h - 22],
+        [p.x + p.w - 22, p.y + p.h - 22],
+        [p.x + p.w * 0.5, p.y + 22],
+        [p.x + p.w * 0.5, p.y + p.h - 22]
+      ]) {
+        rCtx.fillStyle = '#1b242c';
+        rCtx.beginPath();
+        rCtx.arc(rx, ry, 8, 0, Math.PI * 2);
+        rCtx.fill();
+        rCtx.fillStyle = '#cbd5e1';
+        rCtx.beginPath();
+        rCtx.arc(rx, ry, 5, 0, Math.PI * 2);
+        rCtx.fill();
+        rCtx.fillStyle = '#f8fafc';
+        rCtx.beginPath();
+        rCtx.arc(rx - 1.5, ry - 1.5, 2, 0, Math.PI * 2);
+        rCtx.fill();
+      }
+    }
+    // Rust patina blooms, pitting, salt drips & weld scratches
+    for (let i = 0; i < 28; i++) {
+      rCtx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(154, 68, 22, 0.36)'
+          : i % 3 === 1
+            ? 'rgba(186, 88, 34, 0.28)'
+            : 'rgba(54, 40, 34, 0.26)';
+      rCtx.beginPath();
+      rCtx.ellipse(
+        (i * 79 + 19) % 512,
+        (i * 113 + 11) % 512,
+        14 + (i % 5) * 9,
+        6 + (i % 4) * 5,
+        (i % 5) * 0.4,
+        0,
+        Math.PI * 2
+      );
+      rCtx.fill();
+    }
+    // Salt streaks
+    rCtx.fillStyle = 'rgba(226, 240, 248, 0.14)';
+    for (let i = 0; i < 12; i++) {
+      rCtx.fillRect((i * 83 + 27) % 504, (i * 47 + 14) % 440, 4 + (i % 2) * 2, 36 + (i % 4) * 18);
+    }
+    // Weld scratches & bright gouges
+    rCtx.lineWidth = 2.2;
+    for (let i = 0; i < 14; i++) {
+      const sx = (i * 97 + 13) % 480;
+      const sy = (i * 131 + 9) % 480;
+      rCtx.strokeStyle = i % 2 === 0 ? 'rgba(241, 245, 249, 0.34)' : 'rgba(27, 36, 44, 0.36)';
+      rCtx.beginPath();
+      rCtx.moveTo(sx, sy);
+      rCtx.lineTo(sx + 56, sy + 18 + (i % 3) * 8);
+      rCtx.stroke();
+    }
+    rustTex = finalizeTexture(rustCanvas, 1, 1);
   }
-  rCtx.strokeStyle = 'rgba(232, 238, 244, 0.28)';
-  rCtx.lineWidth = 1.4;
-  for (let i = 0; i < 8; i++) {
-    rCtx.beginPath();
-    rCtx.moveTo((i * 59 + 7) % 250, (i * 83 + 3) % 250);
-    rCtx.lineTo((i * 59 + 47) % 250, (i * 83 + 17) % 250);
-    rCtx.stroke();
-  }
-  const rustTex = finalizeTexture(rustCanvas, 1, 1);
 
-  // 3. Bold yellow/black hazard stripe texture
-  const [hazCanvas, hCtx] = makeCanvas(128);
-  hCtx.fillStyle = '#fbbf24';
-  hCtx.fillRect(0, 0, 128, 128);
-  hCtx.fillStyle = '#1b242c';
-  for (let i = -128; i < 256; i += 32) {
-    hCtx.beginPath();
-    hCtx.moveTo(i, 0);
-    hCtx.lineTo(i + 15, 0);
-    hCtx.lineTo(i + 143, 128);
-    hCtx.lineTo(i + 128, 128);
-    hCtx.closePath();
-    hCtx.fill();
+  // 3. High-craft 512x512 scuffed yellow/black hazard stripe texture
+  const hazPair = makeCanvas(512);
+  let hazTex: THREE.Texture;
+  if (!hazPair) {
+    hazTex = makeFallbackDataTexture(0xfbbf24, 2, 1);
+  } else {
+    const [hazCanvas, hCtx] = hazPair;
+    hCtx.fillStyle = '#fbbf24';
+    hCtx.fillRect(0, 0, 512, 512);
+    // Warm sunlit highlight band on yellow stripes
+    hCtx.fillStyle = 'rgba(254, 249, 195, 0.28)';
+    hCtx.fillRect(0, 0, 512, 36);
+    hCtx.fillStyle = '#1b242c';
+    for (let i = -512; i < 1024; i += 128) {
+      hCtx.beginPath();
+      hCtx.moveTo(i, 0);
+      hCtx.lineTo(i + 60, 0);
+      hCtx.lineTo(i + 572, 512);
+      hCtx.lineTo(i + 512, 512);
+      hCtx.closePath();
+      hCtx.fill();
+    }
+    // Chipped paint exposing dark steel/rust & scuffed edges
+    for (let i = 0; i < 42; i++) {
+      hCtx.fillStyle = i % 3 === 0 ? 'rgba(154, 72, 26, 0.34)' : 'rgba(148, 163, 184, 0.34)';
+      hCtx.fillRect((i * 67 + 15) % 496, (i * 89 + 21) % 496, 8 + (i % 4) * 7, 5 + (i % 3) * 6);
+    }
+    hCtx.strokeStyle = 'rgba(28, 26, 22, 0.45)';
+    hCtx.lineWidth = 2.6;
+    for (let i = 0; i < 14; i++) {
+      const sx = (i * 73 + 17) % 470;
+      const sy = (i * 107 + 11) % 470;
+      hCtx.beginPath();
+      hCtx.moveTo(sx, sy);
+      hCtx.lineTo(sx + 48, sy + 26);
+      hCtx.stroke();
+    }
+    // Ink border & corner rivets
+    hCtx.strokeStyle = '#1b242c';
+    hCtx.lineWidth = 8;
+    hCtx.strokeRect(4, 4, 504, 504);
+    for (const [rx, ry] of [
+      [26, 26],
+      [486, 26],
+      [26, 486],
+      [486, 486]
+    ]) {
+      hCtx.fillStyle = '#1b242c';
+      hCtx.beginPath();
+      hCtx.arc(rx, ry, 9, 0, Math.PI * 2);
+      hCtx.fill();
+      hCtx.fillStyle = '#94a3b8';
+      hCtx.beginPath();
+      hCtx.arc(rx, ry, 5.2, 0, Math.PI * 2);
+      hCtx.fill();
+    }
+    hazTex = finalizeTexture(hazCanvas, 2, 1);
   }
-  // Chipped paint and scuffed edges so the hazard plating reads as salvaged scrap.
-  hCtx.fillStyle = 'rgba(120, 118, 108, 0.28)';
-  for (let i = 0; i < 18; i++) {
-    hCtx.fillRect((i * 29 + 7) % 120, (i * 41 + 11) % 120, 3 + (i % 4) * 3, 2 + (i % 3) * 3);
-  }
-  hCtx.strokeStyle = 'rgba(28, 26, 22, 0.42)';
-  hCtx.lineWidth = 1.5;
-  for (let i = 0; i < 7; i++) {
-    hCtx.beginPath();
-    hCtx.moveTo((i * 37 + 9) % 122, (i * 53 + 5) % 122);
-    hCtx.lineTo((i * 37 + 31) % 122, (i * 53 + 19) % 122);
-    hCtx.stroke();
-  }
-  const hazTex = finalizeTexture(hazCanvas, 2, 1);
 
-  // 4. Stylized ocean seabed
-  const [seaCanvas, seaCtx] = makeCanvas(256);
-  seaCtx.fillStyle = '#126483';
-  seaCtx.fillRect(0, 0, 256, 256);
-  seaCtx.fillStyle = 'rgba(103, 232, 249, 0.2)';
-  for (let i = 0; i < 16; i++) {
-    seaCtx.beginPath();
-    seaCtx.ellipse((i * 53) % 240 + 8, (i * 71) % 240 + 8, 26, 12, 0.35, 0, Math.PI * 2);
-    seaCtx.fill();
+  // 4. Stylized 512x512 ocean seabed
+  const seaPair = makeCanvas(512);
+  let seabedTex: THREE.Texture;
+  if (!seaPair) {
+    seabedTex = makeFallbackDataTexture(0x126483, 18, 18);
+  } else {
+    const [seaCanvas, seaCtx] = seaPair;
+    seaCtx.fillStyle = '#126483';
+    seaCtx.fillRect(0, 0, 512, 512);
+    seaCtx.fillStyle = 'rgba(103, 232, 249, 0.18)';
+    for (let i = 0; i < 28; i++) {
+      seaCtx.beginPath();
+      seaCtx.ellipse((i * 103) % 480 + 16, (i * 139) % 480 + 16, 48, 22, 0.35 + (i % 3) * 0.2, 0, Math.PI * 2);
+      seaCtx.fill();
+    }
+    seaCtx.strokeStyle = 'rgba(186, 230, 253, 0.16)';
+    seaCtx.lineWidth = 3;
+    for (let i = 0; i < 12; i++) {
+      const y = (i * 44 + 18) % 512;
+      seaCtx.beginPath();
+      seaCtx.moveTo(0, y);
+      seaCtx.bezierCurveTo(170, y + 18, 340, y - 18, 512, y);
+      seaCtx.stroke();
+    }
+    seabedTex = finalizeTexture(seaCanvas, 18, 18);
   }
-  const seabedTex = finalizeTexture(seaCanvas, 18, 18);
 
   const outlineMat = new THREE.MeshBasicMaterial({
     color: 0x1b242c,
@@ -279,6 +444,9 @@ export function createMaterialKit(): MaterialKit {
     portBlue,
     portYellow
   ];
+  for (const m of materials) {
+    m.userData.sharedMat = true;
+  }
 
   return {
     textures,
