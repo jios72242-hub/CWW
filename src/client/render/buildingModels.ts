@@ -532,43 +532,70 @@ function buildWaterPurifier(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
 /* 渔网架                                                              */
 /* ------------------------------------------------------------------ */
 function buildFishingNet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const netLine = toonColor(kit, 0xe8dcc0);
-  const greenLine = toonColor(kit, 0x2f8f7a);
-  for (const x of [-0.62, 0.62]) {
-    add(root, cyl(0.075, 0.09, 1.62, 7), kit.woodTrim, x, 1.02, 0);
-    add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, x, 0.72, 0, Math.PI / 2);
-    add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, x, 1.06, 0, Math.PI / 2);
-    add(root, sphere(0.1, 8, 6), kit.copper, x, 1.62, 0.04);
+  const log = toonColor(kit, 0xb8763c);
+  const logEnd = toonColor(kit, 0xe8b478);
+  const netBlue = toonColor(kit, 0x2c7be0);
+  const floatOrange = toonColor(kit, 0xf97316);
+
+  // Four chunky corner logs, each lashed where the net rim is tied off.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, cyl(0.1, 0.115, 1.5, 10), log, sx * 0.6, 1.09, sz * 0.6);
+      add(root, cyl(0.09, 0.09, 0.03, 10), logEnd, sx * 0.6, 1.855, sz * 0.6, 0, 0, 0, {
+        noOutline: true
+      });
+      add(root, torus(0.118, 0.028, 5, 10), kit.ropeTan, sx * 0.6, 1.36, sz * 0.6, Math.PI / 2);
+      addDirected(
+        root,
+        cyl(0.02, 0.02, 0.3, 5),
+        kit.ropeTan,
+        new THREE.Vector3(sx * 0.5, 1.36, sz * 0.5),
+        new THREE.Vector3(-sx, 0, -sz)
+      );
+    }
   }
-  add(root, cyl(0.055, 0.055, 1.38, 8), kit.woodDeck, 0, 1.82, 0, 0, 0, Math.PI / 2);
-  // rope net grid
-  for (const x of [-0.46, -0.23, 0, 0.23, 0.46]) {
-    add(root, cyl(0.022, 0.022, 1.0, 5), netLine, x, 1.24, 0.02);
+
+  // Blue net: a bowl of rope rings plus radial strands hanging from the rim rope.
+  const profile: Array<[number, number]> = [
+    [0.56, 1.36],
+    [0.53, 1.12],
+    [0.45, 0.92],
+    [0.33, 0.77],
+    [0.17, 0.67],
+    [0.02, 0.63]
+  ];
+  add(root, torus(0.56, 0.024, 5, 20), netBlue, 0, 1.36, 0, Math.PI / 2);
+  for (const [r, y] of profile.slice(1)) {
+    add(root, torus(r, 0.014, 4, 16), netBlue, 0, y, 0, Math.PI / 2, 0, 0, { noOutline: true });
   }
-  for (const y of [0.86, 1.08, 1.3, 1.52]) {
-    add(root, cyl(0.022, 0.022, 1.18, 5), netLine, 0, y, 0.02, 0, 0, Math.PI / 2);
+  const strand = curvedPipe(
+    'net_strand',
+    profile.map(([r, y]) => new THREE.Vector3(r, y, 0)),
+    0.014
+  );
+  for (let i = 0; i < 12; i++) {
+    add(root, strand, netBlue, 0, 0, 0, 0, (i / 12) * Math.PI * 2, 0, { noOutline: true });
   }
-  // hanging fish (silver / orange bodies, fan tails, bead eyes)
-  const fish = (fx: number, fy: number, body: THREE.Material = kit.ceramicWhite, tail = kit.copper) => {
-    add(root, sphere(0.16, 9, 7), body, fx, fy, 0.06).scale.set(1.35, 0.62, 0.55);
-    add(root, cone(0.1, 0.18, 5), tail, fx - 0.25, fy, 0.06, 0, 0, Math.PI / 2);
-    add(root, cone(0.05, 0.12, 5), tail, fx, fy + 0.12, 0.06, 0, 0, 0);
-    add(root, sphere(0.028, 6, 5), kit.darkSteel, fx + 0.16, fy + 0.03, 0.13, 0, 0, 0, {
-      noOutline: true
-    });
-  };
-  fish(-0.34, 1.38);
-  fish(0.3, 1.14, kit.hullRed, kit.brassGold);
-  if (level >= 2) fish(0.02, 1.55, kit.ceramicWhite, kit.hullRed);
+
+  // Orange floats strung along the rim.
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
+    add(root, sphere(0.078, 8, 6), floatOrange, Math.cos(a) * 0.57, 1.39, Math.sin(a) * 0.57);
+  }
+
+  if (level >= 2) {
+    add(root, box(0.34, 0.28, 0.34), kit.woodTrim, -0.52, 0.48, 0.52);
+    add(root, box(0.38, 0.05, 0.38), kit.woodDeck, -0.52, 0.645, 0.52);
+    add(root, torus(0.13, 0.032, 5, 12), kit.ropeTan, 0.52, 0.37, 0.52, Math.PI / 2);
+  }
   if (level >= 3) {
-    fish(-0.46, 1.0, kit.hullRed, kit.copper);
-    fish(0.46, 1.3);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(root, sphere(0.06, 8, 6), floatOrange, Math.cos(a) * 0.42, 1.02, Math.sin(a) * 0.42);
+    }
+    add(root, cyl(0.05, 0.06, 0.12, 6), kit.darkSteel, 0.6, 1.9, 0.6);
+    add(root, sphere(0.075, 8, 6), kit.glowYellow, 0.6, 2.0, 0.6, 0, 0, 0, { noOutline: true });
   }
-  // wooden bench + tackle crate
-  add(root, box(1.2, 0.08, 0.3), kit.woodDeck, 0, 0.62, 0.56);
-  add(root, box(0.32, 0.32, 0.32), kit.woodTrim, 0.56, 0.52, 0.34);
-  add(root, box(0.36, 0.05, 0.24), kit.hazard, 0.56, 0.7, 0.34);
-  add(root, torus(0.09, 0.03, 5, 10), greenLine, -0.5, 1.2, 0.12, 0, Math.PI / 2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -672,477 +699,448 @@ function addCampUtilityPorts(root: THREE.Group, kit: MaterialKit): void {
   add(root, box(0.22, 0.18, 0.16), kit.portYellow, 1.38, 0.46, 2.3, 0, 0, 0, { noOutline: true });
 }
 
-function addCampCornerBumpers(
-  root: THREE.Group,
-  kit: MaterialKit,
-  tireMat: THREE.Material,
-  withSteelRim: boolean
-): void {
-  if (withSteelRim) {
-    for (const z of [-2.34, 2.34]) add(root, box(4.78, 0.14, 0.14), kit.steel, 0, 0.34, z);
-    for (const x of [-2.38, 2.38]) add(root, box(0.14, 0.14, 4.68), kit.steel, x, 0.34, 0);
-  }
+function addCampCornerBumpers(root: THREE.Group, kit: MaterialKit): void {
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      add(root, box(0.36, 0.24, 0.36), withSteelRim ? kit.darkSteel : kit.woodTrim, sx * 2.18, 0.28, sz * 2.14);
-      add(root, torus(0.25, 0.08, 6, 12), tireMat, sx * 2.14, 0.27, sz * 2.1, Math.PI / 2);
+      add(root, box(0.36, 0.26, 0.36), kit.woodTrim, sx * 2.16, 0.27, sz * 2.12);
     }
   }
 }
 
 function buildCampCore(root: THREE.Group, kit: MaterialKit, stage: 1 | 2 | 3 | 4 | 5): void {
-  const teal = toonColor(kit, 0x16879c);
-  const tealDark = toonColor(kit, 0x0d586a);
-  const cloth = toonColor(kit, 0xf3dfae);
-  const patchOrange = toonColor(kit, 0xe07a3b);
-  const obsidian = toonColor(kit, 0x1e293b);
-  const tireMat = toonColor(kit, 0x232830);
+  const plank = toonColor(kit, 0xb9793f);
+  const plankDark = toonColor(kit, 0x8a552a);
+  const beam = toonColor(kit, 0x9a5f2e);
+  const patch = toonColor(kit, 0x9aa7b6);
+  const roofBlue = toonColor(kit, 0x2f7fd8);
+  const roofHi = toonColor(kit, 0x66b2f7);
+  const rust = toonColor(kit, 0xb4532a);
+  const dark = toonColor(kit, 0x1a242c);
+  const flagRed = toonColor(kit, 0xe0312e);
   const solarBlue = toonColor(kit, 0x1d4ed8);
-  const dark = toonColor(kit, 0x15242c);
 
-  // =========================================================================
-  // STAGE 1: 拼贴避风港 — Humble 1-story driftwood hut & patched canvas awning (~2.95m)
-  // =========================================================================
-  if (stage === 1) {
-    add(root, box(4.64, 0.2, 4.54), kit.woodDeck, 0, 0.22, 0);
-    for (const z of [-2.22, 2.22]) add(root, box(4.68, 0.12, 0.14), kit.woodTrim, 0, 0.32, z);
-    for (const x of [-2.28, 2.28]) add(root, box(0.14, 0.12, 4.46), kit.woodTrim, x, 0.32, 0);
-    addCampCornerBumpers(root, kit, tireMat, false);
-    add(root, box(1.24, 0.1, 0.4), kit.woodTrim, -0.35, 0.28, 2.26);
-    addCampUtilityPorts(root, kit);
+  const hx = -0.25;
+  const hz = -0.45;
+  const hw = 1.4;
+  const hd = 1.45;
+  const baseY = 0.32;
+  const f1 = 1.15;
+  const f2 = 0.95;
+  const wallTop = baseY + f1 + f2;
+  const rise = 0.9;
+  const ridgeY = wallTop + rise;
+  const slope = Math.atan2(rise, hw);
+  const run = hw + 0.22;
+  const panelLen = run / Math.cos(slope);
+  const balY = baseY + f1;
+  const over = 0.5;
 
-    // 1-story scrap-wood cabin
-    add(root, box(2.85, 1.32, 2.45), kit.woodTrim, -0.1, 0.98, -0.25);
-    for (let i = -3; i <= 3; i++) {
-      add(root, box(0.08, 1.24, 2.5), kit.woodDeck, -0.1 + i * 0.38, 0.98, -0.25);
-    }
-    // Dark doorway with warm glow strip
-    add(root, box(0.82, 1.06, 0.1), dark, -0.15, 0.88, 0.99);
-    add(root, box(0.62, 0.88, 0.05), kit.glowYellow, -0.15, 0.82, 1.02, 0, 0, 0, { noOutline: true });
-    // Front rough wooden porch posts & hanging oil lantern
-    for (const px of [-1.52, 1.32]) {
-      add(root, cyl(0.07, 0.085, 1.68, 7), kit.woodTrim, px, 1.15, 1.35);
-    }
-    add(root, cyl(0.045, 0.045, 0.56, 6), kit.woodTrim, -1.32, 1.78, 1.35, 0, 0, Math.PI / 2);
-    add(root, cyl(0.09, 0.11, 0.22, 8), kit.glowYellow, -1.1, 1.54, 1.35, 0, 0, 0, { noOutline: true });
-    add(root, cone(0.15, 0.12, 8), kit.brassGold, -1.1, 1.68, 1.35);
+  // 2x2 plank deck, front step, utility ports and chunky corner blocks.
+  add(root, box(4.64, 0.2, 4.54), kit.woodDeck, 0, 0.22, 0);
+  for (const z of [-2.22, 2.22]) add(root, box(4.68, 0.12, 0.14), kit.woodTrim, 0, 0.32, z);
+  for (const x of [-2.28, 2.28]) add(root, box(0.14, 0.12, 4.46), kit.woodTrim, x, 0.32, 0);
+  add(root, box(1.3, 0.1, 0.42), kit.woodTrim, -0.35, 0.28, 2.3);
+  addCampUtilityPorts(root, kit);
+  addCampCornerBumpers(root, kit);
 
-    // Pitched cream canvas tarp roof + 2 stitched rust-orange cloth patches (kept clear of inner gable)
-    add(root, gableWall(2.86, 0.58, 2.42), kit.woodTrim, -0.1, 1.6, -0.25);
-    add(root, box(1.94, 0.1, 3.16), cloth, -0.94, 2.02, 0.06, 0, 0, 0.42);
-    add(root, box(1.94, 0.1, 3.16), cloth, 0.74, 2.02, 0.06, 0, 0, -0.42);
-    add(root, box(0.86, 0.06, 0.94), patchOrange, -1.0, 2.08, -0.35, 0, 0, 0.42);
-    add(root, box(0.78, 0.06, 0.86), patchOrange, 0.8, 2.04, 0.52, 0, 0, -0.42);
-    add(root, cyl(0.08, 0.08, 3.2, 8), kit.woodTrim, -0.1, 2.44, 0.06, Math.PI / 2);
-
-    // Supply barrels, stove pipe & short driftwood flag pole with gentle pennant
-    add(root, cyl(0.23, 0.23, 0.58, 10), kit.barrelBlue, 1.48, 0.62, 1.25);
-    add(root, cyl(0.21, 0.21, 0.5, 10), kit.barrelYellow, 1.02, 0.58, 1.48);
-    add(root, cyl(0.09, 0.11, 0.85, 7), kit.rustIron, 0.82, 2.25, -0.82);
-    add(root, cyl(0.045, 0.055, 1.05, 6), kit.woodTrim, 0.0, 2.68, -0.95);
-    const banner = new THREE.Group();
-    banner.name = 'sway';
-    banner.position.set(0.0, 3.05, -0.95);
-    add(banner, box(0.55, 0.26, 0.03), patchOrange, 0.28, 0, 0);
-    root.add(banner);
-    return;
+  // Two plank storeys with vertical battens on the camera-facing walls + thick corner posts.
+  add(root, box(hw * 2, f1, hd * 2), plank, hx, baseY + f1 / 2, hz);
+  add(root, box(hw * 2 - 0.08, f2, hd * 2 - 0.08), plank, hx, baseY + f1 + f2 / 2, hz);
+  for (let i = -3; i <= 3; i++) {
+    add(root, box(0.07, f1 - 0.08, 0.05), plankDark, hx + i * 0.4, baseY + f1 / 2, hz + hd + 0.02);
+    add(root, box(0.05, f1 - 0.08, 0.07), plankDark, hx + hw + 0.02, baseY + f1 / 2, hz + i * 0.42);
+    add(root, box(0.07, f2 - 0.08, 0.05), plankDark, hx + i * 0.4, baseY + f1 + f2 / 2, hz + hd - 0.02);
+    add(root, box(0.05, f2 - 0.08, 0.07), plankDark, hx + hw - 0.02, baseY + f1 + f2 / 2, hz + i * 0.42);
   }
-
-  // =========================================================================
-  // STAGE 2: 铁皮工坊楼 — 1.5-story ocean-teal workshop + awning + rooftop barrel lookout (~4.3m)
-  // =========================================================================
-  if (stage === 2) {
-    add(root, box(4.78, 0.22, 4.68), kit.darkSteel, 0, 0.22, 0);
-    add(root, box(4.52, 0.12, 4.42), kit.woodDeck, 0, 0.35, 0);
-    addCampCornerBumpers(root, kit, tireMat, true);
-    add(root, box(1.3, 0.1, 0.42), kit.woodTrim, -0.35, 0.29, 2.32);
-    addCampUtilityPorts(root, kit);
-
-    const bx = -0.12;
-    const bz = -0.2;
-    // Tall 1.5-story corrugated teal metal shed
-    add(root, box(3.48, 1.88, 2.88), tealDark, bx, 1.34, bz);
-    for (let i = 0; i < 8; i++) {
-      add(root, box(0.11, 1.78, 0.06), teal, bx - 1.46 + i * 0.42, 1.34, bz + 1.45);
-      add(root, box(0.06, 1.78, 0.11), teal, bx + 1.75, 1.34, bz - 1.15 + i * 0.33);
-    }
-    // Left bay window + orange tin hood & Right doorway + red-cream striped awning
-    add(root, box(1.16, 0.78, 0.24), dark, bx - 0.88, 1.36, bz + 1.48);
-    add(root, box(0.96, 0.58, 0.08), kit.glowYellow, bx - 0.88, 1.36, bz + 1.6, 0, 0, 0, { noOutline: true });
-    add(root, box(1.28, 0.1, 0.48), patchOrange, bx - 0.88, 1.84, bz + 1.66, 0.25, 0, 0);
-    add(root, box(0.92, 1.42, 0.12), kit.woodTrim, bx + 0.72, 1.12, bz + 1.46);
-    add(root, box(0.5, 0.54, 0.05), kit.portBlue, bx + 0.72, 1.34, bz + 1.53, 0, 0, 0, { noOutline: true });
-    // Striped shopfront awning
-    for (let i = 0; i < 5; i++) {
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
       add(
         root,
-        box(0.24, 0.1, 0.62),
-        i % 2 === 0 ? kit.hullRed : cloth,
-        bx + 0.24 + i * 0.24,
-        1.94,
-        bz + 1.7,
-        0.26,
-        0,
-        0
+        box(0.26, wallTop - baseY + 0.06, 0.26),
+        beam,
+        hx + sx * hw,
+        (wallTop + baseY) / 2 + 0.03,
+        hz + sz * hd
       );
     }
-
-    // Sloped corrugated roof on right + elevated wooden lookout deck on left
-    add(root, box(2.15, 0.12, 3.05), kit.rustIron, bx + 0.72, 2.52, bz, 0, 0, -0.4);
-    add(root, box(1.62, 0.14, 2.75), kit.woodDeck, bx - 0.92, 2.48, bz);
-    for (const px of [-1.66, -0.92, -0.18]) {
-      add(root, cyl(0.04, 0.04, 0.52, 6), kit.woodTrim, bx + px, 2.8, bz + 1.32);
-    }
-    add(root, cyl(0.04, 0.04, 1.54, 6), kit.woodTrim, bx - 0.92, 3.04, bz + 1.32, 0, 0, Math.PI / 2);
-
-    // Left vertical ladder + rooftop blue rainwater cistern + tall exhaust pipe + pennant
-    for (const lz of [-0.28, 0.22]) {
-      add(root, cyl(0.035, 0.035, 2.18, 6), kit.darkSteel, bx - 1.82, 1.46, bz + lz);
-    }
-    for (let r = 0; r < 6; r++) {
-      add(root, cyl(0.024, 0.024, 0.5, 6), kit.steel, bx - 1.82, 0.62 + r * 0.34, bz - 0.03, Math.PI / 2);
-    }
-    add(root, cyl(0.42, 0.44, 0.88, 12), kit.barrelBlue, bx - 0.92, 2.98, bz - 0.1);
-    add(root, torus(0.44, 0.03, 5, 12), kit.darkSteel, bx - 0.92, 3.22, bz - 0.1, Math.PI / 2);
-    add(root, cyl(0.11, 0.13, 1.18, 8), kit.steel, bx + 0.96, 3.12, bz - 0.55);
-    add(root, cyl(0.04, 0.05, 1.25, 6), kit.darkSteel, bx - 0.22, 3.45, bz - 0.95);
-    const banner = new THREE.Group();
-    banner.name = 'sway';
-    banner.position.set(bx - 0.22, 3.92, bz - 0.95);
-    add(banner, box(0.6, 0.28, 0.03), kit.hazard, 0.3, 0, 0);
-    root.add(banner);
-    add(root, cyl(0.23, 0.23, 0.58, 10), kit.barrelBlue, -1.96, 0.68, 1.46);
-    add(root, cyl(0.21, 0.21, 0.52, 10), kit.barrelYellow, 1.66, 0.66, 1.54);
-    return;
   }
 
-  // =========================================================================
-  // STAGE 3: 电气化浮岛 — 2-Story Loft + Exterior Stairs + Solar + Wind Turbine (~5.85m)
-  // =========================================================================
-  if (stage === 3) {
-    add(root, box(4.86, 0.24, 4.76), kit.darkSteel, 0, 0.22, 0);
-    add(root, box(4.56, 0.12, 4.46), kit.woodDeck, 0, 0.36, 0);
-    addCampCornerBumpers(root, kit, tireMat, true);
-    add(root, box(1.36, 0.1, 0.44), kit.woodTrim, -0.45, 0.3, 2.34);
-    for (const hx of [-1.62, 1.08]) add(root, box(1.15, 0.12, 0.12), kit.hazard, hx, 0.42, 2.36);
-    addCampUtilityPorts(root, kit);
-
-    const bx = -0.14;
-    const bz = -0.2;
-    add(root, box(3.52, 1.76, 2.94), tealDark, bx, 1.3, bz);
-    for (const cx of [-1.74, -0.58, 0.58, 1.74]) {
-      add(root, box(0.16, 1.82, 0.16), kit.darkSteel, bx + cx, 1.32, bz + 1.46);
-      add(root, box(0.16, 1.82, 0.16), kit.darkSteel, bx + cx, 1.32, bz - 1.46);
+  // Grey corrugated patch plates with rivets.
+  const plate = (face: 'z' | 'x', x: number, y: number, z: number, w: number, h: number) => {
+    if (face === 'z') {
+      add(root, box(w, h, 0.05), patch, x, y, z);
+      for (const dx of [-0.36, 0.36]) {
+        for (const dy of [-0.34, 0.34]) {
+          add(root, sphere(0.028, 6, 5), kit.darkSteel, x + dx * w, y + dy * h, z + 0.04, 0, 0, 0, {
+            noOutline: true
+          });
+        }
+      }
+    } else {
+      add(root, box(0.05, h, w), patch, x, y, z);
+      for (const dz of [-0.36, 0.36]) {
+        for (const dy of [-0.34, 0.34]) {
+          add(root, sphere(0.028, 6, 5), kit.darkSteel, x + 0.04, y + dy * h, z + dz * w, 0, 0, 0, {
+            noOutline: true
+          });
+        }
+      }
     }
-    add(root, box(0.96, 1.44, 0.12), kit.darkSteel, bx - 0.72, 1.14, bz + 1.48);
-    add(root, box(1.16, 0.74, 0.1), dark, bx + 0.7, 1.42, bz + 1.48);
-    add(root, box(0.96, 0.54, 0.06), kit.glowCyan, bx + 0.7, 1.42, bz + 1.53, 0, 0, 0, { noOutline: true });
+  };
+  plate('z', hx - 0.7, baseY + 0.48, hz + hd + 0.03, 0.62, 0.56);
+  plate('z', hx + 0.35, baseY + 0.62, hz + hd + 0.03, 0.46, 0.4);
+  plate('z', hx - 0.5, baseY + f1 + 0.5, hz + hd - 0.01, 0.64, 0.58);
+  plate('x', hx + hw + 0.03, baseY + 0.45, hz - 0.8, 0.5, 0.46);
 
-    // Exterior diagonal steel staircase (right flank) climbing to cantilevered 2nd floor catwalk
-    for (const sz of [0.16, 0.78]) {
-      add(root, box(0.1, 0.12, 2.3), kit.darkSteel, 1.88, 1.34, bz + sz + 0.35, -0.78, 0, 0);
-      add(root, box(0.06, 0.06, 2.3), kit.steel, 1.88, 1.76, bz + sz + 0.35, -0.78, 0, 0);
-    }
-    for (let s = 0; s < 6; s++) {
-      add(root, box(0.54, 0.07, 0.18), kit.steel, 1.88, 0.62 + s * 0.32, bz + 1.15 - s * 0.28);
-    }
+  // Door with iron straps and a ring handle; barred windows on the camera-right wall.
+  const doorZ = hz + 0.6;
+  add(root, box(0.08, 1.0, 0.74), plankDark, hx + hw + 0.03, baseY + 0.5, doorZ);
+  add(root, box(0.06, 0.88, 0.62), plank, hx + hw + 0.06, baseY + 0.48, doorZ);
+  for (const dy of [0.26, 0.7]) {
+    add(root, box(0.04, 0.07, 0.64), kit.darkSteel, hx + hw + 0.09, baseY + dy, doorZ);
+  }
+  add(root, torus(0.06, 0.018, 5, 10), kit.darkSteel, hx + hw + 0.1, baseY + 0.5, doorZ - 0.2, 0, Math.PI / 2, 0);
 
-    // 2nd floor balcony with hazard trim & 4 glowing yellow command windows
-    add(root, box(3.96, 0.16, 3.36), kit.darkSteel, bx + 0.08, 2.24, bz + 0.08);
-    add(root, box(4.0, 0.11, 0.1), kit.hazard, bx + 0.08, 2.27, bz + 1.76);
-    for (const rx of [-1.82, -0.9, 0.05, 1.0, 1.94]) {
-      add(root, cyl(0.035, 0.035, 0.56, 6), kit.steel, bx + rx, 2.58, bz + 1.72);
-    }
-    add(root, cyl(0.036, 0.036, 3.8, 6), kit.steel, bx + 0.06, 2.86, bz + 1.72, 0, 0, Math.PI / 2);
+  const winZ = hz - 0.35;
+  add(root, box(0.06, 0.46, 0.56), dark, hx + hw + 0.03, baseY + 0.66, winZ);
+  for (const dy of [0.24, -0.24]) {
+    add(root, box(0.09, 0.06, 0.66), beam, hx + hw + 0.05, baseY + 0.66 + dy, winZ);
+  }
+  for (const dz of [-0.17, 0, 0.17]) {
+    add(root, cyl(0.02, 0.02, 0.46, 5), kit.darkSteel, hx + hw + 0.07, baseY + 0.66, winZ + dz);
+  }
 
-    add(root, box(3.16, 1.54, 2.56), teal, bx - 0.04, 3.06, bz - 0.08);
-    for (const wx of [-1.08, -0.36, 0.36, 1.08]) {
-      add(root, box(0.56, 0.52, 0.09), dark, bx - 0.04 + wx, 3.12, bz + 1.21);
-      add(root, box(0.42, 0.38, 0.06), kit.glowYellow, bx - 0.04 + wx, 3.12, bz + 1.25, 0, 0, 0, {
+  add(root, box(0.06, 0.4, 0.44), dark, hx + hw - 0.01, baseY + f1 + 0.5, hz + 0.4);
+  add(root, box(0.09, 0.05, 0.54), beam, hx + hw + 0.01, baseY + f1 + 0.72, hz + 0.4);
+  for (const dz of [-0.11, 0.11]) {
+    add(root, cyl(0.018, 0.018, 0.4, 5), kit.darkSteel, hx + hw + 0.02, baseY + f1 + 0.5, hz + 0.4 + dz);
+  }
+
+  // Wrap-around second-floor balcony with a chunky rail.
+  add(root, box(over, 0.1, hd * 2 + over), beam, hx + hw + over / 2, balY, hz + over / 2);
+  add(root, box(hw * 2 + over, 0.1, over), beam, hx + over / 2, balY, hz + hd + over / 2);
+  const railY = balY + 0.5;
+  add(root, box(0.08, 0.08, hd * 2 + over), beam, hx + hw + over - 0.05, railY, hz + over / 2);
+  add(root, box(hw * 2 + over, 0.08, 0.08), beam, hx + over / 2, railY, hz + hd + over - 0.05);
+  for (let i = 0; i <= 4; i++) {
+    add(root, box(0.09, 0.5, 0.09), beam, hx + hw + over - 0.05, balY + 0.25, hz - hd + 0.08 + i * 0.78);
+    add(root, box(0.09, 0.5, 0.09), beam, hx - hw + 0.08 + i * 0.75, balY + 0.25, hz + hd + over - 0.05);
+  }
+
+  // Blue corrugated gable roof (ridge runs front-to-back) with a chunky timber ridge beam.
+  for (const s of [-1, 1]) {
+    const cx = hx + s * run * 0.5;
+    const cy = ridgeY - Math.tan(slope) * run * 0.5;
+    add(root, box(panelLen, 0.1, hd * 2 + 0.44), roofBlue, cx, cy, hz, 0, 0, -s * slope);
+    for (let i = -4; i <= 4; i++) {
+      add(root, box(panelLen - 0.08, 0.05, 0.1), roofHi, cx, cy + 0.06, hz + i * 0.36, 0, 0, -s * slope, {
         noOutline: true
       });
     }
-
-    // Pitched timber & rust gable roof + blue solar array + spinning wind turbine + yellow power cable
-    add(root, gableWall(3.18, 0.88, 2.56), teal, bx - 0.04, 3.82, bz - 0.08);
-    add(root, box(2.08, 0.13, 3.02), kit.woodTrim, bx - 0.84, 4.14, bz - 0.08, 0, 0, 0.52);
-    add(root, box(2.08, 0.13, 3.02), kit.rustIron, bx + 0.76, 4.14, bz - 0.08, 0, 0, -0.52);
-    add(root, cyl(0.11, 0.11, 3.1, 8), kit.woodTrim, bx - 0.04, 4.68, bz - 0.08, Math.PI / 2);
-    add(root, box(1.36, 0.08, 1.05), solarBlue, bx - 0.65, 4.46, bz + 0.18, 0.18, 0, 0.45);
-    add(root, cyl(0.06, 0.08, 1.2, 8), kit.steel, bx + 0.58, 4.92, bz - 0.25);
-    add(root, cyl(0.11, 0.11, 0.34, 8), kit.copper, bx + 0.58, 5.52, bz - 0.16, Math.PI / 2);
-    const turbine = new THREE.Group();
-    turbine.name = 'turbine';
-    turbine.position.set(bx + 0.58, 5.52, bz + 0.02);
-    add(turbine, sphere(0.11, 8, 6), kit.hazard, 0, 0, 0);
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3;
-      add(turbine, box(0.16, 0.74, 0.035), i === 0 ? kit.hazard : kit.steel, -Math.sin(a) * 0.41, Math.cos(a) * 0.41, 0, 0, 0, a);
+    for (const sz of [-1, 1]) {
+      add(root, box(panelLen + 0.04, 0.13, 0.1), beam, cx, cy - 0.01, hz + sz * (hd + 0.24), 0, 0, -s * slope);
     }
-    root.add(turbine);
-
-    add(root, box(0.42, 0.48, 0.32), kit.darkSteel, 1.56, 0.72, 1.92);
-    add(root, sphere(0.12, 8, 6), kit.portYellow, 1.56, 0.74, 2.09, 0, 0, 0, { noOutline: true });
     add(
       root,
-      curvedPipe(
-        'camp_lv3_pwr',
-        [
-          new THREE.Vector3(bx + 0.58, 5.2, bz - 0.15),
-          new THREE.Vector3(1.58, 3.7, 0.9),
-          new THREE.Vector3(1.82, 2.0, 1.58),
-          new THREE.Vector3(1.56, 0.94, 1.92)
-        ],
-        0.048
-      ),
-      kit.portYellow
+      box(0.5, 0.03, 0.38),
+      rust,
+      hx + s * 1.05,
+      ridgeY - Math.tan(slope) * 1.05 + 0.07,
+      hz + 0.5,
+      0,
+      0,
+      -s * slope,
+      { noOutline: true }
     );
-    return;
+    add(
+      root,
+      box(0.34, 0.03, 0.3),
+      rust,
+      hx + s * 0.55,
+      ridgeY - Math.tan(slope) * 0.55 + 0.07,
+      hz - 0.9,
+      0,
+      0,
+      -s * slope,
+      { noOutline: true }
+    );
+  }
+  for (const sz of [-1, 1]) {
+    add(root, gableWall(hw * 2, rise, 0.12), plank, hx, wallTop, hz + sz * (hd - 0.06));
+  }
+  add(root, cyl(0.12, 0.12, hd * 2 + 0.62, 8), beam, hx, ridgeY + 0.03, hz, Math.PI / 2, 0, 0);
+
+  // Red pennant on the ridge (animated `sway`).
+  const poleH = stage === 1 ? 0.55 : stage === 2 ? 1.0 : 0.85;
+  const poleZ = hz - hd + 0.3;
+  const bannerY = ridgeY + poleH - 0.17;
+  add(root, cyl(0.045, 0.055, poleH, 6), beam, hx, ridgeY + poleH / 2, poleZ);
+  add(root, sphere(0.07, 8, 6), beam, hx, ridgeY + poleH + 0.03, poleZ);
+  const banner = new THREE.Group();
+  banner.name = 'sway';
+  banner.position.set(hx, bannerY, poleZ);
+  add(banner, cone(0.2, 0.56, 4), flagRed, 0.3, 0, 0, 0, 0, -Math.PI / 2).scale.set(1, 1, 0.22);
+  root.add(banner);
+
+  if (stage >= 2) {
+    // Stovepipe (the smoke FX anchor sits on its mouth), striped door awning and supply barrels.
+    add(root, cyl(0.1, 0.12, 1.4, 8), kit.darkSteel, 0.72, 3.2, -0.6);
+    add(root, cyl(0.14, 0.14, 0.08, 8), kit.darkSteel, 0.72, 3.87, -0.6);
+    for (let i = 0; i < 4; i++) {
+      add(
+        root,
+        box(0.5, 0.07, 0.2),
+        i % 2 === 0 ? flagRed : kit.ceramicWhite,
+        hx + hw + 0.27,
+        baseY + 1.1,
+        doorZ - 0.3 + i * 0.2,
+        0,
+        0,
+        -0.35
+      );
+    }
+    add(root, cyl(0.23, 0.23, 0.58, 10), kit.barrelBlue, -1.95, 0.61, 1.85);
+    add(root, cyl(0.21, 0.21, 0.5, 10), kit.barrelYellow, -1.48, 0.57, 2.02);
   }
 
-  // =========================================================================
-  // STAGE 4: 海上钢铁要塞 — 3-Tier Riveted Steel Citadel + Corner Bastions + Crane + Radar (~7.25m)
-  // =========================================================================
-  if (stage === 4) {
-    add(root, box(4.86, 0.28, 4.76), kit.darkSteel, 0, 0.24, 0);
-    add(root, box(4.62, 0.1, 4.52), kit.steel, 0, 0.4, 0);
-    addCampCornerBumpers(root, kit, tireMat, true);
-    for (const hx of [-1.58, 1.04]) add(root, box(1.18, 0.12, 0.12), kit.hazard, hx, 0.47, 2.34);
-    addCampUtilityPorts(root, kit);
+  if (stage >= 3) {
+    // Solar array on the sunny tin slope + wind turbine on a mast (animated `turbine`).
+    const spX = hx + 0.95;
+    const spY = ridgeY - Math.tan(slope) * 0.95 + 0.12;
+    add(root, box(1.1, 0.07, 1.5), solarBlue, spX, spY, hz + 0.3, 0, 0, -slope);
+    for (const dz of [-0.5, 0, 0.5]) {
+      add(root, box(1.06, 0.03, 0.04), kit.steel, spX, spY + 0.04, hz + 0.3 + dz, 0, 0, -slope, {
+        noOutline: true
+      });
+    }
+    add(root, cyl(0.06, 0.08, 2.2, 8), kit.steel, 0.2, 4.15, 0.5);
+    const turbine = new THREE.Group();
+    turbine.name = 'turbine';
+    turbine.position.set(0.2, 5.25, 0.56);
+    add(turbine, sphere(0.1, 8, 6), kit.hazard, 0, 0, 0);
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      add(turbine, box(0.14, 0.5, 0.03), i === 0 ? kit.hazard : kit.steel, -Math.sin(a) * 0.3, Math.cos(a) * 0.3, 0, 0, 0, a);
+    }
+    mergeChildMeshes(turbine);
+    root.add(turbine);
+    add(root, box(0.4, 0.46, 0.3), kit.darkSteel, 1.75, 0.55, 1.9);
+    add(root, sphere(0.11, 8, 6), kit.portYellow, 1.75, 0.58, 2.06, 0, 0, 0, { noOutline: true });
+  }
 
-    const bx = -0.18;
-    const bz = -0.22;
-    // Heavy riveted 2-story steel keep + 4 towering corner octagonal bastions
-    add(root, box(3.48, 2.15, 3.04), kit.darkSteel, bx, 1.52, bz);
-    add(root, box(3.16, 1.72, 2.72), obsidian, bx, 3.38, bz);
-    for (const sx of [-1.62, 1.62]) {
-      for (const sz of [-1.42, 1.42]) {
-        add(root, cyl(0.46, 0.52, 3.45, 8), kit.darkSteel, bx + sx, 2.15, bz + sz);
-        add(root, cyl(0.52, 0.5, 0.22, 8), kit.steel, bx + sx, 3.92, bz + sz);
+  if (stage >= 4) {
+    // Cyan reactor core on the balcony corner (animated `pulse` at Lv4, spark FX anchor).
+    const rx = 1.4;
+    const rz = 1.28;
+    add(root, cyl(0.2, 0.22, 0.12, 10), kit.darkSteel, rx, balY + 0.11, rz);
+    add(root, cyl(0.17, 0.17, 0.42, 12), kit.glassCyan, rx, balY + 0.38, rz);
+    add(
+      root,
+      cyl(0.11, 0.11, 0.38, 10),
+      kit.glowCyan,
+      rx,
+      balY + 0.38,
+      rz,
+      0,
+      0,
+      0,
+      stage === 4 ? { name: 'pulse', noOutline: true } : { noOutline: true }
+    );
+    for (const cy of [0.24, 0.52]) {
+      add(root, torus(0.19, 0.026, 5, 12), kit.copper, rx, balY + cy, rz, Math.PI / 2);
+    }
+    add(root, cyl(0.2, 0.2, 0.08, 10), kit.darkSteel, rx, balY + 0.63, rz);
+  }
+
+  if (stage === 4) {
+    // Third-tier lookout cabin straddling the ridge + rotating wok radar on a mast.
+    add(root, box(1.3, 1.1, 1.3), plank, hx, ridgeY + 0.25, hz);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(root, box(0.16, 1.16, 0.16), beam, hx + sx * 0.65, ridgeY + 0.25, hz + sz * 0.65);
       }
     }
-    // Recessed heavy blast doors (Lv1 floor + Lv2 floor)
-    add(root, box(1.12, 1.45, 0.14), kit.steel, bx - 0.15, 1.18, bz + 1.54);
-    add(root, box(0.84, 1.22, 0.1), obsidian, bx - 0.15, 1.1, bz + 1.6);
-    add(root, box(0.92, 1.18, 0.12), kit.steel, bx, 3.16, bz + 1.38);
-    // Steel bridge catwalk across 2nd floor front
-    add(root, box(3.55, 0.14, 0.72), kit.steel, bx, 2.62, bz + 1.56);
-    add(root, box(3.55, 0.08, 0.08), kit.hazard, bx, 2.98, bz + 1.9);
+    add(root, box(0.5, 0.36, 0.06), dark, hx, ridgeY + 0.4, hz + 0.66);
+    add(root, box(0.38, 0.26, 0.04), kit.glowYellow, hx, ridgeY + 0.4, hz + 0.69, 0, 0, 0, {
+      noOutline: true
+    });
+    add(root, cone(1.05, 0.75, 4), roofBlue, hx, ridgeY + 1.17, hz, 0, Math.PI / 4, 0);
+    add(root, cyl(0.05, 0.07, 1.15, 6), kit.steel, hx, ridgeY + 2.05, hz);
+    const radar = new THREE.Group();
+    radar.name = 'radar';
+    radar.position.set(hx, ridgeY + 2.6, hz);
+    add(radar, cyl(0.12, 0.16, 0.3, 8), kit.steel, 0, 0.15, 0);
+    const dishTilt = new THREE.Group();
+    dishTilt.position.set(0, 0.42, 0.05);
+    dishTilt.rotation.x = 0.72;
+    add(dishTilt, wokDish(0.7), kit.steel, 0, 0, 0);
+    add(dishTilt, cyl(0.022, 0.022, 0.5, 6), kit.copper, 0, 0.3, 0);
+    add(dishTilt, sphere(0.08, 7, 5), kit.portRed, 0, 0.56, 0, 0, 0, 0, { noOutline: true });
+    mergeChildMeshes(dishTilt);
+    radar.add(dishTilt);
+    root.add(radar);
+  }
 
-    // Front-right Hero Cyan Industrial Reactor Core wrapped in 3 copper coils
-    const cx = 1.62;
-    const cz = 1.42;
-    add(root, cyl(0.46, 0.54, 0.36, 8), kit.darkSteel, cx, 0.62, cz);
-    add(root, cyl(0.44, 0.44, 0.2, 8), kit.darkSteel, cx, 1.92, cz);
-    add(root, cyl(0.35, 0.35, 1.08, 12), kit.glassCyan, cx, 1.29, cz);
-    add(root, cyl(0.24, 0.24, 1.04, 10), kit.glowCyan, cx, 1.29, cz, 0, 0, 0, {
+  if (stage === 5) {
+    // Crystal energy dome on the ridge, tesla pylons with crackling arcs, twin pennants and a
+    // tall comms spire carrying the rotating radar.
+    add(root, cyl(0.72, 0.8, 0.3, 12), kit.darkSteel, 0, ridgeY + 0.05, 0);
+    add(root, torus(0.74, 0.04, 5, 16), kit.brassGold, 0, ridgeY + 0.22, 0, Math.PI / 2);
+    add(root, sphere(0.76, 16, 12), kit.glassCyan, 0, ridgeY + 0.58, 0);
+    add(root, sphere(0.54, 14, 10), kit.glowCyan, 0, ridgeY + 0.58, 0, 0, 0, 0, {
       name: 'pulse',
       noOutline: true
     });
-    for (const cy of [0.96, 1.29, 1.62]) {
-      add(root, torus(0.42, 0.042, 6, 14), kit.copper, cx, cy, cz, Math.PI / 2);
-    }
-
-    // Starboard yellow trussed gantry crane angled forward so its silhouette reads clearly from 3/4 view
-    const gx = 1.82;
-    const gz = -0.15;
-    for (const dx of [-0.12, 0.12]) {
-      for (const dz of [-0.12, 0.12]) {
-        add(root, box(0.075, 2.95, 0.075), kit.hazard, gx + dx, 1.92, gz + dz);
+    const arcGroup = new THREE.Group();
+    arcGroup.name = 'arc';
+    const pylonU = run - 0.12;
+    const pylonY = ridgeY - Math.tan(slope) * pylonU + 0.05;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const px = hx + sx * pylonU;
+        const pz = hz + sz * (hd + 0.12);
+        add(root, cyl(0.13, 0.17, 0.7, 8), kit.darkSteel, px, pylonY + 0.35, pz);
+        for (const cy of [0.42, 0.58]) {
+          add(root, torus(0.16, 0.03, 5, 12), kit.copper, px, pylonY + cy, pz, Math.PI / 2);
+        }
+        add(root, sphere(0.13, 8, 6), kit.glowCyan, px, pylonY + 0.82, pz, 0, 0, 0, { noOutline: true });
+        add(arcGroup, torus(0.24, 0.022, 5, 12), kit.glowCyan, px, pylonY + 0.82, pz, Math.PI / 3, 0, 0, {
+          noOutline: true
+        });
       }
     }
-    for (const dy of [1.15, 2.05, 3.0]) add(root, box(0.32, 0.08, 0.32), kit.darkSteel, gx, dy, gz);
-    add(root, box(0.24, 0.16, 1.35), kit.hazard, gx + 0.06, 3.48, gz + 0.48, -0.12, 0, 0);
-    add(root, cyl(0.024, 0.024, 0.92, 6), kit.steel, gx + 0.06, 2.98, gz + 0.98);
-    add(root, box(0.18, 0.16, 0.16), kit.hazard, gx + 0.06, 2.48, gz + 0.98);
-
-    // Dual heavy dark-steel smokestacks (left flank)
-    for (const dz of [-0.45, 0.25]) {
-      add(root, cyl(0.14, 0.16, 2.2, 8), kit.darkSteel, bx - 1.74, 4.15, bz + dz);
-      add(root, cyl(0.18, 0.18, 0.16, 8), kit.steel, bx - 1.74, 5.26, bz + dz);
+    root.add(arcGroup);
+    for (const fx of [-1, 1]) {
+      const px = hx + fx * (hw + 0.42);
+      const pz = hz + hd + 0.42;
+      add(root, cyl(0.035, 0.045, 1.3, 6), beam, px, balY + 0.65, pz);
+      add(
+        banner,
+        cone(0.17, 0.48, 4),
+        flagRed,
+        px + 0.26 - hx,
+        balY + 1.12 - bannerY,
+        pz - poleZ,
+        0,
+        0,
+        -Math.PI / 2
+      ).scale.set(1, 1, 0.22);
     }
-
-    // Tier-3 Armored Octagonal Cupola + Rotating Wok Radar Dish
-    add(root, cyl(1.06, 1.18, 1.05, 8), kit.darkSteel, bx, 4.74, bz);
-    add(root, cyl(1.16, 1.16, 0.14, 8), kit.steel, bx, 5.32, bz);
+    add(root, cyl(0.08, 0.12, 2.6, 8), kit.steel, 0, ridgeY + 2.6, 0);
+    add(root, cyl(0.3, 0.34, 0.14, 8), kit.darkSteel, 0, ridgeY + 3.85, 0);
     const radar = new THREE.Group();
     radar.name = 'radar';
-    radar.position.set(bx, 5.4, bz);
-    add(radar, cyl(0.14, 0.18, 0.45, 8), kit.steel, 0, 0.22, 0);
+    radar.position.set(0, ridgeY + 3.95, 0);
+    add(radar, cyl(0.1, 0.14, 0.26, 8), kit.brassGold, 0, 0.13, 0);
     const dishTilt = new THREE.Group();
-    dishTilt.position.set(0, 0.58, 0.06);
-    dishTilt.rotation.x = 0.72;
-    add(dishTilt, wokDish(0.92), kit.steel, 0, 0, 0);
-    add(dishTilt, cyl(0.025, 0.025, 0.65, 6), kit.copper, 0, 0.38, 0);
-    add(dishTilt, sphere(0.1, 7, 5), kit.portRed, 0, 0.72, 0, 0, 0, 0, { noOutline: true });
+    dishTilt.position.set(0, 0.36, 0.04);
+    dishTilt.rotation.x = 0.7;
+    add(dishTilt, wokDish(0.6), kit.steel, 0, 0, 0);
+    add(dishTilt, cyl(0.02, 0.02, 0.44, 6), kit.brassGold, 0, 0.26, 0);
+    add(dishTilt, sphere(0.07, 7, 5), kit.glowCyan, 0, 0.5, 0, 0, 0, 0, { noOutline: true });
+    mergeChildMeshes(dishTilt);
     radar.add(dishTilt);
     root.add(radar);
-    return;
+    add(root, cyl(0.04, 0.06, 1.4, 6), kit.steel, 0, ridgeY + 5.15, 0);
+    add(root, sphere(0.11, 8, 6), kit.glowCyan, 0, ridgeY + 5.86, 0, 0, 0, 0, { noOutline: true });
   }
-
-  // =========================================================================
-  // STAGE 5: 海皇旗舰堡垒 — Monumental 4-Tier Brass-Trimmed Sovereign Bastion (~8.85m)
-  // =========================================================================
-  add(root, box(4.88, 0.3, 4.78), obsidian, 0, 0.25, 0);
-  add(root, box(4.68, 0.1, 4.58), kit.steel, 0, 0.42, 0);
-  addCampCornerBumpers(root, kit, tireMat, true);
-  addCampUtilityPorts(root, kit);
-
-  const bx = -0.04;
-  const bz = -0.06;
-  // Lower gunmetal/obsidian fortress pedestal + brass cornice trim + gilded blast doorway
-  add(root, box(3.56, 2.05, 3.24), kit.darkSteel, bx, 1.48, bz);
-  add(root, box(3.64, 0.12, 3.32), kit.brassGold, bx, 2.52, bz);
-  add(root, box(1.22, 1.48, 0.16), kit.brassGold, bx, 1.18, bz + 1.65);
-  add(root, box(0.92, 1.24, 0.1), obsidian, bx, 1.12, bz + 1.72);
-
-  // 4 corner towering armored bastions + Brass Crown Caps + Crackling Cyan Tesla Pylons
-  const arcGroup = new THREE.Group();
-  arcGroup.name = 'arc';
-  for (const sx of [-1.72, 1.72]) {
-    for (const sz of [-1.54, 1.54]) {
-      add(root, cyl(0.46, 0.54, 2.45, 8), kit.darkSteel, bx + sx, 1.66, bz + sz);
-      add(root, cyl(0.51, 0.51, 0.15, 8), kit.brassGold, bx + sx, 2.94, bz + sz);
-      // Tesla pylon shaft & coils on top of each corner bastion
-      add(root, cyl(0.16, 0.22, 0.72, 8), obsidian, bx + sx, 3.38, bz + sz);
-      add(root, torus(0.2, 0.036, 5, 12), kit.copper, bx + sx, 3.45, bz + sz, Math.PI / 2);
-      add(root, torus(0.2, 0.036, 5, 12), kit.copper, bx + sx, 3.62, bz + sz, Math.PI / 2);
-      add(root, sphere(0.16, 8, 6), kit.glowCyan, bx + sx, 3.84, bz + sz, 0, 0, 0, { noOutline: true });
-      add(arcGroup, torus(0.28, 0.025, 5, 12), kit.glowCyan, bx + sx, 3.84, bz + sz, Math.PI / 3, 0, 0, {
-        noOutline: true
-      });
-    }
-  }
-  root.add(arcGroup);
-
-  // Giant central Luminous Cyan Crystal Energy Dome cradled by 4 arched steel-and-brass buttress piers
-  add(root, cyl(1.08, 1.2, 0.34, 12), kit.steel, bx, 2.74, bz);
-  add(root, torus(1.1, 0.045, 5, 16), kit.brassGold, bx, 2.9, bz, Math.PI / 2);
-  add(root, sphere(0.92, 16, 12), kit.glassCyan, bx, 3.55, bz);
-  add(root, sphere(0.66, 14, 10), kit.glowCyan, bx, 3.55, bz, 0, 0, 0, {
-    name: 'pulse',
-    noOutline: true
-  });
-  for (const sx of [-1.05, 1.05]) {
-    for (const sz of [-1.02, 1.02]) {
-      add(root, box(0.26, 2.45, 0.26), kit.darkSteel, bx + sx, 3.82, bz + sz);
-      add(root, box(0.3, 0.1, 0.3), kit.brassGold, bx + sx, 5.02, bz + sz);
-    }
-  }
-
-  // Elevated 3rd-Tier Flagship Command Bridge + Wrap-around Gold Panoramic Windows + Searchlights
-  add(root, box(2.85, 0.2, 2.62), kit.steel, bx, 5.14, bz);
-  add(root, box(2.9, 0.07, 2.66), kit.brassGold, bx, 5.26, bz);
-  add(root, box(2.58, 1.12, 2.34), obsidian, bx, 5.82, bz);
-  add(root, box(2.74, 0.12, 2.52), kit.steel, bx, 6.44, bz);
-  add(root, box(2.78, 0.06, 2.56), kit.brassGold, bx, 6.51, bz);
-  for (const wx of [-0.72, 0, 0.72]) {
-    add(root, box(0.56, 0.42, 0.08), kit.glowYellow, bx + wx, 5.88, bz + 1.19, 0, 0, 0, { noOutline: true });
-    add(root, box(0.56, 0.42, 0.08), kit.glowYellow, bx + wx, 5.88, bz - 1.19, 0, 0, 0, { noOutline: true });
-  }
-  for (const lx of [-0.92, 0.92]) {
-    add(root, cyl(0.14, 0.16, 0.28, 8), kit.steel, bx + lx, 6.56, bz + 0.96, Math.PI / 2);
-    add(root, sphere(0.11, 8, 6), kit.glowYellow, bx + lx, 6.56, bz + 1.12, 0, 0, 0, { noOutline: true });
-  }
-
-  // Port high-mounted angled golden gantry crane boom (kept cleanly inside raft collision halfX)
-  add(root, box(0.28, 2.25, 0.28), kit.hazard, bx - 1.62, 5.62, bz - 0.32, 0, 0, 0.28);
-  add(root, cyl(0.025, 0.025, 1.35, 6), kit.steel, bx - 2.02, 5.9, bz - 0.32);
-  add(root, box(0.2, 0.18, 0.16), kit.brassGold, bx - 2.02, 5.18, bz - 0.32);
-
-  // Twin Crimson & Gold Sovereign Commander Flags + Tall Central Comms & Radar Spire (~8.85m peak)
-  const flags = new THREE.Group();
-  flags.name = 'sway';
-  for (const fx of [-1.22, 1.22]) {
-    add(root, cyl(0.04, 0.05, 1.55, 6), kit.brassGold, bx + fx, 7.12, bz + 0.72);
-    add(flags, box(0.94, 0.48, 0.04), kit.hullRed, bx + fx + 0.48, 7.62, bz + 0.72);
-    add(flags, box(0.94, 0.08, 0.05), kit.brassGold, bx + fx + 0.48, 7.38, bz + 0.72);
-  }
-  root.add(flags);
-
-  add(root, box(0.95, 1.15, 0.95), obsidian, bx, 7.05, bz);
-  add(root, cyl(0.06, 0.09, 1.35, 7), kit.steel, bx, 8.15, bz);
-  add(root, sphere(0.11, 8, 6), kit.glowCyan, bx, 8.85, bz, 0, 0, 0, { noOutline: true });
-  const radar = new THREE.Group();
-  radar.name = 'radar';
-  radar.position.set(bx, 7.66, bz);
-  add(radar, cyl(0.11, 0.15, 0.32, 8), kit.brassGold, 0, 0.16, 0);
-  const dishTilt = new THREE.Group();
-  dishTilt.position.set(0, 0.42, 0.05);
-  dishTilt.rotation.x = 0.7;
-  add(dishTilt, wokDish(0.76), kit.steel, 0, 0, 0);
-  add(dishTilt, cyl(0.022, 0.022, 0.52, 6), kit.brassGold, 0, 0.3, 0);
-  add(dishTilt, sphere(0.085, 7, 5), kit.glowCyan, 0, 0.58, 0, 0, 0, 0, { noOutline: true });
-  radar.add(dishTilt);
-  root.add(radar);
 }
 
 function buildDormitory(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const teal = toonColor(kit, 0x16879c);
-  const cream = toonColor(kit, 0xf3dfae);
-  const coral = toonColor(kit, 0xe05d3a);
-  const dark = toonColor(kit, 0x15242c);
+  const beam = toonColor(kit, 0xa96b33);
+  const tile = toonColor(kit, 0xd9473f);
+  const tileHi = toonColor(kit, 0xf07a6a);
+  const ridgeDark = toonColor(kit, 0x3a4350);
+  const dark = toonColor(kit, 0x1a242c);
 
-  if (level === 1) {
-    // Lv.1 Cozy scrap-wood & striped cream/teal canvas A-frame tent shack (~1.65m)
-    add(root, box(1.24, 0.12, 1.18), kit.woodTrim, 0, 0.44, 0);
-    add(root, gableWall(1.06, 0.96, 1.04), cream, 0, 0.5, 0);
-    add(root, box(0.78, 0.08, 1.12), cream, -0.3, 0.96, 0, 0, 0, 1.05);
-    add(root, box(0.78, 0.08, 1.12), cream, 0.3, 0.96, 0, 0, 0, -1.05);
-    // Teal canvas stripes across roof slopes
-    for (const sz of [-0.28, 0.28]) {
-      add(root, box(0.8, 0.09, 0.22), teal, -0.3, 0.97, sz, 0, 0, 1.05);
-      add(root, box(0.8, 0.09, 0.22), teal, 0.3, 0.97, sz, 0, 0, -1.05);
+  const hw = 0.62;
+  const hd = 0.56;
+  const baseY = 0.36;
+  const wallH = 0.8 + (level - 1) * 0.06;
+  const wallTop = baseY + wallH;
+  const rise = 0.46;
+  const ridgeY = wallTop + rise;
+  const slope = Math.atan2(rise, hw);
+  const run = hw + 0.12;
+  const panelLen = run / Math.cos(slope);
+
+  // Horizontal plank walls with corner posts (the plank texture supplies the board lines).
+  add(root, box(hw * 2, wallH, hd * 2), kit.woodDeck, 0, baseY + wallH / 2, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.14, wallH + 0.04, 0.14), beam, sx * hw, baseY + wallH / 2 + 0.02, sz * hd);
     }
-    add(root, box(0.42, 0.56, 0.08), dark, 0, 0.78, 0.53);
-    add(root, box(0.28, 0.42, 0.05), kit.glowYellow, 0, 0.72, 0.56, 0, 0, 0, { noOutline: true });
-    add(root, box(0.08, 0.42, 0.76), kit.woodDeck, -0.5, 0.68, 0.05, 0.14, 0, 0);
-    add(root, cyl(0.03, 0.03, 1.15, 6), kit.woodTrim, 0, 1.48, 0, Math.PI / 2);
-    for (const sx of [-0.62, 0.62]) {
-      for (const sz of [-0.54, 0.54]) {
-        add(root, cyl(0.018, 0.018, 0.55, 5), kit.ropeTan, sx * 0.85, 0.68, sz, 0, 0, sx * 0.45);
+  }
+
+  // Red tile gable roof with a dark ridge beam.
+  for (const s of [-1, 1]) {
+    const cx = s * run * 0.5;
+    const cy = ridgeY - Math.tan(slope) * run * 0.5;
+    add(root, box(panelLen, 0.08, hd * 2 + 0.24), tile, cx, cy, 0, 0, 0, -s * slope);
+    for (let r = 0; r < 4; r++) {
+      const u = 0.14 + r * 0.19;
+      add(
+        root,
+        box(0.1, 0.05, hd * 2 + 0.22),
+        tileHi,
+        s * u * Math.cos(slope),
+        ridgeY - u * Math.sin(slope) + 0.06,
+        0,
+        0,
+        0,
+        -s * slope,
+        { noOutline: true }
+      );
+    }
+  }
+  for (const sz of [-1, 1]) {
+    add(root, gableWall(hw * 2, rise, 0.08), kit.woodDeck, 0, wallTop, sz * (hd - 0.04));
+  }
+  add(root, box(0.16, 0.12, hd * 2 + 0.34), ridgeDark, 0, ridgeY + 0.03, 0);
+
+  // Framed door with a small red awning on the camera-facing gable end.
+  const doorX = -0.22;
+  add(root, box(0.42, 0.6, 0.06), beam, doorX, baseY + 0.3, hd + 0.02);
+  add(root, box(0.5, 0.06, 0.08), beam, doorX, baseY + 0.62, hd + 0.03);
+  for (const dx of [-0.24, 0.24]) {
+    add(root, box(0.06, 0.62, 0.08), beam, doorX + dx, baseY + 0.31, hd + 0.03);
+  }
+  add(root, box(0.56, 0.05, 0.2), tile, doorX, baseY + 0.72, hd + 0.1, 0.35, 0, 0);
+  add(root, sphere(0.025, 6, 5), kit.darkSteel, doorX + 0.14, baseY + 0.3, hd + 0.06, 0, 0, 0, {
+    noOutline: true
+  });
+
+  // Two barred windows on the camera-right wall.
+  for (const wz of [-0.26, 0.26]) {
+    add(root, box(0.06, 0.3, 0.3), dark, hw + 0.02, baseY + 0.48, wz);
+    for (const dy of [0.18, -0.18]) {
+      add(root, box(0.08, 0.05, 0.38), beam, hw + 0.03, baseY + 0.48 + dy, wz);
+    }
+    for (const dz of [-0.08, 0.08]) {
+      add(root, cyl(0.016, 0.016, 0.3, 5), kit.darkSteel, hw + 0.05, baseY + 0.48, wz + dz);
+    }
+    add(root, box(0.07, 0.03, 0.3), kit.darkSteel, hw + 0.05, baseY + 0.48, wz);
+  }
+
+  if (level >= 2) {
+    // Bent stovepipe + a small awning over the windows.
+    add(root, cyl(0.06, 0.07, 0.6, 7), kit.darkSteel, 0.3, ridgeY - 0.1, -0.2);
+    add(root, cyl(0.085, 0.085, 0.06, 7), kit.darkSteel, 0.3, ridgeY + 0.2, -0.2);
+    add(root, box(0.24, 0.05, 0.8), tile, hw + 0.12, baseY + 0.78, 0, 0, 0, -0.4);
+  }
+  if (level >= 3) {
+    // Rooftop water tank on a plank deck + pennant pole.
+    add(root, box(0.5, 0.06, 0.5), beam, -0.18, ridgeY + 0.1, -0.12);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(root, box(0.05, 0.24, 0.05), beam, -0.18 + sx * 0.2, ridgeY, -0.12 + sz * 0.2);
       }
     }
-    return;
+    add(root, cyl(0.17, 0.17, 0.34, 10), kit.barrelBlue, -0.18, ridgeY + 0.3, -0.12);
+    add(root, torus(0.175, 0.022, 5, 12), kit.darkSteel, -0.18, ridgeY + 0.36, -0.12, Math.PI / 2);
+    add(root, cyl(0.025, 0.03, 0.7, 6), beam, 0.28, ridgeY + 0.38, 0.2);
+    add(root, cone(0.12, 0.34, 4), tile, 0.45, ridgeY + 0.6, 0.2, 0, 0, -Math.PI / 2).scale.set(1, 1, 0.22);
   }
-
-  if (level === 2) {
-    // Lv.2 Sturdy 2-story timber & tin bunkhouse with circular brass portholes & front porch (~2.35m)
-    add(root, box(1.22, 1.42, 0.98), kit.woodTrim, 0, 1.08, -0.06);
-    for (const py of [0.95, 1.48]) {
-      for (const px of [-0.3, 0.3]) {
-        add(root, torus(0.115, 0.028, 6, 12), kit.brassGold, px, py, 0.44);
-        add(root, cyl(0.09, 0.09, 0.04, 10), kit.glowYellow, px, py, 0.43, Math.PI / 2, 0, 0, { noOutline: true });
-      }
-    }
-    // Front wooden porch overhang + handrail + steps
-    add(root, box(0.76, 0.1, 0.36), kit.woodDeck, -0.18, 0.46, 0.56);
-    add(root, box(0.84, 0.08, 0.44), kit.rustIron, -0.18, 1.18, 0.58, 0.22, 0, 0);
-    for (const sx of [-0.52, 0.16]) add(root, cyl(0.035, 0.035, 0.68, 6), kit.woodTrim, sx, 0.82, 0.7);
-    // Pitched tin roof & bent stovepipe chimney
-    add(root, box(1.38, 0.09, 0.68), kit.rustIron, 0, 1.92, -0.26, -0.3, 0, 0);
-    add(root, box(1.38, 0.09, 0.68), kit.steel, 0, 1.92, 0.14, 0.3, 0, 0);
-    add(root, cyl(0.06, 0.07, 0.68, 7), kit.darkSteel, 0.44, 2.2, -0.32);
-    return;
-  }
-
-  // Lv.3 Offset Stacked Cargo-Container Hostel + Steel Stairs + AC + Neon Sign + Canopy (~3.05m)
-  add(root, box(1.34, 0.84, 0.94), teal, -0.06, 0.84, -0.06);
-  for (let i = -2; i <= 2; i++) add(root, box(0.08, 0.76, 0.98), teal, -0.06 + i * 0.24, 0.84, -0.06);
-  add(root, box(1.26, 0.84, 0.88), coral, 0.06, 1.68, -0.1);
-  for (let i = -2; i <= 2; i++) add(root, box(0.08, 0.76, 0.92), coral, 0.06 + i * 0.24, 1.68, -0.1);
-  // Side AC unit & glowing cyan neon hostel sign
-  add(root, box(0.28, 0.22, 0.24), kit.ceramicWhite, 0.38, 1.56, 0.42);
-  add(root, cyl(0.08, 0.08, 0.04, 10), kit.darkSteel, 0.38, 1.56, 0.55, Math.PI / 2);
-  add(root, box(0.46, 0.2, 0.06), kit.glowCyan, -0.42, 1.02, 0.48, 0, 0, 0, { noOutline: true });
-  // Exterior diagonal steel stair & upper balcony guardrail
-  add(root, box(0.18, 0.08, 1.05), kit.darkSteel, 0.58, 0.94, 0.22, -0.82, 0, 0);
-  add(root, box(1.32, 0.05, 0.05), kit.steel, 0.04, 2.38, 0.36);
-  // Rooftop cream canvas sun-shade canopy on 4 posts
-  for (const px of [-0.56, 0.62]) {
-    for (const pz of [-0.48, 0.32]) add(root, cyl(0.03, 0.035, 0.78, 6), kit.darkSteel, px, 2.48, pz);
-  }
-  add(root, box(1.28, 0.06, 0.88), cream, 0.03, 2.88, -0.08, 0.06, 0, 0);
 }
 
 function buildStorageChest(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
@@ -1563,35 +1561,38 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
 /* ------------------------------------------------------------------ */
 function buildGoldenToilet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   const gold = toonColor(kit, 0xf2c14e);
-  const goldDark = toonColor(kit, 0xb07d1c);
-  const porcelain = toonColor(kit, 0xfff6d8);
-  // Pedestal + bowl
-  add(root, box(0.58, 0.5, 0.44), porcelain, 0, 0.55, 0.12);
-  add(root, cyl(0.32, 0.26, 0.2, 14), porcelain, 0, 0.9, 0.18);
-  add(root, cyl(0.25, 0.2, 0.1, 12), toonColor(kit, 0x0e7490), 0, 0.94, 0.18);
-  add(root, torus(0.29, 0.055, 6, 18), gold, 0, 1.01, 0.18, Math.PI / 2);
-  // Golden cistern + lid + flush button
-  add(root, box(0.62, 0.56, 0.3), gold, 0, 1.12, -0.28);
-  add(root, box(0.66, 0.08, 0.34), goldDark, 0, 1.44, -0.28);
-  add(root, cyl(0.065, 0.065, 0.05, 10), kit.brassGold, 0, 1.5, -0.28);
-  add(root, sphere(0.055, 8, 6), kit.glowYellow, 0, 1.53, -0.28, 0, 0, 0, { noOutline: true });
-  // Feed pipe and valve wheel
-  add(root, cyl(0.05, 0.05, 0.62, 8), kit.steel, 0.3, 0.74, -0.28, 0, 0, 0.22);
-  add(root, torus(0.12, 0.03, 5, 10), kit.copper, 0.4, 0.45, -0.28, Math.PI / 2);
-  add(root, cyl(0.04, 0.04, 0.16, 6), kit.copper, 0.4, 0.45, -0.28, 0, 0, Math.PI / 2);
-  // Fertilizer hose running into the deck
-  add(root, cyl(0.045, 0.045, 0.5, 6), kit.darkSteel, -0.34, 0.6, 0.28, 0.6, 0, 0.25);
-  add(root, sphere(0.06, 8, 6), kit.rustIron, -0.4, 0.36, 0.46);
+  const goldHi = toonColor(kit, 0xffe08a);
+  const goldDark = toonColor(kit, 0xc08a1e);
+
+  // Flange + pedestal + bowl: the bowl faces +X and the cistern sits behind it.
+  add(root, box(0.66, 0.08, 0.5), goldDark, 0.1, 0.38, 0);
+  add(root, cyl(0.2, 0.26, 0.34, 12), gold, 0.14, 0.57, 0);
+  add(root, sphere(0.34, 14, 10), gold, 0.16, 0.84, 0).scale.set(1.05, 0.62, 0.92);
+  add(root, cyl(0.31, 0.31, 0.05, 16), goldDark, 0.16, 0.99, 0);
+  add(root, torus(0.3, 0.06, 6, 18), gold, 0.16, 1.03, 0, Math.PI / 2);
+  add(root, cyl(0.25, 0.25, 0.03, 16), goldHi, 0.16, 1.04, 0, 0, 0, 0, { noOutline: true });
+
+  // Cistern + lid + flush lever on the camera side.
+  add(root, box(0.3, 0.56, 0.62), gold, -0.3, 1.0, 0);
+  add(root, box(0.34, 0.09, 0.66), goldHi, -0.3, 1.32, 0);
+  add(root, box(0.08, 0.07, 0.16), goldDark, -0.3, 1.14, 0.34);
+  add(root, cyl(0.03, 0.03, 0.14, 6), goldDark, -0.3, 1.12, 0.44, 0, 0, Math.PI / 2);
+  add(root, sphere(0.045, 8, 6), goldHi, -0.3, 1.12, 0.5);
+
+  // Tall standpipe with a ball finial behind the cistern (sparkle FX anchor).
+  add(root, cyl(0.09, 0.1, 0.08, 8), goldDark, 0.06, 0.4, -0.32);
+  add(root, cyl(0.05, 0.06, 1.1, 8), gold, 0.06, 0.9, -0.32);
+  add(root, sphere(0.085, 10, 8), goldHi, 0.06, 1.5, -0.32);
+
   if (level >= 2) {
-    add(root, box(0.5, 0.16, 0.18), kit.brassGold, 0, 0.45, -0.52);
-    add(root, torus(0.18, 0.045, 5, 12), gold, 0, 1.34, 0.18, Math.PI / 2);
-    add(root, cyl(0.08, 0.08, 0.3, 8), kit.copper, -0.36, 1.1, -0.42);
+    add(root, torus(0.2, 0.035, 5, 12), goldHi, 0.06, 0.9, -0.32, Math.PI / 2);
+    add(root, cyl(0.07, 0.08, 0.24, 8), goldDark, -0.5, 0.5, 0.3);
+    add(root, cyl(0.015, 0.015, 0.3, 5), kit.woodTrim, -0.5, 0.72, 0.3, 0.2, 0, 0.2);
   }
   if (level >= 3) {
-    add(root, box(0.7, 0.1, 0.4), gold, 0, 1.7, -0.28);
-    add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.24, 1.62, 0.2, 0, 0, 0, { noOutline: true });
-    add(root, sphere(0.045, 8, 6), kit.glowYellow, -0.2, 1.5, 0.36, 0, 0, 0, { noOutline: true });
-    add(root, cyl(0.12, 0.16, 0.22, 8), kit.brassGold, 0.38, 1.54, -0.3);
+    add(root, torus(0.11, 0.03, 5, 12), goldHi, 0.06, 1.38, -0.32, Math.PI / 2);
+    add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.06, 1.66, -0.32, 0, 0, 0, { noOutline: true });
+    add(root, box(0.5, 0.05, 0.56), goldDark, 0.1, 0.44, 0);
   }
 }
 
@@ -1600,57 +1601,111 @@ function buildGoldenToilet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3
 /* ------------------------------------------------------------------ */
 function buildPufferOxygen(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   const puffer = toonColor(kit, 0xf6c445);
-  const pufferBelly = toonColor(kit, 0xfff3c4);
-  const pufferDark = toonColor(kit, 0xc98a1e);
-  // Compressor housing
-  add(root, box(0.62, 0.62, 0.52), kit.darkSteel, -0.34, 0.72, -0.1);
-  add(root, box(0.54, 0.1, 0.44), kit.steel, -0.34, 1.06, -0.1);
-  add(root, cyl(0.07, 0.07, 0.2, 8), kit.steel, -0.34, 1.18, -0.1);
-  add(root, torus(0.12, 0.03, 5, 10), kit.copper, -0.34, 1.3, -0.1, Math.PI / 2);
-  // Glass puffer tank
-  add(root, box(0.56, 0.06, 0.56), kit.darkSteel, 0.34, 0.42, 0.06);
-  add(root, sphere(0.32, 12, 9), puffer, 0.34, 0.85, 0.06);
-  const belly = add(root, sphere(0.24, 10, 8), pufferBelly, 0.34, 0.78, 0.18);
-  belly.scale.set(0.95, 0.7, 0.55);
-  // Spikes around the body
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const y = 0.85 + Math.sin(a * 2) * 0.12;
-    const dir = new THREE.Vector3(Math.cos(a), 0.35 * Math.cos(a * 2), Math.sin(a));
+  const belly = toonColor(kit, 0xfff0b8);
+  const spike = toonColor(kit, 0xe09a1e);
+  const fin = toonColor(kit, 0xf2a52c);
+  const tank = toonColor(kit, 0x5fb8c4);
+  const tankRust = toonColor(kit, 0xb4532a);
+  const pupil = toonColor(kit, 0x111827);
+
+  // Big spiky puffer lying on the deck, mouth toward the camera-left.
+  const bx = -0.2;
+  const by = 0.8;
+  const bz = 0.02;
+  add(root, sphere(0.42, 16, 12), puffer, bx, by, bz).scale.set(1.08, 0.94, 1.0);
+  add(root, sphere(0.36, 14, 10), belly, bx - 0.04, by - 0.08, bz + 0.08).scale.set(1.0, 0.72, 0.85);
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + 0.2;
+    const elev = 0.2 + ((i * 5) % 4) * 0.17;
+    const dir = new THREE.Vector3(Math.cos(a) * Math.cos(elev), Math.sin(elev), Math.sin(a) * Math.cos(elev));
+    if (dir.x < -0.5) continue;
     addDirected(
       root,
-      cone(0.05, 0.2, 5),
-      pufferDark,
-      new THREE.Vector3(0.34 + Math.cos(a) * 0.31, y, 0.06 + Math.sin(a) * 0.31),
+      cone(0.055, 0.18, 5),
+      spike,
+      new THREE.Vector3(
+        bx + dir.x * 0.52,
+        by + dir.y * 0.46,
+        bz + dir.z * 0.49
+      ),
       dir
     );
   }
-  // Eyes + mouth
-  for (const s of [-1, 1]) {
-    add(root, sphere(0.075, 8, 6), kit.ceramicWhite, 0.34 + s * 0.16, 0.98, 0.3);
-    add(root, sphere(0.035, 6, 5), toonColor(kit, 0x111827), 0.34 + s * 0.17, 0.99, 0.36, 0, 0, 0, {
+  for (const [ex, ey, ez] of [
+    [-0.5, 0.9, 0.24],
+    [-0.3, 0.95, 0.36]
+  ] as const) {
+    add(root, sphere(0.1, 10, 8), kit.ceramicWhite, ex, ey, ez);
+    add(root, sphere(0.05, 8, 6), pupil, ex - 0.04, ey - 0.01, ez + 0.07, 0, 0, 0, { noOutline: true });
+  }
+  add(root, torus(0.07, 0.028, 5, 10), spike, -0.6, 0.68, 0.16, 0, -1.12, 0);
+  add(root, box(0.1, 0.05, 0.1), toonColor(kit, 0x7c2d12), -0.56, 0.67, 0.14, 0, -1.12, 0, {
+    noOutline: true
+  });
+  add(root, cone(0.2, 0.4, 4), fin, 0.2, 1.12, -0.12, 0, 0.4, -0.9).scale.set(1, 1, 0.3);
+  add(root, cone(0.14, 0.3, 4), fin, -0.12, 0.66, 0.42, -0.5, 0, 2.2).scale.set(1, 1, 0.3);
+
+  // Horizontal teal gas cylinder with a bolted end cap, feet and twin gauges.
+  const tx = 0.42;
+  const tz = 0.18;
+  add(root, cyl(0.2, 0.2, 0.6, 14), tank, tx, 0.68, tz, 0, 0, Math.PI / 2);
+  add(root, sphere(0.2, 12, 8), tank, tx + 0.3, 0.68, tz).scale.set(0.5, 1, 1);
+  add(root, cyl(0.21, 0.21, 0.08, 14), kit.steel, tx - 0.32, 0.68, tz, 0, 0, Math.PI / 2);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    add(root, sphere(0.022, 6, 5), kit.darkSteel, tx - 0.37, 0.68 + Math.cos(a) * 0.15, tz + Math.sin(a) * 0.15, 0, 0, 0, {
       noOutline: true
     });
   }
-  add(root, torus(0.07, 0.02, 5, 10), pufferDark, 0.34, 0.8, 0.36, 0.4);
-  // Oxygen bottle + hoses
-  add(root, cyl(0.11, 0.11, 0.62, 10), kit.glassCyan, 0.62, 0.72, -0.28);
-  add(root, cyl(0.12, 0.12, 0.07, 10), kit.steel, 0.62, 1.06, -0.28);
-  add(root, cyl(0.035, 0.035, 0.5, 6), kit.steel, 0.0, 0.66, -0.34, 0, 0, Math.PI / 2);
-  add(root, torus(0.1, 0.025, 5, 10), kit.portBlue, 0.34, 0.5, 0.36, Math.PI / 2, 0, 0, {
+  add(root, cyl(0.08, 0.08, 0.1, 8), kit.steel, tx - 0.42, 0.68, tz, 0, 0, Math.PI / 2);
+  for (const dx of [-0.18, 0.2]) add(root, box(0.08, 0.12, 0.3), kit.darkSteel, tx + dx, 0.42, tz);
+  add(root, cyl(0.205, 0.205, 0.12, 14), tankRust, tx + 0.1, 0.68, tz, 0, 0, Math.PI / 2, {
     noOutline: true
   });
+  const gauge = (gx: number, gy: number) => {
+    add(root, cyl(0.02, 0.02, 0.2, 5), kit.steel, gx, gy - 0.12, tz);
+    add(root, cyl(0.085, 0.085, 0.05, 12), kit.ceramicWhite, gx, gy, tz, Math.PI / 2);
+    add(root, torus(0.09, 0.016, 5, 12), kit.steel, gx, gy, tz + 0.03);
+    add(root, box(0.014, 0.06, 0.012), kit.hullRed, gx, gy + 0.01, tz + 0.05);
+  };
+  gauge(0.3, 1.06);
+  gauge(0.52, 1.02);
+  add(
+    root,
+    curvedPipe(
+      'puffer_hose',
+      [
+        new THREE.Vector3(0.0, 0.68, tz),
+        new THREE.Vector3(0.02, 0.5, 0.3),
+        new THREE.Vector3(-0.1, 0.46, 0.42),
+        new THREE.Vector3(-0.2, 0.62, 0.4)
+      ],
+      0.035
+    ),
+    kit.steel
+  );
+  add(
+    root,
+    curvedPipe(
+      'puffer_hose2',
+      [
+        new THREE.Vector3(0.3, 0.98, tz),
+        new THREE.Vector3(0.2, 1.1, 0.1),
+        new THREE.Vector3(0.06, 1.06, 0.0)
+      ],
+      0.03
+    ),
+    kit.steel
+  );
+
   if (level >= 2) {
-    add(root, cyl(0.09, 0.09, 0.5, 8), kit.glassCyan, 0.34, 1.22, 0.06);
-    add(root, torus(0.13, 0.03, 5, 10), kit.brassGold, 0.34, 1.4, 0.06, Math.PI / 2);
-    add(root, box(0.28, 0.22, 0.14), kit.portYellow, -0.34, 0.5, 0.32, 0, 0, 0, { noOutline: true });
+    add(root, torus(0.09, 0.025, 5, 10), kit.brassGold, 0.0, 0.68, 0.3, 0, Math.PI / 2, 0);
+    add(root, cyl(0.09, 0.09, 0.3, 8), tank, -0.52, 0.5, -0.42, 0, 0, Math.PI / 2);
+    add(root, cyl(0.06, 0.06, 0.06, 8), kit.steel, -0.52, 0.5, -0.24, 0, 0, Math.PI / 2);
   }
   if (level >= 3) {
-    add(root, sphere(0.34, 12, 9), kit.glowCyan, 0.34, 0.85, 0.06, 0, 0, 0, {
-      noOutline: true
-    }).scale.set(1.02, 1.02, 1.02);
-    add(root, cyl(0.16, 0.1, 0.3, 10), kit.brassGold, -0.55, 1.2, -0.2);
-    add(root, sphere(0.05, 8, 6), kit.glowYellow, 0.2, 1.42, 0.2, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.08, 8, 6), kit.glowCyan, 0.3, 1.2, tz, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.06, 8, 6), kit.glowCyan, 0.52, 1.14, tz, 0, 0, 0, { noOutline: true });
   }
 }
 
@@ -1666,113 +1721,95 @@ function buildFishFarm(
   const fishColor = new THREE.Color(FISH_CATALOG[species]?.color ?? '#7dd3fc').getHex();
   const fishBody = toonColor(kit, fishColor);
   const fishTail = toonColor(kit, fishColor);
-  const tankBottom = toonColor(kit, 0x0b4a63);
-  // Open tank: dark water bottom, corner posts and top rails keep the fish readable from the
-  // 2.5D camera instead of hiding them behind an opaque water box.
-  add(root, box(1.24, 0.16, 1.24), kit.darkSteel, 0, 0.42, 0);
-  add(root, box(1.16, 0.06, 1.16), tankBottom, 0, 0.53, 0);
-  for (const x of [-0.62, 0.62]) {
-    for (const z of [-0.62, 0.62]) {
-      add(root, box(0.1, 0.56, 0.1), kit.woodTrim, x, 0.72, z);
-      add(root, sphere(0.05, 6, 5), kit.steel, x, 1.0, z, 0, 0, 0, { noOutline: true });
-    }
-  }
-  for (const z of [-0.62, 0.62]) {
-    add(root, box(1.34, 0.08, 0.12), kit.steel, 0, 0.99, z);
-  }
-  for (const x of [-0.62, 0.62]) {
-    add(root, box(0.12, 0.08, 1.34), kit.steel, x, 0.99, 0);
-  }
-  // Waterline strips at the rim keep the open tank readable without hiding the fish.
-  for (const [x, z, w, d] of [
-    [0, -0.58, 1.14, 0.08],
-    [0, 0.58, 1.14, 0.08],
-    [-0.58, 0, 0.08, 1.14],
-    [0.58, 0, 0.08, 1.14]
-  ]) {
-    add(root, box(w, 0.03, d), kit.glassCyan, x, 0.9, z);
-  }
-  add(root, box(1.16, 0.3, 0.02), kit.glassCyan, 0, 0.72, 0.61);
+  const water = toonColor(kit, 0x3aa8e8);
+  const waterHi = toonColor(kit, 0x9bdcf8);
+  const frameInner = toonColor(kit, 0xc98a4b);
+
+  // Two-stepped timber frame around an open pool of water, like the icon's double rim.
+  for (const z of [-0.65, 0.65]) add(root, box(1.44, 0.26, 0.14), kit.woodTrim, 0, 0.49, z);
+  for (const x of [-0.65, 0.65]) add(root, box(0.14, 0.26, 1.16), kit.woodTrim, x, 0.49, 0);
+  for (const z of [-0.54, 0.54]) add(root, box(1.16, 0.22, 0.08), frameInner, 0, 0.73, z);
+  for (const x of [-0.54, 0.54]) add(root, box(0.08, 0.22, 1.0), frameInner, x, 0.73, 0);
+  add(root, box(1.04, 0.06, 1.04), water, 0, 0.7, 0);
+  add(root, torus(0.2, 0.012, 4, 16), waterHi, -0.2, 0.735, -0.16, Math.PI / 2, 0, 0, {
+    noOutline: true
+  });
+  add(root, torus(0.16, 0.012, 4, 16), waterHi, 0.22, 0.735, 0.18, Math.PI / 2, 0, 0, {
+    noOutline: true
+  });
+
   const fishCount = level === 1 ? 2 : level === 2 ? 3 : 4;
   for (let i = 0; i < fishCount; i++) {
-    const fx = -0.42 + (i % 2) * 0.62;
-    const fz = -0.36 + Math.floor(i / 2) * 0.6;
+    const fx = -0.2 + (i % 2) * 0.4;
+    const fz = -0.18 + Math.floor(i / 2) * 0.36;
     const fish = new THREE.Group();
     fish.name = 'swim';
-    fish.position.set(fx, 0.66, fz);
+    fish.position.set(fx, 0.78, fz);
     fish.userData.phase = i * 1.7;
     const puffer = species === 'bottle_cap_puffer';
     const eel = species === 'volt_eel';
     const koi = species === 'golden_koi_king';
-    const body = new THREE.Mesh(sphere(puffer ? 0.2 : 0.17, 9, 7), fishBody);
+    const body = new THREE.Mesh(sphere(puffer ? 0.18 : 0.15, 9, 7), fishBody);
     if (puffer) body.scale.set(1, 0.95, 0.95);
     else if (eel) body.scale.set(2.2, 0.5, 0.48);
     else if (koi) body.scale.set(1.5, 0.8, 0.7);
     else body.scale.set(1.35, 0.72, 0.62);
     fish.add(body);
-    const tail = new THREE.Mesh(cone(puffer ? 0.1 : 0.12, puffer ? 0.14 : 0.2, 5), fishTail);
+    const tail = new THREE.Mesh(cone(puffer ? 0.09 : 0.11, puffer ? 0.13 : 0.18, 5), fishTail);
     tail.rotation.z = -Math.PI / 2;
-    tail.position.x = eel ? -0.42 : -0.22;
+    tail.position.x = eel ? -0.38 : -0.2;
+    tail.scale.set(1, 1, 0.35);
     fish.add(tail);
+    // Dorsal + pectoral fins give the icon's koi silhouette.
+    add(fish, cone(0.05, 0.09, 4), fishTail, -0.02, 0.085, 0, 0, 0, 0.5).scale.set(1, 1, 0.35);
+    add(fish, cone(0.04, 0.08, 4), fishTail, 0.04, -0.03, 0.09, 1.0, 0, 0.7).scale.set(1, 1, 0.4);
+    add(fish, cone(0.04, 0.08, 4), fishTail, 0.04, -0.03, -0.09, -1.0, 0, 0.7).scale.set(1, 1, 0.4);
     if (puffer) {
       for (let s = 0; s < 6; s++) {
         const a = (s / 6) * Math.PI * 2;
         const spike = new THREE.Mesh(cone(0.035, 0.1, 4), fishTail);
-        spike.position.set(Math.cos(a) * 0.18, Math.sin(a) * 0.16, 0);
+        spike.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.14, 0);
         spike.rotation.z = -a;
         fish.add(spike);
       }
-      add(fish, cyl(0.07, 0.07, 0.03, 8), kit.portBlue, 0.05, 0.2, 0);
+      add(fish, cyl(0.06, 0.06, 0.03, 8), kit.portBlue, 0.05, 0.18, 0);
     }
     if (species === 'striped_bream') {
-      for (const sx of [-0.09, 0.03, 0.15]) {
-        add(fish, box(0.025, 0.22, 0.24), toonColor(kit, 0xe0f2fe), sx, 0, 0, 0, 0, 0, {
+      for (const sx of [-0.08, 0.03, 0.13]) {
+        const k = Math.sqrt(Math.max(0, 1 - (sx / 0.2025) ** 2));
+        add(fish, box(0.025, 0.229 * k, 0.197 * k), toonColor(kit, 0xe0f2fe), sx, 0, 0, 0, 0, 0, {
           noOutline: true
         });
       }
     }
     if (species === 'kelp_oil_belly' || species === 'scrap_shark') {
       for (let s = 0; s < 3; s++) {
-        add(fish, cone(0.04, 0.16, 4), toonColor(kit, 0x166534), -0.08 + s * 0.08, 0.13, -0.04, 0, 0, 0.35);
+        add(fish, cone(0.04, 0.16, 4), toonColor(kit, 0x166534), -0.08 + s * 0.08, 0.12, -0.04, 0, 0, 0.35);
       }
     }
     if (koi) {
-      add(fish, cone(0.13, 0.22, 5), fishTail, -0.24, 0, 0, 0, 0, Math.PI);
-      add(fish, cone(0.08, 0.18, 4), fishTail, 0, 0.12, 0, 0, 0, 0);
+      add(fish, cone(0.12, 0.2, 5), fishTail, -0.22, 0, 0, 0, 0, Math.PI);
+      add(fish, cone(0.07, 0.16, 4), fishTail, 0, 0.11, 0, 0, 0, 0);
     }
     if (species === 'tin_can_tuna') {
-      add(fish, torus(0.14, 0.035, 5, 10), kit.rustIron, 0, 0, 0, 0, 0, Math.PI / 2);
+      add(fish, torus(0.13, 0.032, 5, 10), kit.rustIron, 0, 0, 0, 0, 0, Math.PI / 2);
     }
     if (species === 'bulb_angler') {
-      add(fish, cyl(0.012, 0.012, 0.28, 4), kit.darkSteel, 0.08, 0.2, 0.02, 0, 0, 0.5);
-      add(fish, sphere(0.055, 8, 6), kit.glowCyan, 0.18, 0.34, 0.02, 0, 0, 0, { noOutline: true });
+      add(fish, cyl(0.012, 0.012, 0.26, 4), kit.darkSteel, 0.08, 0.18, 0.02, 0, 0, 0.5);
+      add(fish, sphere(0.05, 8, 6), kit.glowCyan, 0.17, 0.31, 0.02, 0, 0, 0, { noOutline: true });
     }
     if (koi) {
-      add(fish, sphere(0.07, 6, 5), toonColor(kit, 0xef4444), 0.02, 0.02, 0.08, 0, 0, 0, {
+      add(fish, sphere(0.06, 6, 5), toonColor(kit, 0xef4444), 0.02, 0.02, 0.07, 0, 0, 0, {
         noOutline: true
       });
     }
-    const eye = new THREE.Mesh(sphere(0.032, 6, 5), kit.darkSteel);
-    eye.position.set(0.14, 0.05, 0.08);
+    const eye = new THREE.Mesh(sphere(0.03, 6, 5), kit.darkSteel);
+    eye.position.set(0.12, 0.05, 0.07);
     fish.add(eye);
     root.add(fish);
   }
   if (species === 'golden_koi_king' || species === 'bulb_angler' || species === 'volt_eel') {
-    add(root, torus(0.55, 0.025, 5, 20), toonColor(kit, fishColor), 0, 0.92, 0, Math.PI / 2);
-    add(root, sphere(0.07, 8, 6), kit.glowCyan, 0.45, 1.0, 0.45, 0, 0, 0, { noOutline: true });
-  }
-  // Aerator + feed chute
-  add(root, cyl(0.05, 0.05, 0.55, 6), kit.steel, -0.5, 1.15, 0.5);
-  add(root, sphere(0.08, 8, 6), kit.portBlue, -0.5, 1.43, 0.5, 0, 0, 0, { noOutline: true });
-  add(root, box(0.3, 0.24, 0.2), kit.rustIron, 0.5, 1.1, 0.5);
-  add(root, box(0.26, 0.08, 0.16), kit.hazard, 0.5, 1.24, 0.5);
-  if (level >= 2) {
-    add(root, cyl(0.06, 0.06, 0.7, 6), kit.copper, 0.6, 1.2, -0.5);
-    add(root, torus(0.14, 0.03, 5, 10), kit.copper, 0.6, 1.58, -0.5, Math.PI / 2);
-  }
-  if (level >= 3) {
-    add(root, box(0.5, 0.18, 0.22), kit.hazard, 0, 1.06, -0.52);
-    add(root, sphere(0.07, 8, 6), kit.glowCyan, -0.3, 1.02, 0.3, 0, 0, 0, { noOutline: true });
+    add(root, torus(0.46, 0.022, 5, 20), toonColor(kit, fishColor), 0, 0.76, 0, Math.PI / 2);
   }
 }
 
@@ -1780,73 +1817,100 @@ function buildFishFarm(
 /* 广场舞声波大喇叭                                                   */
 /* ------------------------------------------------------------------ */
 function buildMegaphone(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const horn = toonColor(kit, 0x7f8c9b);
-  const hornRim = toonColor(kit, 0xb8c4d0);
-  // TV cabinet + CRT screen
-  add(root, box(0.64, 0.5, 0.5), kit.rustIron, -0.18, 0.82, -0.2);
-  add(root, box(0.44, 0.32, 0.04), toonColor(kit, 0x0f2a33), -0.18, 0.84, 0.06);
-  add(root, box(0.36, 0.24, 0.02), kit.glowCyan, -0.18, 0.84, 0.09, 0, 0, 0, {
+  const hornYellow = toonColor(kit, 0xf2b21c);
+  const hornHi = toonColor(kit, 0xffd75a);
+  const metal = toonColor(kit, 0x7f8a99);
+  const metalHi = toonColor(kit, 0xc3ccd8);
+  const tvBody = toonColor(kit, 0xb8b2a6);
+  const tvDark = toonColor(kit, 0x23272e);
+  const screen = toonColor(kit, 0x3b5560);
+  const glint = toonColor(kit, 0x7fa6b3);
+  const pole = toonColor(kit, 0x6f7a89);
+
+  // Retro CRT TV on the camera-right corner of the deck: dark screen, two knobs, speaker slots.
+  const tvX = 0.34;
+  const tvY = 0.69;
+  const tvZ = 0.3;
+  add(root, box(0.84, 0.7, 0.56), tvBody, tvX, tvY, tvZ);
+  add(root, box(0.56, 0.5, 0.03), tvDark, tvX - 0.1, tvY + 0.02, tvZ + 0.285);
+  add(root, box(0.48, 0.42, 0.02), screen, tvX - 0.1, tvY + 0.02, tvZ + 0.3);
+  add(root, box(0.08, 0.34, 0.012), glint, tvX - 0.2, tvY + 0.06, tvZ + 0.313, 0, 0, 0.5, {
     noOutline: true
   });
-  add(root, box(0.7, 0.08, 0.56), kit.darkSteel, -0.18, 0.52, -0.2);
-  add(root, cyl(0.02, 0.02, 0.4, 5), kit.steel, 0.06, 1.28, -0.2);
-  add(root, cyl(0.02, 0.02, 0.3, 5), kit.steel, 0.14, 1.34, -0.2, 0, 0, -0.5);
-  // Megaphone horn on a wooden stand (wide mouth faces +Z toward the camera/audience).
-  add(root, box(0.1, 0.9, 0.1), kit.woodTrim, 0.5, 0.72, 0.3);
-  const hornCenter = new THREE.Vector3(0.44, 1.36, 0.42);
-  const hornDir = new THREE.Vector3(0.3, 0.18, 0.95);
-  addDirected(root, cyl(0.36, 0.1, 0.86, 16), horn, hornCenter, hornDir);
-  addDirected(
-    root,
-    cyl(0.37, 0.37, 0.07, 16),
-    hornRim,
-    hornCenter.clone().addScaledVector(hornDir, 0.45),
-    hornDir
-  );
-  addDirected(
-    root,
-    cyl(0.3, 0.3, 0.03, 16),
-    kit.darkSteel,
-    hornCenter.clone().addScaledVector(hornDir, 0.49),
-    hornDir
-  );
-  addDirected(
-    root,
-    cyl(0.1, 0.1, 0.18, 8),
-    kit.darkSteel,
-    hornCenter.clone().addScaledVector(hornDir, -0.5),
-    hornDir
-  );
-  add(root, box(0.06, 0.32, 0.06), kit.steel, 0.38, 1.0, 0.24, 0.3, 0, 0.2);
-  // Stool with a morale fish plate
-  add(root, box(0.34, 0.07, 0.34), kit.woodDeck, -0.55, 0.55, 0.5);
-  add(root, box(0.28, 0.05, 0.28), kit.ceramicWhite, -0.55, 0.62, 0.5);
-  add(root, sphere(0.1, 8, 6), toonColor(kit, 0xfb7185), -0.55, 0.68, 0.5).scale.set(1.5, 0.55, 0.7);
-  add(root, cone(0.05, 0.12, 5), kit.copper, -0.68, 0.68, 0.5, 0, 0, -Math.PI / 2);
-  // Musical notes (glow spheres + tails)
-  for (const [nx, ny, nz, c] of [
-    [-0.05, 1.6, 0.55, kit.glowCyan],
-    [0.2, 1.78, 0.65, kit.glowYellow],
-    [-0.3, 1.82, 0.5, toonColor(kit, 0xf472b6)]
-  ] as Array<[number, number, number, THREE.Material]>) {
-    add(root, sphere(0.045, 7, 5), c, nx, ny, nz, 0, 0, 0, { noOutline: true });
-    add(root, box(0.015, 0.12, 0.015), c, nx + 0.04, ny + 0.08, nz, 0, 0, 0, { noOutline: true });
+  for (const ky of [0.16, 0.03]) {
+    add(root, cyl(0.055, 0.055, 0.05, 10), metalHi, tvX + 0.3, tvY + ky, tvZ + 0.295, Math.PI / 2);
+    add(root, box(0.016, 0.065, 0.012), tvDark, tvX + 0.3, tvY + ky + 0.01, tvZ + 0.325, 0, 0, 0.6, {
+      noOutline: true
+    });
   }
+  for (const gy of [-0.1, -0.145, -0.19]) {
+    add(root, box(0.12, 0.016, 0.012), tvDark, tvX + 0.3, tvY + gy, tvZ + 0.285, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  add(root, sphere(0.024, 6, 5), kit.portRed, tvX + 0.3, tvY - 0.27, tvZ + 0.29, 0, 0, 0, {
+    noOutline: true
+  });
+  // Antenna base with a pair of rabbit ears.
+  add(root, cyl(0.1, 0.12, 0.06, 12), metalHi, tvX, tvY + 0.38, tvZ - 0.02);
+  const earL = new THREE.Vector3(-0.55, 1, 0).normalize();
+  const earR = new THREE.Vector3(0.5, 1, 0).normalize();
+  const earBase = new THREE.Vector3(tvX, tvY + 0.39, tvZ - 0.02);
+  addDirected(root, cyl(0.014, 0.014, 0.42, 5), metalHi, earBase.clone().addScaledVector(earL, 0.21), earL);
+  addDirected(root, cyl(0.014, 0.014, 0.52, 5), metalHi, earBase.clone().addScaledVector(earR, 0.26), earR);
+  add(root, sphere(0.024, 6, 5), metalHi, earBase.x + earL.x * 0.42, earBase.y + earL.y * 0.42, earBase.z);
+  add(root, sphere(0.024, 6, 5), metalHi, earBase.x + earR.x * 0.52, earBase.y + earR.y * 0.52, earBase.z);
+
+  // Megaphone on a steel pole: yellow cone with metal bands, mouth toward the camera-left.
+  const hornCenter = new THREE.Vector3(-0.36, 1.36, -0.06);
+  const hornDir = new THREE.Vector3(-0.62, 0.12, 0.77).normalize();
+  const at = (t: number) => hornCenter.clone().addScaledVector(hornDir, t);
+  const side = new THREE.Vector3().crossVectors(hornDir, UP).normalize();
+  const up2 = new THREE.Vector3().crossVectors(hornDir, side);
+  add(root, cyl(0.14, 0.16, 0.06, 12), metal, -0.34, 0.37, -0.08);
+  add(root, cyl(0.045, 0.055, 0.98, 8), pole, -0.34, 0.86, -0.08);
+  add(root, box(0.15, 0.13, 0.15), metalHi, -0.34, 1.19, -0.08);
+  addDirected(root, cyl(0.3, 0.17, 0.5, 16), hornYellow, at(0.11), hornDir);
+  addDirected(root, cyl(0.33, 0.33, 0.06, 16), metalHi, at(0.37), hornDir);
+  addDirected(root, cyl(0.29, 0.29, 0.02, 16), tvDark, at(0.395), hornDir);
+  addDirected(root, cyl(0.25, 0.25, 0.02, 16), hornHi, at(0.405), hornDir);
+  addDirected(root, cyl(0.085, 0.1, 0.22, 10), metalHi, at(0.36), hornDir);
+  addDirected(root, cyl(0.06, 0.06, 0.03, 10), metal, at(0.48), hornDir);
+  addDirected(root, cyl(0.175, 0.165, 0.12, 14), metal, at(-0.2), hornDir);
+  addDirected(root, cyl(0.155, 0.135, 0.14, 14), hornYellow, at(-0.33), hornDir);
+  addDirected(root, cyl(0.14, 0.12, 0.1, 12), metalHi, at(-0.45), hornDir);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
+    const p = at(0.2)
+      .addScaledVector(side, Math.cos(a) * 0.262)
+      .addScaledVector(up2, Math.sin(a) * 0.262);
+    add(root, sphere(0.028, 6, 5), metalHi, p.x, p.y, p.z, 0, 0, 0, { noOutline: true });
+  }
+
   if (level >= 2) {
-    add(root, cyl(0.24, 0.24, 0.04, 12), kit.darkSteel, -0.18, 1.1, -0.2, Math.PI / 2);
-    add(root, box(0.5, 0.16, 0.08), kit.hazard, 0.24, 0.62, 0.3);
-    add(root, sphere(0.055, 8, 6), kit.glowYellow, 0.62, 1.6, 0.4, 0, 0, 0, { noOutline: true });
-  }
-  if (level >= 3) {
+    // Hazard booster band, a tweeter on the pole and a level lamp on the TV.
+    addDirected(root, cyl(0.215, 0.2, 0.06, 16), kit.hazard, at(-0.02), hornDir);
+    const tweeter = new THREE.Vector3(-0.34, 1.0, 0.14);
+    addDirected(root, cyl(0.11, 0.05, 0.26, 10), hornYellow, tweeter, hornDir);
     addDirected(
       root,
-      cyl(0.22, 0.22, 0.06, 14),
-      kit.hazard,
-      hornCenter.clone().addScaledVector(hornDir, 0.06),
+      cyl(0.12, 0.12, 0.03, 10),
+      metalHi,
+      tweeter.clone().addScaledVector(hornDir, 0.14),
       hornDir
     );
-    add(root, box(0.56, 0.3, 0.12), kit.rustIron, -0.18, 0.36, 0.28);
-    add(root, sphere(0.06, 8, 6), kit.portRed, -0.18, 1.18, 0.14, 0, 0, 0, { noOutline: true });
+    add(root, box(0.07, 0.07, 0.2), metal, -0.34, 1.0, 0.03);
+    add(root, sphere(0.05, 8, 6), kit.glowYellow, tvX + 0.3, tvY + 0.4, tvZ - 0.14, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  if (level >= 3) {
+    // Subwoofer cabinet on the camera-left front of the deck.
+    add(root, box(0.36, 0.32, 0.3), tvDark, -0.46, 0.5, 0.42);
+    add(root, cyl(0.12, 0.12, 0.04, 14), metalHi, -0.46, 0.52, 0.575, Math.PI / 2);
+    add(root, cyl(0.06, 0.06, 0.05, 10), tvDark, -0.46, 0.52, 0.585, Math.PI / 2);
+    add(root, torus(0.13, 0.02, 5, 14), hornYellow, -0.46, 0.52, 0.57);
+    add(root, sphere(0.06, 8, 6), kit.glowCyan, -0.46, 0.69, 0.42, 0, 0, 0, { noOutline: true });
   }
 }
 
@@ -1858,28 +1922,80 @@ function addPirateRider(root: THREE.Group, kit: MaterialKit): void {
   const stripe = toonColor(kit, 0x1e3a8a);
   const skin = toonColor(kit, 0xf1b27a);
   const bandana = toonColor(kit, 0x1f2937);
+  const pants = toonColor(kit, 0x334155);
+  const shoe = toonColor(kit, 0x1f2937);
   const rider = new THREE.Group();
   rider.name = 'rider';
-  // Torso in a striped prisoner/pirate shirt.
-  add(rider, sphere(0.22, 9, 7), shirt, 0, 0.86, 0).scale.set(0.85, 1.15, 0.7);
-  for (const y of [0.78, 0.88, 0.98]) {
-    add(rider, box(0.36, 0.045, 0.3), stripe, 0, y, 0);
+  const bz = 0.06;
+  // Seated on the saddle, leaning toward the handlebar (-X).
+  add(rider, sphere(0.17, 9, 7), pants, 0.16, 1.33, bz).scale.set(1.05, 0.8, 0.95);
+  add(rider, sphere(0.2, 10, 8), shirt, 0.05, 1.5, bz, 0, 0, 0.62).scale.set(0.82, 1.2, 0.78);
+  for (const t of [-0.11, 0, 0.11]) {
+    add(
+      rider,
+      box(0.33, 0.045, 0.3),
+      stripe,
+      0.05 - Math.sin(0.62) * t,
+      1.5 + Math.cos(0.62) * t,
+      bz,
+      0,
+      0,
+      0.62
+    );
   }
-  // Head + bandana + angry eyes
-  add(rider, sphere(0.14, 9, 7), skin, 0, 1.14, 0.02);
-  add(rider, box(0.26, 0.07, 0.24), bandana, 0, 1.24, 0.02);
-  add(rider, box(0.06, 0.12, 0.02), bandana, -0.12, 1.18, 0.14, 0, 0, 0.4);
+  // Head with a bandana, eyes toward the handlebar.
+  add(rider, sphere(0.135, 9, 7), skin, -0.13, 1.76, bz);
+  add(rider, box(0.25, 0.07, 0.24), bandana, -0.13, 1.85, bz, 0, 0, 0.25);
+  add(rider, box(0.06, 0.13, 0.03), bandana, 0.0, 1.8, bz, 0, 0, -0.6);
   for (const s of [-1, 1]) {
-    add(rider, sphere(0.022, 6, 5), kit.darkSteel, s * 0.06, 1.16, 0.14, 0, 0, 0, {
+    add(rider, sphere(0.022, 6, 5), kit.darkSteel, -0.25, 1.78, bz + s * 0.055, 0, 0, 0, {
       noOutline: true
     });
   }
-  // Arms gripping the handlebar.
-  add(rider, cyl(0.035, 0.045, 0.36, 6), skin, 0.18, 0.9, 0.22, 0, 0, -1.0);
-  add(rider, cyl(0.035, 0.045, 0.36, 6), skin, -0.18, 0.9, 0.22, 0, 0, 1.0);
-  // Legs pumping the pedals.
-  add(rider, cyl(0.045, 0.05, 0.34, 6), toonColor(kit, 0x334155), 0.13, 0.55, 0.18, 0.7, 0, -0.2);
-  add(rider, cyl(0.045, 0.05, 0.34, 6), toonColor(kit, 0x334155), -0.13, 0.55, 0.18, -0.7, 0, 0.2);
+  // Arms reaching the grips.
+  for (const s of [-1, 1]) {
+    const shoulder = new THREE.Vector3(-0.03, 1.6, bz + s * 0.15);
+    const hand = new THREE.Vector3(-0.36, 1.29, bz + s * 0.22);
+    addDirected(
+      rider,
+      cyl(0.035, 0.045, shoulder.distanceTo(hand), 6),
+      skin,
+      shoulder.clone().add(hand).multiplyScalar(0.5),
+      hand.clone().sub(shoulder)
+    );
+    add(rider, sphere(0.05, 7, 5), skin, hand.x, hand.y, hand.z);
+  }
+  // Legs pumping the pedals: the camera-side leg is on the down stroke.
+  const legs: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [
+    [
+      new THREE.Vector3(0.15, 1.3, 0.15),
+      new THREE.Vector3(0.1, 0.86, 0.19),
+      new THREE.Vector3(-0.012, 0.47, 0.2)
+    ],
+    [
+      new THREE.Vector3(0.15, 1.3, -0.03),
+      new THREE.Vector3(-0.262, 1.146, -0.06),
+      new THREE.Vector3(-0.068, 0.79, -0.08)
+    ]
+  ];
+  for (const [hip, knee, foot] of legs) {
+    addDirected(
+      rider,
+      cyl(0.05, 0.055, hip.distanceTo(knee), 6),
+      pants,
+      hip.clone().add(knee).multiplyScalar(0.5),
+      knee.clone().sub(hip)
+    );
+    addDirected(
+      rider,
+      cyl(0.04, 0.048, knee.distanceTo(foot), 6),
+      pants,
+      knee.clone().add(foot).multiplyScalar(0.5),
+      foot.clone().sub(knee)
+    );
+    add(rider, box(0.16, 0.06, 0.09), shoe, foot.x - 0.02, foot.y, foot.z);
+  }
+  mergeChildMeshes(rider);
   root.add(rider);
 }
 
@@ -1889,51 +2005,177 @@ function buildPedalGenerator(
   level: 1 | 2 | 3,
   worker: boolean
 ): void {
-  const frame = kit.darkSteel;
+  const frame = toonColor(kit, 0x9c4a32);
   const tire = toonColor(kit, 0x2b3138);
-  // Wheels + spokes in the XY plane (bike seen from the side).
+  const leather = toonColor(kit, 0x8b4a2b);
+  const drum = toonColor(kit, 0x8d97a4);
+  const battery = toonColor(kit, 0x4b5563);
+  const batteryTop = toonColor(kit, 0x9ca3af);
+  const cable = toonColor(kit, 0xf97316);
+  const reflector = toonColor(kit, 0xf59e0b);
+
+  const bz = 0.06;
+  const wheelY = 0.7;
+  // Wheels lie in the XY plane (axle along Z) so the bike reads from the side, facing camera-left.
   for (const x of [-0.44, 0.44]) {
     const wheel = new THREE.Group();
-    wheel.position.set(x, 0.56, 0.06);
+    wheel.position.set(x, wheelY, bz);
     wheel.name = x < 0 ? 'pedalWheel' : 'pedalWheelR';
-    add(wheel, torus(0.29, 0.045, 5, 18), tire, 0, 0, 0);
-    add(wheel, torus(0.24, 0.012, 4, 16), kit.steel, 0, 0, 0);
-    for (let s = 0; s < 6; s++) {
-      add(wheel, box(0.02, 0.5, 0.015), kit.steel, 0, 0, 0, 0, 0, (s / 6) * Math.PI);
+    add(wheel, torus(0.265, 0.04, 6, 20), tire, 0, 0, 0);
+    add(wheel, torus(0.215, 0.014, 4, 18), kit.steel, 0, 0, 0);
+    for (let s = 0; s < 8; s++) {
+      add(wheel, box(0.014, 0.44, 0.014), kit.steel, 0, 0, 0, 0, 0, (s / 8) * Math.PI);
     }
+    add(wheel, cyl(0.045, 0.045, 0.12, 8), kit.darkSteel, 0, 0, 0, Math.PI / 2);
+    mergeChildMeshes(wheel);
     root.add(wheel);
   }
-  // Frame tubes
-  add(root, box(0.8, 0.055, 0.06), frame, 0, 0.78, 0.06, 0, 0, 0.1);
-  add(root, box(0.055, 0.5, 0.06), frame, -0.18, 0.66, 0.06, 0, 0, -0.45);
-  add(root, box(0.055, 0.46, 0.06), frame, 0.3, 0.7, 0.06, 0, 0, 0.3);
-  add(root, cyl(0.035, 0.035, 0.36, 6), frame, 0.2, 0.9, 0.26, 0, 0, Math.PI / 2);
-  add(root, box(0.26, 0.07, 0.2), toonColor(kit, 0x92400e), -0.16, 0.98, 0.06);
-  add(root, box(0.05, 0.3, 0.05), frame, -0.16, 0.84, 0.06, 0, 0, 0.15);
-  add(root, box(0.4, 0.055, 0.05), frame, 0.46, 0.92, 0.3, 0, 0, Math.PI / 2);
-  // Generator drum + drive belt
-  add(root, cyl(0.27, 0.27, 0.28, 14), kit.rustIron, -0.5, 0.62, -0.28, 0, 0, Math.PI / 2);
-  add(root, torus(0.27, 0.025, 5, 16), kit.steel, -0.36, 0.62, -0.28, 0, Math.PI / 2, 0);
-  add(root, box(0.03, 0.5, 0.1), kit.darkSteel, -0.34, 0.5, 0.02, 0, 0, 0.25);
-  // Battery + coiled cables
-  add(root, box(0.36, 0.26, 0.3), kit.hazard, 0.5, 0.58, -0.3);
-  add(root, box(0.4, 0.06, 0.34), kit.darkSteel, 0.5, 0.72, -0.3);
-  add(root, torus(0.12, 0.025, 5, 12), kit.brassGold, 0.5, 0.78, -0.3, Math.PI / 2);
-  for (let i = 0; i < 3; i++) {
-    add(root, torus(0.09 + i * 0.015, 0.02, 4, 10), kit.copper, 0.34, 0.5, -0.12 + i * 0.03, Math.PI / 2 + i * 0.2);
+
+  const tube = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bzz: number,
+    r: number,
+    mat: THREE.Material
+  ) => {
+    const a = new THREE.Vector3(ax, ay, az);
+    const b = new THREE.Vector3(bx, by, bzz);
+    addDirected(
+      root,
+      cyl(r, r, a.distanceTo(b), 6),
+      mat,
+      a.clone().add(b).multiplyScalar(0.5),
+      b.clone().sub(a)
+    );
+  };
+
+  // Rust-red frame: main triangle, head tube, fork and stays straddling the wheels.
+  const bbX = -0.04;
+  const bbY = 0.6;
+  tube(bbX, bbY, bz, 0.14, 1.16, bz, 0.03, frame);
+  tube(-0.34, 1.1, bz, 0.13, 1.13, bz, 0.028, frame);
+  tube(-0.385, 0.96, bz, bbX, bbY, bz, 0.03, frame);
+  tube(-0.395, 0.94, bz, -0.33, 1.16, bz, 0.036, frame);
+  for (const s of [-1, 1]) {
+    const oz = bz + s * 0.075;
+    tube(-0.385, 0.96, bz + s * 0.03, -0.44, wheelY, oz, 0.024, frame);
+    tube(bbX, bbY, bz + s * 0.04, 0.44, wheelY, oz, 0.022, frame);
+    tube(0.14, 1.14, bz + s * 0.03, 0.44, wheelY, oz, 0.022, frame);
   }
-  add(root, cyl(0.022, 0.022, 0.5, 5), kit.copper, 0.24, 0.55, -0.22, 0, 0, 0.7);
-  // Warning lamp + level extras
-  add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.68, 0.82, -0.3, 0, 0, 0, { noOutline: true });
+
+  // Stem, handlebar with grips, seat post and leather saddle.
+  tube(-0.33, 1.16, bz, -0.36, 1.28, bz, 0.024, kit.steel);
+  add(root, cyl(0.026, 0.026, 0.52, 8), kit.steel, -0.36, 1.28, bz, Math.PI / 2);
+  for (const s of [-1, 1]) {
+    add(root, cyl(0.036, 0.036, 0.12, 8), tire, -0.36, 1.28, bz + s * 0.22, Math.PI / 2);
+  }
+  tube(0.14, 1.16, bz, 0.165, 1.25, bz, 0.022, kit.steel);
+  add(root, sphere(0.15, 10, 8), leather, 0.18, 1.28, bz).scale.set(1.5, 0.5, 0.85);
+
+  // Chainring, cranks, pedals and chain.
+  const ringZ = bz + 0.08;
+  add(root, cyl(0.115, 0.115, 0.022, 16), kit.darkSteel, bbX, bbY, ringZ, Math.PI / 2);
+  add(root, cyl(0.07, 0.07, 0.03, 12), kit.steel, bbX, bbY, ringZ + 0.012, Math.PI / 2);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    add(
+      root,
+      box(0.03, 0.03, 0.022),
+      kit.darkSteel,
+      bbX + Math.cos(a) * 0.125,
+      bbY + Math.sin(a) * 0.125,
+      ringZ,
+      0,
+      0,
+      a,
+      { noOutline: true }
+    );
+  }
+  for (const [ang, sideSign] of [
+    [-1.4, 1],
+    [1.742, -1]
+  ] as Array<[number, number]>) {
+    const cx = bbX + Math.cos(ang) * 0.16;
+    const cy = bbY + Math.sin(ang) * 0.16;
+    const cz = bz + sideSign * 0.11;
+    tube(bbX, bbY, cz, cx, cy, cz, 0.02, kit.steel);
+    add(root, box(0.15, 0.03, 0.1), kit.darkSteel, cx, cy, cz + sideSign * 0.05);
+    add(root, box(0.05, 0.02, 0.012), reflector, cx, cy, cz + sideSign * 0.102, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  tube(bbX, bbY + 0.115, ringZ, 0.44, wheelY + 0.06, ringZ, 0.012, kit.darkSteel);
+  tube(bbX, bbY - 0.115, ringZ, 0.44, wheelY - 0.06, ringZ, 0.012, kit.darkSteel);
+
+  // Generator drum on the rear hub with a protruding shaft.
+  add(root, cyl(0.185, 0.185, 0.22, 16), drum, 0.44, wheelY, bz + 0.08, Math.PI / 2);
+  add(root, cyl(0.2, 0.2, 0.04, 16), kit.steel, 0.44, wheelY, bz + 0.2, Math.PI / 2);
+  add(root, cyl(0.09, 0.09, 0.08, 12), kit.darkSteel, 0.44, wheelY, bz + 0.24, Math.PI / 2);
+  add(root, cyl(0.04, 0.04, 0.06, 8), kit.copper, 0.44, wheelY, bz + 0.3, Math.PI / 2);
+
+  // Battery with a red and a black terminal, wired to the generator.
+  const batX = 0.3;
+  const batZ = 0.52;
+  add(root, box(0.44, 0.28, 0.28), battery, batX, 0.535, batZ);
+  add(root, box(0.46, 0.04, 0.3), batteryTop, batX, 0.695, batZ);
+  for (const ribX of [-0.1, 0, 0.1]) {
+    add(root, box(0.02, 0.22, 0.012), toonColor(kit, 0x374151), batX + ribX, 0.535, batZ + 0.142, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  add(root, cyl(0.045, 0.045, 0.06, 10), kit.hullRed, batX - 0.1, 0.745, batZ);
+  add(root, cyl(0.045, 0.045, 0.06, 10), tire, batX + 0.1, 0.745, batZ);
+  add(root, sphere(0.045, 8, 6), kit.glowYellow, batX + 0.18, 0.74, batZ - 0.08, 0, 0, 0, {
+    noOutline: true
+  });
+  add(
+    root,
+    curvedPipe(
+      'pedal_cable_a',
+      [
+        new THREE.Vector3(0.44, wheelY, bz + 0.32),
+        new THREE.Vector3(0.42, 0.86, 0.42),
+        new THREE.Vector3(0.26, 0.9, 0.5),
+        new THREE.Vector3(batX - 0.1, 0.79, batZ)
+      ],
+      0.022
+    ),
+    cable
+  );
+  add(
+    root,
+    curvedPipe(
+      'pedal_cable_b',
+      [
+        new THREE.Vector3(0.44, wheelY, bz + 0.32),
+        new THREE.Vector3(0.52, 0.84, 0.44),
+        new THREE.Vector3(0.46, 0.88, 0.52),
+        new THREE.Vector3(batX + 0.1, 0.79, batZ)
+      ],
+      0.022
+    ),
+    cable
+  );
+
   if (level >= 2) {
-    add(root, box(0.3, 0.2, 0.24), kit.rustIron, 0.5, 0.85, -0.3);
-    add(root, cyl(0.05, 0.05, 0.5, 6), kit.steel, -0.5, 0.95, -0.28, 0, 0, Math.PI / 2);
+    // Flywheel flange on the generator and a finned cooling block behind the rear wheel.
+    add(root, cyl(0.215, 0.215, 0.05, 16), kit.steel, 0.44, wheelY, bz + 0.17, Math.PI / 2);
+    add(root, box(0.3, 0.2, 0.24), kit.rustIron, 0.42, 0.5, -0.18);
+    for (const finX of [-0.09, 0, 0.09]) {
+      add(root, box(0.03, 0.26, 0.26), kit.darkSteel, 0.42 + finX, 0.52, -0.18);
+    }
   }
   if (level >= 3) {
-    add(root, cyl(0.34, 0.34, 0.06, 14), kit.steel, -0.5, 0.62, -0.28, 0, 0, Math.PI / 2);
-    add(root, box(0.5, 0.08, 0.1), kit.hazard, 0, 0.62, 0.4);
-    add(root, sphere(0.07, 8, 6), kit.portRed, -0.6, 1.1, 0.3, 0, 0, 0, { noOutline: true });
+    // Cooling stack with a red beacon on the generator housing.
+    add(root, cyl(0.05, 0.06, 0.46, 8), kit.steel, 0.62, 0.98, 0.2);
+    add(root, torus(0.065, 0.02, 5, 10), kit.darkSteel, 0.62, 1.1, 0.2, Math.PI / 2);
+    add(root, sphere(0.07, 8, 6), kit.portRed, 0.62, 1.26, 0.2, 0, 0, 0, { noOutline: true });
+    add(root, box(0.5, 0.08, 0.1), kit.hazard, 0, 0.62, 0.3);
   }
+
   if (worker) addPirateRider(root, kit);
 }
 
@@ -2005,106 +2247,263 @@ function addLevelDressing(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3)
 }
 
 function buildLightningRod(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  // Grounding box + ceramic insulator stack
-  add(root, box(0.62, 0.26, 0.52), kit.rustIron, -0.34, 0.39, 0.3);
-  add(root, box(0.48, 0.05, 0.4), kit.hazard, -0.34, 0.53, 0.3);
-  add(root, cyl(0.12, 0.15, 0.2, 8), kit.portBlue, -0.34, 0.63, 0.3);
-  add(root, cyl(0.07, 0.09, 0.18, 8), kit.copper, -0.34, 0.82, 0.3);
-  // Mast
-  add(root, cyl(0.055, 0.075, 2.15, 8), kit.steel, 0, 1.62, 0);
-  add(root, cyl(0.12, 0.12, 0.08, 8), kit.darkSteel, 0, 0.55, 0);
-  // Copper spring coils
-  const coils = level === 1 ? 4 : level === 2 ? 6 : 8;
-  for (let i = 0; i < coils; i++) {
-    add(root, torus(0.14, 0.023, 5, 10), kit.copper, 0, 0.86 + i * 0.17, 0, Math.PI / 2);
+  const red = toonColor(kit, 0xb8432e);
+  const redDark = toonColor(kit, 0x8a2f20);
+  const bolt = toonColor(kit, 0xfacc15);
+  const grey = toonColor(kit, 0x8d97a4);
+
+  // Open timber tray: plank floor inside a raised rim.
+  for (const z of [-0.6, 0.6]) add(root, box(1.32, 0.2, 0.12), kit.woodTrim, 0, 0.44, z);
+  for (const x of [-0.6, 0.6]) add(root, box(0.12, 0.2, 1.08), kit.woodTrim, x, 0.44, 0);
+  add(root, box(1.08, 0.06, 1.08), kit.woodDeck, 0, 0.37, 0);
+
+  // Red lattice mast: four legs converging upward, square rings and cross bracing.
+  const y0 = 0.4;
+  const y1 = 2.1;
+  const w0 = 0.36;
+  const w1 = 0.06;
+  const half = (y: number) => w0 + ((w1 - w0) * (y - y0)) / (y1 - y0);
+  const strut = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bzz: number,
+    r: number,
+    mat: THREE.Material
+  ) => {
+    const a = new THREE.Vector3(ax, ay, az);
+    const b = new THREE.Vector3(bx, by, bzz);
+    addDirected(
+      root,
+      cyl(r, r, a.distanceTo(b), 6),
+      mat,
+      a.clone().add(b).multiplyScalar(0.5),
+      b.clone().sub(a)
+    );
+  };
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      strut(sx * w0, y0, sz * w0, sx * w1, y1, sz * w1, 0.032, red);
+      add(root, cyl(0.075, 0.085, 0.05, 8), redDark, sx * w0, y0 + 0.02, sz * w0);
+    }
   }
-  add(root, cyl(0.11, 0.11, 0.12, 8), kit.portBlue, 0, 2.28, 0);
-  add(root, cone(0.09, 0.38, 6), kit.copper, 0, 2.63, 0);
-  add(root, sphere(0.06, 8, 6), kit.glowCyan, 0, 2.86, 0, 0, 0, 0, { noOutline: true });
-  // Guy wires
-  const top = new THREE.Vector3(0, 2.45, 0);
-  for (const [x, z] of [
-    [-0.55, -0.52],
-    [0.55, -0.52],
-    [-0.52, 0.55],
-    [0.52, 0.55]
-  ]) {
-    const base = new THREE.Vector3(x, 0.48, z);
-    const dir = base.clone().sub(top);
-    const center = top.clone().add(base).multiplyScalar(0.5);
-    addDirected(root, cyl(0.009, 0.009, dir.length(), 4), kit.darkSteel, center, dir);
-    add(root, sphere(0.045, 6, 5), kit.steel, x, 0.5, z, 0, 0, 0, { noOutline: true });
+  const rings = [0.66, 1.0, 1.34, 1.7];
+  for (const y of rings) {
+    const w = half(y);
+    for (const s of [-1, 1]) {
+      add(root, box(w * 2, 0.036, 0.036), red, 0, y, s * w);
+      add(root, box(0.036, 0.036, w * 2), red, s * w, y, 0);
+    }
   }
-  // Ground cable to the battery box
-  add(root, cyl(0.022, 0.022, 0.7, 5), kit.copper, -0.25, 0.2, 0.34, 0, 0, Math.PI / 2);
+  const bays = [y0 + 0.04, ...rings];
+  for (let i = 0; i < bays.length - 1; i++) {
+    const ya = bays[i];
+    const yb = bays[i + 1];
+    const wa = half(ya);
+    const wb = half(yb);
+    const flip = i % 2 === 0 ? 1 : -1;
+    for (const s of [-1, 1]) {
+      strut(-flip * wa, ya, s * wa, flip * wb, yb, s * wb, 0.02, redDark);
+      strut(s * wa, ya, -flip * wa, s * wb, yb, flip * wb, 0.02, redDark);
+      if (i === 0) {
+        strut(flip * wa, ya, s * wa, -flip * wb, yb, s * wb, 0.02, redDark);
+        strut(s * wa, ya, flip * wa, s * wb, yb, -flip * wb, 0.02, redDark);
+      }
+    }
+  }
+
+  // Two tiers of white ceramic insulator stacks clamped on the legs.
+  for (const ty of [1.17, 1.87]) {
+    const w = half(ty);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        for (const dy of [-0.075, 0, 0.075]) {
+          add(root, cyl(0.078, 0.078, 0.05, 10), kit.ceramicWhite, sx * w, ty + dy, sz * w);
+        }
+      }
+    }
+  }
+
+  // Cross-arm head with end rods and a small dish, copper coil and the lightning bolt finial.
+  add(root, box(0.17, 0.17, 0.17), grey, 0, 2.06, 0);
+  add(root, cyl(0.026, 0.026, 0.92, 6), grey, 0, 2.1, 0, 0, 0, Math.PI / 2);
+  add(root, cyl(0.026, 0.026, 0.8, 6), grey, 0, 2.02, 0, Math.PI / 2);
+  for (const s of [-1, 1]) {
+    add(root, cyl(0.022, 0.022, 0.36, 6), grey, s * 0.46, 2.1, 0);
+    add(root, sphere(0.035, 6, 5), grey, s * 0.46, 2.29, 0);
+    strut(s * 0.46, 2.1, 0, s * 0.08, 1.84, 0, 0.014, grey);
+  }
+  add(root, cyl(0.022, 0.022, 0.3, 6), grey, 0, 2.02, -0.4);
+  addDirected(
+    root,
+    cyl(0.12, 0.05, 0.06, 12),
+    grey,
+    new THREE.Vector3(0, 2.02, 0.43),
+    new THREE.Vector3(0, 0, 1)
+  );
+  add(root, cyl(0.035, 0.035, 0.1, 8), kit.darkSteel, 0, 2.02, 0.47, Math.PI / 2);
+  add(root, cyl(0.05, 0.05, 0.26, 8), kit.copper, 0, 2.28, 0);
+  for (let i = 0; i < 4; i++) {
+    add(root, torus(0.075, 0.024, 5, 12), kit.copper, 0, 2.2 + i * 0.055, 0, Math.PI / 2);
+  }
+  add(root, box(0.13, 0.36, 0.06), bolt, 0.04, 2.94, 0, 0, 0, -0.3);
+  add(root, box(0.27, 0.11, 0.06), bolt, 0, 2.75, 0, 0, 0, 0.12);
+  add(root, cone(0.11, 0.48, 4), bolt, -0.03, 2.53, 0, Math.PI, 0, 0).scale.set(1, 1, 0.5);
+
   if (level >= 2) {
-    add(root, torus(0.2, 0.025, 5, 12), kit.copper, 0, 1.35, 0, Math.PI / 2);
-    add(root, box(0.26, 0.22, 0.2), kit.darkSteel, 0.34, 0.48, 0.3);
-    add(root, sphere(0.06, 8, 6), kit.portRed, 0.34, 0.62, 0.3, 0, 0, 0, { noOutline: true });
+    // Grounding box on the tray, a copper strap to the mast foot and a lower cross-arm.
+    add(root, box(0.26, 0.2, 0.16), kit.darkSteel, 0, 0.5, 0.44);
+    add(root, sphere(0.05, 8, 6), kit.portRed, 0, 0.63, 0.44, 0, 0, 0, { noOutline: true });
+    add(
+      root,
+      curvedPipe(
+        'rod_ground',
+        [
+          new THREE.Vector3(0.12, 0.5, 0.42),
+          new THREE.Vector3(0.24, 0.46, 0.42),
+          new THREE.Vector3(0.33, 0.52, 0.35)
+        ],
+        0.024
+      ),
+      kit.copper
+    );
+    add(root, cyl(0.022, 0.022, 0.6, 6), grey, 0, 1.52, 0, 0, 0, Math.PI / 2);
+    add(root, cyl(0.022, 0.022, 0.6, 6), grey, 0, 1.52, 0, Math.PI / 2);
+    for (const s of [-1, 1]) {
+      add(root, sphere(0.05, 8, 6), kit.glowCyan, s * 0.3, 1.52, 0, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.05, 8, 6), kit.glowCyan, 0, 1.52, s * 0.3, 0, 0, 0, { noOutline: true });
+    }
   }
   if (level >= 3) {
-    add(root, cyl(0.02, 0.02, 0.55, 4), kit.copper, 0.2, 2.0, 0.12, 0, 0, 0.35);
-    add(root, sphere(0.07, 8, 6), kit.glowCyan, 0.34, 2.2, 0.2, 0, 0, 0, { noOutline: true });
-    add(root, box(0.14, 0.22, 0.14), kit.hazard, -0.34, 0.42, -0.3);
+    // Charged ring around the mast, a beacon under the bolt and four tray corner posts.
+    add(root, torus(0.3, 0.024, 5, 20), kit.glowCyan, 0, 1.86, 0, Math.PI / 2, 0, 0, {
+      noOutline: true
+    });
+    add(root, sphere(0.08, 8, 6), kit.glowCyan, 0, 2.16, 0, 0, 0, 0, { noOutline: true });
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(root, cyl(0.06, 0.07, 0.16, 8), kit.darkSteel, sx * 0.47, 0.48, sz * 0.47);
+        add(root, sphere(0.055, 8, 6), kit.glowCyan, sx * 0.47, 0.6, sz * 0.47, 0, 0, 0, {
+          noOutline: true
+        });
+      }
+    }
   }
 }
 
 function buildWokRadar(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  // Tripod legs
-  for (const [x, z] of [
-    [-0.34, 0.28],
-    [0.34, 0.28],
-    [0, -0.36]
-  ]) {
+  const bamboo = toonColor(kit, 0x76b02a);
+  const nodeGreen = toonColor(kit, 0x557d1c);
+  const rim = toonColor(kit, 0xf2c230);
+  const dishMat = toonColor(kit, 0xd5dbe3);
+  const boxGrey = toonColor(kit, 0xaab3bf);
+  const coilCopper = toonColor(kit, 0xc8762c);
+  const cableBrown = toonColor(kit, 0x8a5a2b);
+  const lampGreen = toonColor(kit, 0x4ade80);
+
+  // Thick green bamboo mast with node rings and a rope wrap under the bracket.
+  const px = -0.12;
+  const pz = -0.12;
+  add(root, cyl(0.115, 0.125, 0.42, 12), bamboo, px, 0.55, pz);
+  add(root, cyl(0.105, 0.115, 0.4, 12), bamboo, px, 0.96, pz);
+  add(root, cyl(0.095, 0.105, 0.34, 12), bamboo, px, 1.33, pz);
+  for (const [ny, nr] of [
+    [0.76, 0.122],
+    [1.16, 0.112],
+    [1.5, 0.1]
+  ] as Array<[number, number]>) {
+    add(root, torus(nr, 0.022, 5, 14), nodeGreen, px, ny, pz, Math.PI / 2);
+  }
+  for (let i = 0; i < 4; i++) {
+    add(root, torus(0.125, 0.028, 5, 14), kit.ropeTan, px, 0.99 + i * 0.06, pz, Math.PI / 2);
+  }
+  add(root, cyl(0.1, 0.12, 0.16, 10), kit.steel, px, 1.57, pz);
+  add(root, box(0.22, 0.08, 0.22), kit.darkSteel, px, 1.66, pz);
+  add(root, cyl(0.07, 0.08, 0.16, 8), kit.steel, px, 1.76, pz);
+
+  // Wok-lid dish tilted toward the camera-right, yellow rim, copper feed rods and a feed horn.
+  const dish = new THREE.Group();
+  dish.position.set(-0.1, 1.84, -0.1);
+  dish.quaternion.setFromUnitVectors(UP, new THREE.Vector3(0.38, 0.76, 0.53).normalize());
+  add(dish, wokDish(0.6), dishMat, 0, 0, 0);
+  add(dish, torus(0.486, 0.045, 6, 22), rim, 0, 0.246, 0, Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.5;
+    const from = new THREE.Vector3(Math.cos(a) * 0.45, 0.25, Math.sin(a) * 0.45);
+    const to = new THREE.Vector3(Math.cos(a) * 0.06, 0.62, Math.sin(a) * 0.06);
     addDirected(
-      root,
-      cyl(0.035, 0.05, 1.0, 6),
-      kit.rustIron,
-      new THREE.Vector3(x * 0.5, 0.75, z * 0.5),
-      new THREE.Vector3(x, -0.75, z)
+      dish,
+      cyl(0.016, 0.016, from.distanceTo(to), 5),
+      kit.copper,
+      from.clone().add(to).multiplyScalar(0.5),
+      to.clone().sub(from)
     );
   }
-  add(root, cyl(0.07, 0.09, 1.1, 8), kit.steel, 0, 1.18, 0);
-  add(root, sphere(0.11, 8, 6), kit.darkSteel, 0, 1.72, 0);
-  // Wok/satellite dish tilted to the sky
-  const dishDir = new THREE.Vector3(0.28, 0.93, 0.22);
-  addDirected(root, cyl(0.52, 0.12, 0.22, 16), kit.steel, new THREE.Vector3(0.06, 2.05, 0.04), dishDir);
-  addDirected(
+  add(dish, cyl(0.075, 0.055, 0.13, 10), kit.steel, 0, 0.66, 0);
+  add(dish, cyl(0.095, 0.095, 0.035, 10), kit.steel, 0, 0.74, 0);
+  if (level >= 3) {
+    add(dish, sphere(0.06, 8, 6), kit.glowCyan, 0, 0.8, 0, 0, 0, 0, { noOutline: true });
+  }
+  mergeChildMeshes(dish);
+  root.add(dish);
+
+  // Brown cable looping from the dish back down to the radio.
+  add(
     root,
-    cyl(0.45, 0.08, 0.1, 16),
-    kit.glassCyan,
-    new THREE.Vector3(0.06, 2.05, 0.04).addScaledVector(dishDir, 0.12),
-    dishDir
+    curvedPipe(
+      'wok_cable',
+      [
+        new THREE.Vector3(-0.3, 1.76, -0.22),
+        new THREE.Vector3(-0.44, 1.36, -0.14),
+        new THREE.Vector3(-0.36, 0.92, 0.06),
+        new THREE.Vector3(-0.06, 0.66, 0.26),
+        new THREE.Vector3(0.14, 0.6, 0.34)
+      ],
+      0.03
+    ),
+    cableBrown
   );
-  // Focus antenna + radio box
-  const focus = new THREE.Vector3(0.06, 2.05, 0.04).addScaledVector(dishDir, 0.5);
-  addDirected(
-    root,
-    cyl(0.018, 0.018, 0.55, 4),
-    kit.copper,
-    new THREE.Vector3(0.06, 2.05, 0.04).addScaledVector(dishDir, 0.25),
-    dishDir
-  );
-  add(root, sphere(0.07, 8, 6), kit.portRed, focus.x, focus.y, focus.z, 0, 0, 0, { noOutline: true });
-  add(root, box(0.5, 0.3, 0.32), kit.rustIron, 0.32, 0.44, 0.32);
-  add(root, box(0.3, 0.17, 0.02), kit.glassCyan, 0.32, 0.5, 0.48);
-  add(root, cyl(0.04, 0.04, 0.06, 6), kit.copper, 0.12, 0.5, 0.48, 0, 0, Math.PI / 2);
-  add(root, cyl(0.04, 0.04, 0.06, 6), kit.copper, 0.52, 0.5, 0.48, 0, 0, Math.PI / 2);
-  add(root, sphere(0.045, 6, 5), kit.portBlue, -0.2, 1.28, 0.28, 0, 0, 0, { noOutline: true });
+
+  // Radio box: copper coil on the camera face, green lamp on the right face, whip antenna.
+  const rx = 0.36;
+  const ry = 0.62;
+  const rz = 0.34;
+  add(root, box(0.44, 0.52, 0.36), boxGrey, rx, ry, rz);
+  add(root, box(0.46, 0.05, 0.38), kit.darkSteel, rx, ry + 0.26, rz);
+  add(root, box(0.26, 0.26, 0.02), toonColor(kit, 0x23272e), rx, ry - 0.02, rz + 0.185);
+  for (let i = 0; i < 4; i++) {
+    add(root, torus(0.1, 0.028, 6, 14), coilCopper, rx, ry - 0.02, rz + 0.2 + i * 0.035);
+  }
+  add(root, cyl(0.03, 0.03, 0.16, 6), coilCopper, rx, ry - 0.02, rz + 0.25, Math.PI / 2);
+  add(root, torus(0.065, 0.016, 5, 12), kit.darkSteel, rx + 0.225, ry, rz, 0, Math.PI / 2, 0);
+  add(root, sphere(0.05, 8, 6), lampGreen, rx + 0.225, ry, rz, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.035, 0.04, 0.05, 8), kit.darkSteel, rx + 0.12, ry + 0.3, rz - 0.04);
+  add(root, cyl(0.015, 0.02, 0.42, 6), kit.steel, rx + 0.12, ry + 0.52, rz - 0.04);
+
   if (level >= 2) {
-    addDirected(
-      root,
-      cyl(0.26, 0.06, 0.14, 12),
-      kit.copper,
-      new THREE.Vector3(-0.32, 1.62, -0.18),
-      new THREE.Vector3(-0.5, 0.8, 0.2)
-    );
-    add(root, cyl(0.02, 0.02, 0.5, 4), kit.steel, -0.32, 1.85, -0.18, 0, 0, -0.3);
+    // Mini dish on a side arm plus a signal lamp on the radio.
+    add(root, box(0.3, 0.05, 0.05), kit.steel, px - 0.2, 1.36, pz + 0.1);
+    const mini = new THREE.Group();
+    mini.position.set(px - 0.36, 1.46, pz + 0.14);
+    mini.quaternion.setFromUnitVectors(UP, new THREE.Vector3(-0.3, 0.8, 0.5).normalize());
+    add(mini, wokDish(0.3), dishMat, 0, 0, 0);
+    add(mini, torus(0.243, 0.024, 5, 16), rim, 0, 0.123, 0, Math.PI / 2);
+    add(mini, cyl(0.012, 0.012, 0.26, 5), kit.copper, 0, 0.16, 0);
+    mergeChildMeshes(mini);
+    root.add(mini);
+    add(root, sphere(0.045, 8, 6), kit.glowYellow, rx - 0.12, ry + 0.3, rz + 0.08, 0, 0, 0, {
+      noOutline: true
+    });
   }
   if (level >= 3) {
-    add(root, sphere(0.07, 8, 6), kit.glowCyan, 0, 2.75, 0, 0, 0, 0, { noOutline: true });
-    add(root, box(0.4, 0.04, 0.28), kit.hazard, 0, 0.62, 0.32);
-    add(root, cyl(0.02, 0.02, 0.5, 4), kit.copper, 0.44, 1.55, 0.1, 0, 0, 0.3);
+    // Second whip antenna with a beacon and a hazard plate under the radio.
+    add(root, cyl(0.012, 0.016, 0.3, 6), kit.steel, rx - 0.14, ry + 0.44, rz - 0.1);
+    add(root, sphere(0.05, 8, 6), kit.glowCyan, rx - 0.14, ry + 0.61, rz - 0.1, 0, 0, 0, {
+      noOutline: true
+    });
+    add(root, box(0.36, 0.04, 0.3), kit.hazard, rx, ry - 0.28, rz);
   }
 }
 
