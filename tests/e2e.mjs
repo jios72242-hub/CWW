@@ -246,7 +246,12 @@ async function main() {
     await page.waitForFunction(() => window.__GAME__?.mode === 'SEA_RAID', null, { timeout: 20000 });
     await sleep(500);
     s = await snapshot(page);
-    assert.equal(s.tutorial.step, 'AWAIT_FIRST_SALVAGE');
+    // A salvageable node can spawn right beside the boat and be auto-hooked, which already moves
+    // the tutorial to AWAIT_RETURN; both states are valid at this point.
+    assert.ok(
+      s.tutorial.step === 'AWAIT_FIRST_SALVAGE' || s.tutorial.step === 'AWAIT_RETURN',
+      `tutorial should await the first salvage (or already have one), got ${s.tutorial.step}`
+    );
     assert.ok(s.seed !== null, 'raid seed must be exposed for playtest replays');
     const beacons = await page.evaluate(() => window.__GAME__.raid.beacons);
     const own = beacons.find((b) => b.teamId === 'SOLO01');

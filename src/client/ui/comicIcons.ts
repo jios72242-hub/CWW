@@ -32,15 +32,26 @@ const ITEM_ART_MAP: Partial<Record<ItemId, string>> = {
   abyssal_core: './art/icons/abyssal_core.webp'
 };
 
-const BUILDING_ART_MAP: Partial<Record<BuildingKind, string>> = {
+/** Every building except the turret, which has one icon per level. */
+const BUILDING_ART_MAP: Record<Exclude<BuildingKind, 'defense_turret'>, string> = {
+  camp_core: './art/icons/camp_core.webp',
+  dormitory: './art/icons/dormitory.webp',
   water_purifier: './art/icons/water_purifier.webp',
   sea_purifier: './art/icons/sea_purifier.webp',
   eel_generator: './art/icons/eel_generator.webp',
+  fishing_net: './art/icons/fishing_net.webp',
   crop_planter: './art/icons/crop_planter.webp',
   salt_rack: './art/icons/salt_rack.webp',
   storage_chest: './art/icons/storage_chest.webp',
   gear_bench: './art/icons/gear_bench.webp',
-  respawn_beacon: './art/icons/respawn_beacon.webp'
+  respawn_beacon: './art/icons/respawn_beacon.webp',
+  golden_toilet: './art/icons/golden_toilet.webp',
+  puffer_oxygen: './art/icons/puffer_oxygen.webp',
+  fish_farm: './art/icons/fish_farm.webp',
+  megaphone: './art/icons/megaphone.webp',
+  pedal_generator: './art/icons/pedal_generator.webp',
+  lightning_rod: './art/icons/lightning_rod.webp',
+  wok_radar: './art/icons/wok_radar.webp'
 };
 
 const TURRET_ICON_URLS: Record<1 | 2 | 3, string> = {
@@ -232,115 +243,13 @@ export function renderItemIconHtml(itemId: ItemId, size = 34): string {
   }
 }
 
+/** Every building icon comes from the shared art sheet, so the build menu stays on one style. */
 export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40): string {
   if (kind === 'defense_turret') {
     const lv = level === 3 ? 3 : level === 2 ? 2 : 1;
     return `<img src="${TURRET_ICON_URLS[lv]}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
-  const art = BUILDING_ART_MAP[kind];
-  if (art) {
-    return `<img src="${art}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
-  }
-  switch (kind) {
-    case 'camp_core':
-      return makeComicSvg(
-        `<path d="M5 27h22M7 23l9-7 9 7" fill="#b45309" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
-         <rect x="10" y="15" width="12" height="8" fill="#f6c445" stroke="#1b242c" stroke-width="2"/>
-         <rect x="14" y="18" width="4" height="5" fill="#0f3a44" stroke="#1b242c" stroke-width="1.4"/>
-         <path d="M23 8v12M23 8h7l-2 3 2 3h-7" fill="#ef4444" stroke="#1b242c" stroke-width="1.8" stroke-linejoin="round"/>
-         <circle cx="23" cy="6" r="2" fill="#fde047" stroke="#1b242c" stroke-width="1.4"/>`,
-        size
-      );
-    case 'dormitory':
-      return makeComicSvg(
-        `<path d="M5 27h22M7 24l9-8 9 8" fill="#b45309" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
-         <rect x="9" y="13" width="14" height="11" fill="#e7c89b" stroke="#1b242c" stroke-width="2"/>
-         <rect x="12" y="17" width="3" height="4" fill="#0f3a44" stroke="#1b242c" stroke-width="1.2"/>
-         <rect x="18" y="17" width="3" height="4" fill="#0f3a44" stroke="#1b242c" stroke-width="1.2"/>
-         <path d="M8 13l8-6 8 6" fill="#ef4444" stroke="#1b242c" stroke-width="2" stroke-linejoin="round"/>`,
-        size
-      );
-    case 'fishing_net':
-      return makeComicSvg(
-        `<path d="M6 8v17M26 8v17M5 9h22" stroke="#92400e" stroke-width="3" stroke-linecap="round"/><path d="M7 11l18 11M25 11L7 22M16 11v11" stroke="#38bdf8" stroke-width="2"/><circle cx="16" cy="10" r="2.6" fill="#fb923c" stroke="#1b242c" stroke-width="1.8"/>`,
-        size
-      );
-    case 'golden_toilet':
-      return makeComicSvg(
-        `<rect x="10" y="5" width="13" height="8" rx="2" fill="#f2c14e" stroke="#1b242c" stroke-width="2"/>
-         <rect x="9" y="3" width="15" height="3" rx="1" fill="#b07d1c" stroke="#1b242c" stroke-width="1.6"/>
-         <path d="M8 16h17c0 5-3 8-8 8h-2c-5 0-7-3-7-8z" fill="#fff6d8" stroke="#1b242c" stroke-width="2"/>
-         <ellipse cx="16.5" cy="16" rx="8.5" ry="2.6" fill="#f2c14e" stroke="#1b242c" stroke-width="1.6"/>
-         <ellipse cx="16.5" cy="16" rx="5" ry="1.4" fill="#0e7490"/>
-         <path d="M10 24h13l2 4H8z" fill="#f2c14e" stroke="#1b242c" stroke-width="1.8"/>
-         <circle cx="23" cy="6" r="1.6" fill="#fde047"/>`,
-        size
-      );
-    case 'puffer_oxygen':
-      return makeComicSvg(
-        `<circle cx="15" cy="17" r="9" fill="#f6c445" stroke="#1b242c" stroke-width="2.2"/>
-         <path d="M6 17l-4-2v6l4-1M21 16l4-2M18 9l3-3M10 8L8 5M24 22l3 2M8 24l-2 3" stroke="#c98a1e" stroke-width="2.2" stroke-linecap="round"/>
-         <circle cx="12" cy="15" r="2" fill="#fff" stroke="#1b242c" stroke-width="1.3"/>
-         <circle cx="12.5" cy="15" r="0.8" fill="#1b242c"/>
-         <circle cx="18" cy="15" r="2" fill="#fff" stroke="#1b242c" stroke-width="1.3"/>
-         <circle cx="18.5" cy="15" r="0.8" fill="#1b242c"/>
-         <path d="M12 20c2 1.6 5 1.6 7 0" stroke="#1b242c" stroke-width="1.4" fill="none"/>
-         <circle cx="26" cy="8" r="1.4" fill="#67e8f9"/><circle cx="28" cy="12" r="1" fill="#67e8f9"/>`,
-        size
-      );
-    case 'fish_farm':
-      return makeComicSvg(
-        `<rect x="4" y="9" width="24" height="17" rx="2" fill="#2fb7d8" stroke="#1b242c" stroke-width="2.2"/>
-         <rect x="4" y="9" width="24" height="4" fill="#8b5a2b" stroke="#1b242c" stroke-width="1.6"/>
-         <rect x="4" y="22" width="24" height="4" fill="#8b5a2b" stroke="#1b242c" stroke-width="1.6"/>
-         <ellipse cx="14" cy="18" rx="5" ry="3" fill="#f59e0b" stroke="#1b242c" stroke-width="1.6"/>
-         <polygon points="19,18 23,15 23,21" fill="#fb923c" stroke="#1b242c" stroke-width="1.4"/>
-         <circle cx="11" cy="17" r="0.9" fill="#1b242c"/>
-         <path d="M6 26c3-2 5 2 8 0s5 2 8 0" stroke="#a5f3fc" stroke-width="1.4" fill="none"/>
-         <path d="M6 7l2-3M26 7l-2-3" stroke="#1b242c" stroke-width="1.6"/>`,
-        size
-      );
-    case 'lightning_rod':
-      return makeComicSvg(
-        `<path d="M16 3l-7 13h5l-2 12 9-16h-6l3-9z" fill="#fde047" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
-         <path d="M16 25v4M11 29h10" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round"/>
-         <path d="M20 7l4-3M22 11l5-1" stroke="#fde047" stroke-width="1.8"/>`,
-        size
-      );
-    case 'wok_radar':
-      return makeComicSvg(
-        `<ellipse cx="17" cy="12" rx="10" ry="5" fill="#94a3b8" stroke="#1b242c" stroke-width="2.2"/>
-         <path d="M9 13c1 5 5 8 8 8s7-3 8-8" fill="#64748b" stroke="#1b242c" stroke-width="2"/>
-         <path d="M17 21v6M12 27h10" stroke="#1b242c" stroke-width="2.4" stroke-linecap="round"/>
-         <circle cx="17" cy="12" r="1.6" fill="#22d3ee"/>
-         <path d="M24 6c2-2 4-2 5-1s0 4-2 5" fill="none" stroke="#22d3ee" stroke-width="1.8"/>`,
-        size
-      );
-    case 'megaphone':
-      return makeComicSvg(
-        `<path d="M6 15l11-6v14L6 17z" fill="#b8c4d0" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>
-         <rect x="3" y="13" width="4" height="6" rx="1" fill="#7f8c9b" stroke="#1b242c" stroke-width="1.6"/>
-         <rect x="18" y="10" width="9" height="12" rx="1.5" fill="#7f8c9b" stroke="#1b242c" stroke-width="2"/>
-         <rect x="20" y="12" width="5" height="4" fill="#67e8f9" stroke="#1b242c" stroke-width="1.2"/>
-         <path d="M24 9l3-4M27 10l4-2" stroke="#1b242c" stroke-width="1.6"/>
-         <path d="M22 5c1 1 3 1 4 0s3-1 4 0" stroke="#f472b6" stroke-width="1.8" fill="none"/>`,
-        size
-      );
-    case 'pedal_generator':
-      return makeComicSvg(
-        `<circle cx="9" cy="20" r="5.5" fill="none" stroke="#1b242c" stroke-width="2.2"/>
-         <circle cx="23" cy="20" r="5.5" fill="none" stroke="#1b242c" stroke-width="2.2"/>
-         <path d="M9 20l6-7h5l3 7M15 13l-2 7h6" stroke="#facc15" stroke-width="2.2" fill="none" stroke-linecap="round"/>
-         <path d="M19 8h4l-2 4h3l-4 6" stroke="#fde047" stroke-width="2" fill="none" stroke-linejoin="round"/>
-         <path d="M4 26h24" stroke="#1b242c" stroke-width="2"/>`,
-        size
-      );
-    default:
-      return makeComicSvg(
-        `<rect x="6" y="9" width="20" height="16" rx="2" fill="#b08a5a" stroke="#1b242c" stroke-width="2"/><path d="M6 14h20M16 9v16" stroke="#1b242c" stroke-width="1.4"/>`,
-        size
-      );
-  }
+  return `<img src="${BUILDING_ART_MAP[kind]}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
 }
 
 /** Bold comic icons for the four modular defensive walls (drawn to match the art sheet). */
