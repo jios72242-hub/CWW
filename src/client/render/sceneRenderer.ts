@@ -94,6 +94,8 @@ export class SceneRenderer {
   public adjacencyFx = new Map<string, AdjacencyFxActor>();
   /** On-deck captive figures with their mood bubbles. */
   public captiveActors = new Map<string, CaptiveActor>();
+  /** Small salvage rafts moored along the front edge, one per captive plus spares. */
+  public captiveRafts = new Map<string, THREE.Group>();
   public npcWander = new Map<NpcId, { x: number; z: number; tx: number; tz: number; timer: number }>();
   public hostileFishActors = new Map<string, { group: THREE.Group; kind: string }>();
   public hostileFishFxAt = new Map<string, number>();
@@ -1345,6 +1347,11 @@ export class SceneRenderer {
       this.disposeObject3D(actor.group);
     }
     this.captiveActors.clear();
+    for (const raft of this.captiveRafts.values()) {
+      this.shelterGroup.remove(raft);
+      this.disposeObject3D(raft);
+    }
+    this.captiveRafts.clear();
     if (this.focusMarker) {
       this.shelterGroup.remove(this.focusMarker);
       this.disposeObject3D(this.focusMarker);

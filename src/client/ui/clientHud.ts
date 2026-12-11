@@ -1246,6 +1246,22 @@ export class ClientHud {
           action: 'UNASSIGN',
           captiveUid: btn.dataset.uid ?? ''
         });
+      } else if (act === 'release-standby') {
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'CAPTIVE_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'RELEASE_STANDBY',
+          captiveUid: btn.dataset.uid ?? ''
+        });
+      } else if (act === 'toggle-auto-dispatch') {
+        this.audio.playUiClick();
+        this.cb.onSend({
+          type: 'CAPTIVE_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'SET_AUTO_DISPATCH',
+          enabled: !(this.latestSnap?.shelter.autoDispatch !== false)
+        });
       } else if (act === 'upgrade-wall') {
         this.audio.playBuild();
         this.cb.onSend({

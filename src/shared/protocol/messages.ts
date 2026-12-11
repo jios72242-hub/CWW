@@ -111,11 +111,15 @@ export type ClientMessage =
         | 'ASSIGN_SALVAGE'
         | 'ASSIGN_AUTO_HARVEST'
         | 'ASSIGN_MAINTENANCE'
+        | 'RELEASE_STANDBY'
         | 'FEED_ALL'
-        | 'SOOTHE_ALL';
-      /** Required for every action except FEED_ALL, which targets all hungry captives. */
+        | 'SOOTHE_ALL'
+        | 'SET_AUTO_DISPATCH';
+      /** Required for every action except the batch ones (FEED_ALL, SOOTHE_ALL, SET_AUTO_DISPATCH). */
       captiveUid?: string;
       buildingUid?: string;
+      /** SET_AUTO_DISPATCH only: whether idle captives may dispatch themselves. */
+      enabled?: boolean;
     }
   | {
       type: 'NPC_ACTION';
@@ -413,12 +417,17 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         raw.action !== 'ASSIGN_SALVAGE' &&
         raw.action !== 'ASSIGN_AUTO_HARVEST' &&
         raw.action !== 'ASSIGN_MAINTENANCE' &&
+        raw.action !== 'RELEASE_STANDBY' &&
         raw.action !== 'FEED_ALL' &&
-        raw.action !== 'SOOTHE_ALL'
+        raw.action !== 'SOOTHE_ALL' &&
+        raw.action !== 'SET_AUTO_DISPATCH'
       ) {
         return { ok: false, reason: 'Invalid CAPTIVE_ACTION action' };
       }
-      const isBatch = raw.action === 'FEED_ALL' || raw.action === 'SOOTHE_ALL';
+      const isBatch =
+        raw.action === 'FEED_ALL' ||
+        raw.action === 'SOOTHE_ALL' ||
+        raw.action === 'SET_AUTO_DISPATCH';
       if (!isBatch && (typeof raw.captiveUid !== 'string' || raw.captiveUid.length === 0)) {
         return { ok: false, reason: 'Missing captiveUid' };
       }
@@ -432,7 +441,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
             ? undefined
             : (raw.captiveUid as string).slice(0, 48),
           buildingUid:
-            typeof raw.buildingUid === 'string' ? raw.buildingUid.slice(0, 48) : undefined
+            typeof raw.buildingUid === 'string' ? raw.buildingUid.slice(0, 48) : undefined,
+          enabled: typeof raw.enabled === 'boolean' ? raw.enabled : undefined
         }
       };
     }

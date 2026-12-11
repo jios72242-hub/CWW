@@ -198,6 +198,8 @@ export function assignCaptiveToSalvage(
   if (c.disease) return { ok: false, reason: '带病俘虏不能下海打捞，先治疗' };
   c.assignmentUid = null;
   c.workKind = 'salvage';
+  c.autoSalvage = false;
+  c.standby = false;
   c.salvageProgressSec = 0;
   return { ok: true };
 }
@@ -210,6 +212,8 @@ export function assignCaptiveToAutoHarvest(
   if (!c) return { ok: false, reason: '未找到该俘虏' };
   c.assignmentUid = null;
   c.workKind = 'auto_harvest';
+  c.autoSalvage = false;
+  c.standby = false;
   c.salvageProgressSec = 0;
   return { ok: true };
 }
@@ -222,6 +226,8 @@ export function assignCaptiveToMaintenance(
   if (!c) return { ok: false, reason: '未找到该俘虏' };
   c.assignmentUid = null;
   c.workKind = 'maintenance';
+  c.autoSalvage = false;
+  c.standby = false;
   c.salvageProgressSec = 0;
   return { ok: true };
 }
@@ -564,6 +570,7 @@ export function stepCaptives(
 ): void {
   const captives = shelter.captives ?? [];
   const dormCapacity = captiveCapacity(shelter);
+  const autoDispatch = shelter.autoDispatch !== false;
   for (const c of captives) {
     c.hunger = Math.max(0, Math.min(100, c.hunger + POWER_CONFIG.captiveHungerPerSec * dt));
     const working = Boolean(c.workKind);
@@ -579,12 +586,27 @@ export function stepCaptives(
     if ((c.stamina ?? 100) < 20 && c.workKind) {
       c.assignmentUid = null;
       c.workKind = null;
+      c.autoSalvage = false;
       c.morale = Math.max(0, c.morale - 1);
     }
     if (!c.workKind && dormCapacity > 0) {
       const suiteMult = adjacency.hasLuxurySuite ? 1.6 : 1.0;
       c.stamina = Math.min(100, (c.stamina ?? 70) + 0.06 * suiteMult * dt);
       c.morale = Math.min(100, c.morale + 0.05 * suiteMult * dt);
+    }
+    // Idle captives do not stand around: a fit one rows out to salvage on its own, the rest
+    // sleep it off by the dormitory until they are fit again.
+    if (
+      autoDispatch &&
+      !c.workKind &&
+      !c.assignmentUid &&
+      !c.standby &&
+      (c.health ?? 100) > 0 &&
+      captiveFitForSalvage(c)
+    ) {
+      c.workKind = 'salvage';
+      c.autoSalvage = true;
+      c.salvageProgressSec = 0;
     }
     const hungry = c.hunger > 70;
     let moraleDelta =
@@ -623,7 +645,9 @@ export function stepCaptives(
         ] as ItemId;
         addItemToUnlimitedStacks(shelter.storage, loot, qty);
         const deathChance =
-          CAPTIVE_CONFIG.salvageDeathChance +
+          (c.autoSalvage
+            ? CAPTIVE_CONFIG.autoSalvageDeathChance
+            : CAPTIVE_CONFIG.salvageDeathChance) +
           (c.disease ? 0.02 : 0) +
           (c.hunger > 70 ? 0.02 : 0) +
           ((c.health ?? 100) < 40 ? 0.02 : 0);
@@ -699,6 +723,7 @@ export function stepCaptives(
       if (!kindOk) {
         c.assignmentUid = null;
         c.workKind = null;
+        c.autoSalvage = false;
       }
     }
   }
@@ -742,6 +767,8 @@ export function assignCaptive(
   if (occupied) return { ok: false, reason: '该设施已经有俘虏在干活了' };
   captive.assignmentUid = b.uid;
   captive.workKind = b.kind === 'defense_turret' ? 'turret_gunner' : (b.kind as CaptiveWorkKind);
+  captive.autoSalvage = false;
+  captive.standby = false;
   return { ok: true, workKind: captive.workKind };
 }
 
@@ -750,7 +777,39 @@ export function unassignCaptive(shelter: ShelterState, captiveUid: string): { ok
   if (!captive) return { ok: false, reason: '未找到该俘虏' };
   captive.assignmentUid = null;
   captive.workKind = null;
+  captive.autoSalvage = false;
+  // An explicit standby order is a player decision: auto-dispatch must not override it.
+  captive.standby = true;
   return { ok: true };
+}
+
+/** Clears a player standby order so the captive is idle again (auto-dispatch may pick it up). */
+export function releaseCaptiveStandby(
+  shelter: ShelterState,
+  captiveUid: string
+): { ok: boolean; reason?: string } {
+  const captive = captiveByUid(shelter, captiveUid);
+  if (!captive) return { ok: false, reason: '未找到该俘虏' };
+  captive.standby = false;
+  return { ok: true };
+}
+
+/** Switches idle self-dispatch on or off for the whole raft. */
+export function setAutoDispatch(
+  shelter: ShelterState,
+  enabled: boolean
+): { ok: boolean; enabled: boolean } {
+  shelter.autoDispatch = enabled;
+  return { ok: true, enabled };
+}
+
+/** An idle captive is fit to set out when it is rested, fed, healthy and not sick. */
+export function captiveFitForSalvage(captive: CaptiveState): boolean {
+  if (captive.disease) return false;
+  if ((captive.stamina ?? 70) < CAPTIVE_CONFIG.autoDispatchMinStamina) return false;
+  if (captive.hunger > CAPTIVE_CONFIG.autoDispatchMaxHunger) return false;
+  if ((captive.health ?? 100) < CAPTIVE_CONFIG.autoDispatchMinHealth) return false;
+  return true;
 }
 
 /** Feeds the cheapest suitable food from the team storage; +morale, -hunger. */

@@ -243,6 +243,8 @@ export interface ShelterState {
   power: ShelterPowerState;
   /** Captured pirates put to work on the raft. */
   captives: CaptiveState[];
+  /** Idle captives dispatch themselves to salvage unless this is switched off. Defaults to on. */
+  autoDispatch?: boolean;
   /** World time at which the next 喊话安抚 shout is allowed again. */
   sootheReadyAtSec?: number;
   /** Rotating NPC encounters: one active offer at a time. */
@@ -478,6 +480,10 @@ export interface CaptiveState {
   workKind: CaptiveWorkKind | null;
   /** Salvage job accumulator. */
   salvageProgressSec?: number;
+  /** True when the current salvage job was self-dispatched by an idle captive, not ordered. */
+  autoSalvage?: boolean;
+  /** True when the player explicitly put the captive on standby; auto-dispatch skips it. */
+  standby?: boolean;
   capturedAtSec: number;
 }
 

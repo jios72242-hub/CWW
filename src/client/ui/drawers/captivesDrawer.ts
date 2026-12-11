@@ -7,6 +7,7 @@ import type { AuthoritativeWorldSnapshot } from '../../../shared/types.ts';
 export function renderCaptivesDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerRenderContext): string {
   const captives = snap.shelter.captives ?? [];
   const capacity = captiveCapacity(snap.shelter);
+  const autoDispatch = snap.shelter.autoDispatch !== false;
   const buildings = snap.shelter.buildings;
   const pedalGens = buildings.filter((b) => b.kind === 'pedal_generator' && b.hp > 0);
   const purifiers = buildings.filter((b) => b.kind === 'water_purifier' && b.hp > 0);
@@ -28,7 +29,9 @@ export function renderCaptivesDrawer(snap: AuthoritativeWorldSnapshot, ctx: Draw
         : undefined;
       const workLabel =
         c.workKind === 'salvage'
-          ? '下海打捞'
+          ? c.autoSalvage
+            ? '自发下海打捞'
+            : '下海打捞'
           : c.workKind === 'auto_harvest'
             ? '自动巡收产物'
             : c.workKind === 'maintenance'
@@ -41,7 +44,9 @@ export function renderCaptivesDrawer(snap: AuthoritativeWorldSnapshot, ctx: Draw
                     ? assigned.kind === 'pedal_generator'
                       ? '蹬脚踏发电机'
                       : '手摇海水过滤器'
-                    : '宿舍待命';
+                    : c.standby
+                      ? '宿舍休息（手动待命）'
+                      : '宿舍休息';
       const eff = Math.round(captiveEfficiency(c, c.workKind ?? undefined) * 100);
       const idlePedal = pedalGens.find((b) => !occupied.has(b.uid));
       const idlePurifier = purifiers.find((b) => !occupied.has(b.uid));
@@ -68,7 +73,7 @@ export function renderCaptivesDrawer(snap: AuthoritativeWorldSnapshot, ctx: Draw
           <button type="button" class="btn btn-sm ${c.workKind === 'auto_harvest' ? 'btn-warm' : 'btn-ok'}" data-act="assign-auto-harvest" data-uid="${c.uid}">📦 巡收</button>
           <button type="button" class="btn btn-sm ${c.workKind === 'maintenance' ? 'btn-warm' : 'btn-ok'}" data-act="assign-maintenance" data-uid="${c.uid}">🔧 损管</button>
           <button type="button" class="btn btn-sm ${c.workKind === 'salvage' ? 'btn-warm' : 'btn-ok'}" data-act="assign-salvage" data-uid="${c.uid}">🌊 打捞</button>
-          ${c.workKind ? `<button type="button" class="btn btn-sm" data-act="unassign-captive" data-uid="${c.uid}">待命</button>` : ''}
+          ${c.workKind ? `<button type="button" class="btn btn-sm" data-act="unassign-captive" data-uid="${c.uid}">待命</button>` : c.standby ? `<button type="button" class="btn btn-sm btn-warm" data-act="release-standby" data-uid="${c.uid}">解除待命</button>` : ''}
           <button type="button" class="btn btn-sm btn-ok" data-act="feed-captive" data-uid="${c.uid}" data-testid="btn-feed-captive">🐟 投喂</button>
           ${disease ? `<button type="button" class="btn btn-sm btn-warm" data-act="treat-captive" data-uid="${c.uid}">💊 治疗</button>` : ''}
           <button type="button" class="btn btn-sm btn-danger" data-act="abandon-captive" data-uid="${c.uid}">放逐</button>
@@ -95,6 +100,7 @@ export function renderCaptivesDrawer(snap: AuthoritativeWorldSnapshot, ctx: Draw
       <b>⛓ 俘虏宿舍 ${captives.length}/${capacity}</b>
       <button type="button" class="btn btn-sm btn-ok" data-act="feed-all" data-testid="btn-feed-all" title="${feedAllTitle}" ${feedPlan.feedable > 0 ? '' : 'disabled'}>${feedAllLabel}</button>
       <button type="button" class="btn btn-sm btn-warm" data-act="soothe-all" data-testid="btn-soothe-all" title="对全体俘虏喊话：士气回升，有冷却" ${sootheDisabled ? 'disabled' : ''}>${sootheLabel}</button>
+      <button type="button" class="btn btn-sm ${autoDispatch ? 'btn-ok' : ''}" data-act="toggle-auto-dispatch" data-testid="btn-auto-dispatch" title="开启后空闲俘虏会自己下海打捞；关闭后回宿舍休息">🤖 自动派工：${autoDispatch ? '开' : '关'}</button>
       <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
     </div>
     <div class="drawer-sec"><b>批量管理（已选 ${selectedCount}）</b>
@@ -112,7 +118,8 @@ export function renderCaptivesDrawer(snap: AuthoritativeWorldSnapshot, ctx: Draw
     <div class="drawer-sec"><b>宿舍与疾病</b>
       <div class="dim">· 宿舍 Lv1/2/3 容量 = 2/4/6 人；体力低于 20 自动回宿舍休息并缓慢回复士气。</div>
       <div class="dim">· 疾病：流感 / 肠胃病 / 坏血症。治疗消耗医疗凝胶×1。</div>
-      <div class="dim">· 打捞会产出物资，但每轮有死亡概率；俘虏越多撤离失败概率越高。</div>
+      <div class="dim">· 打捞会产出物资，但每轮有死亡概率；俘虏越多撤离失败概率越高。自发打捞的落水概率更低。</div>
+      <div class="dim">· 自动派工开启时，空闲且体力/饥饿/健康达标的俘虏会自己下海打捞，其余在宿舍旁休息；点「待命」可让某人留在宿舍。</div>
     </div>
   `;
 }

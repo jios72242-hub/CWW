@@ -41,6 +41,8 @@ import {
   assignCaptiveToSalvage,
   extinguishFire,
   feedCaptive,
+  releaseCaptiveStandby,
+  setAutoDispatch,
   treatCaptive,
   toggleOverload,
   tryAddCaptive,
@@ -1106,6 +1108,16 @@ export class AuthoritativeServerCore {
                 }`
               : (r.reason ?? '安排工作失败');
           }
+        } else if (msg.action === 'SET_AUTO_DISPATCH') {
+          const r = setAutoDispatch(sh, msg.enabled !== false);
+          ok = r.ok;
+          resultMsg = r.enabled
+            ? '🤖 自动派工已开启：空闲俘虏会自己下海打捞'
+            : '🤖 自动派工已关闭：空闲俘虏回宿舍休息';
+        } else if (msg.action === 'RELEASE_STANDBY') {
+          const r = releaseCaptiveStandby(sh, captiveUid);
+          ok = r.ok;
+          resultMsg = r.ok ? '已解除待命，俘虏会重新找活干' : (r.reason ?? '解除待命失败');
         } else {
           const r = unassignCaptive(sh, captiveUid);
           ok = r.ok;

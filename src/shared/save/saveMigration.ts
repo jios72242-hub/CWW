@@ -125,6 +125,7 @@ export function createInitialShelterState(roomCode: string, includeStarterBuildi
     links: [],
     power: createInitialPowerState(),
     captives: [],
+    autoDispatch: true,
     npcEvents: createInitialNpcState(),
     fishCaught: createEmptyFishCaught(),
     progression: createInitialProgression(),
@@ -472,6 +473,8 @@ function normalizeCaptives(raw: unknown): CaptiveState[] {
         typeof c.salvageProgressSec === 'number' && Number.isFinite(c.salvageProgressSec)
           ? Math.max(0, c.salvageProgressSec)
           : 0,
+      autoSalvage: Boolean(c.autoSalvage),
+      standby: Boolean(c.standby),
       capturedAtSec:
         typeof c.capturedAtSec === 'number' && Number.isFinite(c.capturedAtSec)
           ? Math.max(0, c.capturedAtSec)
@@ -542,6 +545,7 @@ function normalizeShelter(
       : [],
     power: normalizePowerState(raw.power),
     captives: normalizeCaptives(raw.captives),
+    autoDispatch: raw.autoDispatch !== false,
     npcEvents: normalizeNpcState(raw.npcEvents),
     fishCaught: normalizeFishCaught(raw.fishCaught),
     progression: normalizeProgression(raw.progression),

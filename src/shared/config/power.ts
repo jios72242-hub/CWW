@@ -54,6 +54,12 @@ export const CAPTIVE_CONFIG = {
   salvageBaseYield: 1,
   /** Per salvage cycle, modified by health / disease / hunger. */
   salvageDeathChance: 0.028,
+  /** A self-dispatched trip is safer than an ordered one, but the sea still takes its share. */
+  autoSalvageDeathChance: 0.012,
+  /** Idle captives only set out when they are this rested, fed and healthy. */
+  autoDispatchMinStamina: 55,
+  autoDispatchMaxHunger: 80,
+  autoDispatchMinHealth: 40,
   /** Each captive on salvage slightly raises extraction failure. */
   extractionFailPerSalvager: 0.035,
   extractionFailMax: 0.32,

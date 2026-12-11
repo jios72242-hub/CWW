@@ -67,6 +67,7 @@ export type ShelterRendererHost = Pick<
   | 'buildingFxNext'
   | 'buildingMeshes'
   | 'captiveActors'
+  | 'captiveRafts'
   | 'focusMarker'
   | 'clearAdjacencyPreview'
   | 'clearBuildingAttackRange'
