@@ -64,7 +64,11 @@ import {
 } from '../shared/sim/seaRaidSim.ts';
 import { buildRaidReport } from '../shared/sim/raidReport.ts';
 import { describeCrateOpen, openSealedCrate } from '../shared/sim/crateSystem.ts';
-import { resolveNpcOption } from '../shared/sim/npcEvents.ts';
+import {
+  claimNpcQuestStep,
+  parseNpcQuestEventId,
+  resolveNpcOption
+} from '../shared/sim/npcEvents.ts';
 import {
   calcShelterRespawnBonus,
   calcShelterStorageCapacity,
@@ -1138,6 +1142,21 @@ export class AuthoritativeServerCore {
       case 'NPC_ACTION': {
         if (session.mode !== 'SHELTER') {
           this.sendNotice(session.playerId, 'warn', '请先回到庇护所再和 NPC 交谈');
+          return;
+        }
+        const questNpc = parseNpcQuestEventId(msg.eventId);
+        if (questNpc) {
+          if (msg.optionId !== 'claim') {
+            this.sendNotice(session.playerId, 'warn', '没有这个选项');
+            return;
+          }
+          const q = claimNpcQuestStep(room.save.shelter, questNpc);
+          this.sendNotice(session.playerId, q.ok ? 'success' : 'warn', q.text);
+          if (q.ok) {
+            if (q.xp) this.awardRoomXp(room, q.xp);
+            this.persistRoom(room);
+            this.broadcastRoomSnapshot(room);
+          }
           return;
         }
         const r = resolveNpcOption(

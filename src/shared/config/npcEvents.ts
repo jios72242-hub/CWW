@@ -1,4 +1,4 @@
-import type { ItemStack, NpcId } from '../types.ts';
+import type { BuildingKind, ItemStack, NpcId } from '../types.ts';
 
 export interface NpcDef {
   id: NpcId;
@@ -257,3 +257,151 @@ export function findNpcEvent(id: string | null | undefined): NpcEventDef | undef
   if (!id) return undefined;
   return NPC_EVENTS.find((e) => e.id === id);
 }
+
+export interface NpcQuestStepDef {
+  id: string;
+  title: string;
+  /** One-line requirement shown in the quest panel. */
+  text: string;
+  /** Items handed to the NPC when the step is claimed. */
+  cost?: ItemStack[];
+  /** Requires a finished building of this kind, optionally at a minimum level. */
+  needsBuilding?: { kind: BuildingKind; level?: 1 | 2 | 3 };
+  rewardItems?: ItemStack[];
+  rewardXp: number;
+  resultText: string;
+}
+
+export const NPC_QUEST_ORDER: readonly NpcId[] = ['lao_sui', 'tao_shen', 'cen_jie', 'a_wei'];
+
+/**
+ * One three-step questline per NPC. Steps are claimed in order through the quest panel
+ * (`NPC_ACTION` with `eventId = quest:<npcId>`), so progress survives saves and never expires.
+ */
+export const NPC_QUESTLINES: Record<NpcId, readonly NpcQuestStepDef[]> = {
+  lao_sui: [
+    {
+      id: 'sui_q1',
+      title: '第一网',
+      text: '老隋要四条活鱼才肯教你看鱼群。',
+      cost: [{ itemId: 'raw_fish', qty: 4 }],
+      rewardItems: [{ itemId: 'dried_fish', qty: 4 }],
+      rewardXp: 30,
+      resultText: '老隋把鱼收进舱，甩给你一串风干鱼柳：「拿去，路上垫垫肚子。」'
+    },
+    {
+      id: 'sui_q2',
+      title: '盐从哪来',
+      text: '先在甲板上立一座晒盐架，老隋才放心教你晒盐。',
+      needsBuilding: { kind: 'salt_rack', level: 1 },
+      rewardItems: [{ itemId: 'sea_salt', qty: 6 }],
+      rewardXp: 60,
+      resultText: '老隋翻了翻盐架上的结晶：「成色不错，这几袋粗盐你拿去用。」'
+    },
+    {
+      id: 'sui_q3',
+      title: '腌一舱',
+      text: '带上盐和鱼干，老隋给你腌一舱耐放的口粮。',
+      cost: [
+        { itemId: 'sea_salt', qty: 4 },
+        { itemId: 'dried_fish', qty: 4 }
+      ],
+      rewardItems: [{ itemId: 'sealed_crate', qty: 1 }],
+      rewardXp: 120,
+      resultText: '老隋封好最后一个箱子：「腌鱼的手艺学会了，这箱子也归你——里头是啥我可没看。」'
+    }
+  ],
+  tao_shen: [
+    {
+      id: 'tao_q1',
+      title: '菜园开张',
+      text: '陶婶要先看到你的菜圃，才肯赊给你菜种。',
+      needsBuilding: { kind: 'crop_planter', level: 1 },
+      rewardItems: [{ itemId: 'seed_pack', qty: 3 }],
+      rewardXp: 30,
+      resultText: '陶婶捏了捏菜圃的土：「行，够肥。这三包菜种拿去，种坏了别找我。」'
+    },
+    {
+      id: 'tao_q2',
+      title: '水货',
+      text: '六把海蔬换四袋净水，陶婶的舢板就认这个价。',
+      cost: [{ itemId: 'sea_greens', qty: 6 }],
+      rewardItems: [{ itemId: 'water_pouch', qty: 4 }],
+      rewardXp: 60,
+      resultText: '陶婶把水袋塞进你怀里，菜篮子一扣：「合作愉快，下次多带点海蔬。」'
+    },
+    {
+      id: 'tao_q3',
+      title: '净水买卖',
+      text: '海蔬配海盐，陶婶才肯拿出压箱底的净水滤芯。',
+      cost: [
+        { itemId: 'sea_greens', qty: 8 },
+        { itemId: 'sea_salt', qty: 4 }
+      ],
+      rewardItems: [{ itemId: 'filter_core', qty: 1 }],
+      rewardXp: 120,
+      resultText: '陶婶从舱底摸出一根滤芯：「看在你老主顾的份上，便宜你了。」'
+    }
+  ],
+  cen_jie: [
+    {
+      id: 'cen_q1',
+      title: '塑料换铜',
+      text: '四捆聚酯瓶换两卷铜芯，岑姐的门路你不用问。',
+      cost: [{ itemId: 'polymer_scrap', qty: 4 }],
+      rewardItems: [{ itemId: 'copper_coil', qty: 2 }],
+      rewardXp: 30,
+      resultText: '岑姐吹了声口哨，把铜芯推过来：「下次有塑料尽管找我。」'
+    },
+    {
+      id: 'cen_q2',
+      title: '芯片生意',
+      text: '六块锈蚀合金，换一张还能用的潮汐芯片。',
+      cost: [{ itemId: 'scrap_alloy', qty: 6 }],
+      rewardItems: [{ itemId: 'blueprint_chip', qty: 1 }],
+      rewardXp: 60,
+      resultText: '岑姐把芯片抛给你：「别问我从哪弄来的，问就是捡的。」'
+    },
+    {
+      id: 'cen_q3',
+      title: '深渊订单',
+      text: '两块钛合构件，换一枚深海反应核——这单你敢接就接。',
+      cost: [{ itemId: 'titanium_frame', qty: 2 }],
+      rewardItems: [{ itemId: 'abyssal_core', qty: 1 }],
+      rewardXp: 150,
+      resultText: '岑姐把反应核推到你面前，笑得意味深长：「深海的东西，烫手得很。」'
+    }
+  ],
+  a_wei: [
+    {
+      id: 'wei_q1',
+      title: '蹬起来',
+      text: '阿蔚要先看到你的脚踏发电机，才肯把备用铜芯给你。',
+      needsBuilding: { kind: 'pedal_generator', level: 1 },
+      rewardItems: [{ itemId: 'copper_coil', qty: 3 }],
+      rewardXp: 30,
+      resultText: '阿蔚拍了拍发电机：「齿轮咬合得不错，这三卷铜芯你拿去接线。」'
+    },
+    {
+      id: 'wei_q2',
+      title: '电网改造',
+      text: '铜芯加合金，阿蔚帮你把整条电网换成钛合骨架。',
+      cost: [
+        { itemId: 'copper_coil', qty: 4 },
+        { itemId: 'scrap_alloy', qty: 4 }
+      ],
+      rewardItems: [{ itemId: 'titanium_frame', qty: 2 }],
+      rewardXp: 80,
+      resultText: '阿蔚拧上最后一颗螺栓：「电网稳了，这两块钛合构件你留着升级炮台。」'
+    },
+    {
+      id: 'wei_q3',
+      title: '炮台验收',
+      text: '把防御炮台升到 2 级，阿蔚就把压箱底的工业核心送你。',
+      needsBuilding: { kind: 'defense_turret', level: 2 },
+      rewardItems: [{ itemId: 'industrial_core', qty: 1 }],
+      rewardXp: 160,
+      resultText: '阿蔚把工业核心抛给你：「炮台验收通过！有这玩意儿，你的船能再快一档。」'
+    }
+  ]
+};

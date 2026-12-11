@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import { RAFT_GRID_CONFIG, buildingCells } from '../../shared/config/buildings.ts';
 import { ITEMS } from '../../shared/config/items.ts';
 import { WALL_DEFS } from '../../shared/config/walls.ts';
 import type {
@@ -144,14 +144,57 @@ interface ShatterPiece {
 
 const SHATTER_CAPACITY = 96;
 
+/** Deterministic 0..1 hash of a deck cell (plus a salt) for stable scatter. */
+export function cellHash(gx: number, gz: number, salt: number): number {
+  return Math.abs(Math.sin(gx * 127.1 + gz * 311.7 + salt) * 43758.5453) % 1;
+}
+
 /**
- * Stable per-cell deck look. A checkerboard bias keeps neighbours from repeating, so the raft
- * reads as a patchwork of salvaged materials instead of one repeated tile.
+ * Stable deck look per 2x2 region: a whole block of four tiles shares one salvaged material,
+ * so the raft reads as platforms patched together out of big pieces instead of per-tile
+ * noise. A checkerboard bias keeps neighbouring regions from repeating.
  */
-function tileVariantIndex(gx: number, gz: number): number {
-  const h = Math.abs(Math.sin(gx * 269.5 + gz * 183.3) * 43758.5453) % 1;
-  const even = ((gx + gz) & 1) === 0;
+export function deckRegionIndex(gx: number, gz: number): number {
+  const rx = Math.floor(gx / 2);
+  const rz = Math.floor(gz / 2);
+  const h = Math.abs(Math.sin(rx * 269.5 + rz * 183.3) * 43758.5453) % 1;
+  const even = ((rx + rz) & 1) === 0;
   return even ? (h < 0.5 ? 0 : 2) : h < 0.5 ? 1 : 3;
+}
+
+/** Chalk and paint scribbles survivors left on the deck (tallies and an arrow). */
+function makeDeckGraffitiTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(22 + i * 14, 24);
+      ctx.lineTo(20 + i * 14, 60);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(14, 52);
+    ctx.lineTo(76, 32);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.94)';
+    ctx.beginPath();
+    ctx.moveTo(28, 104);
+    ctx.lineTo(98, 90);
+    ctx.moveTo(80, 76);
+    ctx.lineTo(100, 90);
+    ctx.lineTo(84, 108);
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 export class InstancedPools {
@@ -211,6 +254,11 @@ export class InstancedPools {
   private ironPatchMesh: THREE.InstancedMesh;
   private woodPatchMesh: THREE.InstancedMesh;
   private deckCrackMeshes: THREE.InstancedMesh[] = [];
+  /** Random deck dressing: patches, graffiti, holes and rope lashings. */
+  private deckPatchScatterMesh: THREE.InstancedMesh;
+  private deckGraffitiMesh: THREE.InstancedMesh;
+  private deckHoleMesh: THREE.InstancedMesh;
+  private deckRopeMesh: THREE.InstancedMesh;
   public readonly projectileTrailMesh: THREE.InstancedMesh;
   public readonly ringMesh: THREE.InstancedMesh;
   public readonly buildHintsMesh: THREE.InstancedMesh;
@@ -895,6 +943,91 @@ export class InstancedPools {
       this.woodPatchMesh
     );
 
+    // Deck dressing: random patches, graffiti, holes and rope lashings scattered per cell.
+    const scatterParts: Array<[THREE.BufferGeometry, number]> = [];
+    const boardA = new THREE.BoxGeometry(0.62, 0.02, 0.2);
+    boardA.translate(-0.1, 0.012, -0.12);
+    scatterParts.push([boardA, 0xb88a5a]);
+    const boardB = new THREE.BoxGeometry(0.56, 0.02, 0.18);
+    boardB.rotateY(0.5);
+    boardB.translate(0.14, 0.016, 0.14);
+    scatterParts.push([boardB, 0xa9763f]);
+    for (const [nx, nz] of [
+      [-0.34, -0.12],
+      [0.14, -0.12],
+      [0.3, 0.2]
+    ] as Array<[number, number]>) {
+      const nail = new THREE.CylinderGeometry(0.016, 0.018, 0.014, 5);
+      nail.translate(nx, 0.026, nz);
+      scatterParts.push([nail, 0xe5d3a1]);
+    }
+    const scatterGeo = mergedColored(scatterParts) ?? new THREE.BoxGeometry(0.6, 0.02, 0.2);
+    this.deckPatchScatterMesh = new THREE.InstancedMesh(
+      scatterGeo,
+      new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient }),
+      256
+    );
+    this.deckPatchScatterMesh.count = 0;
+    this.deckPatchScatterMesh.frustumCulled = false;
+
+    const graffitiGeo = new THREE.PlaneGeometry(tileSize * 0.6, tileSize * 0.6);
+    graffitiGeo.rotateX(-Math.PI / 2);
+    this.deckGraffitiMesh = new THREE.InstancedMesh(
+      graffitiGeo,
+      new THREE.MeshBasicMaterial({
+        map: makeDeckGraffitiTexture(),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.85
+      }),
+      256
+    );
+    this.deckGraffitiMesh.count = 0;
+    this.deckGraffitiMesh.frustumCulled = false;
+
+    const holeGeo = new THREE.CircleGeometry(0.24, 7);
+    holeGeo.rotateX(-Math.PI / 2);
+    this.deckHoleMesh = new THREE.InstancedMesh(
+      holeGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x0b1220,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false
+      }),
+      256
+    );
+    this.deckHoleMesh.count = 0;
+    this.deckHoleMesh.frustumCulled = false;
+
+    const ropeParts: Array<[THREE.BufferGeometry, number]> = [];
+    const ropeA = new THREE.CylinderGeometry(0.028, 0.028, tileSize * 0.96, 5);
+    ropeA.rotateZ(Math.PI / 2);
+    ropeA.translate(0, 0.02, -0.3);
+    ropeParts.push([ropeA, 0xd6b67c]);
+    const ropeB = new THREE.CylinderGeometry(0.028, 0.028, tileSize * 0.96, 5);
+    ropeB.rotateX(Math.PI / 2);
+    ropeB.translate(0.26, 0.024, 0);
+    ropeParts.push([ropeB, 0xc9a56b]);
+    const knot = new THREE.SphereGeometry(0.06, 6, 5);
+    knot.translate(0.26, 0.03, -0.3);
+    ropeParts.push([knot, 0xb98f58]);
+    const ropeGeo = mergedColored(ropeParts) ?? new THREE.BoxGeometry(1, 0.03, 0.03);
+    this.deckRopeMesh = new THREE.InstancedMesh(
+      ropeGeo,
+      new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient }),
+      256
+    );
+    this.deckRopeMesh.count = 0;
+    this.deckRopeMesh.frustumCulled = false;
+
+    this.shelterAmbientGroup.add(
+      this.deckPatchScatterMesh,
+      this.deckGraffitiMesh,
+      this.deckHoleMesh,
+      this.deckRopeMesh
+    );
+
     const crackGeo = new THREE.PlaneGeometry(tileSize * 0.98, tileSize * 0.98);
     crackGeo.rotateX(-Math.PI / 2);
     for (const stage of [1, 2, 3] as const) {
@@ -933,7 +1066,8 @@ export class InstancedPools {
     sig += '|';
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.kind === 'fishing_net') sig += `${b.gx},${b.gz};`;
+      // Deck dressing is scattered around the facilities, so every occupied cell is part of the key.
+      for (const cell of buildingCells(b.gx, b.gz, b.kind)) sig += `${cell.gx},${cell.gz};`;
     }
     sig += '|';
     for (let i = 0; i < walls.length; i++) {
@@ -962,7 +1096,7 @@ export class InstancedPools {
       const wx = t.gx * step;
       const wz = t.gz * step;
 
-      const variant = tileVariantIndex(t.gx, t.gz);
+      const variant = deckRegionIndex(t.gx, t.gz);
       const tileMesh =
         variant === 0 ? this.shelterTilesMesh : this.shelterTileVariants[variant - 1];
       const slot = variantCounts[variant]++;
@@ -1004,6 +1138,66 @@ export class InstancedPools {
         });
       }
     }
+
+    // Deck dressing: patches, graffiti, holes and rope lashings scattered deterministically, so
+    // the raft keeps the same hand-built look from frame to frame.
+    const occupiedCells = new Set<string>();
+    for (const b of buildings) {
+      for (const cell of buildingCells(b.gx, b.gz, b.kind)) {
+        occupiedCells.add(`${cell.gx},${cell.gz}`);
+      }
+    }
+    let scatterCount = 0;
+    let graffitiCount = 0;
+    let holeCount = 0;
+    let ropeCount = 0;
+    for (let i = 0; i < count; i++) {
+      const t = tiles[i];
+      if (occupiedCells.has(`${t.gx},${t.gz}`)) continue;
+      const wx = t.gx * step;
+      const wz = t.gz * step;
+      const rot = cellHash(t.gx, t.gz, 7.7) * Math.PI * 2;
+      if (cellHash(t.gx, t.gz, 11.3) < 0.16 && scatterCount < 256) {
+        this.dummy.position.set(wx, 0.51, wz);
+        this.dummy.rotation.set(0, rot, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.deckPatchScatterMesh.setMatrixAt(scatterCount++, this.dummy.matrix);
+      }
+      if (cellHash(t.gx, t.gz, 47.9) < 0.1 && graffitiCount < 256) {
+        this.dummy.position.set(wx, 0.535, wz);
+        this.dummy.rotation.set(0, rot, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.deckGraffitiMesh.setMatrixAt(graffitiCount++, this.dummy.matrix);
+      }
+      if (t.tier === 1 && cellHash(t.gx, t.gz, 83.1) < 0.07 && holeCount < 256) {
+        this.dummy.position.set(
+          wx + (cellHash(t.gx, t.gz, 3.3) - 0.5) * 0.8,
+          0.53,
+          wz + (cellHash(t.gx, t.gz, 5.1) - 0.5) * 0.8
+        );
+        this.dummy.rotation.set(0, rot, 0);
+        this.dummy.scale.setScalar(0.8 + cellHash(t.gx, t.gz, 9.9) * 0.6);
+        this.dummy.updateMatrix();
+        this.deckHoleMesh.setMatrixAt(holeCount++, this.dummy.matrix);
+      }
+      if (cellHash(t.gx, t.gz, 129.7) < 0.14 && ropeCount < 256) {
+        this.dummy.position.set(wx, 0.51, wz);
+        this.dummy.rotation.set(0, (Math.floor(cellHash(t.gx, t.gz, 21.1) * 4) * Math.PI) / 2, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        this.deckRopeMesh.setMatrixAt(ropeCount++, this.dummy.matrix);
+      }
+    }
+    this.deckPatchScatterMesh.count = scatterCount;
+    this.deckPatchScatterMesh.instanceMatrix.needsUpdate = true;
+    this.deckGraffitiMesh.count = graffitiCount;
+    this.deckGraffitiMesh.instanceMatrix.needsUpdate = true;
+    this.deckHoleMesh.count = holeCount;
+    this.deckHoleMesh.instanceMatrix.needsUpdate = true;
+    this.deckRopeMesh.count = ropeCount;
+    this.deckRopeMesh.instanceMatrix.needsUpdate = true;
 
     this.shelterTilesMesh.count = variantCounts[0];
     this.shelterTilesMesh.instanceMatrix.needsUpdate = true;

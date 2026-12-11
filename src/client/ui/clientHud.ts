@@ -2,7 +2,11 @@ import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDING_SUMMARY, BUILDINGS, RAFT_GR
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { ADJACENCY_RULES } from '../../shared/config/adjacency.ts';
-import { NPC_DEFS } from '../../shared/config/npcEvents.ts';
+import {
+  NPC_DEFS,
+  NPC_QUESTLINES,
+  NPC_QUEST_ORDER
+} from '../../shared/config/npcEvents.ts';
 import { HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
 import {
   FISH_CATALOG,
@@ -21,7 +25,13 @@ import {
   isBuildingUnlocked,
   xpToNextLevel
 } from '../../shared/config/progression.ts';
-import { activeNpcEvent, npcOptionAffordable } from '../../shared/sim/npcEvents.ts';
+import {
+  activeNpcEvent,
+  npcOptionAffordable,
+  npcQuestEventId,
+  npcQuestStepIndex,
+  openNpcQuests
+} from '../../shared/sim/npcEvents.ts';
 import { migrateSaveData } from '../../shared/save/saveMigration.ts';
 import { WALL_DEFS, WALL_ORDER, isWallKind } from '../../shared/config/walls.ts';
 import { CAPTIVE_DISEASE_LABELS, CAPTIVE_SPECIALTY_LABELS } from '../../shared/config/power.ts';
@@ -44,6 +54,7 @@ import type {
   AvatarStyleId,
   BuildingKind,
   ItemId,
+  NpcId,
   RaidPingKind,
   RaidResultSummary,
   WallKind
@@ -253,6 +264,15 @@ export class ClientHud {
   private npcEventOptionsEl!: HTMLElement;
   private lastNpcEventId: string | null = null;
   private lastNpcAffordSig = '';
+  private npcQuestPanelEl!: HTMLElement;
+  private npcQuestHeadEl!: HTMLElement;
+  private npcQuestTitleEl!: HTMLElement;
+  private npcQuestBadgeEl!: HTMLElement;
+  private npcQuestCaretEl!: HTMLElement;
+  private npcQuestListEl!: HTMLElement;
+  private lastNpcQuestSig = '';
+  private lastNpcQuestClaimable = 0;
+  private npcQuestExpanded = false;
   public buildPlacementBarEl!: HTMLElement;
   public buildPlacementTitleEl!: HTMLElement;
   public buildPlacementCostEl!: HTMLElement;
@@ -602,6 +622,12 @@ export class ClientHud {
     this.npcEventTimerEl = this.topHudEl.querySelector('#npc-event-timer')!;
     this.npcEventTextEl = this.topHudEl.querySelector('#npc-event-text')!;
     this.npcEventOptionsEl = this.topHudEl.querySelector('#npc-event-options')!;
+    this.npcQuestPanelEl = this.topHudEl.querySelector('#npc-quest-panel')!;
+    this.npcQuestHeadEl = this.topHudEl.querySelector('#npc-quest-head')!;
+    this.npcQuestTitleEl = this.topHudEl.querySelector('#npc-quest-title')!;
+    this.npcQuestBadgeEl = this.topHudEl.querySelector('#npc-quest-badge')!;
+    this.npcQuestCaretEl = this.topHudEl.querySelector('#npc-quest-caret')!;
+    this.npcQuestListEl = this.topHudEl.querySelector('#npc-quest-list')!;
     this.radarEl = this.topHudEl.querySelector('#sea-radar')!;
     this.radarCanvas = this.topHudEl.querySelector('#sea-radar-canvas')!;
     this.radarFootEl = this.topHudEl.querySelector('#sea-radar-foot')!;
@@ -865,6 +891,26 @@ export class ClientHud {
         protocolVersion: PROTOCOL_VERSION,
         eventId,
         optionId
+      });
+    });
+    this.npcQuestHeadEl?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.npcQuestExpanded = !this.npcQuestExpanded;
+      this.lastNpcQuestSig = '';
+    });
+    this.npcQuestListEl?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act="npc-quest-claim"]');
+      if (!btn || btn.disabled) return;
+      const npcId = btn.dataset.npc as NpcId | undefined;
+      if (!npcId || !NPC_QUESTLINES[npcId]) return;
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.cb.onSend({
+        type: 'NPC_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        eventId: npcQuestEventId(npcId),
+        optionId: 'claim'
       });
     });
     this.controlsEl.querySelector('#btn-demolish-mode')?.addEventListener('click', () => {
@@ -1493,6 +1539,71 @@ export class ClientHud {
     );
   }
 
+  /** NPC questline panel: one row per unfinished questline; claimable steps light up. */
+  private syncNpcQuestPanel(snap: AuthoritativeWorldSnapshot, npcEventVisible: boolean): void {
+    const rows =
+      snap.mode !== 'SEA_RAID' &&
+      snap.shelter.tutorial?.completed &&
+      !this.isDrawerOpen() &&
+      !this.isOverlayOpen()
+        ? openNpcQuests(snap.shelter)
+        : [];
+    if (rows.length === 0) {
+      this.npcQuestPanelEl.style.display = 'none';
+      this.lastNpcQuestSig = '';
+      this.lastNpcQuestClaimable = 0;
+      return;
+    }
+    this.npcQuestPanelEl.style.display = 'block';
+    if (npcEventVisible && window.innerWidth > 540) {
+      const bottom = this.npcEventPanelEl.getBoundingClientRect().bottom;
+      this.npcQuestPanelEl.style.top = `${Math.round(bottom + 8)}px`;
+    } else {
+      this.npcQuestPanelEl.style.top = '';
+    }
+    const claimable = rows.filter((r) => r.affordable).length;
+    if (claimable > this.lastNpcQuestClaimable) this.npcQuestExpanded = true;
+    this.lastNpcQuestClaimable = claimable;
+    const total = NPC_QUEST_ORDER.reduce((n, id) => n + NPC_QUESTLINES[id].length, 0);
+    const done = NPC_QUEST_ORDER.reduce((n, id) => n + npcQuestStepIndex(snap.shelter, id), 0);
+    const sig = `${this.npcQuestExpanded ? 1 : 0}|${rows
+      .map((r) => `${r.npc}:${r.stepIndex}:${r.affordable ? 1 : 0}`)
+      .join(',')}`;
+    if (sig === this.lastNpcQuestSig) return;
+    this.lastNpcQuestSig = sig;
+    this.npcQuestTitleEl.textContent = `📜 委托 ${done}/${total}`;
+    this.npcQuestBadgeEl.style.display = claimable > 0 ? 'inline-block' : 'none';
+    this.npcQuestBadgeEl.textContent = `可交付 ${claimable}`;
+    this.npcQuestCaretEl.textContent = this.npcQuestExpanded ? '▾' : '▸';
+    this.npcQuestListEl.style.display = this.npcQuestExpanded ? 'flex' : 'none';
+    this.npcQuestListEl.innerHTML = rows
+      .map((r) => {
+        const def = NPC_DEFS[r.npc];
+        const cost = (r.step.cost ?? [])
+          .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
+          .join(' + ');
+        const need = r.step.needsBuilding;
+        const building = need
+          ? `建成${BUILDINGS[need.kind].name}${need.level && need.level > 1 ? ` Lv.${need.level}` : ''}`
+          : '';
+        const req = [cost, building].filter(Boolean).join(' + ');
+        const reward = [
+          ...(r.step.rewardItems ?? []).map((i) => `${ITEMS[i.itemId].name}×${i.qty}`),
+          `${r.step.rewardXp} XP`
+        ].join(' + ');
+        return `<div class="npc-quest-row${r.affordable ? ' ready' : ''}">
+          <span class="npc-quest-icon">${def.icon}</span>
+          <div class="npc-quest-main">
+            <b>${def.name} · 第 ${r.stepIndex + 1}/${r.total} 步「${r.step.title}」</b>
+            <span>${r.step.text}</span>
+            <span class="npc-quest-req">需要：${req} → 奖励：${reward}</span>
+          </div>
+          <button type="button" class="btn btn-xs${r.affordable ? ' btn-ok' : ''}" data-act="npc-quest-claim" data-npc="${r.npc}" data-testid="btn-npc-quest-claim"${r.affordable ? '' : ' disabled'}>交付</button>
+        </div>`;
+      })
+      .join('');
+  }
+
   /** True while any bottom drawer (bag/build/craft/captives) is open. */
   public isDrawerOpen(): boolean {
     return this.activeDrawer !== 'none';
@@ -2018,6 +2129,7 @@ export class ClientHud {
       this.lastNpcEventId = null;
       this.lastNpcAffordSig = '';
     }
+    this.syncNpcQuestPanel(snap, this.npcEventPanelEl.style.display !== 'none');
     this.updateUpgradeTodo(snap);
     if (
       this.buildingMenuEl &&

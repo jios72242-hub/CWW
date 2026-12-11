@@ -264,6 +264,8 @@ export interface ShelterNpcState {
   activeRemainingSec: number;
   completed: number;
   lastEventId: string | null;
+  /** Per-NPC questline progress: how many steps of that NPC have already been claimed. */
+  questStep?: Partial<Record<NpcId, number>>;
 }
 
 export type ShelterDefensePhase = 'LOCKED' | 'PREP' | 'WAVE' | 'CLEAR';

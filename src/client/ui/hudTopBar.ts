@@ -140,6 +140,14 @@ export function topHudHtml(): string {
         <div id="npc-event-text" class="npc-event-text"></div>
         <div id="npc-event-options" class="npc-event-options"></div>
       </div>
+      <div class="panel comic-panel npc-quest-panel interactive" id="npc-quest-panel" style="display:none">
+        <button type="button" id="npc-quest-head" class="npc-quest-head" data-testid="btn-npc-quest-toggle">
+          <span id="npc-quest-title">📜 委托 0/12</span>
+          <span id="npc-quest-badge" class="npc-quest-badge" style="display:none">可交付 0</span>
+          <span id="npc-quest-caret" class="npc-quest-caret">▸</span>
+        </button>
+        <div id="npc-quest-list" class="npc-quest-list" style="display:none"></div>
+      </div>
       <div id="sea-radar" class="sea-radar" style="display:none">
         <canvas id="sea-radar-canvas" width="132" height="132"></canvas>
         <div id="sea-radar-foot" class="sea-radar-foot"></div>
