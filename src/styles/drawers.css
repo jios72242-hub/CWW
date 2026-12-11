@@ -1,0 +1,594 @@
+/* drawers.css — split from the former monolithic src/style.css (P3-9).
+ * Bottom drawers, captive rows, build mode and the building context menu.
+ * The import order in src/style.css keeps the original cascade. */
+
+.drawer-sec {
+  background: rgba(8, 34, 44, 0.35);
+  border: 2px solid rgba(217, 160, 91, 0.35);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.drawer-row {
+  background: linear-gradient(180deg, rgba(255, 248, 230, 0.97), rgba(240, 224, 187, 0.97));
+  border: 2.5px solid var(--g-ink);
+  border-radius: 10px;
+  color: #2a1a06;
+  box-shadow: 0 2px 0 var(--g-ink);
+}
+
+.drawer-row b { color: #231508; }
+
+.drawer-row .dim { color: #6b4a1e; }
+
+.drawer-row .warn { color: #a02c12; }
+
+.drawer-head { color: var(--g-cream); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+/* ---- joystick: rope-ring thumbstick ---- */
+.joy-base {
+  border: 4px solid var(--g-ink);
+  background: radial-gradient(circle at 40% 30%, #37b4cf, #14576b 70%, #0c3f4e 100%);
+  box-shadow: inset 0 0 0 4px var(--g-rope), inset 0 6px 14px rgba(0, 0, 0, 0.35), 0 5px 0 var(--g-ink);
+}
+
+.joy-knob {
+  background: radial-gradient(circle at 34% 28%, #ffe5a6, #d9a05b 52%, #a86f2c 100%);
+  border: 3px solid var(--g-ink);
+  box-shadow: 0 3px 0 rgba(16, 27, 35, 0.6);
+}
+
+.rope-pill {
+  border-radius: 999px;
+  color: #2a1908;
+  background: linear-gradient(180deg, var(--g-rope-hi), var(--g-rope) 60%, #b57b38);
+}
+/* ---- extraction channel: hazard-striped track ---- */
+#extract-wrap .bar-track { border-color: var(--g-ink); }
+
+#extract-wrap .bar-fill {
+  background: repeating-linear-gradient(45deg, #fde047 0 10px, #f59e0b 10px 20px);
+}
+
+.extract-hint { color: #ffe8a3; font-weight: 800; }
+/* ---- chips ---- */
+.chip {
+  border: 2px solid var(--g-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  font-weight: 800;
+}
+
+.level-stars { color: #fde047; letter-spacing: 1px; font-size: 12px; text-shadow: 0 1px 0 #101b23; }
+
+.evo-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1.5px solid #101b23;
+  background: linear-gradient(180deg, #f6dfae, #d9a05b);
+  color: #2a1a06;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.btn-upgrade {
+  color: #241606 !important;
+  font-weight: 900;
+  border: 2.5px solid #101b23 !important;
+  border-radius: 9px !important;
+  background: repeating-linear-gradient(45deg, #fde047 0 10px, #f59e0b 10px 20px) !important;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 2px 0 #101b23 !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+
+.btn-upgrade:disabled { opacity: 0.5; }
+
+.upgrade-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 2.5px solid #101b23;
+  border-radius: 10px;
+  background: repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.16) 0 14px, rgba(0, 0, 0, 0) 14px 28px), linear-gradient(180deg, #1d7389, #0f4657);
+  box-shadow: inset 0 0 0 2px rgba(217, 160, 91, 0.55), 0 2px 0 #101b23;
+}
+
+.upgrade-banner b { color: #fde047; font-size: 13px; letter-spacing: 0.6px; text-shadow: 0 1px 0 #101b23; }
+
+.upgrade-banner span { color: #d7ecf3; font-size: 11px; }
+
+.level-ladder { display: inline-flex; gap: 4px; margin-top: 2px; }
+
+.level-pip {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1.5px solid #101b23;
+  background: #24343d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.level-pip.on { background: linear-gradient(180deg, #fde047, #f59e0b); }
+/* ==== Concept-match refinement: keep the world dominant on portrait screens ==== */
+.hud-top { gap: 4px; }
+
+.build-placement-title {
+  order: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fde047;
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.build-placement-cost {
+  order: 4;
+  flex: 1 0 100%;
+  width: 100%;
+  font-size: 10px;
+  line-height: 1.28;
+  color: #bae6fd;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.build-placement-cost.warn { color: #fca5a5; }
+
+.build-placement-bar .btn {
+  order: 3;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  border: 2px solid #1c1917;
+  border-radius: 8px;
+}
+
+.stat-line {
+  color: #bfdbfe;
+  font-weight: 700;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.stat-arrow { color: #4ade80; font-weight: 900; padding: 0 2px; }
+
+.btn-upgrade:disabled {
+  opacity: 0.5;
+  filter: grayscale(0.7);
+  cursor: not-allowed;
+}
+
+@media (max-width: 540px) {
+  .build-placement-bar { row-gap: 2px; column-gap: 4px; padding: 4px 7px; }
+  .build-placement-title { font-size: 11px; }
+  .build-placement-cost { font-size: 9.5px; line-height: 1.24; }
+  .build-worker-select { max-width: 104px; font-size: 9.5px; min-height: 22px; }
+  .build-placement-bar .btn { padding: 2px 7px; font-size: 10px; min-height: 24px; }
+}
+/* ==== Building right-click context menu ==== */
+.building-context-menu {
+  position: fixed;
+  z-index: 80;
+  width: min(300px, 92vw);
+  padding: 8px 10px;
+  border: 2.5px solid var(--ink, #1c1917);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1f2937 0%, #0f172a 100%);
+  color: #e2e8f0;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: auto;
+}
+
+.bcm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  color: #fde047;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.bcm-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2px solid #1c1917;
+  background: #ef4444;
+  color: #fff;
+  font-weight: 900;
+}
+
+.bcm-hp { display: flex; align-items: center; gap: 6px; font-size: 10px; color: #fca5a5; }
+
+.bcm-desc {
+  margin: 3px 0 7px;
+  padding: 6px 7px;
+  border: 1.5px solid rgba(250, 204, 21, 0.38);
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.42);
+  color: #e2e8f0;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.bcm-desc-tag {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #facc15;
+  color: #1c1917;
+  font-size: 9px;
+  font-weight: 900;
+  vertical-align: 1px;
+}
+
+.bcm-track { flex: 1 1 auto; height: 7px; }
+
+.bcm-stats { margin: 5px 0 2px; color: #bae6fd; font-size: 10.5px; }
+
+.bcm-cost { font-size: 10px; line-height: 1.35; }
+
+.bcm-warn { margin-top: 2px; color: #fca5a5; font-size: 10px; }
+
+.bcm-actions { display: flex; gap: 6px; margin-top: 7px; }
+
+.bcm-actions .btn { flex: 1 1 auto; padding: 5px 8px; font-size: 11px; border: 2px solid #1c1917; border-radius: 8px; }
+
+.bcm-foot { margin-top: 6px; font-size: 9px; color: #94a3b8; }
+/* ==== Upgrade todo (at sea, next to backpack) ==== */
+.todo-badge {
+  display: inline-block;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 16px;
+  text-align: center;
+}
+
+.todo-badge.done { background: #22c55e; }
+
+.todo-badge.todo-badge-alert {
+  background: #dc2626;
+  animation: defense-alert 0.6s ease-in-out infinite;
+}
+/* Weather elite / boss alert banner (hostile fish docs). */
+.weather-boss-alert {
+  align-self: center;
+  width: fit-content;
+  max-width: min(92vw, 720px);
+  margin-top: 4px;
+  padding: 4px 14px;
+  border: 3px solid #7f1d1d;
+  border-radius: 10px;
+  background:
+    repeating-linear-gradient(135deg, rgba(127, 29, 29, 0.95) 0 10px, rgba(69, 10, 10, 0.95) 10px 20px);
+  color: #fee2e2;
+  font-size: 12px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+  box-shadow: 0 2px 0 #1c1917, 0 0 18px rgba(239, 68, 68, 0.55);
+  animation: weather-boss-pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes weather-boss-pulse {
+  from { box-shadow: 0 2px 0 #1c1917, 0 0 10px rgba(239, 68, 68, 0.35); }
+  to { box-shadow: 0 2px 0 #1c1917, 0 0 22px rgba(239, 68, 68, 0.8); }
+}
+
+
+.floating-boss {
+  color: #fee2e2;
+  background: rgba(127, 29, 29, 0.92);
+  border: 2px solid #fca5a5;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+  z-index: 13;
+}
+
+
+.btn-icon-danger {
+  border-color: #7f1d1d !important;
+  background: linear-gradient(180deg, #ef4444, #991b1b) !important;
+  color: #fff !important;
+}
+
+
+.drawer-row-locked {
+  opacity: 0.62;
+  filter: saturate(0.55);
+}
+
+.chip-locked {
+  border-color: #7c2d12 !important;
+  background: rgba(69, 26, 3, 0.85) !important;
+  color: #fed7aa !important;
+  white-space: nowrap;
+}
+/* Fish codex in the workbench drawer. */
+.fish-codex {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 6px;
+}
+
+.fish-codex-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 5px;
+  border: 1px solid rgba(15, 23, 42, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.5);
+  font-size: 9px;
+  opacity: 0.72;
+}
+
+.fish-codex-item.caught {
+  opacity: 1;
+  background: rgba(254, 243, 199, 0.85);
+}
+
+.fish-codex-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #1c1917;
+  border-radius: 50%;
+}
+
+.fish-codex-item b {
+  display: block;
+  font-size: 9.5px;
+}
+
+.fish-codex-item .dim {
+  font-size: 8px;
+}
+
+.fish-codex-price {
+  margin-left: auto;
+  font-weight: 900;
+  color: #b45309;
+}
+
+@media (max-width: 540px) {
+  .fish-codex {
+    grid-template-columns: 1fr 1fr;
+  }
+  .fish-codex-item {
+    padding: 2px 3px;
+  }
+  .fish-codex-item b {
+    font-size: 8.5px;
+  }
+  .fish-codex-item .dim {
+    font-size: 7px;
+  }
+  /* The HUD already announces boss/telegraph; world labels would pile onto it on phones. */
+  .floating-boss,
+  .floating-fire {
+    display: none !important;
+  }
+}
+
+@media (min-width: 900px) {
+  .fish-codex {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.captive-meter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #334155;
+}
+
+.captive-meter > span {
+  width: 26px;
+  flex: 0 0 auto;
+}
+
+.captive-meter .bar-track {
+  flex: 1;
+  height: 7px;
+  min-width: 60px;
+  background: #cbd5e1;
+}
+
+.captive-meter b {
+  width: 26px;
+  text-align: right;
+  font-size: 10px;
+}
+
+.upgrade-todo-panel {
+  position: fixed;
+  left: max(8px, env(safe-area-inset-left));
+  bottom: 196px;
+  z-index: 60;
+  width: min(350px, 92vw);
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-color: #b45309;
+  background:
+    repeating-linear-gradient(135deg, rgba(250, 204, 21, 0.12) 0 9px, transparent 9px 18px),
+    linear-gradient(180deg, #1f2937 0%, #0b1220 100%);
+  color: #fef3c7;
+  font-size: 11px;
+}
+
+.todo-head { display: flex; justify-content: space-between; align-items: center; color: #fde047; font-size: 13px; font-weight: 900; }
+
+.todo-sub { margin: 2px 0 6px; color: #fcd34d; font-size: 10px; }
+
+.todo-row { display: grid; grid-template-columns: minmax(96px, 1.3fr) 54px 1fr; gap: 6px; align-items: center; margin: 4px 0; }
+
+.todo-item { display: flex; align-items: center; gap: 4px; color: #e0f2fe; font-size: 10px; }
+
+.todo-count { color: #fca5a5; font-weight: 900; font-size: 10px; text-align: right; }
+
+.todo-track { height: 7px; }
+
+.todo-done { color: #86efac; font-weight: 800; padding: 6px 0; }
+
+.todo-foot { margin-top: 5px; font-size: 9px; }
+
+.bar-warm { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+/* Screen flash paired with the 3D lightning bolt. */
+.floating-shark {
+  color: #fee2e2;
+  border: 1px solid #7f1d1d;
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: rgba(69, 10, 10, 0.88);
+  font-size: 8px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+}
+
+
+.floating-faction {
+  color: #f8fafc;
+  border: 1px solid #0f172a;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 8px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #000;
+}
+
+.floating-faction.salt {
+  background: rgba(14, 116, 144, 0.9);
+}
+
+.floating-faction.rust {
+  background: rgba(154, 52, 18, 0.92);
+}
+/* Sky rain: a low-contrast screen-space drizzle layer; the 3D rain supplies depth. */
+#sky-rain {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.16;
+}
+
+#sky-rain span {
+  position: absolute;
+  inset: -20%;
+  display: block;
+  background-image:
+    radial-gradient(ellipse 3px 7px at center, rgba(235, 252, 250, 0.68) 0 38%, rgba(235, 252, 250, 0) 72%),
+    radial-gradient(ellipse 1.8px 4.4px at center, rgba(208, 240, 240, 0.5) 0 42%, rgba(208, 240, 240, 0) 76%);
+  background-size: 94px 148px, 151px 231px;
+  animation: sky-rain-fall 1.35s linear infinite;
+  will-change: background-position;
+}
+
+#sky-rain span:nth-child(2) {
+  opacity: 0.42;
+  animation-duration: 1.9s;
+  animation-delay: -0.55s;
+}
+
+@keyframes sky-rain-fall {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: 9px 148px, -7px 231px; }
+}
+
+@media (max-width: 540px) {
+  #sky-rain { opacity: 0.24; }
+}
+/* Underwater colour grade + soft caustic shafts (DOM layer, no extra 3D draw calls). */
+#underwater-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease-out;
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(127, 216, 226, 0.12), transparent 52%),
+    linear-gradient(180deg, rgba(13, 91, 110, 0.16), rgba(2, 31, 43, 0.5));
+  overflow: hidden;
+}
+
+.underwater-caustic {
+  position: absolute;
+  inset: -30%;
+  opacity: 0.16;
+  mix-blend-mode: screen;
+  background:
+    repeating-linear-gradient(115deg, transparent 0 42px, rgba(170, 236, 242, 0.28) 43px 45px, transparent 46px 96px),
+    repeating-linear-gradient(65deg, transparent 0 58px, rgba(127, 216, 226, 0.2) 59px 61px, transparent 62px 120px);
+  filter: blur(2px);
+  animation: underwater-caustic-drift 9s ease-in-out infinite alternate;
+}
+
+.underwater-caustic.caustic-b {
+  opacity: 0.1;
+  transform: rotate(8deg) scale(1.1);
+  animation-duration: 13s;
+  animation-direction: alternate-reverse;
+}
+
+@keyframes underwater-caustic-drift {
+  from { transform: translate3d(-2%, -1%, 0) rotate(-2deg) scale(1.02); }
+  to { transform: translate3d(3%, 2%, 0) rotate(3deg) scale(1.08); }
+}
+
+.underwater-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 45%, transparent 42%, rgba(1, 18, 27, 0.56) 100%);
+}
+
+
+#lightning-flash {
+  position: fixed;
+  inset: 0;
+  background: #e0f2fe;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 23;
+  transition: opacity 0.12s ease-out;
+}
+
+#lightning-flash.on {
+  opacity: 0.5;
+}
+/* ==== Projected world labels: adjacency combos, fires, capturable pirates ==== */
+.floating-label-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 19;
+}

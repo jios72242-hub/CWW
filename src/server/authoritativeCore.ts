@@ -86,6 +86,7 @@ import {
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
 import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
+import { feedAllCaptives, repairAllShelter } from '../shared/sim/shelterOps.ts';
 import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
 import { startShelterDefenseWaveNow, strikeShelterFish } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
@@ -102,6 +103,7 @@ import type {
   TutorialEvent
 } from '../shared/types.ts';
 import { LagCompensationHistory } from './lagCompensation.ts';
+import { computeRaidStaticsSig, shelterStructReplacer } from '../shared/protocol/snapshotWire.ts';
 import { MemorySaveStore, type SaveStore } from '../shared/save/saveStore.ts';
 
 interface ConnectedPlayerSession {
@@ -128,8 +130,17 @@ interface RoomRuntime {
   roomCode: string;
   save: RoomSaveDataV2;
   memberIds: Set<string>;
+  /** Set once the simulation advanced the room since the last save. */
   dirty?: boolean;
-  lastActiveAtMs: number;
+  /** When the last online member left; drives idle-room eviction. */
+  idleSinceMs?: number;
+  /** Set while waiting for the final snapshot to reach disk before the room is unloaded. */
+  evicting?: boolean;
+  /** Bumped whenever the shelter changes structurally; lets transports skip unchanged payloads. */
+  shelterVersion?: number;
+  /** Last serialised structural shelter JSON and the tick it was computed for. */
+  shelterJson?: string;
+  shelterJsonTick?: number;
 }
 
 interface RaidContainer {
@@ -155,19 +166,21 @@ export class AuthoritativeServerCore {
   private roomSeq = 1;
   private raidSeq = 1;
   private autosaveAccumSec = 0;
-  private nowMsFn: () => number;
+  private evictAccumSec = 0;
   private idleRoomTtlMs: number;
+  private nowMsFn: () => number;
 
   constructor(options?: {
     store?: SaveStore;
     sender?: OutboundSender;
     nowMsFn?: () => number;
+    /** How long a room without online members stays in memory (default 10 minutes). */
     idleRoomTtlMs?: number;
   }) {
     this.store = options?.store ?? new MemorySaveStore();
     this.send = options?.sender ?? (() => undefined);
     this.nowMsFn = options?.nowMsFn ?? (() => Date.now());
-    this.idleRoomTtlMs = options?.idleRoomTtlMs ?? 10 * 60_000;
+    this.idleRoomTtlMs = options?.idleRoomTtlMs ?? 10 * 60 * 1000;
   }
 
   public setSender(sender: OutboundSender): void {
@@ -186,13 +199,37 @@ export class AuthoritativeServerCore {
     return this.sessionsByPlayerId.get(playerId);
   }
 
+  /**
+   * Serialised shelter payload for a room, computed at most once per tick and reused by every
+   * player in that room. The version only changes when the structure does (clock-only ticks
+   * keep it), so transports can compare integers instead of re-serialising per player.
+   */
+  public getShelterWire(roomCode: string): { version: number; json: string } | null {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    if (!room) return null;
+    if (
+      room.shelterJsonTick === this.globalTick &&
+      room.shelterJson !== undefined &&
+      room.shelterVersion !== undefined
+    ) {
+      return { version: room.shelterVersion, json: room.shelterJson };
+    }
+    const json = JSON.stringify(room.save.shelter, shelterStructReplacer);
+    if (json !== room.shelterJson) {
+      room.shelterJson = json;
+      room.shelterVersion = (room.shelterVersion ?? 0) + 1;
+    }
+    room.shelterJsonTick = this.globalTick;
+    return { version: room.shelterVersion ?? 0, json };
+  }
+
   private getOrLoadRoom(roomCode: string): RoomRuntime | null {
     const code = roomCode.toUpperCase();
     const existing = this.rooms.get(code);
     if (existing) return existing;
     const loaded = this.store.loadRoom(code);
     if (!loaded) return null;
-    const rt: RoomRuntime = { roomCode: code, save: loaded, memberIds: new Set(), lastActiveAtMs: this.nowMsFn() };
+    const rt: RoomRuntime = { roomCode: code, save: loaded, memberIds: new Set() };
     this.rooms.set(code, rt);
     return rt;
   }
@@ -203,9 +240,9 @@ export class AuthoritativeServerCore {
       code = generateRoomCode(this.nowMsFn() + this.roomSeq++ * 7919);
     }
     const save = createNewRoomSaveV2(code, false);
-    this.store.saveRoom(save);
-    const rt: RoomRuntime = { roomCode: code, save, memberIds: new Set(), lastActiveAtMs: this.nowMsFn() };
+    const rt: RoomRuntime = { roomCode: code, save, memberIds: new Set() };
     this.rooms.set(code, rt);
+    this.persistRoom(rt);
     return rt;
   }
 
@@ -421,6 +458,10 @@ export class AuthoritativeServerCore {
       }
     }
 
+    // Somebody is joining: a pending idle eviction must not unload the room under them.
+    room.evicting = false;
+    room.idleSinceMs = undefined;
+
     // Enforce co-op limit (max 4 players per shelter)
     const isAlreadyInRoom =
       Boolean(room.save.profiles[token]) ||
@@ -526,6 +567,8 @@ export class AuthoritativeServerCore {
   private handleAuthorizedMessage(session: ConnectedPlayerSession, msg: ClientMessage): void {
     const room = this.rooms.get(session.roomCode);
     if (!room) return;
+    // Anything but the two keepalive messages may change the room save.
+    if (msg.type !== 'PING' && msg.type !== 'INPUT_FRAME') room.dirty = true;
 
     switch (msg.type) {
       case 'PING': {
@@ -659,6 +702,20 @@ export class AuthoritativeServerCore {
           const r = repairRaftTile(sh, msg.gx, msg.gz);
           ok = r.ok;
           resultMsg = r.ok ? '修补木筏成功' : (r.reason ?? '修补失败');
+        } else if (msg.action === 'REPAIR_ALL') {
+          // One message instead of one packet per damaged tile/wall: a big base can need dozens
+          // of repairs, which would trip the per-connection flood guard.
+          const r = repairAllShelter(sh);
+          ok = r.ok;
+          const spent = r.cost.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join('、');
+          const parts: string[] = [];
+          if (r.repairedTiles > 0) parts.push(`甲板 ${r.repairedTiles} 块`);
+          if (r.repairedWalls > 0) parts.push(`围墙 ${r.repairedWalls} 段`);
+          resultMsg = r.ok
+            ? `🔧 已修补${parts.join('、')}${spent ? `（消耗 ${spent}）` : ''}${
+                r.skipped > 0 ? `；材料不足，剩余 ${r.skipped} 处未修` : ''
+              }`
+            : (r.reason ?? '一键修复失败');
         } else if (msg.action === 'PLACE' && msg.kind) {
           const playerPoints: Array<{ x: number; z: number }> = [];
           for (const pid of room.memberIds) {
@@ -965,30 +1022,41 @@ export class AuthoritativeServerCore {
         const sh = room.save.shelter;
         let ok = true;
         let resultMsg = '';
-        if (msg.action === 'FEED') {
-          const r = feedCaptive(sh, msg.captiveUid);
+        // The protocol validator guarantees a uid for every action except the FEED_ALL batch.
+        const captiveUid = msg.captiveUid ?? '';
+        if (msg.action === 'FEED_ALL') {
+          const r = feedAllCaptives(sh);
+          ok = r.ok;
+          const spent = r.cost.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join('、');
+          resultMsg = r.ok
+            ? `🐟 已投喂 ${r.fed} 名俘虏${spent ? `（消耗 ${spent}）` : ''}${
+                r.skipped > 0 ? `；食物不足，剩余 ${r.skipped} 人未喂` : ''
+              }`
+            : (r.reason ?? '一键投喂失败');
+        } else if (msg.action === 'FEED') {
+          const r = feedCaptive(sh, captiveUid);
           ok = r.ok;
           resultMsg = r.ok
             ? `已投喂 ${r.foodId ? ITEMS[r.foodId].name : '食物'}：俘虏士气 +35、饥饿 -45`
             : (r.reason ?? '投喂失败');
         } else if (msg.action === 'TREAT') {
-          const r = treatCaptive(sh, msg.captiveUid);
+          const r = treatCaptive(sh, captiveUid);
           ok = r.ok;
           resultMsg = r.ok ? `已治疗${r.disease ?? ''}，消耗医疗凝胶×1` : (r.reason ?? '治疗失败');
         } else if (msg.action === 'ABANDON') {
-          const r = abandonCaptive(sh, msg.captiveUid);
+          const r = abandonCaptive(sh, captiveUid);
           ok = r.ok;
           resultMsg = r.ok ? '已将俘虏放逐下海' : (r.reason ?? '放逐失败');
         } else if (msg.action === 'ASSIGN_SALVAGE') {
-          const r = assignCaptiveToSalvage(sh, msg.captiveUid);
+          const r = assignCaptiveToSalvage(sh, captiveUid);
           ok = r.ok;
           resultMsg = r.ok ? '俘虏已下海打捞，产物会自动入库' : (r.reason ?? '安排打捞失败');
         } else if (msg.action === 'ASSIGN_AUTO_HARVEST') {
-          const r = assignCaptiveToAutoHarvest(sh, msg.captiveUid);
+          const r = assignCaptiveToAutoHarvest(sh, captiveUid);
           ok = r.ok;
           resultMsg = r.ok ? '📦 俘虏开始自动巡收设施产出入库' : (r.reason ?? '安排巡收失败');
         } else if (msg.action === 'ASSIGN_MAINTENANCE') {
-          const r = assignCaptiveToMaintenance(sh, msg.captiveUid);
+          const r = assignCaptiveToMaintenance(sh, captiveUid);
           ok = r.ok;
           resultMsg = r.ok ? '🔧 俘虏担任损管维修员，将自动灭火与修补甲板/围墙' : (r.reason ?? '安排损管失败');
         } else if (msg.action === 'ASSIGN') {
@@ -996,7 +1064,7 @@ export class AuthoritativeServerCore {
             ok = false;
             resultMsg = '请选择要安排工作的设施';
           } else {
-            const r = assignCaptive(sh, msg.captiveUid, msg.buildingUid);
+            const r = assignCaptive(sh, captiveUid, msg.buildingUid);
             ok = r.ok;
             resultMsg = r.ok
               ? `俘虏已上工：${
@@ -1009,7 +1077,7 @@ export class AuthoritativeServerCore {
               : (r.reason ?? '安排工作失败');
           }
         } else {
-          const r = unassignCaptive(sh, msg.captiveUid);
+          const r = unassignCaptive(sh, captiveUid);
           ok = r.ok;
           resultMsg = r.ok ? '俘虏已解除劳作，回到甲板待命' : (r.reason ?? '解除劳作失败');
         }
@@ -1420,12 +1488,16 @@ export class AuthoritativeServerCore {
 
     // 1. Step all rooms (shelter survival + shelter production + shelter walk movement)
     for (const room of this.rooms.values()) {
+      // Frozen while its final snapshot is on the way to disk (see evictIdleRooms).
+      if (room.evicting) continue;
       const hasShelterPlayer = Array.from(room.memberIds).some((pid) => {
         const ps = this.sessionsByPlayerId.get(pid);
         return Boolean(ps && ps.online && ps.mode === 'SHELTER');
       });
       const killsBefore = room.save.shelter.defense?.kills ?? 0;
       stepShelterTick(room.save.shelter, dt, { defense: hasShelterPlayer });
+      // Production, weather and survival timers advanced: the room has state worth saving.
+      room.dirty = true;
       const killDelta = (room.save.shelter.defense?.kills ?? 0) - killsBefore;
       if (killDelta > 0) this.awardRoomXp(room, killDelta * XP_REWARD.fishKill);
 
@@ -1529,6 +1601,8 @@ export class AuthoritativeServerCore {
         const sess = this.sessionsByPlayerId.get(p.playerId);
         if (!sess) continue;
         sess.profile.vitals = p.vitals;
+        const ownerRoom = this.rooms.get(sess.roomCode);
+        if (ownerRoom) ownerRoom.dirty = true;
         const backpackQty = p.inventory.backpack.reduce((n, st) => n + st.qty, 0);
         if (backpackQty > sess.lastBackpackQty + 0.5) {
           const room = this.rooms.get(sess.roomCode);
@@ -1733,53 +1807,23 @@ export class AuthoritativeServerCore {
       }
     }
 
-    // 4. Periodic persistence every 5 seconds & idle offline room eviction
+    // 4. Periodic persistence every 5 seconds (only rooms whose state advanced)
     this.autosaveAccumSec += dt;
     if (this.autosaveAccumSec >= 5) {
       this.autosaveAccumSec = 0;
-      const nowMs = this.nowMsFn();
-      for (const [code, room] of [...this.rooms.entries()]) {
-        let hasOnline = false;
-        for (const pid of room.memberIds) {
-          if (this.sessionsByPlayerId.get(pid)?.online) {
-            hasOnline = true;
-            break;
-          }
-        }
-        if (hasOnline) {
-          room.lastActiveAtMs = nowMs;
+      for (const room of this.rooms.values()) {
+        if (room.dirty) {
           this.persistRoom(room);
-        } else {
-          if (room.dirty) {
-            this.persistRoom(room);
-          }
-          if (this.idleRoomTtlMs > 0 && nowMs - room.lastActiveAtMs >= this.idleRoomTtlMs) {
-            for (const pid of room.memberIds) {
-              const sess = this.sessionsByPlayerId.get(pid);
-              if (sess && !sess.online) {
-                this.sessionsByPlayerId.delete(pid);
-                if (this.tokenToPlayerId.get(sess.authToken) === pid) {
-                  this.tokenToPlayerId.delete(sess.authToken);
-                }
-              }
-            }
-            this.rooms.delete(code);
-          }
         }
       }
     }
-  }
 
-  /** Flushes all active/dirty rooms to the save store (called on graceful shutdown). */
-  public persistAllRooms(): void {
-    for (const room of this.rooms.values()) {
-      this.persistRoom(room);
+    // 5. Unload rooms nobody has been online in for a while, so memory cannot grow forever
+    this.evictAccumSec += dt;
+    if (this.evictAccumSec >= 1) {
+      this.evictAccumSec = 0;
+      this.evictIdleRooms();
     }
-  }
-
-  /** Number of rooms currently held in memory (diagnostics & tests). */
-  public get loadedRoomCount(): number {
-    return this.rooms.size;
   }
 
   /** Manual save entry point for the local mode's “存档” button. */
@@ -1803,7 +1847,72 @@ export class AuthoritativeServerCore {
     room.dirty = false;
     room.save.version = CURRENT_SAVE_VERSION;
     room.save.savedAtMs = this.nowMsFn();
-    this.store.saveRoom(room.save);
+    if (this.store.queueSaveRoom) {
+      // Non-blocking: the store serialises writes per room and collapses bursts.
+      void this.store.queueSaveRoom(room.save).catch((err) => {
+        console.error(`[sea-comeback] Room ${room.roomCode} save failed:`, err);
+      });
+    } else {
+      this.store.saveRoom(room.save);
+    }
+  }
+
+  /**
+   * Writes every room that still has state to save and waits for the asynchronous save queue.
+   * Used on shutdown so a rolling deploy never drops the last snapshots.
+   */
+  public async flushPersistence(): Promise<void> {
+    for (const room of this.rooms.values()) {
+      if (room.dirty || this.hasOnlineMember(room)) this.persistRoom(room);
+    }
+    await this.store.flush?.();
+  }
+
+  private hasOnlineMember(room: RoomRuntime): boolean {
+    for (const pid of room.memberIds) {
+      if (this.sessionsByPlayerId.get(pid)?.online) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Drops rooms that have had no online member for `idleRoomTtlMs`.
+   *
+   * Eviction is two-phase: the room first stops being simulated and queues its final snapshot,
+   * and is only removed once that write has landed. Reloading a room whose write is still queued
+   * would resurrect stale state, and keeping the simulation running would queue a fresh write on
+   * every pass, so the room could never be unloaded.
+   */
+  private evictIdleRooms(): void {
+    const now = this.nowMsFn();
+    for (const [code, room] of [...this.rooms]) {
+      if (this.hasOnlineMember(room)) {
+        room.idleSinceMs = undefined;
+        room.evicting = false;
+        continue;
+      }
+      if (room.idleSinceMs === undefined) {
+        room.idleSinceMs = now;
+        continue;
+      }
+      if (now - room.idleSinceMs < this.idleRoomTtlMs) continue;
+      if (!room.evicting) {
+        room.evicting = true;
+        this.persistRoom(room);
+        continue;
+      }
+      if (room.dirty) this.persistRoom(room);
+      if (this.store.hasPendingWrite?.(code)) continue;
+      for (const pid of [...room.memberIds]) {
+        const s = this.sessionsByPlayerId.get(pid);
+        if (s && !s.online && s.roomCode === code) {
+          this.sessionsByPlayerId.delete(pid);
+          if (this.tokenToPlayerId.get(s.authToken) === pid) this.tokenToPlayerId.delete(s.authToken);
+        }
+      }
+      room.memberIds.clear();
+      this.rooms.delete(code);
+    }
   }
 
   private sendNotice(
@@ -1908,7 +2017,8 @@ export class AuthoritativeServerCore {
           players: visiblePlayers,
           lootNodes: visibleNodes,
           lootBags: visibleBags,
-          pirates: visiblePirates
+          pirates: visiblePirates,
+          staticsSig: computeRaidStaticsSig(visibleNodes, rs.pois ?? [])
         };
       }
     }
@@ -1924,6 +2034,7 @@ export class AuthoritativeServerCore {
       lastAckInputSeq: session.lastAckSeq,
       members,
       shelter: room.save.shelter,
+      shelterVersion: this.getShelterWire(room.roomCode)?.version,
       selfGear: session.profile.gear,
       unlockedHookLv2: Boolean(session.profile.unlockedHookLv2),
       selfVitals: session.profile.vitals,

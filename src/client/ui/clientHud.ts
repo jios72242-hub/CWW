@@ -38,6 +38,7 @@ import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { calcBoatLoad, calcStacksValue, calcStacksWeightKg, countItemInStacks, hasRequiredItems } from '../../shared/sim/inventory.ts';
 import { getBuildingUtilityPorts, getFacilityLinkBonuses, isAdjacentToRaft, isEdgeWaterTile } from '../../shared/sim/shelterSim.ts';
+import { planFeedAll, planRepairAll } from '../../shared/sim/shelterOps.ts';
 import type {
   AuthoritativeWorldSnapshot,
   AvatarStyleId,
@@ -60,6 +61,19 @@ import {
   TUB_BOAT_ICON_URL,
   WEAPON_ICON_URLS
 } from './comicIcons.ts';
+import { HUD_ART_BUTTON_SKINS, preloadInGameArt } from './artPreload.ts';
+import { buildRadarFrame, SeaRadar } from './seaRadar.ts';
+import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, vibrate } from './haptics.ts';
+
+import * as lobbyView from './lobbyView.ts';
+import * as hudTopBar from './hudTopBar.ts';
+import * as mobileControls from './mobileControls.ts';
+import * as buildingInspector from './buildingInspector.ts';
+import { patchDrawerHtml, type DrawerRenderContext } from './drawers/drawerPatch.ts';
+import { renderBagDrawer } from './drawers/bagDrawer.ts';
+import { renderBuildDrawer } from './drawers/buildDrawer.ts';
+import { renderCaptivesDrawer } from './drawers/captivesDrawer.ts';
+import { renderWorkshopDrawer } from './drawers/workshopDrawer.ts';
 
 export type DrawerKind = 'none' | 'bag' | 'build' | 'craft' | 'captives';
 /** What the build-placement mode is currently placing: a facility, an edge barricade or a wall. */
@@ -86,6 +100,15 @@ export interface HudCallbacks {
   onResumeFromPause: () => void;
   onExitToLobby: () => void;
   onQualityChange?: (mode: 'hd' | 'smooth') => void;
+  /** Enables/disables dynamic resolution (HD mode steps the pixel ratio down when frames drop). */
+  onAutoQualityChange?: (enabled: boolean) => void;
+  getQualityStats?: () => {
+    pixelRatio: number;
+    targetPixelRatio: number;
+    fps: number;
+    auto: boolean;
+    quality: 'hd' | 'smooth';
+  } | null;
   onSaveNow?: () => void;
   onDeleteSave?: () => void;
   onImportSave?: (
@@ -101,17 +124,11 @@ export interface HudCallbacks {
   onToggleCampSleep?: () => void;
 }
 
-function compassArrow(dx: number, dz: number): string {
-  const ang = Math.atan2(dx, -dz) * (180 / Math.PI);
-  const dirs = ['↑北', '↗东北', '→东', '↘东南', '↓南', '↙西南', '←西', '↖西北'];
-  const idx = Math.round(((ang + 360) % 360) / 45) % 8;
-  return dirs[idx];
-}
 
 export class ClientHud {
-  private root: HTMLElement;
-  private audio: AudioSystem;
-  private cb: HudCallbacks;
+  public root: HTMLElement;
+  public audio: AudioSystem;
+  public cb: HudCallbacks;
 
   public touchMoveX = 0;
   public touchMoveZ = 0;
@@ -133,51 +150,52 @@ export class ClientHud {
   private pauseVisible = false;
   private helpVisible = false;
   private lowO2WarnStage = 0;
-  private lowThirstWarnStage = 0;
-  private lowHungerWarnStage = 0;
+  public lowThirstWarnStage = 0;
+  public lowHungerWarnStage = 0;
   private lastExtractProgress = 0;
   private machineHoldTimer: ReturnType<typeof setTimeout> | null = null;
   private machineHoldCleanup: (() => void) | null = null;
 
-  private activeDrawer: DrawerKind = 'none';
+  public activeDrawer: DrawerKind = 'none';
   public deckPlacementMode = false;
-  private quickBuildAnchor: { gx: number; gz: number } | null = null;
-  private buildWorkerUid: string | null = null;
+  public quickBuildAnchor: { gx: number; gz: number } | null = null;
+  public buildWorkerUid: string | null = null;
   private selectedCaptives = new Set<string>();
-  private campIntroShown = false;
-  private buildCategory: 'deck' | 'attack' | 'defense' | 'development' | 'built' = 'development';
-  private inLobby = true;
-  private chosenAvatar: AvatarStyleId = 'orange_diver';
-  private chosenSlot = '1';
-  private wsUrlDefault = 'ws://127.0.0.1:8787';
-  private lastDrawerSig = '';
-  private lastResSig = '';
+  public campIntroShown = false;
+  public buildCategory: 'deck' | 'attack' | 'defense' | 'development' | 'built' = 'development';
+  public inLobby = true;
+  public qualityDiagAtMs = 0;
+  public chosenAvatar: AvatarStyleId = 'orange_diver';
+  public chosenSlot = '1';
+  public wsUrlDefault = 'ws://127.0.0.1:8787';
+  public lastDrawerSig = '';
+  public lastResSig = '';
   private lastPrepSig = '';
-  private lastNoticeSig = '';
-  private lastWeaponLv = 0;
-  private latestSnap: AuthoritativeWorldSnapshot | null = null;
+  public lastNoticeSig = '';
+  public lastWeaponLv = 0;
+  public latestSnap: AuthoritativeWorldSnapshot | null = null;
   private pendingResult: RaidResultSummary | null = null;
-  private toasts: Array<{ text: string; level: string; expiresAt: number }> = [];
+  public toasts: Array<{ text: string; level: string; expiresAt: number }> = [];
 
-  private lobbyEl!: HTMLElement;
+  public lobbyEl!: HTMLElement;
   private hudWrap!: HTMLElement;
-  private topHudEl!: HTMLElement;
-  private resStripEl!: HTMLElement;
-  private noticeEl!: HTMLElement;
+  public topHudEl!: HTMLElement;
+  public resStripEl!: HTMLElement;
+  public noticeEl!: HTMLElement;
   private diveGaugeEl!: HTMLElement;
   private diveFillEl!: HTMLElement;
   private diveTextEl!: HTMLElement;
-  private lastNoticeTop = -1;
-  private lastNoticeLeft = -1;
-  private lastPlacementVisible = false;
+  public lastNoticeTop = -1;
+  public lastNoticeLeft = -1;
+  public lastPlacementVisible = false;
   private stormBannerEl!: HTMLElement;
   private weatherBossAlertEl!: HTMLElement;
-  private captainLevelEl!: HTMLElement;
-  private captainHeaderEl!: HTMLElement;
-  private captainXpFillEl!: HTMLElement;
-  private captainXpTextEl!: HTMLElement;
-  private campLevelEl!: HTMLElement;
-  private campUpgradeBtn!: HTMLButtonElement;
+  public captainLevelEl!: HTMLElement;
+  public captainHeaderEl!: HTMLElement;
+  public captainXpFillEl!: HTMLElement;
+  public captainXpTextEl!: HTMLElement;
+  public campLevelEl!: HTMLElement;
+  public campUpgradeBtn!: HTMLButtonElement;
   private defensePanelEl!: HTMLElement;
   private defWaveEl!: HTMLElement;
   private defPhaseEl!: HTMLElement;
@@ -195,6 +213,15 @@ export class ClientHud {
   private extinguishBtn!: HTMLButtonElement;
   private captiveBadgeEl!: HTMLElement;
   private tabCaptivesBtn!: HTMLButtonElement;
+  private radarEl!: HTMLElement;
+  private radarCanvas!: HTMLCanvasElement;
+  private radarFootEl!: HTMLElement;
+  private seaRadar: SeaRadar | null = null;
+  private lastRadarDrawMs = 0;
+  public repairAllBtn!: HTMLButtonElement;
+  public collectAllLabelEl!: HTMLElement;
+  public lastOpsSig = '';
+  private lastOpsAtMs = 0;
   private boatLoadPanelEl!: HTMLElement;
   private boatTierTitleEl!: HTMLElement;
   private boatLoadTextEl!: HTMLElement;
@@ -224,10 +251,10 @@ export class ClientHud {
   private npcEventOptionsEl!: HTMLElement;
   private lastNpcEventId: string | null = null;
   private lastNpcAffordSig = '';
-  private buildPlacementBarEl!: HTMLElement;
-  private buildPlacementTitleEl!: HTMLElement;
-  private buildPlacementCostEl!: HTMLElement;
-  private buildingMenuEl!: HTMLElement;
+  public buildPlacementBarEl!: HTMLElement;
+  public buildPlacementTitleEl!: HTMLElement;
+  public buildPlacementCostEl!: HTMLElement;
+  public buildingMenuEl!: HTMLElement;
   private upgradeTodoBtn!: HTMLButtonElement;
   private upgradeTodoPanel!: HTMLElement;
   private upgradeTodoBadge!: HTMLElement;
@@ -235,53 +262,53 @@ export class ClientHud {
   private lastTodoSig = '';
   private drawerInteracting = false;
   private lastRenderedSnap: AuthoritativeWorldSnapshot | null = null;
-  private lastWorkerOptionsHtml = '';
-  private joyActivePid: number | null = null;
-  private joyTouchActive = false;
-  private joyTouchId = -1;
-  private cachedJoyRect: DOMRect | null = null;
+  public lastWorkerOptionsHtml = '';
+  public joyActivePid: number | null = null;
+  public joyTouchActive = false;
+  public joyTouchId = -1;
+  public cachedJoyRect: DOMRect | null = null;
   private lastDefenseEventId = 0;
   private defenseEventInit = false;
-  private demolishBannerEl!: HTMLElement;
-  private wireBannerEl!: HTMLElement;
+  public demolishBannerEl!: HTMLElement;
+  public wireBannerEl!: HTMLElement;
   private tutorialEl!: HTMLElement;
-  private drawerEl!: HTMLElement;
-  private controlsEl!: HTMLElement;
+  public drawerEl!: HTMLElement;
+  public controlsEl!: HTMLElement;
   private resultModalEl!: HTMLElement;
   private prepEl!: HTMLElement;
   private extractHintEl!: HTMLElement;
-  private returnHoldBtn!: HTMLButtonElement;
+  public returnHoldBtn!: HTMLButtonElement;
   private pauseMenuEl!: HTMLElement;
   private helpEl!: HTMLElement;
   private extractLblEl!: HTMLElement;
 
-  private hpFill!: HTMLElement;
-  private hpText!: HTMLElement;
-  private hungerFill!: HTMLElement;
-  private hungerText!: HTMLElement;
-  private thirstFill!: HTMLElement;
-  private thirstText!: HTMLElement;
-  private staminaFill!: HTMLElement;
+  public hpFill!: HTMLElement;
+  public hpText!: HTMLElement;
+  public hungerFill!: HTMLElement;
+  public hungerText!: HTMLElement;
+  public thirstFill!: HTMLElement;
+  public thirstText!: HTMLElement;
+  public staminaFill!: HTMLElement;
   private o2Row!: HTMLElement;
   private o2Fill!: HTMLElement;
   private o2Text!: HTMLElement;
   private o2EtaEl!: HTMLElement;
-  private statusChipEl!: HTMLElement;
+  public statusChipEl!: HTMLElement;
   private timerBadgeEl!: HTMLElement;
   private compassEl!: HTMLElement;
   private compassTextEl!: HTMLElement;
   private hookAimBarEl!: HTMLElement;
   private extractWrapEl!: HTMLElement;
   private extractFillEl!: HTMLElement;
-  private joyKnob!: HTMLElement;
+  public joyKnob!: HTMLElement;
   private raidControlGroup!: HTMLElement;
   private shelterControlGroup!: HTMLElement;
-  private weaponBtnImg!: HTMLImageElement;
-  private shelterStrikeBtn!: HTMLButtonElement;
-  private shelterWeaponBtnImg!: HTMLImageElement;
+  public weaponBtnImg!: HTMLImageElement;
+  public shelterStrikeBtn!: HTMLButtonElement;
+  public shelterWeaponBtnImg!: HTMLImageElement;
   private campSleepBtn!: HTMLButtonElement;
   private lastModeRendered = '';
-  private networkRttMs: number | null = null;
+  public networkRttMs: number | null = null;
 
   constructor(
     root: HTMLElement,
@@ -296,6 +323,8 @@ export class ClientHud {
     this.chosenSlot = initialSlot;
     this.wsUrlDefault = initialWsUrl;
     this.buildStaticDom();
+    // The lobby is on screen now: use its idle time to warm the in-game HUD art.
+    preloadInGameArt();
   }
 
   public setNetworkRtt(rttMs: number | null): void {
@@ -306,85 +335,7 @@ export class ClientHud {
     this.root.innerHTML = '';
 
     // 1. Lobby screen featuring Hero Concept Art + Character Portrait Cards
-    this.lobbyEl = document.createElement('div');
-    this.lobbyEl.className = 'modal-backdrop';
-    this.lobbyEl.innerHTML = `
-      <div class="panel comic-panel lobby-card interactive">
-        <div class="hero-banner-wrap">
-          <img src="${HERO_SCENE_URL}" alt="海上翻身" class="hero-banner-img" />
-          <div class="hero-banner-overlay">
-            <span class="chip chip-gold">海上搜打撤 · 明亮彩漫版</span>
-            <h1 class="title-heading">海上翻身</h1>
-          </div>
-        </div>
-        <p class="subtitle">探索深潜沉船遗物 · 盐水炮与电击桨防身 · 暴风雨前赶回回归点撤离</p>
-
-        <div class="form-row">
-          <label>海员代号</label>
-          <input id="input-player-name" class="text-input" maxlength="14" value="拾荒船长" />
-        </div>
-
-        <div class="avatar-picker" id="avatar-picker">
-          <button type="button" class="avatar-card selected" data-avatar="orange_diver">
-            <img src="${AVATAR_PORTRAIT_URLS.orange_diver}" alt="原创主角" class="avatar-portrait" />
-            <span>原创主角</span>
-          </button>
-          <button type="button" class="avatar-card" data-avatar="cyan_ranger">
-            <img src="${AVATAR_PORTRAIT_URLS.cyan_ranger}" alt="机修岑姐" class="avatar-portrait" />
-            <span>机修岑姐</span>
-          </button>
-          <button type="button" class="avatar-card" data-avatar="lime_tinker">
-            <img src="${AVATAR_PORTRAIT_URLS.lime_tinker}" alt="游商阿蔚" class="avatar-portrait" />
-            <span>游商阿蔚</span>
-          </button>
-        </div>
-
-        <div class="form-row">
-          <label>身份档位（用于多开联机与断线重连）</label>
-          <div class="slot-row" id="slot-picker">
-            <button type="button" class="btn btn-sm slot-btn" data-slot="1">档位 1</button>
-            <button type="button" class="btn btn-sm slot-btn" data-slot="2">档位 2</button>
-            <button type="button" class="btn btn-sm slot-btn" data-slot="3">档位 3</button>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <label>画面清晰度（手机发烫/掉帧时选流畅）</label>
-          <div class="quality-row">
-            <button type="button" id="btn-quality-hd" class="btn btn-sm quality-btn" data-quality="hd">高清</button>
-            <button type="button" id="btn-quality-smooth" class="btn btn-sm quality-btn" data-quality="smooth">流畅</button>
-          </div>
-        </div>
-
-        <div id="lobby-save-info" class="lobby-save-info dim">本地存档：暂无（开始单人游戏会自动创建）</div>
-        <div class="lobby-actions">
-          <button type="button" id="btn-play-solo" class="btn btn-warm btn-lg">
-            <img src="${TUB_BOAT_ICON_URL}" alt="出海" width="28" height="28" class="comic-sprite-icon" />
-            单人出海（本地权威存档）
-          </button>
-          <button type="button" id="btn-export-save" class="btn">💾 导出存档</button>
-          <button type="button" id="btn-import-save" class="btn">📂 导入存档</button>
-          <input type="file" id="input-import-save" accept=".json,application/json" style="display:none" />
-          <button type="button" id="btn-load-save" class="btn">💾 读取存档</button>
-          <button type="button" id="btn-delete-save-lobby" class="btn btn-danger">🗑 删除存档</button>
-        </div>
-
-        <div class="divider-line"><span>或在线多人联机 (2~4人合作庇护所 · 云端权威服)</span></div>
-
-        <div class="form-row">
-          <input id="input-ws-url" class="text-input" value="${this.wsUrlDefault}" />
-        </div>
-        <div class="ws-actions">
-          <button type="button" id="btn-create-room" class="btn btn-primary">创建房间（生成6位房间码）</button>
-          <div class="join-group">
-            <input id="input-room-code" class="text-input code-input" maxlength="6" placeholder="输入房间码" />
-            <button type="button" id="btn-join-room" class="btn btn-ok">加入房间</button>
-          </div>
-        </div>
-      </div>
-    `;
-    this.root.appendChild(this.lobbyEl);
-    this.refreshLobbySaveSummary();
+    lobbyView.buildLobbyDom(this);
 
     // 2. Persistent In-Game HUD Layer (Scrap-Wood & Porthole Comic Toolkit)
     this.hudWrap = document.createElement('div');
@@ -393,130 +344,7 @@ export class ClientHud {
 
     this.topHudEl = document.createElement('div');
     this.topHudEl.className = 'hud-top';
-    this.topHudEl.innerHTML = `
-      <div class="wood-res-strip interactive" id="hud-res-strip"></div>
-      <div class="panel comic-panel vitals-panel interactive">
-        <div class="vitals-header">
-          <span id="captain-header" class="chip chip-level" style="display:none">Lv.1</span>
-          <span id="hud-room-chip" class="chip chip-gold">房间: SOLO01</span>
-          <span id="hud-timer-badge" class="timer-plaque" style="display:none">480s</span>
-          <div class="header-mini-btns">
-            <button type="button" id="btn-save-now" class="btn-icon" title="立即存档">💾</button>
-            <button type="button" id="btn-delete-save" class="btn-icon btn-icon-danger" title="删除存档">🗑</button>
-            <button type="button" id="btn-mute-audio" class="btn-icon" title="声音">🔊</button>
-            <button type="button" id="btn-leave-lobby" class="btn-icon" title="返回大厅">⏏</button>
-          </div>
-        </div>
-        <div class="bars-grid">
-          <div class="vbar">
-            <span class="vbar-lbl">${HUD_SVGS.heart} <b id="hp-text">100</b></span>
-            <div class="bar-track"><div id="hp-fill" class="bar-fill bar-hp"></div></div>
-          </div>
-          <div class="vbar">
-            <span class="vbar-lbl">${HUD_SVGS.hunger} <b id="hunger-text">100</b></span>
-            <div class="bar-track"><div id="hunger-fill" class="bar-fill bar-hunger"></div></div>
-          </div>
-          <div class="vbar">
-            <span class="vbar-lbl">${HUD_SVGS.thirst} <b id="thirst-text">100</b></span>
-            <div class="bar-track"><div id="thirst-fill" class="bar-fill bar-thirst"></div></div>
-          </div>
-          <div class="vbar">
-            <span class="vbar-lbl">${HUD_SVGS.stamina} <span>体力</span></span>
-            <div class="bar-track"><div id="stamina-fill" class="bar-fill bar-stamina"></div></div>
-          </div>
-          <div class="vbar o2-row" id="o2-row" style="display:none">
-            <span class="vbar-lbl">${HUD_SVGS.o2} <span>氧气 <b id="o2-text">100</b> <i id="o2-eta" class="dim"></i></span></span>
-            <div class="bar-track"><div id="o2-fill" class="bar-fill bar-o2"></div></div>
-          </div>
-        </div>
-        <div class="captain-progress">
-          <span id="captain-level" class="captain-badge">Lv.1</span>
-          <div class="xp-track"><div id="captain-xp-fill" class="xp-fill"></div></div>
-          <span id="captain-xp" class="xp-text">0/89</span>
-          <span id="camp-level" class="camp-badge">大本营 Lv.1</span>
-          <button type="button" id="btn-upgrade-camp" class="btn btn-xs camp-upgrade-btn" data-testid="btn-upgrade-camp">升级大本营</button>
-        </div>
-      </div>
-      <div class="panel comic-panel prep-panel interactive" id="prep-panel" style="display:none"></div>
-      <div class="panel comic-panel compass-panel interactive" id="compass-panel" style="display:none">
-        <div id="hud-compass-text" class="compass-line">回归点 ↑北 0m</div>
-        <div id="extract-hint" class="extract-hint"></div>
-        <div class="extract-wrap" id="extract-wrap" style="display:none">
-          <div class="extract-lbl" id="extract-lbl">正在返航…</div>
-          <div class="bar-track"><div id="extract-fill" class="bar-fill bar-ok"></div></div>
-        </div>
-      </div>
-      <div class="panel comic-panel defense-panel interactive" id="defense-panel" style="display:none">
-        <div class="defense-top">
-          <span id="def-wave" class="wave-badge">WAVE 01</span>
-          <span id="def-phase" class="defense-phase">准备阶段</span>
-          <span id="def-timer" class="defense-timer">55s</span>
-        </div>
-        <div class="defense-meta">
-          <span>🐟 鱼群 <b id="def-fish">0</b></span>
-          <span>☠ 击杀 <b id="def-kills">0</b></span>
-          <span>🛠 炮台 <b id="def-turrets">0</b></span>
-          <span>⚡ 电网 <b id="def-power">0%</b></span>
-        </div>
-        <div class="defense-power-row">
-          <div class="bar-track power-track"><div id="def-power-fill" class="bar-fill bar-power"></div></div>
-          <button type="button" id="btn-overload" class="btn btn-sm overload-btn" data-testid="btn-overload">⚡ 拉闸超载 150%</button>
-        </div>
-        <div class="defense-fire-row" id="def-fire-row" style="display:none">
-          <span id="def-fire-text">🔥 设备起火</span>
-          <button type="button" id="btn-extinguish" class="btn btn-sm btn-danger" data-testid="btn-extinguish">抢修</button>
-        </div>
-        <div class="defense-foot">
-          <span id="def-hint" class="dim">加固外圈甲板、建造防卫炮台，准备迎击鱼群。</span>
-          <button type="button" id="btn-defense-start" class="btn btn-sm btn-danger">⚔ 提前迎击</button>
-        </div>
-      </div>
-      <div class="panel comic-panel boat-load-panel interactive" id="boat-load-panel" style="display:none">
-        <div class="boat-load-head">
-          <b id="boat-tier-title">🚤 Lv.1 红澡盆打捞船</b>
-          <span id="boat-load-text">载重 0/28kg</span>
-          <span id="boat-load-speed">航速 100%</span>
-        </div>
-        <div class="draft-track" id="draft-track">
-          <div class="draft-zone draft-zone-green"></div>
-          <div class="draft-zone draft-zone-yellow"></div>
-          <div class="draft-zone draft-zone-red"></div>
-          <div id="draft-fill" class="draft-fill"></div>
-          <div id="draft-marker" class="draft-marker">⚓</div>
-        </div>
-        <div class="boat-load-foot">
-          <span id="shark-alert" class="shark-alert">🦈 鲨鱼接近</span>
-          <div class="boat-skill-row">
-            <button type="button" id="btn-turbo" class="btn btn-sm btn-warm" data-testid="btn-turbo" title="船尾电鳗涡轮加速">⚡ 涡轮</button>
-            <button type="button" id="btn-sonar" class="btn btn-sm btn-primary" data-testid="btn-sonar" title="声呐扫描水下高价值目标与地标">📡 声呐</button>
-            <button type="button" id="btn-ping" class="btn btn-sm" data-testid="btn-ping" title="队友快捷战术标点">📍 标点</button>
-            <button type="button" id="btn-jettison" class="btn btn-sm btn-danger" data-testid="btn-jettison">🦈 甩货引鲨</button>
-          </div>
-        </div>
-        <div id="ping-popover" class="ping-popover" style="display:none">
-          <button type="button" class="btn btn-sm btn-warm" data-ping-kind="loot">💎 大货</button>
-          <button type="button" class="btn btn-sm btn-danger" data-ping-kind="danger">🦈 有怪</button>
-          <button type="button" class="btn btn-sm btn-ok" data-ping-kind="extract">🟢 撤离</button>
-          <button type="button" class="btn btn-sm btn-primary" data-ping-kind="help">🆘 救命</button>
-        </div>
-        <div id="raid-bounty-box" class="raid-bounty-box" style="display:none">
-          <div id="raid-bounty-head" class="raid-bounty-head">📋 悬赏 0/2</div>
-          <div id="raid-bounty-body" class="raid-bounty-body" style="display:none"></div>
-        </div>
-      </div>
-      <div class="panel comic-panel npc-event-panel interactive" id="npc-event-panel" style="display:none">
-        <div class="npc-event-head">
-          <span id="npc-event-icon" class="npc-event-icon">🎣</span>
-          <div class="npc-event-who">
-            <b id="npc-event-name">老隋</b>
-            <span id="npc-event-title">老渔民</span>
-          </div>
-          <span id="npc-event-timer" class="npc-event-timer">90s</span>
-        </div>
-        <div id="npc-event-text" class="npc-event-text"></div>
-        <div id="npc-event-options" class="npc-event-options"></div>
-      </div>
-    `;
+    this.topHudEl.innerHTML = hudTopBar.topHudHtml();
 
     this.stormBannerEl = document.createElement('div');
     this.stormBannerEl.className = 'storm-banner';
@@ -600,91 +428,12 @@ export class ClientHud {
 
     this.controlsEl = document.createElement('div');
     this.controlsEl.className = 'controls-bottom';
-    this.controlsEl.innerHTML = `
-      <div id="hook-aim-bar" class="hook-aim-bar interactive" style="display:none">
-        <span>🎯 点海面投放</span>
-        <button type="button" id="btn-smart-salvage" class="btn btn-sm btn-warm">⚡ 智能打捞</button>
-        <button type="button" id="btn-cancel-hook" class="btn btn-sm btn-danger">✕ 取消</button>
-      </div>
-      <div class="drawer-tabs interactive">
-        <button type="button" id="btn-tab-bag" class="btn btn-sm comic-tab">${HUD_SVGS.backpack} 背包/仓库</button>
-        <button type="button" id="btn-upgrade-todo" class="btn btn-sm btn-warm" style="display:none">📋 升级待办 <span id="upgrade-todo-badge" class="todo-badge">0</span></button>
-        <button type="button" id="btn-tab-build" class="btn btn-sm comic-tab">${HUD_SVGS.hammer} 扩建/建造</button>
-        <button type="button" id="btn-demolish-mode" class="btn btn-sm btn-danger">🧹 拆除设施</button>
-        <button type="button" id="btn-wire-mode" class="btn btn-sm comic-tab">🔌 水电连线</button>
-        <button type="button" id="btn-tab-craft" class="btn btn-sm comic-tab">${HUD_SVGS.wrench} 整备升级</button>
-        <button type="button" id="btn-tab-captives" class="btn btn-sm comic-tab" data-testid="tab-captives">⛓ 俘虏 <span id="captive-badge" class="todo-badge" style="display:none">0</span></button>
-      </div>
-      <div class="thumb-row">
-        <div class="joy-wrap interactive">
-          <div id="touch-joystick" class="joy-base">
-            <div class="joy-tension-arc"></div>
-            <div id="touch-joy-knob" class="joy-knob"></div>
-          </div>
-          <button type="button" id="btn-sprint" class="btn btn-sm porthole-btn art-btn art-accel">疾跑</button>
-        </div>
-
-        <div id="shelter-actions" class="action-cluster interactive">
-          <button type="button" id="btn-camp-sleep" class="btn btn-ok porthole-btn" style="display:none" title="进入大本营休息快速恢复体力与生命 (E)">
-            <span>🛏 睡觉</span>
-          </button>
-          <button type="button" id="btn-shelter-strike" class="btn btn-danger porthole-btn" title="点击或按 F 键驱赶来袭敌鱼">
-            <img id="shelter-weapon-btn-img" src="${WEAPON_ICON_URLS[1]}" alt="驱鱼" width="28" height="28" draggable="false" class="comic-sprite-icon" />
-            <span>驱鱼</span>
-          </button>
-          <button type="button" id="btn-quick-drink" class="btn porthole-btn">
-            ${HUD_SVGS.thirst}<span>喝水</span>
-          </button>
-          <button type="button" id="btn-quick-eat" class="btn porthole-btn">
-            ${HUD_SVGS.hunger}<span>进食</span>
-          </button>
-          <button type="button" id="btn-collect-all" data-testid="btn-harvest-fish" class="btn btn-ok porthole-btn art-btn art-interact2">
-            ${HUD_SVGS.pickup}<span>收取</span>
-          </button>
-          <button type="button" id="btn-start-raid" class="btn btn-warm porthole-btn action-primary">
-            <img src="${TUB_BOAT_ICON_URL}" alt="出海" width="32" height="32" draggable="false" class="comic-sprite-icon" />
-            <span>出海</span>
-          </button>
-        </div>
-
-        <div id="raid-actions" class="action-cluster interactive" style="display:none">
-          <button type="button" id="btn-return-hold" class="btn btn-ok porthole-btn art-emergency" style="display:none">
-            ${HUD_SVGS.pickup}<span>立即返航</span>
-          </button>
-          <button type="button" id="btn-dive-down" class="btn porthole-btn art-btn art-dive">
-            ${HUD_SVGS.dive}<span>下潜</span>
-          </button>
-          <button type="button" id="btn-dive-up" class="btn porthole-btn art-btn art-surface">
-            ${HUD_SVGS.surface}<span>上浮</span>
-          </button>
-          <button type="button" id="btn-pickup" class="btn btn-ok porthole-btn art-btn art-interact">
-            ${HUD_SVGS.pickup}<span>拾取</span>
-          </button>
-          <button type="button" id="btn-fire-weapon" class="btn btn-danger porthole-btn">
-            <img id="weapon-btn-img" src="${WEAPON_ICON_URLS[1]}" alt="武器" width="30" height="30" draggable="false" class="comic-sprite-icon" />
-            <span>开火</span>
-          </button>
-          <button type="button" id="btn-fire-hook" class="btn btn-primary porthole-btn action-primary art-btn art-hook">
-            <img src="${HOOK_SLING_ICON_URL}" alt="打捞钩" width="32" height="32" draggable="false" class="comic-sprite-icon" />
-            <span id="fire-hook-label">打捞钩</span>
-          </button>
-        </div>
-      </div>
-    `;
+    this.controlsEl.innerHTML = mobileControls.controlsHtml();
 
     // HUD action-button art from the shared reference sheet. Set with `important` so the
     // ID-specific fallback gradients cannot override the bitmap skins.
     const artBase = import.meta.env.BASE_URL || './';
-    const ART_BUTTONS: Array<[string, string]> = [
-      ['#btn-dive-down', 'btn-dive.webp'],
-      ['#btn-dive-up', 'btn-surface.webp'],
-      ['#btn-pickup', 'btn-interact-green.webp'],
-      ['#btn-collect-all', 'btn-interact-blue.webp'],
-      ['#btn-fire-hook', 'btn-blueout.webp'],
-      ['#btn-sprint', 'btn-accel.webp'],
-      ['#btn-return-hold', 'btn-emergency.webp']
-    ];
-    for (const [selector, file] of ART_BUTTONS) {
+    for (const [selector, file] of HUD_ART_BUTTON_SKINS) {
       const el = this.controlsEl.querySelector(selector) as HTMLElement | null;
       if (!el) continue;
       el.style.setProperty('background-image', `url("${artBase}art/ui/${file}")`, 'important');
@@ -762,67 +511,7 @@ export class ClientHud {
     this.buildingMenuEl.className = 'building-context-menu';
     this.buildingMenuEl.style.display = 'none';
     this.root.appendChild(this.buildingMenuEl);
-    this.buildingMenuEl.addEventListener('click', (e) => {
-      const target = e.target instanceof Element ? e.target.closest('[data-menu-act]') : null;
-      if (!(target instanceof HTMLElement)) return;
-      const act = target.dataset.menuAct;
-      const uid = target.dataset.uid;
-      if (act === 'close') {
-        this.audio.playUiClick();
-        this.closeBuildingMenu();
-        return;
-      }
-      if (!uid) return;
-      this.audio.unlock();
-      this.audio.playBuild();
-      if (act === 'upgrade') {
-        this.cb.onSend({
-          type: 'BUILD_ACTION',
-          protocolVersion: PROTOCOL_VERSION,
-          action: 'UPGRADE',
-          gx: 0,
-          gz: 0,
-          uid
-        });
-      } else if (act === 'demolish') {
-        this.cb.onSend({
-          type: 'BUILD_ACTION',
-          protocolVersion: PROTOCOL_VERSION,
-          action: 'DEMOLISH',
-          gx: 0,
-          gz: 0,
-          uid
-        });
-      } else if (act === 'wire') {
-        const b = this.latestSnap?.shelter.buildings.find((x) => x.uid === uid);
-        this.setWireMode(true);
-        if (b) this.setWireSource(b.uid, BUILDINGS[b.kind]?.name);
-      } else if (act === 'relocate') {
-        this.demolishMode = false;
-        this.syncDemolishUi();
-        this.setWireMode(false);
-        this.selectedBuildKind = null;
-        this.deckPlacementMode = false;
-        this.activeDrawer = 'none';
-        this.drawerEl.style.display = 'none';
-        this.cb.onSelectBuildKind(null);
-        this.relocatingUid = uid;
-        this.syncBuildPlacementBar();
-      } else if (act === 'sleep') {
-        this.cb.onToggleCampSleep?.();
-      }
-      this.closeBuildingMenu();
-    });
-    document.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!this.buildingMenuEl || this.buildingMenuEl.style.display === 'none') return;
-        const target = e.target instanceof Node ? e.target : null;
-        if (target && this.buildingMenuEl.contains(target)) return;
-        this.closeBuildingMenu();
-      },
-      true
-    );
+    buildingInspector.bindBuildingMenuEvents(this);
 
     this.upgradeTodoPanel = document.createElement('div');
     this.upgradeTodoPanel.className = 'panel comic-panel upgrade-todo-panel';
@@ -886,6 +575,12 @@ export class ClientHud {
     this.npcEventTimerEl = this.topHudEl.querySelector('#npc-event-timer')!;
     this.npcEventTextEl = this.topHudEl.querySelector('#npc-event-text')!;
     this.npcEventOptionsEl = this.topHudEl.querySelector('#npc-event-options')!;
+    this.radarEl = this.topHudEl.querySelector('#sea-radar')!;
+    this.radarCanvas = this.topHudEl.querySelector('#sea-radar-canvas')!;
+    this.radarFootEl = this.topHudEl.querySelector('#sea-radar-foot')!;
+    this.seaRadar = new SeaRadar(this.radarCanvas);
+    this.repairAllBtn = this.controlsEl.querySelector('#btn-repair-all')!;
+    this.collectAllLabelEl = this.controlsEl.querySelector('#collect-all-label')!;
     this.buildPlacementTitleEl = this.topHudEl.querySelector('#build-placement-title')!;
     this.buildPlacementCostEl = this.topHudEl.querySelector('#build-placement-cost')!;
     this.upgradeTodoBtn = this.controlsEl.querySelector('#btn-upgrade-todo')!;
@@ -955,137 +650,12 @@ export class ClientHud {
     this.highlightSelectedSlot();
   }
 
-  private highlightSelectedSlot(): void {
-    this.lobbyEl.querySelectorAll<HTMLElement>('.slot-btn').forEach((b) => {
-      b.classList.toggle('btn-warm', b.dataset.slot === this.chosenSlot);
-    });
+  public highlightSelectedSlot(): void {
+    lobbyView.highlightSelectedSlot(this);
   }
 
   private bindStaticEvents(): void {
-    this.lobbyEl.querySelector('#avatar-picker')?.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('.avatar-card');
-      if (!btn?.dataset.avatar) return;
-      this.chosenAvatar = btn.dataset.avatar as AvatarStyleId;
-      this.lobbyEl.querySelectorAll('.avatar-card').forEach((c) => c.classList.remove('selected'));
-      btn.classList.add('selected');
-    });
-
-    this.lobbyEl.querySelector('#slot-picker')?.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('.slot-btn');
-      if (!btn?.dataset.slot) return;
-      this.chosenSlot = btn.dataset.slot;
-      this.highlightSelectedSlot();
-    });
-
-    const readName = () =>
-      (this.lobbyEl.querySelector('#input-player-name') as HTMLInputElement).value.trim() || '拾荒船长';
-    const readWs = () =>
-      (this.lobbyEl.querySelector('#input-ws-url') as HTMLInputElement).value.trim() || this.wsUrlDefault;
-    const readCode = () =>
-      (this.lobbyEl.querySelector('#input-room-code') as HTMLInputElement).value.trim().toUpperCase();
-
-    const qualityButtons = [
-      this.lobbyEl.querySelector('#btn-quality-hd') as HTMLButtonElement | null,
-      this.lobbyEl.querySelector('#btn-quality-smooth') as HTMLButtonElement | null
-    ];
-    const applyQualityUi = (mode: 'hd' | 'smooth') => {
-      qualityButtons.forEach((b) => b?.classList.toggle('btn-warm', b?.dataset.quality === mode));
-    };
-    const setQuality = (mode: 'hd' | 'smooth') => {
-      localStorage.setItem('cww.quality', mode);
-      applyQualityUi(mode);
-      this.cb.onQualityChange?.(mode);
-    };
-    const initialQuality = localStorage.getItem('cww.quality') === 'smooth' ? 'smooth' : 'hd';
-    applyQualityUi(initialQuality);
-    this.cb.onQualityChange?.(initialQuality);
-    qualityButtons.forEach((b) => b?.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.audio.unlock();
-      this.audio.playUiClick();
-      const mode = b.dataset.quality === 'smooth' ? 'smooth' : 'hd';
-      setQuality(mode);
-    }));
-
-    this.lobbyEl.querySelector('#btn-play-solo')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      this.inLobby = false;
-      this.cb.onConnectSolo(readName(), this.chosenAvatar, this.chosenSlot);
-    });
-
-    this.lobbyEl.querySelector('#btn-load-save')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      this.inLobby = false;
-      this.cb.onConnectSolo(readName(), this.chosenAvatar, this.chosenSlot);
-    });
-
-    this.lobbyEl.querySelector('#btn-export-save')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      const raw = window.localStorage.getItem('sea_comeback_save_v2');
-      if (!raw) return;
-      const blob = new Blob([raw], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `海上翻身-存档-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    });
-
-    const importInput = this.lobbyEl.querySelector('#input-import-save') as HTMLInputElement | null;
-    this.lobbyEl.querySelector('#btn-import-save')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      if (importInput) {
-        importInput.value = '';
-        importInput.click();
-      }
-    });
-    importInput?.addEventListener('change', () => {
-      const file = importInput.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const raw = typeof reader.result === 'string' ? reader.result : '';
-        if (!raw) return;
-        const res = this.cb.onImportSave?.(raw, readName(), this.chosenAvatar, this.chosenSlot);
-        if (res?.ok) {
-          this.inLobby = false;
-        } else {
-          const info = this.lobbyEl.querySelector('#lobby-save-info');
-          if (info) info.textContent = `导入失败：${res?.error ?? '存档格式无效'}`;
-        }
-      };
-      reader.readAsText(file, 'utf-8');
-    });
-    this.lobbyEl.querySelector('#btn-delete-save-lobby')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      if (!window.confirm('确定删除本地存档并重新开始吗？此操作不可撤销。')) return;
-      this.cb.onDeleteSave?.();
-    });
-
-    this.lobbyEl.querySelector('#btn-create-room')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      this.inLobby = false;
-      this.cb.onConnectWs(readWs(), readName(), this.chosenAvatar, this.chosenSlot, true);
-    });
-
-    this.lobbyEl.querySelector('#btn-join-room')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      const code = readCode();
-      if (code.length < 3) {
-        this.pushToast('请输入有效的房间码', 'warn');
-        return;
-      }
-      this.inLobby = false;
-      this.cb.onConnectWs(readWs(), readName(), this.chosenAvatar, this.chosenSlot, false, code);
-    });
+    lobbyView.bindLobbyEvents(this);
 
     const syncMuteButtons = (muted: boolean) => {
       const topBtn = this.topHudEl.querySelector('#btn-mute-audio');
@@ -1337,6 +907,18 @@ export class ClientHud {
     this.controlsEl.querySelector('#btn-quick-drink')?.addEventListener('click', drinkFirstAvailable);
     this.controlsEl.querySelector('#btn-quick-eat')?.addEventListener('click', eatFirstAvailable);
 
+    this.repairAllBtn?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playBuild();
+      // One authoritative message repairs every affordable tile and wall (no packet storm).
+      this.cb.onSend({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'REPAIR_ALL',
+        gx: 0,
+        gz: 0
+      });
+    });
     this.controlsEl.querySelector('#btn-collect-all')?.addEventListener('click', () => {
       this.audio.playCollect();
       this.cb.onSend({
@@ -1368,70 +950,7 @@ export class ClientHud {
       });
     });
 
-    this.controlsEl.querySelector('#btn-smart-salvage')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.audio.unlock();
-      this.cb.onSmartSalvageAction();
-    });
-
-    this.controlsEl.querySelector('#btn-cancel-hook')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.audio.unlock();
-      this.audio.playUiClick();
-      this.cb.onCancelHookAction();
-    });
-
-    this.controlsEl.querySelector('#btn-fire-hook')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.cb.onToggleHookAction();
-    });
-
-    this.controlsEl.querySelector('#btn-fire-weapon')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.cb.onFireWeaponAction();
-    });
-
-    this.shelterStrikeBtn.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playUiClick();
-      this.cb.onShelterStrikeAction?.();
-    });
-
-    this.controlsEl.querySelector('#btn-pickup')?.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.playCollect();
-      this.cb.onSend({ type: 'PICKUP_NEARBY', protocolVersion: PROTOCOL_VERSION });
-    });
-
-    const bindHoldDive = (selector: string, val: number) => {
-      const btn = this.controlsEl.querySelector(selector) as HTMLElement | null;
-      if (!btn) return;
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.touchDive = val;
-        btn.classList.add('btn-warm');
-      });
-      const stop = () => {
-        if (this.touchDive === val) this.touchDive = 0;
-        btn.classList.remove('btn-warm');
-      };
-      btn.addEventListener('pointerup', stop);
-      btn.addEventListener('pointercancel', stop);
-      btn.addEventListener('pointerleave', stop);
-    };
-    bindHoldDive('#btn-dive-down', -1);
-    bindHoldDive('#btn-dive-up', 1);
-
-    // Single-tap return button when inside the return beacon (the keyboard equivalent is R).
-    if (this.returnHoldBtn) {
-      this.returnHoldBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.audio.unlock();
-        this.audio.playUiClick();
-        this.cb.onTriggerExtractAction();
-      });
-    }
+    mobileControls.bindMobileControls(this);
 
     // Pause menu / help overlay buttons.
     this.pauseMenuEl.querySelector('#btn-resume')?.addEventListener('click', () => {
@@ -1455,100 +974,6 @@ export class ClientHud {
     this.pauseMenuEl.addEventListener('pointerdown', (e) => {
       if (e.target === this.pauseMenuEl) this.cb.onResumeFromPause();
     });
-
-    this.controlsEl.querySelector('#btn-sprint')?.addEventListener('click', () => {
-      this.touchSprint = !this.touchSprint;
-      this.controlsEl.querySelector('#btn-sprint')?.classList.toggle('btn-warm', this.touchSprint);
-    });
-
-    const joyBase = this.controlsEl.querySelector('#touch-joystick') as HTMLElement | null;
-    if (joyBase) {
-      window.addEventListener('resize', () => {
-        this.cachedJoyRect = null;
-      });
-      const updateStick = (clientX: number, clientY: number) => {
-        const r = this.cachedJoyRect ?? joyBase.getBoundingClientRect();
-        this.cachedJoyRect = r;
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-        const maxR = r.width * 0.4;
-        const dx = clientX - cx;
-        const dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        const clampD = Math.min(maxR, dist);
-        const ang = Math.atan2(dy, dx);
-        const kx = Math.cos(ang) * clampD;
-        const ky = Math.sin(ang) * clampD;
-        this.joyKnob.style.transform = `translate(${kx}px, ${ky}px)`;
-        this.touchMoveX = maxR > 0 ? kx / maxR : 0;
-        this.touchMoveZ = maxR > 0 ? ky / maxR : 0;
-      };
-      joyBase.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.joyActivePid = e.pointerId;
-        this.cachedJoyRect = joyBase.getBoundingClientRect();
-        try {
-          joyBase.setPointerCapture(e.pointerId);
-        } catch {
-          // Synthetic/edge-case pointers may not be capturable; input still works.
-        }
-        updateStick(e.clientX, e.clientY);
-      });
-      const resetStick = (e: PointerEvent) => {
-        if (e.pointerId !== this.joyActivePid) return;
-        this.joyActivePid = null;
-        this.touchMoveX = 0;
-        this.touchMoveZ = 0;
-        this.joyKnob.style.transform = 'translate(0px, 0px)';
-      };
-      joyBase.addEventListener('pointerup', resetStick);
-      joyBase.addEventListener('pointercancel', resetStick);
-      // Track pointer globally so sliding off the ring or crossing water never drops input.
-      window.addEventListener('pointermove', (e) => {
-        if (e.pointerId === this.joyActivePid) updateStick(e.clientX, e.clientY);
-      }, { passive: true });
-      window.addEventListener('pointerup', resetStick);
-      window.addEventListener('pointercancel', resetStick);
-
-      // Touch-event fallback only when Pointer Events are not actively tracking this stick.
-      const updateTouch = (t: Touch) => {
-        updateStick(t.clientX, t.clientY);
-      };
-      joyBase.addEventListener('touchstart', (e) => {
-        if (this.joyActivePid !== null) return;
-        e.preventDefault();
-        const t = e.changedTouches[0];
-        if (!t) return;
-        this.joyTouchActive = true;
-        this.joyTouchId = t.identifier;
-        this.cachedJoyRect = joyBase.getBoundingClientRect();
-        updateTouch(t);
-      }, { passive: false });
-      joyBase.addEventListener('touchmove', (e) => {
-        if (!this.joyTouchActive || this.joyActivePid !== null) return;
-        for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier === this.joyTouchId) {
-            e.preventDefault();
-            updateTouch(t);
-            break;
-          }
-        }
-      }, { passive: false });
-      const endTouch = (e: TouchEvent) => {
-        if (!this.joyTouchActive) return;
-        for (const t of Array.from(e.changedTouches)) {
-          if (t.identifier !== this.joyTouchId) continue;
-          this.joyTouchActive = false;
-          this.joyTouchId = -1;
-          this.touchMoveX = 0;
-          this.touchMoveZ = 0;
-          this.joyKnob.style.transform = 'translate(0px, 0px)';
-          break;
-        }
-      };
-      window.addEventListener('touchend', endTouch);
-      window.addEventListener('touchcancel', endTouch);
-    }
 
     this.drawerEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
@@ -1623,6 +1048,13 @@ export class ClientHud {
         this.selectedCaptives = new Set((this.latestSnap?.shelter.captives ?? []).map((c) => c.uid));
         this.lastDrawerSig = '';
         if (this.latestSnap) this.renderDrawer(this.latestSnap);
+      } else if (act === 'feed-all') {
+        this.audio.playEatDrink();
+        this.cb.onSend({
+          type: 'CAPTIVE_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'FEED_ALL'
+        });
       } else if (act === 'feed-selected') {
         for (const uid of this.selectedCaptives) {
           this.cb.onSend({
@@ -1632,19 +1064,6 @@ export class ClientHud {
             captiveUid: uid
           });
         }
-      } else if (act === 'feed-needy-captives') {
-        const needy = (this.latestSnap?.shelter.captives ?? []).filter(
-          (c) => c.morale < 65 || c.hunger > 45
-        );
-        for (const c of needy) {
-          this.cb.onSend({
-            type: 'CAPTIVE_ACTION',
-            protocolVersion: PROTOCOL_VERSION,
-            action: 'FEED',
-            captiveUid: c.uid
-          });
-        }
-        if (needy.length > 0) this.audio.playEatDrink();
       } else if (act === 'salvage-selected') {
         for (const uid of this.selectedCaptives) {
           this.cb.onSend({
@@ -1853,37 +1272,6 @@ export class ClientHud {
           gx: Number(btn.dataset.gx),
           gz: Number(btn.dataset.gz)
         });
-      } else if (act === 'repair-all-shelter') {
-        const snap = this.latestSnap;
-        if (snap) {
-          let sentAny = false;
-          for (const t of snap.shelter.tiles) {
-            if (t.hp < t.maxHp) {
-              sentAny = true;
-              this.cb.onSend({
-                type: 'BUILD_ACTION',
-                protocolVersion: PROTOCOL_VERSION,
-                action: 'REPAIR_TILE',
-                gx: t.gx,
-                gz: t.gz
-              });
-            }
-          }
-          for (const w of snap.shelter.walls ?? []) {
-            if (w.hp < w.maxHp) {
-              sentAny = true;
-              this.cb.onSend({
-                type: 'BUILD_ACTION',
-                protocolVersion: PROTOCOL_VERSION,
-                action: 'REPAIR_WALL',
-                gx: 0,
-                gz: 0,
-                uid: w.uid
-              });
-            }
-          }
-          if (sentAny) this.audio.playBuild();
-        }
       } else if (act === 'craft') {
         this.audio.playBuild();
         this.cb.onSend({
@@ -1977,45 +1365,16 @@ export class ClientHud {
     });
   }
 
-  private syncDemolishUi(): void {
-    const btn = this.controlsEl?.querySelector('#btn-demolish-mode');
-    btn?.classList.toggle('btn-warm', this.demolishMode);
-    btn?.classList.toggle('btn-danger', !this.demolishMode);
-    if (this.demolishBannerEl) {
-      this.demolishBannerEl.style.display =
-        this.demolishMode && this.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
-    }
+  public syncDemolishUi(): void {
+    buildingInspector.syncDemolishUi(this);
   }
 
   public setWireMode(active: boolean): void {
-    this.wireMode = active;
-    if (active) {
-      this.demolishMode = false;
-      this.syncDemolishUi();
-      this.activeDrawer = 'none';
-      this.drawerEl.style.display = 'none';
-      this.selectedBuildKind = null;
-      this.deckPlacementMode = false;
-      this.relocatingUid = null;
-      this.cb.onSelectBuildKind(null);
-    } else {
-      this.wireSourceUid = null;
-    }
-    const btn = this.controlsEl?.querySelector('#btn-wire-mode');
-    btn?.classList.toggle('active', this.wireMode);
-    this.setWireSource(this.wireSourceUid);
-    this.cb.onToggleWireMode?.(this.wireMode);
+    buildingInspector.setWireMode(this, active);
   }
 
   public setWireSource(uid: string | null, label?: string): void {
-    this.wireSourceUid = uid;
-    if (this.wireBannerEl) {
-      this.wireBannerEl.style.display =
-        this.wireMode && this.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
-      this.wireBannerEl.textContent = uid
-        ? `🔌 已选中【${label ?? '设施'}】作为起点：点击另一座可配对设施完成/断开水电连接（Esc 退出）`
-        : '🔌 水电连线：点击第1座设施作为起点，再点第2座同属性(⚡供电 / 💧供水)设施连接/断开（Esc 退出）';
-    }
+    buildingInspector.setWireSource(this, uid, label);
   }
 
   public isBuildDrawerOpen(): boolean {
@@ -2063,48 +1422,12 @@ export class ClientHud {
 
   /** Reads the current local save and updates the title-screen save card. */
   public refreshLobbySaveSummary(): void {
-    const info = this.lobbyEl.querySelector('#lobby-save-info');
-    const loadBtn = this.lobbyEl.querySelector<HTMLButtonElement>('#btn-load-save');
-    const delBtn = this.lobbyEl.querySelector<HTMLButtonElement>('#btn-delete-save-lobby');
-    const exportBtn = this.lobbyEl.querySelector<HTMLButtonElement>('#btn-export-save');
-    let save = null;
-    try {
-      const raw = window.localStorage.getItem('sea_comeback_save_v2');
-      if (raw) save = migrateSaveData(JSON.parse(raw), 'SOLO01');
-    } catch {
-      save = null;
-    }
-    if (!info || !loadBtn || !delBtn) return;
-    if (!save) {
-      info.textContent = '本地存档：暂无（开始单人游戏会自动创建）';
-      loadBtn.disabled = true;
-      delBtn.disabled = true;
-      if (exportBtn) exportBtn.disabled = true;
-      return;
-    }
-    const p = save.shelter.progression;
-    const when = save.savedAtMs ? new Date(save.savedAtMs).toLocaleString() : '未知时间';
-    info.textContent = `本地存档：Lv.${p.level} · 大本营Lv.${p.campLevel} · ${save.shelter.tiles.length}块甲板 · ${when}`;
-    loadBtn.disabled = false;
-    delBtn.disabled = false;
-    if (exportBtn) exportBtn.disabled = false;
+    lobbyView.refreshLobbySaveSummary(this);
   }
 
   /** Disables every canvas-dependent action when WebGL failed to initialise (P0-4). */
   public setRenderFailureMode(failed: boolean): void {
-    for (const sel of [
-      '#btn-tab-build',
-      '#btn-demolish-mode',
-      '#btn-fire-hook',
-      '#btn-fire-weapon',
-      '#btn-pickup'
-    ]) {
-      const el = this.root.querySelector<HTMLButtonElement>(sel);
-      if (el) {
-        el.disabled = failed;
-        el.classList.toggle('btn-render-disabled', failed);
-      }
-    }
+    lobbyView.setRenderFailureMode(this, failed);
   }
 
   public isOverlayOpen(): boolean {
@@ -2138,20 +1461,7 @@ export class ClientHud {
 
   /** Clears every persistent input so focus loss / pause can never leave a sticky key. */
   public resetInputs(): void {
-    this.joyActivePid = null;
-    this.joyTouchActive = false;
-    this.joyTouchId = -1;
-    this.touchMoveX = 0;
-    this.touchMoveZ = 0;
-    this.touchDive = 0;
-    this.touchSprint = false;
-    this.touchExtract = false;
-    this.extractHoldInput = false;
-    if (this.joyKnob) this.joyKnob.style.transform = 'translate(0px, 0px)';
-    this.returnHoldBtn?.classList.remove('btn-warm');
-    this.controlsEl
-      ?.querySelectorAll('#btn-dive-down.btn-warm, #btn-dive-up.btn-warm, #btn-sprint.btn-warm')
-      .forEach((el) => el.classList.remove('btn-warm'));
+    mobileControls.resetInputs(this);
   }
 
   /** Highlights the salvage-hook button while the point-targeting tool is selected. */
@@ -2251,6 +1561,11 @@ export class ClientHud {
     this.resultModalEl.style.display = 'flex';
   }
 
+  /** Live render-resolution readout for the lobby, refreshed at most once per second. */
+  private refreshQualityDiagnostics(): void {
+    lobbyView.refreshQualityDiagnostics(this);
+  }
+
   public update(snap: AuthoritativeWorldSnapshot | null): void {
     this.latestSnap = snap;
     if (snap && snap.mode !== 'SEA_RAID' && this.hookArmed) this.setHookArmed(false);
@@ -2258,6 +1573,7 @@ export class ClientHud {
       this.lastRenderedSnap = null;
       this.lobbyEl.style.display = 'flex';
       this.hudWrap.style.display = 'none';
+      this.refreshQualityDiagnostics();
       return;
     }
 
@@ -2273,119 +1589,31 @@ export class ClientHud {
     }
     this.lastRenderedSnap = snap;
 
-    // Top Scrap-Wood Resource Bar (Artwork 6 layout)
     const inRaid = snap.mode === 'SEA_RAID' && snap.raid !== null;
-    const srcStacks = inRaid ? snap.selfInventory.backpack : snap.shelter.storage;
-    const wood = countItemInStacks(srcStacks, 'driftwood');
-    const poly = countItemInStacks(srcStacks, 'polymer_scrap');
-    const alloy = countItemInStacks(srcStacks, 'scrap_alloy');
-    const water = countItemInStacks(srcStacks, 'water_pouch');
-    const food =
-      countItemInStacks(srcStacks, 'salted_fish') +
-      countItemInStacks(srcStacks, 'dried_fish') +
-      countItemInStacks(srcStacks, 'raw_fish') +
-      countItemInStacks(srcStacks, 'sea_greens');
-    const resSig = `${inRaid ? 1 : 0}:${wood}:${poly}:${alloy}:${water}:${food}`;
-    if (resSig !== this.lastResSig) {
-      this.lastResSig = resSig;
-      this.resStripEl.innerHTML = `
-        <div class="wood-chip">${renderItemIconHtml('driftwood', 22)}<span>木 <b>${wood}</b></span></div>
-        <div class="wood-chip">${renderItemIconHtml('polymer_scrap', 22)}<span>塑 <b>${poly}</b></span></div>
-        <div class="wood-chip">${renderItemIconHtml('scrap_alloy', 22)}<span>金 <b>${alloy}</b></span></div>
-        <div class="wood-chip">${renderItemIconHtml('water_pouch', 22)}<span>水 <b>${water}</b></span></div>
-        <div class="wood-chip">${renderItemIconHtml('dried_fish', 22)}<span>食 <b>${food}</b></span></div>
-      `;
-    }
-
-    // Live vitals meters
     const v = snap.selfVitals;
-    this.hpFill.style.width = `${Math.round((v.hp / Math.max(1, v.maxHp)) * 100)}%`;
-    this.hpText.textContent = `${Math.ceil(v.hp)}`;
-    this.hungerFill.style.width = `${Math.round((v.hunger / Math.max(1, v.maxHunger)) * 100)}%`;
-    this.hungerText.textContent = `${Math.round(v.hunger)}`;
-    this.thirstFill.style.width = `${Math.round((v.thirst / Math.max(1, v.maxThirst)) * 100)}%`;
-    this.thirstText.textContent = `${Math.round(v.thirst)}`;
-    this.staminaFill.style.width = `${Math.round((v.stamina / Math.max(1, v.maxStamina)) * 100)}%`;
-
-    // Captain level / XP / big-camp upgrade eligibility.
-    const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
-    const nextXp = xpToNextLevel(progression.level);
-    this.captainLevelEl.textContent = `Lv.${progression.level}`;
-    this.captainHeaderEl.textContent = `Lv.${progression.level} · 营地${progression.campLevel}`;
-    this.captainXpTextEl.textContent =
-      nextXp > 0 ? `${progression.xp}/${nextXp}` : 'MAX';
-    this.captainXpFillEl.style.width = `${nextXp > 0 ? Math.min(100, (progression.xp / nextXp) * 100) : 100}%`;
-    this.campLevelEl.textContent = `大本营 Lv.${progression.campLevel}`;
-    const campReq = campUpgradeRequirement(progression.campLevel);
-    const campReady = canUpgradeCamp(progression);
-    const hasCampCore = snap.shelter.buildings.some((b) => b.kind === 'camp_core');
-    if (!hasCampCore && !this.campIntroShown) {
-      this.campIntroShown = true;
-      this.pushToast('开局目标：先在 4 格甲板上建造 2×2 大本营，再围绕它扩建', 'info');
-    }
-    const campCosts = campUpgradeCost(progression.campLevel);
-    const campAffordable = campCosts.every(
-      (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
-    );
-    const showCampReady = hasCampCore && progression.campLevel < 5 && campReady && campAffordable;
-    this.campUpgradeBtn.classList.toggle('ready', showCampReady);
-    if (!hasCampCore) {
-      this.campUpgradeBtn.textContent = '先建造大本营';
-      this.campUpgradeBtn.disabled = true;
-      this.campUpgradeBtn.title = '在建造菜单放置「浮动大本营」后才能升级大本营等级';
-    } else if (progression.campLevel >= 5) {
-      this.campUpgradeBtn.textContent = '大本营已满级';
-      this.campUpgradeBtn.disabled = true;
-      this.campUpgradeBtn.title = '大本营已经升到最高等级';
-    } else if (!campReady) {
-      this.campUpgradeBtn.textContent = `Lv.${campReq} 解锁`;
-      this.campUpgradeBtn.disabled = true;
-      this.campUpgradeBtn.title = `船长等级达到 ${campReq} 后才能升级大本营`;
-    } else {
-      this.campUpgradeBtn.textContent = campAffordable ? '升级大本营' : '材料不足';
-      this.campUpgradeBtn.disabled = !campAffordable;
-      this.campUpgradeBtn.title = campCosts
-        .map((c) => `${ITEMS[c.itemId].name} ${c.qty}`)
-        .join(' · ');
-    }
-
-    // One-shot low-thirst / low-hunger warnings pointing at the real buttons (P1-5).
-    if (v.thirst > 50) this.lowThirstWarnStage = 0;
-    if (v.thirst < 30 && v.thirst >= 10 && this.lowThirstWarnStage < 1) {
-      this.lowThirstWarnStage = 1;
-      this.pushToast('口渴低于 30：点「喝水」或出航前先补水', 'warn');
-    }
-    if (v.thirst < 10 && this.lowThirstWarnStage < 2) {
-      this.lowThirstWarnStage = 2;
-      this.pushToast('严重口渴！立即喝水，否则会持续掉血', 'danger');
-    }
-    if (v.hunger > 50) this.lowHungerWarnStage = 0;
-    if (v.hunger < 30 && v.hunger >= 10 && this.lowHungerWarnStage < 1) {
-      this.lowHungerWarnStage = 1;
-      this.pushToast('饱食低于 30：点「进食」或出航前先吃鱼', 'warn');
-    }
-    if (v.hunger < 10 && this.lowHungerWarnStage < 2) {
-      this.lowHungerWarnStage = 2;
-      this.pushToast('严重饥饿！立即进食，否则会持续掉血', 'danger');
-    }
-
-    if (this.lastWeaponLv !== snap.selfGear.weaponLevel) {
-      this.lastWeaponLv = snap.selfGear.weaponLevel;
-      const iconUrl = WEAPON_ICON_URLS[snap.selfGear.weaponLevel];
-      this.weaponBtnImg.src = iconUrl;
-      if (this.shelterWeaponBtnImg) this.shelterWeaponBtnImg.src = iconUrl;
-    }
-
-    const onlineCount = snap.members.filter((m) => m.online).length;
-    this.statusChipEl.textContent =
-      this.networkRttMs !== null
-        ? `房间 ${snap.roomCode} · ${onlineCount}人 · ${this.networkRttMs}ms`
-        : `房间 ${snap.roomCode} · ${onlineCount}人`;
+    hudTopBar.syncTopBar(this, snap);
 
     if (inRaid && snap.raid) {
       this.timerBadgeEl.style.display = 'inline-flex';
       this.timerBadgeEl.textContent = `${Math.ceil(snap.raid.timeRemainingSec)}s`;
       this.prepEl.style.display = 'none';
+
+      // Mini radar: 20 Hz is plenty for bearings, and it keeps the canvas fill off the hot path.
+      const radarNow = performance.now();
+      if (radarNow - this.lastRadarDrawMs >= 45) {
+        this.lastRadarDrawMs = radarNow;
+        const frame = buildRadarFrame(snap);
+        if (frame) {
+          this.radarEl.style.display = 'flex';
+          this.seaRadar?.draw(frame, radarNow);
+          const foot = frame.radarOwned
+            ? '📡 锅盖雷达 · 海盗可见'
+            : frame.fog > 0.5
+              ? '⛆ 海雾 · 未建锅盖雷达'
+              : '未建锅盖雷达 · 仅标点/信标';
+          if (this.radarFootEl.textContent !== foot) this.radarFootEl.textContent = foot;
+        }
+      }
 
       this.o2Row.style.display = '';
       this.o2Fill.style.width = `${Math.round((v.oxygen / Math.max(1, v.maxOxygen)) * 100)}%`;
@@ -2490,7 +1718,7 @@ export class ClientHud {
               const bdx = bx - snap.selfPos.x;
               const bdz = bz - snap.selfPos.z;
               const bd = Math.round(Math.hypot(bdx, bdz));
-              return `🚤 小船 ${compassArrow(bdx, bdz)} ${bd}m(靠近登船) · `;
+              return `🚤 小船 ${hudTopBar.compassArrow(bdx, bdz)} ${bd}m(靠近登船) · `;
             })()
           : '';
       if (ownBeacon) {
@@ -2512,7 +1740,7 @@ export class ClientHud {
           }
         }
         const lootHint = nearestLoot
-          ? ` · 🎁 ${compassArrow(nearestLoot.x - snap.selfPos.x, nearestLoot.z - snap.selfPos.z)} ${Math.round(nearestLootDist)}m`
+          ? ` · 🎁 ${hudTopBar.compassArrow(nearestLoot.x - snap.selfPos.x, nearestLoot.z - snap.selfPos.z)} ${Math.round(nearestLootDist)}m`
           : '';
         let radarHint = '';
         if (snap.raid.radarOwned) {
@@ -2529,7 +1757,7 @@ export class ClientHud {
                 nearest = p;
               }
             }
-            radarHint = ` · 📡 雷达 ${pirates.length}艘 ${compassArrow(
+            radarHint = ` · 📡 雷达 ${pirates.length}艘 ${hudTopBar.compassArrow(
               nearest.x - snap.selfPos.x,
               nearest.z - snap.selfPos.z
             )} ${Math.round(nearestDist)}m`;
@@ -2538,7 +1766,7 @@ export class ClientHud {
           radarHint = ' · ⛆ 海雾锁视野（建锅盖雷达）';
         }
         this.compassTextEl.textContent =
-          `${boatHint}🏠 ${compassArrow(dx, dz)} ${dist}m${lootHint} · ${bandName}/${depthTxt} · 可打捞 ${salvageableCount}${
+          `${boatHint}🏠 ${hudTopBar.compassArrow(dx, dz)} ${dist}m${lootHint} · ${bandName}/${depthTxt} · 可打捞 ${salvageableCount}${
             this.hookArmed ? ' · 打捞中(再点按钮可取消)' : ''
           }${radarHint}`;
       }
@@ -2816,6 +2044,14 @@ export class ClientHud {
       }
     }
 
+    if (!inRaid) this.radarEl.style.display = 'none';
+    // One-click base maintenance estimate: throttled, the plan walks every tile and wall.
+    const opsNow = performance.now();
+    if (opsNow - this.lastOpsAtMs >= 400) {
+      this.lastOpsAtMs = opsNow;
+      this.syncBaseOps(snap);
+    }
+
     if (this.lastModeRendered !== snap.mode) {
       this.lastModeRendered = snap.mode;
       // Any mode transition invalidates the build/demolish interaction state.
@@ -2895,125 +2131,27 @@ export class ClientHud {
     }
   }
 
-  private syncToasts(): void {
-    const now = performance.now();
-    this.toasts = this.toasts.filter((t) => t.expiresAt > now);
-    const noticeSig = this.toasts.map((t) => `${t.level}:${t.text}`).join('|');
-    const sigChanged = noticeSig !== this.lastNoticeSig;
-    if (sigChanged) {
-      this.lastNoticeSig = noticeSig;
-      this.noticeEl.innerHTML = this.toasts
-        .map((t) => {
-          const salvage = /打捞|钩爪|抛钩|物资/.test(t.text);
-          return `<div class="toast toast-${t.level}${salvage ? ' toast-salvage' : ''}">${t.text}</div>`;
-        })
-        .join('');
-    }
-    if ((sigChanged || this.lastNoticeTop < 0) && this.toasts.length > 0) {
-      const topRect = this.topHudEl.getBoundingClientRect();
-      const isShortLandscape = window.innerHeight <= 560 && window.innerWidth > window.innerHeight;
-      const maxNoticeTop = isShortLandscape
-        ? Math.max(48, Math.round(window.innerHeight - 168))
-        : Math.max(80, Math.round(window.innerHeight - 220));
-      const noticeTop = Math.min(Math.round(topRect.bottom + 4), maxNoticeTop);
-      const noticeLeft = Math.round(topRect.left);
-      if (noticeTop !== this.lastNoticeTop) {
-        this.noticeEl.style.top = `${noticeTop}px`;
-        this.lastNoticeTop = noticeTop;
-      }
-      if (noticeLeft !== this.lastNoticeLeft) {
-        this.noticeEl.style.left = `${noticeLeft}px`;
-        this.lastNoticeLeft = noticeLeft;
-      }
-    }
+  /** One-click repair estimate and ready-output count for the shelter action buttons (P3-8). */
+  private syncBaseOps(snap: AuthoritativeWorldSnapshot): void {
+    hudTopBar.syncBaseOps(this, snap);
+  }
+
+  public syncToasts(): void {
+    hudTopBar.syncToasts(this);
   }
 
   /** Right-click facility panel: inspect stats, upgrade or demolish in place. */
   public openBuildingMenu(uid: string, screenX: number, screenY: number): void {
-    const snap = this.latestSnap;
-    if (!snap || snap.mode !== 'SHELTER') return;
-    const b = snap.shelter.buildings.find((x) => x.uid === uid);
-    if (!b) return;
-    const def = BUILDINGS[b.kind];
-    const nextLv = b.level < 3 ? ((b.level + 1) as 2 | 3) : null;
-    const ownedStacks = [...snap.shelter.storage, ...snap.selfInventory.backpack];
-    const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
-    const missing = upCosts.filter((c) => countItemInStacks(ownedStacks, c.itemId) < c.qty);
-    const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
-    const levelUnlocked = !nextLv || canUpgradeBuildingLevel(progression, nextLv);
-    const canUpgrade = Boolean(nextLv) && missing.length === 0 && levelUnlocked;
-    const costTxt = upCosts
-      .map((c) => `${ITEMS[c.itemId].name}${countItemInStacks(ownedStacks, c.itemId)}/${c.qty}`)
-      .join(' · ');
-    const stats = `${formatBuildingStats(b.kind, b.level)}${
-      nextLv ? ` <span class="stat-arrow">▸</span> ${formatBuildingStats(b.kind, nextLv)}` : ''
-    }`;
-    const hpPct = Math.max(0, Math.min(100, Math.round((b.hp / Math.max(1, b.maxHp)) * 100)));
-    const ports = getBuildingUtilityPorts(b.kind);
-    const hasUtilityPorts =
-      ports.powerSource || ports.powerConsumer || ports.waterSource || ports.waterConsumer;
-    const linkBonus = getFacilityLinkBonuses(snap.shelter, b.uid);
-    const portChips: string[] = [];
-    if (ports.powerSource) portChips.push('<span class="bcm-port-chip power">⚡ 供电输出端</span>');
-    if (ports.powerConsumer) {
-      portChips.push(
-        `<span class="bcm-port-chip power">${linkBonus.powered ? '⚡ 已通电 (+45%/+15%)' : '⚡ 可接电线提速'}</span>`
-      );
-    }
-    if (ports.waterSource) portChips.push('<span class="bcm-port-chip water">💧 供水输出端</span>');
-    if (ports.waterConsumer) {
-      portChips.push(
-        `<span class="bcm-port-chip water">${linkBonus.watered ? '💧 已接水管 (+30%)' : '💧 可接水管增效'}</span>`
-      );
-    }
-    this.buildingMenuEl.innerHTML = `
-      <div class="bcm-head"><b>${def.name} Lv.${b.level}</b><button type="button" class="bcm-close" data-menu-act="close">✕</button></div>
-      <div class="bcm-desc"><span class="bcm-desc-tag">作用</span>${BUILDING_SUMMARY[b.kind]}</div>
-      <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
-      <div class="bcm-stats">${stats}</div>
-      ${portChips.length ? `<div class="bcm-ports">${portChips.join('')}</div>` : ''}
-      <div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>
-      ${!levelUnlocked && nextLv ? `<div class="bcm-warn">🔒 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}
-      ${missing.length ? `<div class="bcm-warn">还差 ${missing.map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(ownedStacks, c.itemId)}`).join('、')}</div>` : ''}
-      <div class="bcm-actions">
-        ${b.kind === 'camp_core' ? `<button type="button" class="btn btn-sm btn-ok" data-menu-act="sleep" data-uid="${b.uid}">${snap.sleepingInCamp ? '☀ 起床' : '🛏 进屋睡觉'}</button>` : ''}
-        ${hasUtilityPorts ? `<button type="button" class="btn btn-sm comic-tab" data-menu-act="wire" data-uid="${b.uid}">🔌 连线</button>` : ''}
-        <button type="button" class="btn btn-sm btn-primary" data-menu-act="relocate" data-uid="${b.uid}" data-testid="btn-relocate" ${(b.constructionSec ?? 0) > 0 ? 'disabled' : ''}>🚚 搬迁</button>
-        ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${!levelUnlocked ? `Lv.${buildingUpgradeRequirementText(nextLv)}` : canUpgrade ? '⬆ 升级' : '材料不足'}</button>` : ''}
-        <button type="button" class="btn btn-sm btn-danger" data-menu-act="demolish" data-uid="${b.uid}">拆除 (返90%)</button>
-      </div>
-      <div class="bcm-foot dim">右键选中建筑 · 拆除仅返还 90% 建造/升级材料</div>
-    `;
-    this.buildingMenuEl.dataset.uid = b.uid;
-    this.buildingMenuEl.style.display = 'block';
-    const w = this.buildingMenuEl.offsetWidth;
-    const h = this.buildingMenuEl.offsetHeight;
-    const left = Math.max(8, Math.min(screenX + 10, window.innerWidth - w - 8));
-    const top = Math.max(8, Math.min(screenY + 10, window.innerHeight - h - 8));
-    this.buildingMenuEl.style.left = `${left}px`;
-    this.buildingMenuEl.style.top = `${top}px`;
-    this.cb.onBuildingInspect?.(b.kind, b.level, b.gx, b.gz);
+    buildingInspector.openBuildingMenu(this, uid, screenX, screenY);
   }
 
   /** Right-clicked empty deck: open the construction catalogue on the development tab. */
   public openBuildFromDeck(gx: number, gz: number): void {
-    this.closeBuildingMenu();
-    this.activeDrawer = 'build';
-    this.buildCategory = 'development';
-    this.quickBuildAnchor = { gx, gz };
-    this.lastDrawerSig = '';
-    this.selectedBuildKind = null;
-    this.deckPlacementMode = false;
-    this.cb.onSelectBuildKind(null);
-    if (this.latestSnap) this.renderDrawer(this.latestSnap);
-    this.drawerEl.style.display = 'block';
+    buildingInspector.openBuildFromDeck(this, gx, gz);
   }
 
   public closeBuildingMenu(): boolean {
-    if (!this.buildingMenuEl || this.buildingMenuEl.style.display === 'none') return false;
-    this.buildingMenuEl.style.display = 'none';
-    this.cb.onBuildingInspectEnd?.();
-    return true;
+    return buildingInspector.closeBuildingMenu(this);
   }
 
   private updateUpgradeTodo(snap: AuthoritativeWorldSnapshot): void {
@@ -3086,163 +2224,27 @@ export class ClientHud {
   }
 
   public cancelBuildPlacement(): void {
-    if (this.selectedBuildKind === null && !this.deckPlacementMode && !this.relocatingUid) return;
-    this.selectedBuildKind = null;
-    this.deckPlacementMode = false;
-    this.relocatingUid = null;
-    this.cb.onSelectBuildKind(null);
-    this.syncBuildPlacementBar();
-    this.lastDrawerSig = '';
-    if (this.latestSnap && this.activeDrawer !== 'none') this.renderDrawer(this.latestSnap);
+    buildingInspector.cancelBuildPlacement(this);
   }
 
   public getBuildWorkerUid(): string | null {
-    return this.buildWorkerUid;
+    return buildingInspector.getBuildWorkerUid(this);
   }
 
   /** Starts selectable deck expansion: highlight valid water cells instead of auto-picking one. */
   public startDeckPlacement(): void {
-    this.audio.unlock();
-    this.audio.playUiClick();
-    this.selectedBuildKind = null;
-    this.relocatingUid = null;
-    this.deckPlacementMode = true;
-    this.activeDrawer = 'none';
-    this.drawerEl.style.display = 'none';
-    this.cb.onSelectBuildKind(null);
-    this.syncBuildPlacementBar();
+    buildingInspector.startDeckPlacement(this);
   }
 
-  private syncBuildPlacementBar(): void {
-    if (!this.buildPlacementBarEl) return;
-    const prevVisible = this.lastPlacementVisible;
-    this.syncBuildPlacementBarInner();
-    const nextVisible = this.buildPlacementBarEl.style.display !== 'none';
-    if (nextVisible !== prevVisible) {
-      this.lastPlacementVisible = nextVisible;
-      this.lastNoticeTop = -1;
-      this.syncToasts();
-    }
+  public syncBuildPlacementBar(): void {
+    buildingInspector.syncBuildPlacementBar(this);
   }
 
-  private syncBuildPlacementBarInner(): void {
-    const snap0 = this.latestSnap;
-    const workerSel = this.buildPlacementBarEl.querySelector<HTMLSelectElement>('#build-worker-select');
-    if (workerSel && snap0) {
-      const options = [
-        '<option value="">玩家（立即）</option>',
-        ...(snap0.shelter.captives ?? []).map(
-          (c) =>
-            `<option value="${c.uid}">${c.name}（${c.specialty ?? '无专长'}·建设）</option>`
-        )
-      ];
-      const html = options.join('');
-      if (html !== this.lastWorkerOptionsHtml) {
-        this.lastWorkerOptionsHtml = html;
-        workerSel.innerHTML = html;
-      }
-      if (this.buildWorkerUid && !(snap0.shelter.captives ?? []).some((c) => c.uid === this.buildWorkerUid)) {
-        this.buildWorkerUid = null;
-      }
-      workerSel.value = this.buildWorkerUid ?? '';
-    }
-    const showWorkerSelect =
-      !this.relocatingUid &&
-      !this.deckPlacementMode &&
-      Boolean(this.selectedBuildKind) &&
-      this.selectedBuildKind !== 'barricade' &&
-      !isWallKind(this.selectedBuildKind);
-    if (workerSel) workerSel.style.display = showWorkerSelect ? '' : 'none';
-    if (this.relocatingUid && snap0 && snap0.mode === 'SHELTER') {
-      const targetB = snap0.shelter.buildings.find((x) => x.uid === this.relocatingUid);
-      if (targetB) {
-        this.buildPlacementTitleEl.textContent = `🚚 搬迁设施：${BUILDINGS[targetB.kind].name}`;
-        this.buildPlacementCostEl.textContent = '点击绿色高亮甲板免费搬迁（保留等级、耐久与水电连线 · Esc 取消）';
-        this.buildPlacementCostEl.classList.remove('warn');
-        this.buildPlacementBarEl.style.display = 'flex';
-        return;
-      }
-      this.relocatingUid = null;
-    }
-    if (this.deckPlacementMode && snap0 && snap0.mode === 'SHELTER') {
-      const cost = RAFT_GRID_CONFIG.expandCost
-        .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap0.shelter.storage, c.itemId)}/${c.qty}`)
-        .join(' · ');
-      this.buildPlacementTitleEl.textContent = '🪵 选位扩建甲板';
-      this.buildPlacementCostEl.textContent = `点击水面绿色高亮铺一块甲板 · ${cost} · 有水上设施的格子不能铺`;
-      this.buildPlacementBarEl.style.display = 'flex';
-      return;
-    }
-    const kind = this.selectedBuildKind;
-    const snap = this.latestSnap;
-    if (!kind || !snap || snap.mode !== 'SHELTER') {
-      this.buildPlacementBarEl.style.display = 'none';
-      return;
-    }
-    if (kind === 'barricade') {
-      const missingW = BARRICADE_CONFIG.buildCosts.filter(
-        (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty
-      );
-      const costW = BARRICADE_CONFIG.buildCosts
-        .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
-        .join(' · ');
-      this.buildPlacementTitleEl.textContent = `🛡 选位装墙：${BARRICADE_CONFIG.name}`;
-      this.buildPlacementCostEl.textContent = `点击临水甲板边缘绿色高亮处装墙 · ${costW}${
-        missingW.length ? ' · 材料不足' : ''
-      } · 不占甲板`;
-      this.buildPlacementCostEl.classList.toggle('warn', missingW.length > 0);
-      this.buildPlacementBarEl.style.display = 'flex';
-      return;
-    }
-    if (isWallKind(kind)) {
-      const wallDef = WALL_DEFS[kind];
-      const spec = wallDef.levels[1];
-      const missingW = wallDef.buildCosts.filter(
-        (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty
-      );
-      const costW = wallDef.buildCosts
-        .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
-        .join(' · ');
-      const where =
-        wallDef.footprint === 'water_cell'
-          ? '点外侧水面高亮浮装'
-          : '点边缘/相邻水面高亮(自动铺板)';
-      const deckCost =
-        wallDef.footprint === 'water_cell'
-          ? ''
-          : ` +铺板 ${RAFT_GRID_CONFIG.expandCost
-              .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
-              .join('+')}`;
-      this.buildPlacementTitleEl.textContent = `🧱 选位建造：${wallDef.name}`;
-      this.buildPlacementCostEl.textContent = `${where} · ${costW}${deckCost}${missingW.length ? ' · 材料不足' : ''}`;
-      this.buildPlacementCostEl.classList.toggle('warn', missingW.length > 0);
-      this.buildPlacementBarEl.style.display = 'flex';
-      return;
-    }
-    const def = BUILDINGS[kind];
-    const missing = def.buildCosts
-      .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
-      .filter((e) => e.owned < e.c.qty);
-    const costTxt = def.buildCosts
-      .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
-      .join(' · ');
-    this.buildPlacementTitleEl.textContent = `🔨 选位建造：${def.name}`;
-    this.buildPlacementCostEl.textContent = `点击甲板绿色高亮处建造 · ${costTxt}${
-      missing.length ? ' · 材料不足' : ''
-    }${def.requiresEdgeWater ? ' · 需临海边缘' : ''}`;
-    this.buildPlacementCostEl.classList.toggle('warn', missing.length > 0);
-    this.buildPlacementBarEl.style.display = 'flex';
+  public syncBuildPlacementBarInner(): void {
+    buildingInspector.syncBuildPlacementBarInner(this);
   }
 
-  private setDrawerHtml(html: string): void {
-    const prevScrollTop = this.drawerEl.scrollTop;
-    this.drawerEl.innerHTML = html;
-    if (prevScrollTop > 0) {
-      this.drawerEl.scrollTop = prevScrollTop;
-    }
-  }
-
-  private renderDrawer(snap: AuthoritativeWorldSnapshot): void {
+  public renderDrawer(snap: AuthoritativeWorldSnapshot): void {
     if (this.activeDrawer === 'none') {
       this.drawerEl.style.display = 'none';
       return;
@@ -3250,695 +2252,47 @@ export class ClientHud {
     this.drawerEl.classList.toggle('drawer-captives', this.activeDrawer === 'captives');
 
     if (this.drawerInteracting) return;
-    const prog = snap.shelter.progression;
-    let sigObj: Record<string, unknown>;
-    if (this.activeDrawer === 'bag') {
-      sigObj = {
-        d: 'bag',
-        mode: snap.mode,
-        b: snap.selfInventory.backpack,
-        p: snap.selfInventory.securePod,
-        st: snap.shelter.storage,
-        podSlots: snap.selfGear.securePodSlots,
-        maxKg: snap.selfInventory.maxWeightKg
-      };
-    } else if (this.activeDrawer === 'build') {
-      sigObj = {
-        d: 'build',
-        cat: this.buildCategory,
-        st: snap.shelter.storage,
-        tiles: snap.shelter.tiles.map((t) => `${t.gx},${t.gz}:${t.tier}:${t.hp < t.maxHp ? 1 : 0}`),
-        bld: snap.shelter.buildings.map(
-          (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${Math.floor(x.progressSec)}`
-        ),
-        walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
-        lv: prog?.level ?? 1,
-        clv: prog?.campLevel ?? 1,
-        sel: this.selectedBuildKind,
-        qa: this.quickBuildAnchor ? `${this.quickBuildAnchor.gx},${this.quickBuildAnchor.gz}` : ''
-      };
-    } else if (this.activeDrawer === 'captives') {
-      sigObj = {
-        d: 'captives',
-        bld: snap.shelter.buildings.map((x) => `${x.uid}:${x.kind}:${x.level}:${x.hp > 0 ? 1 : 0}`),
-        captives: (snap.shelter.captives ?? []).map(
-          (c) =>
-            `${c.uid}:${Math.round(c.morale)}:${Math.round(c.hunger)}:${Math.round(c.stamina ?? 70)}:${c.disease ?? ''}:${c.workKind ?? ''}:${c.assignmentUid ?? ''}`
-        ),
-        selCap: [...this.selectedCaptives].sort()
-      };
-    } else {
-      sigObj = {
-        d: 'workshop',
-        st: snap.shelter.storage,
-        gear: snap.selfGear,
-        unlock: snap.unlockedHookLv2,
-        lv: prog?.level ?? 1,
-        clv: prog?.campLevel ?? 1,
-        fish: snap.shelter.fishCaught ?? {}
-      };
-    }
-    const sig = JSON.stringify(sigObj);
+    const sig = JSON.stringify({
+      d: this.activeDrawer,
+      cat: this.buildCategory,
+      mode: snap.mode,
+      b: snap.selfInventory.backpack,
+      p: snap.selfInventory.securePod,
+      st: snap.shelter.storage,
+      tiles: snap.shelter.tiles.length,
+      bld: snap.shelter.buildings.map(
+        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}`
+      ),
+      walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
+      captives: (snap.shelter.captives ?? []).map(
+        (c) => `${c.uid}:${Math.round(c.morale)}:${Math.round(c.hunger)}:${c.workKind ?? ''}:${c.assignmentUid ?? ''}`
+      ),
+      power: `${Math.round(snap.shelter.power?.charge ?? 0)}:${
+        snap.shelter.power?.overload ? 1 : 0
+      }:${snap.shelter.power?.fires.length ?? 0}`,
+      gear: snap.selfGear,
+      unlock: snap.unlockedHookLv2,
+      sel: this.selectedBuildKind
+    });
     if (sig === this.lastDrawerSig) return;
     this.lastDrawerSig = sig;
     this.drawerEl.style.display = 'block';
 
-    if (this.activeDrawer === 'bag') {
-      const bw = calcStacksWeightKg(snap.selfInventory.backpack);
-      const inShelter = snap.mode === 'SHELTER';
-      const bpRows = snap.selfInventory.backpack
-        .map((s) => {
-          const def = ITEMS[s.itemId];
-          const canUse =
-            def.restoreHp || def.restoreHunger || def.restoreThirst || def.restoreOxygen;
-          return `<div class="drawer-row">
-            <div class="row-item-title">${renderItemIconHtml(s.itemId, 34)}<div><b>${def.name}×${s.qty}</b><div class="dim">${(def.weightKg * s.qty).toFixed(1)}kg</div></div></div>
-            <div class="row-btns">
-              ${canUse ? `<button type="button" class="btn btn-sm btn-ok" data-act="use-item" data-item="${s.itemId}" data-storage="0">使用</button>` : ''}
-              ${snap.selfGear.securePodSlots > 0 ? `<button type="button" class="btn btn-sm" data-act="move-item" data-from="backpack" data-to="securePod" data-item="${s.itemId}">入安全箱</button>` : ''}
-              ${inShelter ? `<button type="button" class="btn btn-sm btn-primary" data-act="move-item" data-from="backpack" data-to="storage" data-item="${s.itemId}">存仓库</button>` : ''}
-            </div>
-          </div>`;
-        })
-        .join('');
-
-      const podRows = snap.selfInventory.securePod
-        .map((s) => {
-          const def = ITEMS[s.itemId];
-          return `<div class="drawer-row">
-            <div class="row-item-title">${renderItemIconHtml(s.itemId, 32)}<span>🔒 ${def.name}×${s.qty}</span></div>
-            <button type="button" class="btn btn-sm" data-act="move-item" data-from="securePod" data-to="backpack" data-item="${s.itemId}">取出</button>
-          </div>`;
-        })
-        .join('');
-
-      const storageRows = snap.shelter.storage
-        .map((s) => {
-          const def = ITEMS[s.itemId];
-          const canUse =
-            def.restoreHp || def.restoreHunger || def.restoreThirst || def.restoreOxygen;
-          return `<div class="drawer-row">
-            <div class="row-item-title">${renderItemIconHtml(s.itemId, 34)}<span><b>${def.name}</b>×${s.qty}</span></div>
-            <div class="row-btns">
-              ${inShelter && canUse ? `<button type="button" class="btn btn-sm btn-ok" data-act="use-item" data-item="${s.itemId}" data-storage="1">使用</button>` : ''}
-              ${inShelter ? `<button type="button" class="btn btn-sm btn-primary" data-act="move-item" data-from="storage" data-to="backpack" data-item="${s.itemId}">带出海</button>` : ''}
-            </div>
-          </div>`;
-        })
-        .join('');
-
-      this.setDrawerHtml(`
-        <div class="drawer-head">
-          <b>🎒 背包 (${bw}/${snap.selfInventory.maxWeightKg}kg) & 安全箱 (${snap.selfInventory.securePod.length}/${snap.selfGear.securePodSlots})</b>
-          <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
-        </div>
-        <div class="drawer-sec"><b>随身背包</b>${bpRows || '<div class="dim">空背包</div>'}</div>
-        <div class="drawer-sec"><b>密封安全箱（死亡保底不掉）</b>${podRows || '<div class="dim">空</div>'}</div>
-        <div class="drawer-sec"><b>庇护所团队仓库（总价值 ${calcStacksValue(snap.shelter.storage)}）</b>${storageRows || '<div class="dim">仓库为空</div>'}</div>
-      `);
-      return;
-    }
-
-    if (this.activeDrawer === 'build') {
-      let nextExpand: { gx: number; gz: number } | null = null;
-      for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
-        for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
-          if (!nextExpand && isAdjacentToRaft(snap.shelter, gx, gz)) {
-            nextExpand = { gx, gz };
-          }
-        }
-      }
-      const damagedTilesCount = snap.shelter.tiles.filter((t) => t.hp < t.maxHp).length;
-      const damagedWallsCount = (snap.shelter.walls ?? []).filter((w) => w.hp < w.maxHp).length;
-      const damagedTotal = damagedTilesCount + damagedWallsCount;
-      const canUpgradeLv2 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCost);
-      const canUpgradeLv3 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCostLv3);
-      const upgradeableTile =
-        (canUpgradeLv2 ? snap.shelter.tiles.find((t) => t.tier === 1) : undefined) ??
-        (canUpgradeLv3 ? snap.shelter.tiles.find((t) => t.tier === 2) : undefined) ??
-        snap.shelter.tiles.find((t) => t.tier === 1) ??
-        snap.shelter.tiles.find((t) => t.tier === 2);
-      const tileUpgradeAffordable = Boolean(
-        upgradeableTile && (upgradeableTile.tier === 1 ? canUpgradeLv2 : canUpgradeLv3)
-      );
-
-      const buildingCards = BUILDING_ORDER.filter(
-        (kind) => BUILDING_CATEGORY[kind] === this.buildCategory
-      )
-        .map((kind) => {
-        const def = BUILDINGS[kind];
-        const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
-        const unlocked = isBuildingUnlocked(kind, progression);
-        const costTxt = def.buildCosts
-          .map((c) => {
-            const owned = countItemInStacks(snap.shelter.storage, c.itemId);
-            return `${ITEMS[c.itemId].name} ${owned}/${c.qty}`;
-          })
-          .join(' ');
-        const missing = def.buildCosts
-          .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
-          .filter((entry) => entry.owned < entry.c.qty)
-          .map((entry) => `${ITEMS[entry.c.itemId].name}还差 ${entry.c.qty - entry.owned}`);
-        return `<div class="drawer-row ${unlocked ? '' : 'drawer-row-locked'}">
-          <div class="row-item-title">
-            ${renderBuildingIconHtml(kind, 1, 40)}
-            <div>
-              <b>${def.name}</b> ${kind === 'camp_core' ? '<span class="chip chip-gold">占 2×2</span>' : ''} ${def.requiresEdgeWater ? '<span class="chip">需临海</span>' : ''}
-              ${unlocked ? '' : `<span class="chip chip-locked">🔒 ${buildingUnlockText(kind)}</span>`}
-              ${def.comboHint ? `<div class="dim combo-hint">🔗 ${def.comboHint}</div>` : ''}
-              <div class="dim">${costTxt}</div>
-              ${unlocked && missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
-            </div>
-          </div>
-          <div class="row-btns">
-            ${
-              unlocked
-                ? this.quickBuildAnchor
-                  ? `<button type="button" class="btn btn-sm btn-primary" data-act="quick-build" data-kind="${kind}">⚡ 直接建造</button>`
-                  : `<button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">🔨 选位建造</button>`
-                : `<button type="button" class="btn btn-sm" disabled>🔒 未解锁</button>`
-            }
-          </div>
-        </div>`;
-      }).join('');
-
-      const wallCards = WALL_ORDER.map((kind) => {
-        const def = WALL_DEFS[kind];
-        const spec = def.levels[1];
-        const spaceChip =
-          def.footprint === 'deck_full'
-            ? '<span class="chip">占 1 整格</span>'
-            : def.footprint === 'deck_half'
-              ? '<span class="chip">占半格</span>'
-              : '<span class="chip chip-ok">水面部署</span>';
-        const costTxt = def.buildCosts
-          .map((c) => {
-            const owned = countItemInStacks(snap.shelter.storage, c.itemId);
-            return `${ITEMS[c.itemId].name} ${owned}/${c.qty}`;
-          })
-          .join(' ');
-        const missing = def.buildCosts
-          .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
-          .filter((e) => e.owned < e.c.qty)
-          .map((e) => `${ITEMS[e.c.itemId].name}还差 ${e.c.qty - e.owned}`);
-        const battle =
-          def.footprint === 'water_cell'
-            ? `减速 ${Math.round((1 - (spec.slowMult ?? 1)) * 100)}% · 接触伤害 ${spec.contactDps ?? 0}/秒 · 反伤 ${Math.round(
-                spec.reflectRatio * 100
-              )}%`
-            : `反伤 ${Math.round(spec.reflectRatio * 100)}% + ${spec.reflectFlat} · 优先承受啃咬`;
-        return `<div class="drawer-row">
-          <div class="row-item-title">
-            ${renderWallIconHtml(kind, 42)}
-            <div>
-              <b>${def.name}</b> ${spaceChip}
-              <div class="dim">耐久 ${spec.maxHp} · ${battle}</div>
-              <div class="dim">${costTxt}</div>
-              ${missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
-            </div>
-          </div>
-          <div class="row-btns">
-            <button type="button" class="btn btn-sm btn-primary" data-act="select-wall-kind" data-kind="${kind}">🧱 选位建造</button>
-          </div>
-        </div>`;
-      }).join('');
-
-      const wallRows = (snap.shelter.walls ?? [])
-        .map((w) => {
-          const def = WALL_DEFS[w.kind];
-          if (!def) return '';
-          const spec = def.levels[w.level];
-          const pct = Math.max(0, Math.min(100, Math.round((w.hp / Math.max(1, w.maxHp)) * 100)));
-          const nextLv = w.level < 3 ? ((w.level + 1) as 2 | 3) : null;
-          const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
-          const canUpgrade =
-            Boolean(nextLv) &&
-            upCosts.every((c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty);
-          const upCostTxt = nextLv
-            ? upCosts
-                .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
-                .join(' ')
-            : '已满级';
-          const canRepair =
-            w.hp < w.maxHp &&
-            def.repairCost.every((c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty);
-          const repairTxt = def.repairCost
-            .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
-            .join(' ');
-          const stars = `${'★'.repeat(w.level)}${'☆'.repeat(3 - w.level)}`;
-          const battle =
-            def.footprint === 'water_cell'
-              ? `减速 ${Math.round((1 - (spec.slowMult ?? 1)) * 100)}% · 接触 ${spec.contactDps ?? 0}/秒`
-              : `反伤 ${Math.round(spec.reflectRatio * 100)}% + ${spec.reflectFlat}`;
-          return `<div class="drawer-row">
-            <div class="row-item-title">
-              ${renderWallIconHtml(w.kind, 38)}
-              <div>
-                <b>${def.name} Lv.${w.level}</b>
-                <span class="chip ${pct < 35 ? 'chip-danger' : pct < 70 ? 'chip-gold' : 'chip-ok'}">耐久 ${pct}%</span>
-                <div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${w.hp.toFixed(
-                  0
-                )}/${w.maxHp}</span></div>
-                <div class="dim">${battle} · 升级: ${upCostTxt}</div>
-              </div>
-            </div>
-            <div class="row-btns">
-              ${
-                nextLv
-                  ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-wall" data-uid="${w.uid}" ${
-                      canUpgrade ? '' : 'disabled title="材料不足"'
-                    }>${canUpgrade ? '⬆ 升级' : '材料不足'}</button>`
-                  : ''
-              }
-              ${
-                w.hp < w.maxHp
-                  ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-wall" data-uid="${w.uid}" ${
-                      canRepair ? '' : 'disabled title="修补材料不足"'
-                    }>修补(${repairTxt})</button>`
-                  : ''
-              }
-              <button type="button" class="btn btn-sm btn-danger" data-act="demolish-wall" data-uid="${w.uid}">拆除(90%)</button>
-            </div>
-          </div>`;
-        })
-        .join('');
-
-      let anyUpgradeAffordable = false;
-      const existingRows = snap.shelter.buildings
-        .map((b) => {
-          const def = BUILDINGS[b.kind];
-          const nextLv = b.level < 3 ? ((b.level + 1) as 2 | 3) : null;
-          const upCost = nextLv
-            ? def.levels[nextLv].upgradeCosts.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ')
-            : '已满级';
-          if (
-            nextLv &&
-            def.levels[nextLv].upgradeCosts.every(
-              (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
-            )
-          ) {
-            anyUpgradeAffordable = true;
-          }
-          const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
-          const missingUpCosts = upCosts.filter(
-            (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty
-          );
-          const canUpgradeNow = Boolean(nextLv) && missingUpCosts.length === 0;
-          const statsLine = `${formatBuildingStats(b.kind, b.level)}${
-            nextLv ? ` <span class="stat-arrow">▸</span> ${formatBuildingStats(b.kind, nextLv)}` : ''
-          }`;
-          const stars = `${'★'.repeat(b.level)}${'☆'.repeat(3 - b.level)}`;
-          const evoBadge = `Lv${b.level}${nextLv ? ` ▸ Lv${nextLv}` : ' MAX'}`;
-          const isPurifier = b.kind === 'water_purifier';
-          const runState = b.runState ?? (isPurifier ? 'OFF' : 'RUNNING');
-          const constructing = (b.constructionSec ?? 0) > 0;
-          const buildPct = constructing
-            ? Math.round(
-                (1 - (b.constructionSec ?? 0) / Math.max(0.01, b.constructionTotalSec ?? 1)) * 100
-              )
-            : 100;
-          const stateLabel = constructing
-            ? `<span class="chip chip-gold">🔨 建造中 ${buildPct}%${b.builderCaptiveUid ? ' · 俘虏' : ' · 玩家'}</span>`
-            : !isPurifier
-              ? ''
-              : runState === 'OFF'
-                ? '<span class="chip">未启动</span>'
-                : runState === 'OUTPUT_FULL'
-                  ? '<span class="chip chip-gold">已满待取</span>'
-                  : runState === 'STARTING'
-                    ? '<span class="chip">启动中</span>'
-                    : '<span class="chip chip-ok">运行中</span>';
-          const interval = def.levels[b.level].productionIntervalSec;
-          const prodTxt =
-            isPurifier && interval
-              ? ` · ${Math.min(interval, Math.floor(b.progressSec))}/${interval}秒`
-              : '';
-          return `<div class="drawer-row">
-            <div class="row-item-title">
-              ${renderBuildingIconHtml(b.kind, b.level, 38)}
-              <div>
-                <b>${def.name} Lv.${b.level}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
-                <div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${evoBadge}</span></div>
-                <div class="dim stat-line">${statsLine}</div>
-                <div class="dim">升级: ${upCost}${prodTxt}</div>
-                ${
-                  missingUpCosts.length
-                    ? `<div class="dim warn">升级材料还差 ${missingUpCosts
-                        .map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(snap.shelter.storage, c.itemId)}`)
-                        .join('、')}</div>`
-                    : ''
-                }
-              </div>
-            </div>
-            <div class="row-btns">
-              ${isPurifier && runState === 'OFF' ? `<button type="button" class="btn btn-sm btn-ok" data-act="start-machine" data-uid="${b.uid}">按住启动</button>` : ''}
-              ${isPurifier && (runState === 'RUNNING' || runState === 'OUTPUT_FULL') ? `<button type="button" class="btn btn-sm" data-act="stop-machine" data-uid="${b.uid}">停止</button>` : ''}
-              ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-building" data-uid="${b.uid}" ${canUpgradeNow ? '' : 'disabled title="材料不足"'}>${canUpgradeNow ? '⬆ 升级' : '材料不足'}</button>` : ''}
-              <button type="button" class="btn btn-sm btn-danger" data-act="demolish-building" data-uid="${b.uid}">拆除(90%)</button>
-            </div>
-          </div>`;
-        })
-        .join('');
-
-      this.setDrawerHtml(`
-        <div class="drawer-head">
-          <b>🔨 木筏扩建与设施建造 (${snap.shelter.tiles.length} 块甲板)</b>
-          <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
-        </div>
-        <div class="build-cat-tabs">
-          <button type="button" class="btn btn-sm ${this.buildCategory === 'deck' ? 'btn-warm' : ''}" data-act="build-category" data-cat="deck">🪵 甲板</button>
-          <button type="button" class="btn btn-sm ${this.buildCategory === 'attack' ? 'btn-warm' : ''}" data-act="build-category" data-cat="attack">⚔ 攻击</button>
-          <button type="button" class="btn btn-sm ${this.buildCategory === 'defense' ? 'btn-warm' : ''}" data-act="build-category" data-cat="defense">🛡 防御</button>
-          <button type="button" class="btn btn-sm ${this.buildCategory === 'development' ? 'btn-warm' : ''}" data-act="build-category" data-cat="development">🏗 发展</button>
-          <button type="button" class="btn btn-sm ${this.buildCategory === 'built' ? 'btn-warm' : ''}" data-act="build-category" data-cat="built">📋 已建设施 (${snap.shelter.buildings.length + (snap.shelter.walls ?? []).length})</button>
-        </div>
-        ${
-          this.quickBuildAnchor
-            ? `<div class="build-cat-hint">🖱 已选中甲板格 (${this.quickBuildAnchor.gx},${this.quickBuildAnchor.gz})：点「⚡ 直接建造」会直接落在这里；从建造按钮打开的菜单仍是选位模式。</div>`
-            : ''
-        }
-        ${
-          this.buildCategory === 'deck'
-            ? `<div class="row-btns" style="margin-bottom:8px">
-                <button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="start-deck-placement"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" loading="lazy" decoding="async" class="comic-sprite-icon" /> 选位扩建甲板</button>
-                ${
-                  upgradeableTile
-                    ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" loading="lazy" decoding="async" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
-                    : ''
-                }
-                ${
-                  damagedTotal > 0
-                    ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-all-shelter">🔧 一键修补受损 (${damagedTotal})</button>`
-                    : ''
-                }
-              </div>
-              <div class="drawer-sec"><b>甲板规则</b>
-                <div class="dim">甲板不再显示耐久。被鱼群/巨浪击碎后会整块消失，必须重新铺板才能在原位建造。</div>
-                <div class="dim">有水上拒马/水雷等水面设施的格子不能铺甲板；先拆除水面设施。</div>
-                <div class="dim">${nextExpand ? `下一块可选水面：例如 (${nextExpand.gx},${nextExpand.gz})；点击「选位扩建甲板」后再点绿色高亮。` : '当前没有可扩建的水面格。'}</div>
-              </div>`
-            : ''
-        }
-        ${
-          this.buildCategory === 'built'
-            ? `${
-                damagedTotal > 0
-                  ? `<div class="row-btns" style="margin-bottom:8px"><button type="button" class="btn btn-sm btn-warm" data-act="repair-all-shelter">🔧 一键修补受损甲板/围墙 (${damagedTotal})</button></div>`
-                  : ''
-              }<div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 点击建筑可右键检查/升级/拆除）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
-               <div class="drawer-sec"><b>🧱 已建围墙（${(snap.shelter.walls ?? []).length} 座）</b>${wallRows || '<div class="dim">暂无围墙</div>'}</div>`
-            : ''
-        }
-        ${
-          this.buildCategory === 'defense'
-            ? `<div class="drawer-sec"><b>建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
-               <div class="drawer-sec"><b>简易甲板边缘护板（旧式 · 不占甲板格）</b>
-                 <div class="drawer-row">
-                   <div class="row-item-title">
-                     ${renderItemIconHtml('scrap_alloy', 38)}
-                     <div>
-                       <b>🛡 ${BARRICADE_CONFIG.name}</b>
-                       <div class="dim">优先承受攻击 · 不占甲板格</div>
-                       <div class="dim">${BARRICADE_CONFIG.buildCosts
-                         .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
-                         .join(' · ')}</div>
-                     </div>
-                   </div>
-                   <div class="row-btns">
-                     <button type="button" class="btn btn-sm btn-primary" data-act="select-barricade">🛡 选位装墙</button>
-                   </div>
-                 </div>
-               </div>`
-            : ''
-        }
-        ${
-          this.buildCategory === 'attack' || this.buildCategory === 'development'
-            ? `<div class="drawer-sec"><b>${this.buildCategory === 'attack' ? '⚔ 攻击建筑' : '🏗 发展建筑'}</b>${
-                buildingCards || '<div class="dim">此分类暂无可建造项目</div>'
-              }</div>`
-            : ''
-        }
-        ${
-          this.buildCategory === 'development'
-            ? `<div class="drawer-sec"><b>🔗 1×1 荒诞相邻组合（上下左右 4 邻域）</b>
-                 ${ADJACENCY_RULES.map(
-                   (r) => `<div class="dim combo-rule">【${r.name}】${r.description}</div>`
-                 ).join('')}
-                 <div class="dim">提示：摆放/升级设施后组合会自动检测，场景中会出现绿色浮空标签。</div>
-               </div>`
-            : ''
-        }
-      `);
-      return;
-    }
-
-    if (this.activeDrawer === 'captives') {
-      const captives = snap.shelter.captives ?? [];
-      const capacity = captiveCapacity(snap.shelter);
-      const buildings = snap.shelter.buildings;
-      const pedalGens = buildings.filter((b) => b.kind === 'pedal_generator' && b.hp > 0);
-      const purifiers = buildings.filter((b) => b.kind === 'water_purifier' && b.hp > 0);
-      const turrets = buildings.filter((b) => b.kind === 'defense_turret' && b.hp > 0);
-      const occupied = new Set(
-        captives.map((c) => c.assignmentUid).filter((uid): uid is string => Boolean(uid))
-      );
-      const rows = captives
-        .map((c) => {
-          const morale = Math.round(c.morale);
-          const hunger = Math.round(c.hunger);
-          const stamina = Math.round(c.stamina ?? 70);
-          const intelligence = Math.round(c.intelligence ?? 50);
-          const health = Math.round(c.health ?? 100);
-          const specialty = CAPTIVE_SPECIALTY_LABELS[c.specialty ?? 'defense'];
-          const disease = c.disease ? CAPTIVE_DISEASE_LABELS[c.disease] : null;
-          const assigned = c.assignmentUid
-            ? buildings.find((b) => b.uid === c.assignmentUid)
-            : undefined;
-          const workLabel =
-            c.workKind === 'salvage'
-              ? '下海打捞'
-              : c.workKind === 'auto_harvest'
-                ? '自动巡收产物'
-                : c.workKind === 'maintenance'
-                  ? '基地损管维修'
-                  : c.workKind === 'turret_gunner'
-                    ? '驻守防御炮台'
-                    : c.workKind === 'construction'
-                      ? '建造中'
-                      : assigned
-                        ? assigned.kind === 'pedal_generator'
-                          ? '蹬脚踏发电机'
-                          : '手摇海水过滤器'
-                        : '宿舍待命';
-          const eff = Math.round(captiveEfficiency(c, c.workKind ?? undefined) * 100);
-          const idlePedal = pedalGens.find((b) => !occupied.has(b.uid));
-          const idlePurifier = purifiers.find((b) => !occupied.has(b.uid));
-          const idleTurret = turrets.find((b) => !occupied.has(b.uid));
-          const selected = this.selectedCaptives.has(c.uid);
-          return `<div class="drawer-row captive-row ${selected ? 'captive-selected' : ''}">
-            <div class="row-item-title">
-              <label class="captive-select"><input type="checkbox" data-act="toggle-captive-select" data-uid="${c.uid}" ${selected ? 'checked' : ''}/></label>
-              <div class="captive-portrait">${c.gender === 'female' ? '👩‍🦰' : '🧑‍🦱'}</div>
-              <div style="flex:1">
-                <b>${c.name}</b> <span class="chip">T${c.tier}</span> <span class="chip">${specialty}</span>
-                <span class="chip ${eff < 60 ? 'chip-danger' : ''}">效率 ${eff}%</span>
-                ${disease ? `<span class="chip chip-danger">🤒 ${disease}</span>` : ''}
-                <div class="captive-stats">体力 ${stamina} · 智力 ${intelligence} · 健康 ${health}</div>
-                <div class="captive-meter"><span>士气</span><div class="bar-track"><div class="bar-fill ${morale > 60 ? 'bar-ok' : morale > 25 ? 'bar-warm' : 'bar-hp'}" style="width:${morale}%"></div></div><b>${morale}</b></div>
-                <div class="captive-meter"><span>饥饿</span><div class="bar-track"><div class="bar-fill ${hunger > 80 ? 'bar-hp' : hunger > 55 ? 'bar-warm' : 'bar-ok'}" style="width:${hunger}%"></div></div><b>${hunger}</b></div>
-                <div class="dim">当前：${workLabel}${c.disease ? ' · 带病效率下降' : ''}${stamina < 20 ? ' · 体力不足，已自动回宿舍' : ''}</div>
-              </div>
-            </div>
-            <div class="row-btns">
-              ${idlePedal ? `<button type="button" class="btn btn-sm btn-primary" data-act="assign-captive" data-uid="${c.uid}" data-building="${idlePedal.uid}" data-testid="btn-assign-captive">🚲 发电</button>` : ''}
-              ${idlePurifier ? `<button type="button" class="btn btn-sm btn-primary" data-act="assign-captive" data-uid="${c.uid}" data-building="${idlePurifier.uid}">💧 滤水</button>` : ''}
-              ${idleTurret ? `<button type="button" class="btn btn-sm btn-primary" data-act="assign-captive" data-uid="${c.uid}" data-building="${idleTurret.uid}">🎯 驻炮</button>` : ''}
-              <button type="button" class="btn btn-sm ${c.workKind === 'auto_harvest' ? 'btn-warm' : 'btn-ok'}" data-act="assign-auto-harvest" data-uid="${c.uid}">📦 巡收</button>
-              <button type="button" class="btn btn-sm ${c.workKind === 'maintenance' ? 'btn-warm' : 'btn-ok'}" data-act="assign-maintenance" data-uid="${c.uid}">🔧 损管</button>
-              <button type="button" class="btn btn-sm ${c.workKind === 'salvage' ? 'btn-warm' : 'btn-ok'}" data-act="assign-salvage" data-uid="${c.uid}">🌊 打捞</button>
-              ${c.workKind ? `<button type="button" class="btn btn-sm" data-act="unassign-captive" data-uid="${c.uid}">待命</button>` : ''}
-              <button type="button" class="btn btn-sm btn-ok" data-act="feed-captive" data-uid="${c.uid}" data-testid="btn-feed-captive">🐟 投喂</button>
-              ${disease ? `<button type="button" class="btn btn-sm btn-warm" data-act="treat-captive" data-uid="${c.uid}">💊 治疗</button>` : ''}
-              <button type="button" class="btn btn-sm btn-danger" data-act="abandon-captive" data-uid="${c.uid}">放逐</button>
-            </div>
-          </div>`;
-        })
-        .join('');
-      const selectedCount = this.selectedCaptives.size;
-      const needyCount = captives.filter((c) => c.morale < 65 || c.hunger > 45).length;
-      this.setDrawerHtml(`
-        <div class="drawer-head">
-          <b>⛓ 俘虏宿舍 ${captives.length}/${capacity}</b>
-          <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
-        </div>
-        <div class="drawer-sec"><b>批量管理（已选 ${selectedCount}）</b>
-          <div class="row-btns">
-            ${needyCount > 0 ? `<button type="button" class="btn btn-sm btn-warm" data-act="feed-needy-captives">🐟 一键投喂饥饿/低士气 (${needyCount})</button>` : ''}
-            <button type="button" class="btn btn-sm btn-ok" data-act="feed-selected" ${selectedCount ? '' : 'disabled'}>🐟 投喂已选</button>
-            <button type="button" class="btn btn-sm" data-act="salvage-selected" ${selectedCount ? '' : 'disabled'}>🌊 派去捕捞</button>
-            <button type="button" class="btn btn-sm btn-danger" data-act="abandon-selected" ${selectedCount ? '' : 'disabled'}>放逐已选</button>
-            <button type="button" class="btn btn-sm" data-act="select-all-captives">全选</button>
-          </div>
-          <div class="dim">撤离风险：${Math.round(captiveExtractionFailureChance(snap.shelter) * 100)}%（打捞俘虏越多、疾病越多，风险越高）</div>
-        </div>
-        <div class="drawer-sec"><b>俘虏名册 · 每人擅长不同</b>
-          ${rows || '<div class="dim">暂无俘虏。先建宿舍提高容量，再出海钩回昏迷海盗。</div>'}
-        </div>
-        <div class="drawer-sec"><b>宿舍与疾病</b>
-          <div class="dim">· 宿舍 Lv1/2/3 容量 = 2/4/6 人；体力低于 20 自动回宿舍休息并缓慢回复士气。</div>
-          <div class="dim">· 疾病：流感 / 肠胃病 / 坏血症。治疗消耗医疗凝胶×1。</div>
-          <div class="dim">· 打捞会产出物资，但每轮有死亡概率；俘虏越多撤离失败概率越高。</div>
-        </div>
-      `);
-      return;
-    }
-
-    const g = snap.selfGear;
-    const crateQty = countItemInStacks(snap.shelter.storage, 'sealed_crate');
-    const fishCaught = snap.shelter.fishCaught ?? {};
-    const fishCodexRows = FISH_SPECIES_ORDER.map((id) => {
-      const fish = FISH_CATALOG[id];
-      const count = fishCaught[id] ?? 0;
-      const hint =
-        id === 'bulb_angler'
-          ? '河豚造氧机相邻 35%'
-          : id === 'golden_koi_king'
-            ? '黄金马桶相邻 5%'
-            : id === 'volt_eel'
-              ? '雷暴 25%'
-              : id === 'scrap_shark'
-                ? '外海威胁'
-                : '养鱼区常规';
-      return `<div class="fish-codex-item ${count > 0 ? 'caught' : ''}">
-        <span class="fish-codex-dot" style="background:${fishRarityColor(fish.rarity)}"></span>
-        <div><b>${fish.name}</b><div class="dim">${hint} · 已收获 ${count}</div></div>
-        <span class="fish-codex-price">${fish.basePrice}</span>
-      </div>`;
-    }).join('');
-    const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
-    const boatLv = (g.boatLevel ?? 1) as 1 | 2 | 3 | 4;
-    const activeBoatCfg = boatTierConfig(boatLv);
-    const shipyardStepsHtml = ([1, 2, 3, 4] as const)
-      .map((lv) => {
-        const spec = BOAT_TIER_CONFIG[lv];
-        const stateCls = lv < boatLv ? 'owned' : lv === boatLv ? 'active' : '';
-        return `<div class="shipyard-step ${stateCls}">
-          <div class="shipyard-step-lv">Lv.${lv}</div>
-          <b>${spec.subtitle}</b>
-          <span>耐久${spec.maxHullHp} · +${spec.loadBonusKg}kg</span>
-        </div>`;
-      })
-      .join('');
-    const boatUpgradeRows = GEAR_UPGRADE_RECIPES.filter((r) => r.kind === 'boat')
-      .map((r) => {
-        const levelLocked = !canUpgradeGear(progression, 'boat', r.targetLevel);
-        const costTxt = r.costs.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
-        const alreadyOwned = boatLv >= r.targetLevel;
-        const needsPrevTier = r.targetLevel > boatLv + 1;
-        const disabled = alreadyOwned || needsPrevTier || levelLocked;
-        const btnText = levelLocked
-          ? `🔒 ${gearUnlockText('boat', r.targetLevel)}`
-          : alreadyOwned
-            ? '✓ 已改装'
-            : needsPrevTier
-              ? `需先 Lv${r.targetLevel - 1}`
-              : '⚓ 改装升级';
-        const spec = BOAT_TIER_CONFIG[r.targetLevel as 1 | 2 | 3 | 4];
-        return `<div class="drawer-row">
-          <div class="row-item-title"><img src="${TUB_BOAT_ICON_URL}" alt="${r.title}" width="36" height="36" class="comic-sprite-icon" /><div><b>Lv.${r.targetLevel} ${spec.name}</b><div class="dim">${spec.perkSummary}</div><div class="dim">${costTxt}</div>${
-            levelLocked ? `<div class="dim warn">🔒 船长 ${gearUnlockText('boat', r.targetLevel)}</div>` : ''
-          }</div></div>
-          <button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-gear" data-id="boat:${r.targetLevel}" ${disabled ? 'disabled' : ''}>${btnText}</button>
-        </div>`;
-      })
-      .join('');
-
-    const gearRows = GEAR_UPGRADE_RECIPES.filter((r) => r.kind !== 'boat').map((r) => {
-      const levelLocked = !canUpgradeGear(progression, r.kind, r.targetLevel);
-      const costTxt = r.costs.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
-      const iconUrl =
-        r.kind === 'weapon'
-          ? WEAPON_ICON_URLS[Math.min(3, r.targetLevel) as 1 | 2 | 3]
-          : r.kind === 'hook'
-            ? HOOK_SLING_ICON_URL
-            : '';
-      const iconHtml = iconUrl
-        ? `<img src="${iconUrl}" alt="${r.title}" width="36" height="36" class="comic-sprite-icon" />`
-        : r.kind === 'oxygen'
-          ? renderItemIconHtml('oxygen_canister', 34)
-          : renderItemIconHtml('treasure_cask', 34);
-      const hookLocked = r.kind === 'hook' && r.targetLevel === 2 && !snap.unlockedHookLv2;
-      const currentLv =
-        r.kind === 'hook'
-          ? g.hookLevel
-          : r.kind === 'oxygen'
-            ? g.oxygenLevel
-            : r.kind === 'weapon'
-              ? g.weaponLevel
-              : Math.max(1, g.securePodSlots);
-      const alreadyOwned = currentLv >= r.targetLevel;
-      const needsPrevTier = r.kind !== 'securePod' && r.targetLevel > currentLv + 1;
-      const disabled = hookLocked || alreadyOwned || needsPrevTier || levelLocked;
-      const btnText = levelLocked
-        ? `🔒 ${gearUnlockText(r.kind, r.targetLevel)}`
-        : alreadyOwned
-          ? '✓ 已升级'
-          : hookLocked
-            ? '未解锁'
-            : needsPrevTier
-              ? `需先 Lv${r.targetLevel - 1}`
-              : '⬆ 升级';
-      const gearLevel = r.targetLevel - 1;
-      const gearStars = `${'★'.repeat(gearLevel)}${'☆'.repeat(3 - gearLevel)}`;
-      return `<div class="drawer-row">
-        <div class="row-item-title">${iconHtml}<div><b>${r.title}</b><div class="evo-line"><span class="level-stars">${gearStars}</span><span class="evo-badge">Lv${gearLevel} ▸ Lv${r.targetLevel}</span></div><div class="dim">${costTxt}</div>${
-          hookLocked
-            ? '<div class="dim warn">🔒 需要先让净水器产出并收取一份淡水</div>'
-            : levelLocked
-              ? `<div class="dim warn">🔒 船长 ${gearUnlockText(r.kind, r.targetLevel)}</div>`
-              : ''
-        }</div></div>
-        <button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-gear" data-id="${r.kind}:${r.targetLevel}" ${disabled ? 'disabled' : ''}>${btnText}</button>
-      </div>`;
-    }).join('');
-
-    const craftRows = CRAFT_RECIPES.map((r) => {
-      const costTxt = r.inputs.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
-      return `<div class="drawer-row">
-        <div class="row-item-title">${renderItemIconHtml(r.output.itemId, 34)}<div><b>${r.name}</b><div class="dim">${costTxt}</div></div></div>
-        <button type="button" class="btn btn-sm btn-primary" data-act="craft" data-id="${r.id}">制作</button>
-      </div>`;
-    }).join('');
-
-    this.setDrawerHtml(`
-      <div class="drawer-head">
-        <b>🛠 河豚整备工坊 (船Lv${g.boatLevel ?? 1} · 钩Lv${g.hookLevel} · 气瓶Lv${g.oxygenLevel} · 武器Lv${g.weaponLevel} · 安全箱${g.securePodSlots}格 · 耐久${g.durability}/${g.maxDurability})</b>
-        <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
-      </div>
-      <div style="margin-bottom:8px">
-        <button type="button" class="btn btn-sm btn-ok" data-act="repair-gear">
-          修复装备耐久 (${GEAR_REPAIR_COST.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ')})
-        </button>
-      </div>
-      <div class="drawer-sec">
-        <b>📦 拆未鉴定密封箱</b>
-        <div class="drawer-row">
-          <div class="row-item-title">${renderItemIconHtml('sealed_crate', 34)}<div><b>未鉴定密封箱 ×${crateQty}</b><div class="dim">60% 稀有材料 · 25% 意外惊喜 · 15% 红螃蟹夹人整蛊</div></div></div>
-          <button type="button" class="btn btn-sm btn-warm" data-act="open-crate" data-testid="btn-open-crate" ${crateQty > 0 ? '' : 'disabled'}>拆箱</button>
-        </div>
-      </div>
-      <div class="drawer-sec">
-        <b>🐟 鱼类图鉴（${FISH_SPECIES_ORDER.filter((id) => (fishCaught[id] ?? 0) > 0).length}/8）</b>
-        <div class="fish-codex">${fishCodexRows}</div>
-      </div>
-      <div class="drawer-sec">
-        <b>⚓ 船坞船艇改装路线（当前 Lv.${boatLv} ${activeBoatCfg.name}）</b>
-        <div class="dim" style="margin-bottom:4px">耐久 ${activeBoatCfg.maxHullHp} · 承伤分摊 ${Math.round(activeBoatCfg.hullDamageShare * 100)}% · 航速 ×${activeBoatCfg.speedMult.toFixed(2)} · 声呐 ${activeBoatCfg.sonarRadius}m · ${activeBoatCfg.perkSummary}</div>
-        <div class="shipyard-track">${shipyardStepsHtml}</div>
-        ${boatUpgradeRows}
-      </div>
-      <div class="drawer-sec"><b>DIY 武器与潜航装备升级</b>${gearRows}</div>
-      <div class="drawer-sec"><b>补给加工</b>${craftRows}</div>
-    `);
+    const ctx: DrawerRenderContext = {
+      buildCategory: this.buildCategory,
+      quickBuildAnchor: this.quickBuildAnchor,
+      selectedCaptives: this.selectedCaptives
+    };
+    const html =
+      this.activeDrawer === 'bag'
+        ? renderBagDrawer(snap, ctx)
+        : this.activeDrawer === 'build'
+          ? renderBuildDrawer(snap, ctx)
+          : this.activeDrawer === 'captives'
+            ? renderCaptivesDrawer(snap, ctx)
+            : renderWorkshopDrawer(snap, ctx);
+    // Per-row patch instead of a full innerHTML reset: keeps the scroll position and never
+    // swaps a button out between pointerdown and click.
+    patchDrawerHtml(this.drawerEl, html);
   }
 }

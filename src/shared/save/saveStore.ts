@@ -4,7 +4,15 @@ export interface SaveStore {
   loadRoom(roomCode: string): RoomSaveDataV2 | null;
   saveRoom(data: RoomSaveDataV2): void;
   deleteRoom?(roomCode: string): void;
+  /**
+   * Optional non-blocking save. Implementations may coalesce bursts for the same room and write
+   * asynchronously; the promise resolves once that snapshot is durably on disk.
+   */
+  queueSaveRoom?(data: RoomSaveDataV2): Promise<void>;
+  /** Resolves once every queued write has landed. */
   flush?(): Promise<void>;
+  /** True while a write for this room is still queued or in flight. */
+  hasPendingWrite?(roomCode: string): boolean;
 }
 
 export class MemorySaveStore implements SaveStore {

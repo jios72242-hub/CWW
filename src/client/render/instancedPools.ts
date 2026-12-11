@@ -123,6 +123,27 @@ function makeDeckCrackTexture(stage: 1 | 2 | 3): THREE.CanvasTexture {
   return tex;
 }
 
+/** One splinter of a shattered deck tile / wall, simulated on the CPU and drawn instanced. */
+interface ShatterPiece {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
+  size: number;
+  life: number;
+  color: number;
+}
+
+const SHATTER_CAPACITY = 96;
+
 export class InstancedPools {
   public readonly shelterTilesMesh: THREE.InstancedMesh;
   public readonly shelterRailsMesh: THREE.InstancedMesh;
@@ -135,6 +156,8 @@ export class InstancedPools {
   public readonly projectilesMesh: THREE.InstancedMesh;
   public readonly rainMesh: THREE.InstancedMesh;
   public readonly burstMesh: THREE.InstancedMesh;
+  /** Pooled splinters of shattered deck tiles and walls. */
+  public readonly shatterMesh: THREE.InstancedMesh;
   /** Extra scrap/wasteland dressing around the raft (bollards, patches, floating junk). */
   public readonly shelterAmbientGroup = new THREE.Group();
 
@@ -142,6 +165,8 @@ export class InstancedPools {
   private tmpColor = new THREE.Color();
   private lastTileTopologyKey = '';
   private particles: BurstParticle[] = [];
+  private shatterPieces: ShatterPiece[] = [];
+  private prevActiveShatter = 0;
   private rainDrops: Array<{
     x: number;
     y: number;
@@ -518,6 +543,32 @@ export class InstancedPools {
     this.burstMesh = new THREE.InstancedMesh(burstGeo, burstMat, 64);
     this.burstMesh.count = 0;
     this.burstMesh.frustumCulled = false;
+
+    // 8. Shatter splinters: preallocated instances, tinted per instance, no per-shatter allocation.
+    const shatterGeo = new THREE.BoxGeometry(1, 0.55, 0.8);
+    const shatterMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: kit.toonGradient });
+    this.shatterMesh = new THREE.InstancedMesh(shatterGeo, shatterMat, SHATTER_CAPACITY);
+    this.shatterMesh.count = 0;
+    this.shatterMesh.frustumCulled = false;
+    for (let i = 0; i < SHATTER_CAPACITY; i++) {
+      this.shatterPieces.push({
+        x: 0,
+        y: -50,
+        z: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        spinX: 0,
+        spinY: 0,
+        spinZ: 0,
+        size: 0.2,
+        life: 0,
+        color: 0xffffff
+      });
+    }
     for (let i = 0; i < 64; i++) {
       this.particles.push({
         x: 0,
@@ -1439,6 +1490,38 @@ export class InstancedPools {
     }
   }
 
+  /** Free slot for a new splinter, or the one closest to expiring when the pool is saturated. */
+  private takeShatterSlot(): ShatterPiece {
+    let oldest = this.shatterPieces[0];
+    for (const piece of this.shatterPieces) {
+      if (piece.life <= 0) return piece;
+      if (piece.life < oldest.life) oldest = piece;
+    }
+    return oldest;
+  }
+
+  /** Throws `count` splinters of `colorHex` out of a shattered tile / wall at (x, y, z). */
+  public spawnShatterDebris(x: number, y: number, z: number, colorHex: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const p = this.takeShatterSlot();
+      p.x = x + (Math.random() - 0.5) * 0.9;
+      p.y = y;
+      p.z = z + (Math.random() - 0.5) * 0.9;
+      p.rx = Math.random() * 3;
+      p.ry = Math.random() * 3;
+      p.rz = Math.random() * 3;
+      p.vx = (Math.random() - 0.5) * 5;
+      p.vy = 2.4 + Math.random() * 3.2;
+      p.vz = (Math.random() - 0.5) * 5;
+      p.spinX = (Math.random() - 0.5) * 12;
+      p.spinY = (Math.random() - 0.5) * 12;
+      p.spinZ = (Math.random() - 0.5) * 12;
+      p.size = 0.12 + Math.random() * 0.22;
+      p.life = 1.25 + Math.random() * 0.45;
+      p.color = colorHex;
+    }
+  }
+
   public stepEffects(
     dt: number,
     camCenterX: number,
@@ -1615,6 +1698,35 @@ export class InstancedPools {
       }
     }
     this.prevActiveBursts = activeBursts;
+
+    // Shatter splinters: ballistic tumble, then they shrink away over their last 0.4s.
+    let activeShatter = 0;
+    for (const p of this.shatterPieces) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) continue;
+      p.vy -= 10 * dt;
+      p.x += p.vx * dt;
+      p.y = Math.max(0.15, p.y + p.vy * dt);
+      p.z += p.vz * dt;
+      p.rx += p.spinX * dt;
+      p.ry += p.spinY * dt;
+      p.rz += p.spinZ * dt;
+      this.dummy.position.set(p.x, p.y, p.z);
+      this.dummy.rotation.set(p.rx, p.ry, p.rz);
+      this.dummy.scale.setScalar(p.size * Math.min(1, p.life / 0.4));
+      this.dummy.updateMatrix();
+      this.shatterMesh.setMatrixAt(activeShatter, this.dummy.matrix);
+      this.tmpColor.setHex(p.color);
+      this.shatterMesh.setColorAt(activeShatter, this.tmpColor);
+      activeShatter++;
+    }
+    if (activeShatter > 0 || this.prevActiveShatter > 0) {
+      this.shatterMesh.count = activeShatter;
+      this.shatterMesh.instanceMatrix.needsUpdate = true;
+      if (this.shatterMesh.instanceColor) this.shatterMesh.instanceColor.needsUpdate = true;
+    }
+    this.prevActiveShatter = activeShatter;
   }
 }
 

@@ -12,7 +12,8 @@
     "preview": "vite preview --host --port 4173",
     "test": "vitest run",
     "test:e2e": "node tests/e2e.mjs",
-    "balance:sim": "node src/shared/tools/balanceSimulator.ts"
+    "balance:sim": "node src/shared/tools/balanceSimulator.ts",
+    "art:compress": "node scripts/compressArt.mjs"
   },
   "dependencies": {
     "three": "^0.174.0"
@@ -21,6 +22,7 @@
     "@types/node": "^22.13.0",
     "@types/three": "^0.174.0",
     "playwright": "^1.51.0",
+    "sharp": "^0.35.6",
     "typescript": "^5.8.0",
     "vite": "^6.2.0",
     "vitest": "^3.0.9"

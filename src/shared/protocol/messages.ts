@@ -68,6 +68,7 @@ export type ClientMessage =
         | 'EXPAND_TILE'
         | 'REINFORCE_TILE'
         | 'REPAIR_TILE'
+        | 'REPAIR_ALL'
         | 'PLACE'
         | 'RELOCATE'
         | 'UPGRADE'
@@ -109,8 +110,10 @@ export type ClientMessage =
         | 'TREAT'
         | 'ASSIGN_SALVAGE'
         | 'ASSIGN_AUTO_HARVEST'
-        | 'ASSIGN_MAINTENANCE';
-      captiveUid: string;
+        | 'ASSIGN_MAINTENANCE'
+        | 'FEED_ALL';
+      /** Required for every action except FEED_ALL, which targets all hungry captives. */
+      captiveUid?: string;
       buildingUid?: string;
     }
   | {
@@ -348,6 +351,7 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'EXPAND_TILE',
         'REINFORCE_TILE',
         'REPAIR_TILE',
+        'REPAIR_ALL',
         'PLACE',
         'RELOCATE',
         'UPGRADE',
@@ -404,11 +408,13 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         raw.action !== 'TREAT' &&
         raw.action !== 'ASSIGN_SALVAGE' &&
         raw.action !== 'ASSIGN_AUTO_HARVEST' &&
-        raw.action !== 'ASSIGN_MAINTENANCE'
+        raw.action !== 'ASSIGN_MAINTENANCE' &&
+        raw.action !== 'FEED_ALL'
       ) {
         return { ok: false, reason: 'Invalid CAPTIVE_ACTION action' };
       }
-      if (typeof raw.captiveUid !== 'string' || raw.captiveUid.length === 0) {
+      const isFeedAll = raw.action === 'FEED_ALL';
+      if (!isFeedAll && (typeof raw.captiveUid !== 'string' || raw.captiveUid.length === 0)) {
         return { ok: false, reason: 'Missing captiveUid' };
       }
       return {
@@ -417,7 +423,9 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           type: 'CAPTIVE_ACTION',
           protocolVersion: PROTOCOL_VERSION,
           action: raw.action,
-          captiveUid: raw.captiveUid.slice(0, 48),
+          captiveUid: isFeedAll
+            ? undefined
+            : (raw.captiveUid as string).slice(0, 48),
           buildingUid:
             typeof raw.buildingUid === 'string' ? raw.buildingUid.slice(0, 48) : undefined
         }

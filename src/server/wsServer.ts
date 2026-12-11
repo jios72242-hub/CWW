@@ -3,10 +3,32 @@ import http from 'node:http';
 import type net from 'node:net';
 import { TICK_DT, TICK_RATE } from '../shared/config/timeAndSurvival.ts';
 import type { ServerMessage } from '../shared/protocol/messages.ts';
+import type { SeaRaidSnapshot } from '../shared/types.ts';
+import { roundFloatReplacer } from '../shared/protocol/snapshotWire.ts';
 import type { SaveStore } from '../shared/save/saveStore.ts';
 import { AuthoritativeServerCore } from './authoritativeCore.ts';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+/** Placeholder spliced out of a serialised frame and replaced with the shared shelter JSON. */
+const SHELTER_FRAGMENT_TOKEN = '__CWW_SHELTER_FRAGMENT__';
+
+/** Raid payload on the wire: the near-static lists may be omitted when their signature is unchanged. */
+type RaidWire = Omit<SeaRaidSnapshot, 'lootNodes' | 'pois'> & {
+  lootNodes?: SeaRaidSnapshot['lootNodes'];
+  pois?: SeaRaidSnapshot['pois'];
+};
+
+export interface SeaWsServerOptions {
+  /** Drop connections that have sent nothing for this long (default 30s). */
+  heartbeatTimeoutMs?: number;
+  /** How often idle connections are swept (default 10s). */
+  heartbeatIntervalMs?: number;
+  /** Refuse new connections beyond this many open sockets (default 200). */
+  maxConnections?: number;
+  /** Close a connection that sends more than this many frames per second (default 120). */
+  maxMessagesPerSec?: number;
+}
 
 interface WsClientConn {
   id: number;
@@ -15,34 +37,14 @@ interface WsClientConn {
   playerId: string | null;
   closed: boolean;
   supportsDeltaShelter: boolean;
-  lastShelterJson: string | null;
+  lastShelterVersion: number | null;
   lastShelterSentAtMs: number;
   lastSnapshotMode: string | null;
-  lastActivityAtMs: number;
+  lastRaidId: string | null;
+  lastStaticsSig: number | null;
+  lastSeenAtMs: number;
   msgWindowStartMs: number;
-  msgCountInWindow: number;
-}
-
-function roundFloatReplacer(_key: string, value: unknown): unknown {
-  if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
-    return Math.round(value * 1000) / 1000;
-  }
-  return value;
-}
-
-const SHELTER_CLOCK_KEYS = new Set([
-  'worldTimeSec',
-  'weatherTimerSec',
-  'nextFireSec',
-  'nextLightningSec',
-  'nextEventSec',
-  'surgeTimerSec',
-  'surgeWarnSec'
-]);
-
-function shelterStructReplacer(key: string, value: unknown): unknown {
-  if (SHELTER_CLOCK_KEYS.has(key)) return undefined;
-  return roundFloatReplacer(key, value);
+  msgCount: number;
 }
 
 function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
@@ -69,10 +71,6 @@ function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 const MAX_WS_BUFFER_BYTES = 128 * 1024;
 const MAX_SNAPSHOT_QUEUE_BYTES = 64 * 1024;
-const MAX_MSGS_PER_SECOND = 120;
-const KILL_MSGS_PER_SECOND = 400;
-const IDLE_PING_MS = 20_000;
-const IDLE_TIMEOUT_MS = 55_000;
 
 function decodeWsFrames(
   buffer: Buffer
@@ -134,18 +132,23 @@ function decodeWsFrames(
  */
 export class SeaWsServer {
   public readonly core: AuthoritativeServerCore;
-  private store?: SaveStore;
   private httpServer: http.Server;
   private conns = new Map<number, WsClientConn>();
   private playerToConn = new Map<string, WsClientConn>();
-  private shelterSigCache = new Map<string, { tick: number; sig: string }>();
   private nextConnId = 1;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
-  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private boundPort = 0;
+  private heartbeatTimeoutMs: number;
+  private heartbeatIntervalMs: number;
+  private maxConnections: number;
+  private maxMessagesPerSec: number;
 
-  constructor(store?: SaveStore) {
-    this.store = store;
+  constructor(store?: SaveStore, options: SeaWsServerOptions = {}) {
+    this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 30_000;
+    this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 10_000;
+    this.maxConnections = options.maxConnections ?? 200;
+    this.maxMessagesPerSec = options.maxMessagesPerSec ?? 120;
     this.core = new AuthoritativeServerCore({
       store,
       sender: (playerId, msg) => this.sendToPlayer(playerId, msg)
@@ -165,6 +168,11 @@ export class SeaWsServer {
     });
 
     this.httpServer.on('upgrade', (req, socket) => {
+      if (this.conns.size >= this.maxConnections) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       const key = req.headers['sec-websocket-key'];
       if (typeof key !== 'string') {
         socket.destroy();
@@ -186,7 +194,6 @@ export class SeaWsServer {
         ].join('\r\n')
       );
 
-      const now = Date.now();
       const conn: WsClientConn = {
         id: this.nextConnId++,
         socket: tcp,
@@ -194,12 +201,14 @@ export class SeaWsServer {
         playerId: null,
         closed: false,
         supportsDeltaShelter: false,
-        lastShelterJson: null,
+        lastShelterVersion: null,
         lastShelterSentAtMs: 0,
         lastSnapshotMode: null,
-        lastActivityAtMs: now,
-        msgWindowStartMs: now,
-        msgCountInWindow: 0
+        lastRaidId: null,
+        lastStaticsSig: null,
+        lastSeenAtMs: Date.now(),
+        msgWindowStartMs: Date.now(),
+        msgCount: 0
       };
       this.conns.set(conn.id, conn);
 
@@ -223,10 +232,9 @@ export class SeaWsServer {
       return;
     }
     conn.buffer = remaining;
-    const now = Date.now();
-    conn.lastActivityAtMs = now;
 
     for (const f of frames) {
+      if (!this.allowFrame(conn)) return;
       if (f.opcode === 0x8) {
         try {
           conn.socket.end(encodeWsFrame(0x8, Buffer.alloc(0)));
@@ -243,30 +251,16 @@ export class SeaWsServer {
         conn.socket.write(encodeWsFrame(0xA, f.payload));
         continue;
       }
-      if (f.opcode === 0xA) {
-        continue;
-      }
       if (f.opcode === 0x1) {
-        if (now - conn.msgWindowStartMs >= 1000) {
-          conn.msgWindowStartMs = now;
-          conn.msgCountInWindow = 0;
-        }
-        conn.msgCountInWindow += 1;
-        if (conn.msgCountInWindow > KILL_MSGS_PER_SECOND) {
-          conn.socket.destroy();
-          this.onSocketClose(conn);
-          return;
-        }
-        if (conn.msgCountInWindow > MAX_MSGS_PER_SECOND) {
-          continue;
-        }
         try {
           const parsed = JSON.parse(f.payload.toString('utf8'));
           if (parsed && typeof parsed === 'object' && parsed.type === 'HELLO') {
             conn.supportsDeltaShelter = parsed.supportsDeltaShelter === true;
-            conn.lastShelterJson = null;
+            conn.lastShelterVersion = null;
             conn.lastShelterSentAtMs = 0;
             conn.lastSnapshotMode = null;
+            conn.lastRaidId = null;
+            conn.lastStaticsSig = null;
           }
           this.core.handleRawPacket(conn.playerId, parsed, (boundId) => {
             if (conn.playerId && conn.playerId !== boundId) {
@@ -279,6 +273,34 @@ export class SeaWsServer {
         } catch {
           // Drop malformed JSON
         }
+      }
+    }
+  }
+
+  /** Per-connection flood guard: too many frames inside one second closes the socket. */
+  private allowFrame(conn: WsClientConn): boolean {
+    const now = Date.now();
+    conn.lastSeenAtMs = now;
+    if (now - conn.msgWindowStartMs >= 1000) {
+      conn.msgWindowStartMs = now;
+      conn.msgCount = 0;
+    }
+    conn.msgCount += 1;
+    if (conn.msgCount > this.maxMessagesPerSec) {
+      conn.socket.destroy();
+      this.onSocketClose(conn);
+      return false;
+    }
+    return true;
+  }
+
+  /** Drops zombie connections that stopped sending (no packets for heartbeatTimeoutMs). */
+  private sweepIdleConnections(): void {
+    const now = Date.now();
+    for (const conn of [...this.conns.values()]) {
+      if (now - conn.lastSeenAtMs > this.heartbeatTimeoutMs) {
+        conn.socket.destroy();
+        this.onSocketClose(conn);
       }
     }
   }
@@ -303,9 +325,11 @@ export class SeaWsServer {
       return;
     }
     if (msg.type === 'WELCOME') {
-      conn.lastShelterJson = null;
+      conn.lastShelterVersion = null;
       conn.lastShelterSentAtMs = 0;
       conn.lastSnapshotMode = null;
+      conn.lastRaidId = null;
+      conn.lastStaticsSig = null;
     }
 
     let payloadStr: string;
@@ -313,37 +337,63 @@ export class SeaWsServer {
       const snap = msg.snapshot;
       const now = Date.now();
       const refreshIntervalMs = snap.mode === 'SEA_RAID' ? 1500 : 500;
+      // Structural changes are tracked by an integer version, so no per-player serialisation
+      // is needed to decide whether the shelter has to travel again.
+      const version = snap.shelterVersion ?? null;
       let omitShelter = false;
       if (
         snap.mode === 'SEA_RAID' &&
         conn.lastSnapshotMode === 'SEA_RAID' &&
-        conn.lastShelterJson !== null &&
+        conn.lastShelterVersion !== null &&
+        now - conn.lastShelterSentAtMs < refreshIntervalMs
+      ) {
+        omitShelter = true;
+      } else if (
+        version !== null &&
+        conn.lastShelterVersion === version &&
+        conn.lastSnapshotMode === snap.mode &&
         now - conn.lastShelterSentAtMs < refreshIntervalMs
       ) {
         omitShelter = true;
       } else {
-        let cached = this.shelterSigCache.get(snap.roomCode);
-        if (!cached || cached.tick !== snap.tick) {
-          cached = { tick: snap.tick, sig: JSON.stringify(snap.shelter, shelterStructReplacer) };
-          this.shelterSigCache.set(snap.roomCode, cached);
-          if (this.shelterSigCache.size > 256) this.shelterSigCache.clear();
-        }
-        const shelterSig = cached.sig;
-        if (
-          conn.lastShelterJson === shelterSig &&
-          conn.lastSnapshotMode === snap.mode &&
-          now - conn.lastShelterSentAtMs < refreshIntervalMs
-        ) {
-          omitShelter = true;
-        } else {
-          conn.lastShelterJson = shelterSig;
-          conn.lastShelterSentAtMs = now;
-        }
+        conn.lastShelterVersion = version;
+        conn.lastShelterSentAtMs = now;
       }
       conn.lastSnapshotMode = snap.mode;
-      payloadStr = omitShelter
-        ? JSON.stringify({ ...msg, snapshot: { ...snap, shelter: undefined } }, roundFloatReplacer)
-        : JSON.stringify(msg, roundFloatReplacer);
+
+      // Near-static raid lists (loot nodes, POIs) only travel when their signature changed.
+      let raidForWire: RaidWire | null = snap.raid;
+      if (snap.raid) {
+        const sig = snap.raid.staticsSig ?? null;
+        if (conn.lastRaidId === snap.raid.raidId && sig !== null && conn.lastStaticsSig === sig) {
+          raidForWire = { ...snap.raid, lootNodes: undefined, pois: undefined };
+        } else {
+          conn.lastRaidId = snap.raid.raidId;
+          conn.lastStaticsSig = sig;
+        }
+      } else {
+        conn.lastRaidId = null;
+        conn.lastStaticsSig = null;
+      }
+
+      if (omitShelter) {
+        payloadStr = JSON.stringify(
+          { ...msg, snapshot: { ...snap, shelter: undefined, raid: raidForWire } },
+          roundFloatReplacer
+        );
+      } else {
+        const wire = this.core.getShelterWire(snap.roomCode);
+        if (wire && wire.version === version) {
+          // Splice in the shelter JSON that the core serialised once per room per tick.
+          const shell = JSON.stringify(
+            { ...msg, snapshot: { ...snap, shelter: SHELTER_FRAGMENT_TOKEN, raid: raidForWire } },
+            roundFloatReplacer
+          );
+          payloadStr = shell.replace(`"${SHELTER_FRAGMENT_TOKEN}"`, () => wire.json);
+        } else {
+          payloadStr = JSON.stringify({ ...msg, snapshot: { ...snap, raid: raidForWire } }, roundFloatReplacer);
+        }
+      }
     } else {
       payloadStr = JSON.stringify(msg, roundFloatReplacer);
     }
@@ -369,24 +419,8 @@ export class SeaWsServer {
       this.core.stepTick(TICK_DT);
     }, Math.round(1000 / TICK_RATE));
 
-    this.watchdogTimer = setInterval(() => {
-      const now = Date.now();
-      for (const conn of [...this.conns.values()]) {
-        if (conn.closed || conn.socket.destroyed) continue;
-        const idle = now - conn.lastActivityAtMs;
-        if (idle > IDLE_TIMEOUT_MS) {
-          conn.socket.destroy();
-          this.onSocketClose(conn);
-        } else if (idle > IDLE_PING_MS) {
-          try {
-            conn.socket.write(encodeWsFrame(0x9, Buffer.alloc(0)));
-          } catch {
-            this.onSocketClose(conn);
-          }
-        }
-      }
-    }, 15_000);
-    this.watchdogTimer.unref?.();
+    this.heartbeatTimer = setInterval(() => this.sweepIdleConnections(), this.heartbeatIntervalMs);
+    if (typeof this.heartbeatTimer.unref === 'function') this.heartbeatTimer.unref();
 
     return this.boundPort;
   }
@@ -400,9 +434,9 @@ export class SeaWsServer {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
-    if (this.watchdogTimer) {
-      clearInterval(this.watchdogTimer);
-      this.watchdogTimer = null;
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
     }
     for (const c of this.conns.values()) {
       c.closed = true;
@@ -410,9 +444,6 @@ export class SeaWsServer {
     }
     this.conns.clear();
     this.playerToConn.clear();
-    this.shelterSigCache.clear();
-    this.core.persistAllRooms();
-    await this.store?.flush?.();
     await new Promise<void>((resolve) => {
       this.httpServer.close(() => resolve());
     });

@@ -260,3 +260,76 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
     lightningSaltRackUids
   };
 }
+
+/** uid of the hypothetical building used while previewing a placement or relocation. */
+export const ADJACENCY_PREVIEW_UID = '__adjacency_preview__';
+
+export interface AdjacencyPreviewHit {
+  rule: AdjacencyRule;
+  /** Existing neighbour that forms (or would form) the combo with the previewed cell. */
+  partner: PlacedBuilding;
+  /** True when the previewed cell supplies the combo (the rule's `a` side). */
+  selfIsSource: boolean;
+  /** Set when the kinds match but the supplying side still needs a higher level. */
+  needsLevel: 1 | 2 | 3 | null;
+}
+
+/**
+ * Adjacency combos a building of `kind`/`level` would trigger at `gx,gz`.
+ * Pure and side-effect free: it evaluates the real rule table on a hypothetical building list,
+ * so the placement preview can never disagree with what the sim will apply afterwards.
+ * `ignoreUid` drops the building being relocated from its old cell.
+ */
+export function previewAdjacency(
+  buildings: readonly PlacedBuilding[],
+  kind: BuildingKind,
+  level: 1 | 2 | 3,
+  gx: number,
+  gz: number,
+  opts?: { ignoreUid?: string | null }
+): AdjacencyPreviewHit[] {
+  const ignoreUid = opts?.ignoreUid ?? null;
+  const byCell = new Map<string, PlacedBuilding>();
+  const byUid = new Map<string, PlacedBuilding>();
+  for (const b of buildings) {
+    if (b.hp <= 0 || b.uid === ignoreUid) continue;
+    byCell.set(`${b.gx},${b.gz}`, b);
+    byUid.set(b.uid, b);
+  }
+  const virtual: PlacedBuilding = {
+    uid: ADJACENCY_PREVIEW_UID,
+    kind,
+    gx,
+    gz,
+    level,
+    rotation: 0,
+    progressSec: 0,
+    readyQty: 0,
+    hp: 1,
+    maxHp: 1
+  };
+  const snapshot = computeAdjacency([...byCell.values(), virtual]);
+  const hits: AdjacencyPreviewHit[] = [];
+  for (const bonus of snapshot.bonuses) {
+    const selfIsSource = bonus.sourceUid === ADJACENCY_PREVIEW_UID;
+    if (!selfIsSource && bonus.targetUid !== ADJACENCY_PREVIEW_UID) continue;
+    const partner = byUid.get(selfIsSource ? bonus.targetUid : bonus.sourceUid);
+    if (!partner) continue;
+    hits.push({ rule: bonus.rule, partner, selfIsSource, needsLevel: null });
+  }
+
+  // Kinds that match but are still gated by `aMinLevel`: show the player what an upgrade unlocks.
+  for (const [dx, dz] of NEIGHBOR_OFFSETS) {
+    const other = byCell.get(`${gx + dx},${gz + dz}`);
+    if (!other) continue;
+    for (const rule of ADJACENCY_RULES) {
+      const selfIsA = kind === rule.a && other.kind === rule.b;
+      const otherIsA = other.kind === rule.a && kind === rule.b;
+      if (!selfIsA && !otherIsA) continue;
+      const sourceLevel = selfIsA ? level : other.level;
+      if (!rule.aMinLevel || sourceLevel >= rule.aMinLevel) continue;
+      hits.push({ rule, partner: other, selfIsSource: selfIsA, needsLevel: rule.aMinLevel });
+    }
+  }
+  return hits;
+}

@@ -3,6 +3,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WallKind } from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 import {
+  bakeGeometry,
+  cloneSharedModel,
+  markModelGeometryShared,
+  releaseMergeInputs
+} from './geometryOwnership.ts';
+import {
   add,
   addDirected,
   box,
@@ -27,6 +33,8 @@ import {
  *
  * Performance: all static meshes are merged per material and every outline shell is merged into a
  * single ink mesh, so a very detailed wall still costs only ~one draw call per material plus one.
+ * Each (kind, level) is assembled once per material kit and kept as a read-only prototype; every
+ * further wall is a cheap clone that shares the merged buffers.
  */
 
 const OUTLINE_THICKNESS = 0.02;
@@ -713,8 +721,6 @@ function buildWaterBoom(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): 
   }
 }
 
-const wallTemplateCache = new WeakMap<MaterialKit, Map<string, THREE.Group>>();
-
 /** Merges the wall into a handful of material batches plus exactly one ink outline mesh. */
 function finalizeWall(root: THREE.Group, kit: MaterialKit): void {
   root.updateMatrixWorld(true);
@@ -722,7 +728,7 @@ function finalizeWall(root: THREE.Group, kit: MaterialKit): void {
   const outlineParts: THREE.BufferGeometry[] = [];
   for (const child of [...root.children]) {
     if (!(child instanceof THREE.Mesh)) continue;
-    const src = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+    const src = bakeGeometry(child.geometry);
     src.applyMatrix4(child.matrix);
     const list = buckets.get(child.material as THREE.Material) ?? [];
     list.push(src);
@@ -732,39 +738,19 @@ function finalizeWall(root: THREE.Group, kit: MaterialKit): void {
   }
   for (const [mat, geos] of buckets) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-    if (geos.length > 1) {
-      for (const g of geos) g.dispose();
-    }
-    if (!merged) continue;
-    merged.userData.sharedGeo = true;
-    root.add(new THREE.Mesh(merged, mat));
+    if (merged) root.add(new THREE.Mesh(merged, mat));
+    releaseMergeInputs(geos, merged);
   }
   const outline = outlineParts.length === 1 ? outlineParts[0] : mergeGeometries(outlineParts, false);
-  if (outlineParts.length > 1) {
-    for (const g of outlineParts) g.dispose();
-  }
   if (outline) {
-    outline.userData.sharedGeo = true;
     const shell = new THREE.Mesh(outline, kit.outlineMat);
     shell.userData.isOutline = true;
     root.add(shell);
   }
+  releaseMergeInputs(outlineParts, outline);
 }
 
-export function createRaftWallModel(
-  kit: MaterialKit,
-  kind: WallKind,
-  level: 1 | 2 | 3
-): THREE.Group {
-  let byKey = wallTemplateCache.get(kit);
-  if (!byKey) {
-    byKey = new Map();
-    wallTemplateCache.set(kit, byKey);
-  }
-  const cacheKey = `${kind}:${level}`;
-  const cached = byKey.get(cacheKey);
-  if (cached) return cached.clone(true);
-
+function buildRaftWallModel(kit: MaterialKit, kind: WallKind, level: 1 | 2 | 3): THREE.Group {
   const root = new THREE.Group();
   switch (kind) {
     case 'scrap_seawall':
@@ -784,6 +770,42 @@ export function createRaftWallModel(
       break;
   }
   finalizeWall(root, kit);
-  byKey.set(cacheKey, root);
-  return root.clone(true);
+  return root;
+}
+
+interface WallPrototype {
+  group: THREE.Group;
+  /** Geometry the prototype owns (merged batches and the ink shell), freed on cache release. */
+  geos: THREE.BufferGeometry[];
+}
+
+/** Read-only wall prototypes per material kit, keyed by kind and level. */
+const wallPrototypes = new WeakMap<MaterialKit, Map<string, WallPrototype>>();
+
+export function createRaftWallModel(kit: MaterialKit, kind: WallKind, level: 1 | 2 | 3): THREE.Group {
+  const key = `${kind}:${level}`;
+  let byKey = wallPrototypes.get(kit);
+  if (!byKey) {
+    byKey = new Map();
+    wallPrototypes.set(kit, byKey);
+  }
+  let prototype = byKey.get(key);
+  if (!prototype) {
+    const group = buildRaftWallModel(kit, kind, level);
+    prototype = { group, geos: markModelGeometryShared(group) };
+    byKey.set(key, prototype);
+  }
+  // Always hand out a clone: the prototype must stay untouched by per-wall state.
+  return cloneSharedModel(prototype.group);
+}
+
+/** Releases every cached wall prototype of a kit (call when its renderer is disposed). */
+export function disposeRaftWallPrototypes(kit: MaterialKit): void {
+  const byKey = wallPrototypes.get(kit);
+  if (!byKey) return;
+  for (const prototype of byKey.values()) {
+    for (const geo of prototype.geos) geo.dispose();
+  }
+  byKey.clear();
+  wallPrototypes.delete(kit);
 }

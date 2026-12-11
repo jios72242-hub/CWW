@@ -10,6 +10,7 @@ import {
 } from './client/net/transport.ts';
 import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
+import { vibrate } from './client/ui/haptics.ts';
 import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { migrateSaveData } from './shared/save/saveMigration.ts';
 import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter } from './shared/config/buildings.ts';
@@ -91,6 +92,55 @@ let lastBuiltInput: ClientInputState = {
 };
 let lastSentInput: ClientInputState | null = null;
 let smoothedRttMs: number | null = null;
+
+/** Facts of the previous snapshot, used to fire one-shot haptic cues. */
+const hapticTrack = {
+  latchedNodeUid: null as string | null,
+  ramCooldownSec: 0,
+  buildingLevels: new Map<string, number>(),
+  campLevel: 0,
+  weaponLevel: 0,
+  hookLevel: 0
+};
+
+function resetHapticTracking(): void {
+  hapticTrack.latchedNodeUid = null;
+  hapticTrack.ramCooldownSec = 0;
+  hapticTrack.buildingLevels.clear();
+  hapticTrack.campLevel = 0;
+  hapticTrack.weaponLevel = 0;
+  hapticTrack.hookLevel = 0;
+}
+
+/** Hook hit, boat ram and "upgrade complete" are only visible as snapshot transitions. */
+function trackHapticEvents(snap: AuthoritativeWorldSnapshot): void {
+  const me = snap.raid?.players.find((pl) => pl.playerId === snap.youPlayerId) ?? null;
+
+  const latched = me?.hook.latchedNodeUid ?? null;
+  if (latched && latched !== hapticTrack.latchedNodeUid) vibrate('hit');
+  hapticTrack.latchedNodeUid = latched;
+
+  // The hull cooldown is reset to 0.6s the moment a ram connects.
+  const ramCooldown = me?.boatRamCooldownSec ?? 0;
+  if (ramCooldown > 0.3 && hapticTrack.ramCooldownSec <= 0.05) vibrate('crash');
+  hapticTrack.ramCooldownSec = ramCooldown;
+
+  const campLevel = snap.shelter.progression?.campLevel ?? 0;
+  if (campLevel > hapticTrack.campLevel) vibrate('upgrade');
+  hapticTrack.campLevel = campLevel;
+  if (snap.selfGear.weaponLevel > hapticTrack.weaponLevel) vibrate('upgrade');
+  hapticTrack.weaponLevel = snap.selfGear.weaponLevel;
+  if (snap.selfGear.hookLevel > hapticTrack.hookLevel) vibrate('upgrade');
+  hapticTrack.hookLevel = snap.selfGear.hookLevel;
+
+  if (snap.mode !== 'SEA_RAID') {
+    for (const b of snap.shelter.buildings) {
+      const prev = hapticTrack.buildingLevels.get(b.uid);
+      if (prev !== undefined && b.level > prev) vibrate('upgrade');
+      hapticTrack.buildingLevels.set(b.uid, b.level);
+    }
+  }
+}
 
 function isLocalMode(): boolean {
   return transport?.kind === 'local';
@@ -193,6 +243,7 @@ function connectTransport(
   hud.setNetworkRtt(null);
   hud.setPaused(false);
 
+  resetHapticTracking();
   unsubscribeMsg = nextTransport.onMessage((msg) => {
     if (msg.type === 'WORLD_SNAPSHOT') {
       // While paused, deliberately keep the last visible snapshot. This prevents a late
@@ -200,6 +251,7 @@ function connectTransport(
       // pause overlay. Resuming accepts the next snapshot normally.
       if (paused) return;
       latestSnap = msg.snapshot;
+      trackHapticEvents(msg.snapshot);
       interpolator.pushSnapshot(msg.snapshot);
       if (msg.snapshot.mode !== 'SEA_RAID') {
         extractLatchUntilMs = 0;
@@ -314,6 +366,7 @@ const hud = new ClientHud(
       const me = snap.raid?.players.find((pl) => pl.playerId === snap.youPlayerId);
       if (!me || (me.alive && !me.extracted && me.attackCooldownSec <= 0)) {
         audio.playHarpoonFire();
+        vibrate('fire');
       }
       const p = interpolator.getPredictedSelfPos();
       let aimX = p.x + Math.sin(p.facingAngle) * 20;
@@ -367,6 +420,7 @@ const hud = new ClientHud(
       transport?.disconnect();
       transport = null;
       latestSnap = null;
+      resetHapticTracking();
       paused = false;
       hud.setWireMode(false);
       disarmHook(false);
@@ -391,6 +445,10 @@ const hud = new ClientHud(
     onQualityChange: (mode) => {
       renderer?.setQuality(mode);
     },
+    onAutoQualityChange: (enabled) => {
+      renderer?.setAutoQuality(enabled);
+    },
+    getQualityStats: () => renderer?.getQualityStats() ?? null,
     onBuildingInspect: (kind, level, gx, gz) => {
       renderer?.showBuildingAttackRange(kind, level, gx, gz);
     },
@@ -401,6 +459,7 @@ const hud = new ClientHud(
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SHELTER' || !transport || paused) return;
       audio.playHarpoonFire();
+      vibrate('fire');
       transport.send({
         type: 'BUILD_ACTION',
         protocolVersion: PROTOCOL_VERSION,
@@ -883,16 +942,30 @@ window.addEventListener(
       return;
     }
     const selection = hud.selectedBuildKind;
-    if (!selection || !isWallKind(selection)) {
-      renderer.setWallGhost(null);
-      return;
-    }
     const target = e.target instanceof Element ? e.target : null;
-    if (
+    const overUi = Boolean(
       target?.closest(
         'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .build-placement-bar'
       )
-    ) {
+    );
+    if (!selection || !isWallKind(selection)) {
+      renderer.setWallGhost(null);
+      // Facility placement / relocation: feed the hovered deck cell to the adjacency preview.
+      const placingFacility = Boolean(selection) && selection !== 'barricade';
+      if (placingFacility || hud.relocatingUid) {
+        const deckHit = overUi ? null : renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+        if (deckHit) {
+          const cell = renderer.worldToRaftGrid(deckHit.x, deckHit.z);
+          renderer.setAdjacencyHover(cell.gx, cell.gz);
+        } else {
+          renderer.setAdjacencyHover(null, null);
+        }
+      } else {
+        renderer.setAdjacencyHover(null, null);
+      }
+      return;
+    }
+    if (overUi) {
       renderer.setWallGhost(null);
       return;
     }

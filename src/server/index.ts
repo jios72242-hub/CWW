@@ -7,21 +7,6 @@ const host = process.env.HOST ?? '0.0.0.0';
 const dataDir = process.env.DATA_DIR ?? path.resolve(process.cwd(), 'data/shelters');
 
 const server = new SeaWsServer(new FileRoomSaveStore(dataDir));
-let shuttingDown = false;
-async function shutdown(signal: string): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(`[sea-comeback] Received ${signal}, flushing saves and shutting down...`);
-  try {
-    await server.stop();
-  } catch (err) {
-    console.error('[sea-comeback] Graceful shutdown error:', err);
-  }
-  process.exit(0);
-}
-process.on('SIGINT', () => void shutdown('SIGINT'));
-process.on('SIGTERM', () => void shutdown('SIGTERM'));
-
 server
   .start(port, host)
   .then((boundPort) => {
@@ -31,3 +16,26 @@ server
     console.error('[sea-comeback] Server startup failed:', err);
     process.exit(1);
   });
+
+let shuttingDown = false;
+
+/**
+ * Graceful shutdown: stop ticking, close sockets (which persists every room) and wait for the
+ * asynchronous save queue before exiting, so a rolling deploy never loses the last snapshots.
+ */
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[sea-comeback] ${signal} received: closing connections and flushing room saves…`);
+  try {
+    await server.stop();
+    await server.core.flushPersistence();
+    console.log('[sea-comeback] Shutdown complete: all room saves flushed.');
+  } catch (err) {
+    console.error('[sea-comeback] Shutdown error:', err);
+  }
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));

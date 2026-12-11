@@ -3,6 +3,7 @@ import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../../
 import { migrateSaveData, type RoomSaveDataV2 } from '../../shared/save/saveMigration.ts';
 import type { SaveStore } from '../../shared/save/saveStore.ts';
 import type { AvatarStyleId, ShelterState } from '../../shared/types.ts';
+import { mergeRaidStatics, type RaidStaticsCache } from './snapshotMerge.ts';
 
 export type ServerMsgListener = (msg: ServerMessage) => void;
 
@@ -198,6 +199,7 @@ export class WebSocketTransport implements GameTransport {
   private queuedActions: ClientMessage[] = [];
   private notifiedReconnect = false;
   private lastShelter: ShelterState | null = null;
+  private lastRaidStatics: RaidStaticsCache | null = null;
 
   constructor(url: string) {
     this.url = url;
@@ -211,12 +213,14 @@ export class WebSocketTransport implements GameTransport {
     this.reconnectAttempts = 0;
     this.notifiedReconnect = false;
     this.lastShelter = null;
+    this.lastRaidStatics = null;
     this.openSocket();
   }
 
   private openSocket(): void {
     if (this.manuallyClosed || !this.pendingHello) return;
     this.lastShelter = null;
+    this.lastRaidStatics = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -267,6 +271,7 @@ export class WebSocketTransport implements GameTransport {
           this.reconnectAttempts = 0;
           this.notifiedReconnect = false;
           this.lastShelter = null;
+          this.lastRaidStatics = null;
           while (this.queuedActions.length > 0 && this.ws?.readyState === WebSocket.OPEN) {
             const next = this.queuedActions.shift()!;
             this.ws.send(JSON.stringify(next));
@@ -286,6 +291,7 @@ export class WebSocketTransport implements GameTransport {
           } else {
             return;
           }
+          this.lastRaidStatics = mergeRaidStatics(msg.snapshot, this.lastRaidStatics);
         }
         for (const l of this.listeners) l(msg);
       } catch {

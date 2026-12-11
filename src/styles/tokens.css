@@ -1,0 +1,1082 @@
+/* tokens.css — split from the former monolithic src/style.css (P3-9).
+ * Design tokens, base elements and shared primitives (buttons, panels, chips).
+ * The import order in src/style.css keeps the original cascade. */
+:root {
+  --ink: #1b242c;
+  --panel-bg: rgba(24, 51, 68, 0.93);
+  --wood-bg: #a36734;
+  --wood-hi: #cf8a4c;
+  --text-main: #f8fafc;
+  --text-dim: #cbd5e1;
+}
+
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #139ac5;
+  color: var(--text-main);
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  outline: none;
+}
+
+
+#ui-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+
+.interactive {
+  pointer-events: auto;
+}
+
+
+.comic-panel {
+  background: var(--panel-bg);
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    0 4px 0 var(--ink),
+    0 10px 24px rgba(10, 24, 38, 0.52);
+  padding: 10px 12px;
+  pointer-events: auto;
+}
+
+
+.comic-sprite-icon {
+  object-fit: contain;
+  filter: drop-shadow(0 1px 0 rgba(27, 36, 44, 0.8));
+  flex-shrink: 0;
+}
+
+
+.comic-svg {
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(11, 34, 48, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  pointer-events: auto;
+  z-index: 40;
+}
+
+
+.lobby-card,
+.modal-card {
+  width: min(460px, 96vw);
+  max-height: 94vh;
+  overflow-y: auto;
+}
+
+
+.hero-banner-wrap {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2.5px solid var(--ink);
+  margin-bottom: 8px;
+}
+
+
+.hero-banner-img {
+  display: block;
+  width: 100%;
+  height: 136px;
+  object-fit: cover;
+}
+
+
+.hero-banner-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(16, 42, 60, 0.08), rgba(16, 42, 60, 0.78));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 8px;
+}
+
+
+.title-heading {
+  margin: 4px 0 0;
+  font-size: 28px;
+  letter-spacing: 3px;
+  color: #fde047;
+  text-shadow: 0 3px 0 #1b242c;
+}
+
+
+.subtitle {
+  margin: 0 0 10px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #23475e;
+  border: 2px solid var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+
+.chip-gold {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #1b242c;
+}
+
+
+.form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+
+.form-row label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+
+.text-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 2px solid var(--ink);
+  background: #0f2434;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+
+.avatar-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 4px;
+  border-radius: 10px;
+  border: 2.5px solid var(--ink);
+  background: #1d3f55;
+  color: #fff;
+  font-weight: 800;
+  font-size: 11px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+
+.avatar-card.selected {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  border-color: #fde047;
+}
+
+
+.avatar-portrait {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+
+.slot-row,
+.lobby-actions,
+.ws-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+
+.lobby-save-info {
+  margin-top: 4px;
+  padding: 4px 7px;
+  border: 1px dashed rgba(15, 58, 68, 0.45);
+  border-radius: 6px;
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: center;
+  background: rgba(255, 248, 225, 0.35);
+}
+
+
+.slot-row {
+  flex-direction: row;
+}
+
+
+.join-group {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+
+.divider-line {
+  text-align: center;
+  margin: 10px 0 6px;
+  font-size: 11px;
+  color: #fde68a;
+  font-weight: 700;
+}
+
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 2.5px solid var(--ink);
+  background: linear-gradient(180deg, #366a8f, #224660);
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+
+.btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+
+.btn > img,
+.btn > svg,
+.btn > span {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+
+.btn-sm {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+
+.btn-lg {
+  min-height: 48px;
+  font-size: 15px;
+}
+
+
+.btn-primary {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  color: #fff;
+}
+
+
+.btn-warm {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #1b242c;
+}
+
+
+.btn-danger {
+  background: linear-gradient(180deg, #f87171, #dc2626);
+}
+
+
+.btn-ok {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #052e16;
+}
+
+
+.btn-icon {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 8px;
+  border: 2px solid var(--ink);
+  background: #23475e;
+  color: #fff;
+  cursor: pointer;
+}
+
+
+.hud-wrap {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+
+.hud-top {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 12;
+}
+/* Scrap-Wood & Rope Tied Resource Counter Strip (Artwork 6) */
+.wood-res-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: center;
+}
+
+
+.wood-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--wood-hi), var(--wood-bg));
+  border: 2px solid var(--ink);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 240, 200, 0.35),
+    0 2.5px 0 var(--ink);
+  color: #fffbeb;
+  font-size: 12px;
+  font-weight: 800;
+  text-shadow: 0 1px 0 var(--ink);
+}
+
+
+.vitals-panel {
+  padding: 7px 10px;
+}
+
+
+.vitals-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+
+.timer-plaque {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 7px;
+  background: #1e293b;
+  border: 2px solid var(--ink);
+  color: #fde047;
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+}
+
+
+.header-mini-btns {
+  display: flex;
+  gap: 5px;
+}
+
+
+.bars-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+
+.o2-row {
+  grid-column: span 4;
+}
+/* Captain level / XP / big-camp upgrade row inside the vitals panel. */
+.captain-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(126, 200, 206, 0.35);
+}
+
+.captain-badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1.5px solid #0f3a44;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #3b2307;
+  font-size: 11px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.35);
+}
+
+.xp-track {
+  flex: 1 1 60px;
+  height: 8px;
+  min-width: 46px;
+  overflow: hidden;
+  border: 1.5px solid #0f3a44;
+  border-radius: 4px;
+  background: #08232c;
+}
+
+.xp-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #22d3ee, #a3e635);
+  transition: width 0.25s ease-out;
+}
+
+.xp-text {
+  flex: 0 0 auto;
+  font-size: 9px;
+  font-weight: 800;
+  color: #c7f4f2;
+}
+
+.camp-badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid rgba(180, 120, 50, 0.75);
+  border-radius: 4px;
+  background: rgba(64, 42, 20, 0.75);
+  color: #fde68a;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.btn-xs {
+  min-height: 20px !important;
+  padding: 1px 6px !important;
+  font-size: 9px !important;
+  line-height: 1.1;
+}
+
+.camp-upgrade-btn.ready {
+  background: linear-gradient(180deg, #fbbf24, #d97706) !important;
+  border-color: #78350f !important;
+  color: #fff7d6 !important;
+  animation: camp-ready-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes camp-ready-pulse {
+  from { box-shadow: 0 0 0 rgba(251,191,36,0); }
+  to { box-shadow: 0 0 7px rgba(251,191,36,0.65); }
+}
+
+@media (max-height: 480px) {
+  .captain-progress { display: none !important; }
+  .vitals-header #captain-header {
+    display: inline-flex !important;
+    align-items: center;
+    padding: 0 5px;
+    border: 1.5px solid #0f3a44;
+    border-radius: 5px;
+    background: linear-gradient(180deg, #fde047, #f59e0b);
+    color: #3b2307;
+    font-size: 8px;
+    font-weight: 900;
+    white-space: nowrap;
+  }
+}
+
+
+.vbar-lbl {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+
+
+.bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #0f1c28;
+  overflow: hidden;
+  border: 2px solid var(--ink);
+}
+
+
+.bar-fill {
+  height: 100%;
+  width: 100%;
+  transition: width 0.08s linear;
+}
+
+
+.bar-hp { background: linear-gradient(180deg, #4ade80, #16a34a); }
+
+.bar-hunger { background: linear-gradient(180deg, #fde047, #d97706); }
+
+.bar-thirst { background: linear-gradient(180deg, #38bdf8, #0284c7); }
+
+.bar-stamina { background: linear-gradient(180deg, #c084fc, #7c3aed); }
+
+.bar-o2 { background: linear-gradient(180deg, #67e8f9, #06b6d4); }
+
+.bar-ok { background: linear-gradient(180deg, #a3e635, #16a34a); }
+
+
+.compass-panel {
+  padding: 5px 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde047;
+}
+
+
+.extract-wrap {
+  margin-top: 4px;
+}
+
+
+.extract-lbl {
+  font-size: 11px;
+  color: #4ade80;
+  margin-bottom: 2px;
+}
+/* Hazard-striped Storm Banner (Artwork 6 Emergency Plaque) */
+.storm-banner {
+  width: min(94vw, 440px);
+  margin: 0 auto;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 2.5px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: center;
+  font-weight: 900;
+  font-size: 12px;
+  z-index: 15;
+}
+
+
+.storm-warn {
+  background: repeating-linear-gradient(
+    -45deg,
+    #d97706,
+    #d97706 10px,
+    #b45309 10px,
+    #b45309 20px
+  );
+  color: #fffbeb;
+}
+
+
+.storm-active {
+  background: repeating-linear-gradient(
+    -45deg,
+    #dc2626,
+    #dc2626 10px,
+    #991b1b 10px,
+    #991b1b 20px
+  );
+  color: #fef08a;
+}
+
+
+.demolish-banner {
+  background: linear-gradient(180deg, #ef4444, #b91c1c);
+  color: #fef08a;
+}
+
+
+.tutorial-pill {
+  width: min(94vw, 460px);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  z-index: 14;
+}
+
+
+.tutorial-pill .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+
+.notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(90vw, 400px);
+  margin: 0 auto;
+  z-index: 25;
+  pointer-events: none;
+}
+
+
+.toast {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(24, 51, 68, 0.96);
+  border: 2px solid #38bdf8;
+  box-shadow: 0 3px 0 var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
+
+.toast-warn { border-color: #fbbf24; color: #fde68a; }
+
+.toast-danger { border-color: #ef4444; color: #fecaca; }
+
+.toast-success { border-color: #22c55e; color: #bbf7d0; }
+
+
+.drawer-panel {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 248px;
+  width: min(95vw, 520px);
+  max-height: 38vh;
+  overflow-y: auto;
+  z-index: 24;
+}
+
+
+.build-cat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding-bottom: 5px;
+  border-bottom: 2px dashed rgba(15, 58, 68, 0.35);
+}
+
+.build-cat-tabs .btn {
+  flex: 1 1 auto;
+  min-width: 92px;
+  font-size: 10px;
+  padding: 4px 7px;
+}
+
+.build-cat-hint {
+  margin-bottom: 7px;
+  padding: 5px 8px;
+  border: 2px dashed #b45309;
+  border-radius: 7px;
+  background: #fff7df;
+  color: #5b3b12;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.build-worker-select {
+  order: 2;
+  flex: 0 1 auto;
+  min-height: 24px;
+  max-width: 122px;
+  border: 2px solid #0f3a44;
+  border-radius: 6px;
+  background: #fff7df;
+  color: #17313a;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 4px;
+}
+
+.captive-select { display: inline-flex; align-items: center; align-self: flex-start; }
+
+.captive-select input { width: 16px; height: 16px; accent-color: #f59e0b; }
+
+.captive-row.captive-selected { outline: 2px solid #f59e0b; background: rgba(245, 158, 11, 0.09); }
+
+.captive-row .row-item-title { flex: 1 1 auto; min-width: 0; align-items: flex-start; }
+
+.captive-row .row-btns { flex: 0 0 auto; max-width: 240px; justify-content: flex-end; align-content: flex-start; }
+
+.captive-row .captive-portrait { width: 32px; height: 32px; font-size: 16px; overflow: hidden; }
+
+.captive-row .row-item-title > div:last-child { min-width: 0; flex: 1; }
+
+.drawer-panel.drawer-captives { max-height: 60vh; bottom: 150px !important; }
+
+.drawer-panel.drawer-captives .captive-meter { margin-top: 1px; }
+
+.drawer-panel.drawer-captives .captive-stats { margin: 1px 0; }
+
+.drawer-panel.drawer-captives .drawer-row { padding: 5px 7px; margin-bottom: 4px; }
+
+.captive-stats { font-size: 9px; color: #475569; margin: 2px 0; font-weight: 700; }
+
+
+.drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  gap: 8px;
+}
+
+
+.drawer-sec {
+  margin-bottom: 10px;
+}
+
+
+.drawer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1.5px solid rgba(148, 210, 245, 0.18);
+}
+
+
+.row-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
+.inline-item-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 2px 4px 2px 0;
+  padding: 2px 6px;
+  background: rgba(24, 51, 68, 0.9);
+  border: 1.5px solid var(--ink);
+  border-radius: 7px;
+}
+
+
+.row-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+
+.dim {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+
+.controls-bottom {
+  position: fixed;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 30;
+}
+
+
+.drawer-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+
+.drawer-tabs .btn {
+  padding: 4px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+  gap: 3px;
+}
+
+
+@media (max-width: 540px) {
+  /* Five tabs (bag/build/demolish/craft/captives) must stay on one thumb row. */
+  .drawer-tabs {
+    flex-wrap: nowrap;
+    gap: 3px;
+    max-width: 96vw;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .drawer-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .drawer-tabs .btn {
+    flex: 0 0 auto;
+    padding: 3px 7px;
+    font-size: 10px;
+    min-height: 32px;
+  }
+  /* Icons eat the narrow portrait width; the text labels already carry the meaning. */
+  .drawer-tabs .comic-tab svg {
+    display: none;
+  }
+}
+
+
+.comic-tab {
+  background: linear-gradient(180deg, #b5743b, #854f23);
+  color: #fffbeb;
+}
+
+
+.thumb-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+
+.joy-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+/* Rope & Riveted Porthole Joystick (Artwork 6) */
+.joy-base {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(44, 96, 122, 0.8), rgba(20, 46, 66, 0.92));
+  border: 4px solid #c29b61;
+  outline: 2.5px solid var(--ink);
+  box-shadow: 0 4px 0 var(--ink);
+  position: relative;
+  touch-action: none;
+}
+
+
+.joy-tension-arc {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 4px solid transparent;
+  border-top-color: #f59e0b;
+  border-right-color: #ef4444;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+
+.joy-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  border: 2.5px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  position: absolute;
+  left: 30px;
+  top: 30px;
+}
+
+
+.action-cluster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(76px, 1fr));
+  gap: 7px;
+}
+/* Riveted Porthole Touch Buttons (>= 52px) */
+.porthole-btn {
+  min-height: 52px;
+  min-width: 76px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.25),
+    0 3.5px 0 var(--ink);
+}
+
+
+.action-primary {
+  grid-column: span 2;
+  min-height: 54px;
+}
+
+
+.summary-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(15, 34, 48, 0.85);
+  border: 2px solid var(--ink);
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+
+@media (min-width: 900px) {
+  .hud-top {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+  .storm-banner,
+  .tutorial-pill,
+  .notice-stack {
+    flex-basis: 100%;
+  }
+  .wood-res-strip {
+    justify-content: flex-start;
+  }
+  .vitals-panel {
+    width: 380px;
+  }
+  .compass-panel {
+    width: 310px;
+  }
+  .drawer-panel {
+    bottom: 185px;
+  }
+}
+/* ==== First-run optimization additions (P0/P1 milestone) ==== */
+.render-failure-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 20, 32, 0.82);
+  padding: 18px;
+}
+
+.render-failure-card { max-width: 520px; }
+
+.render-failure-details { margin-top: 12px; font-size: 12px; opacity: 0.85; }
+
+.render-failure-details pre { white-space: pre-wrap; word-break: break-word; }
+
+.pause-actions { display: grid; gap: 10px; margin-top: 14px; }
+
+.help-card { max-width: 560px; }
+
+.help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 12px 0; font-size: 13px; }
+
+.help-grid b { display: inline-block; min-width: 104px; color: #fde68a; }
+
+.tut-copy { display: grid; gap: 2px; }
+
+.tut-objective { font-weight: 600; }
+
+.prep-panel { display: none; margin-top: 6px; font-size: 12px; }
+
+.prep-panel .prep-stat { margin-left: 10px; }
+
+.prep-panel .prep-stat b { color: #fde68a; }
+
+.panel.prep-panel { padding: 8px 12px; }
+
+.extract-hint { font-size: 12px; color: #fde68a; margin: 2px 0 4px; }
+
+.result-tip { margin-top: 8px; color: #fca5a5; }
+
+.dim.warn, .warn { color: #fca5a5; }
+
+.chip-ok { background: #14532d; color: #86efac; }
+
+.combo-hint { color: #a3e635; font-weight: 800; }
+
+.combo-rule { margin: 2px 0; line-height: 1.35; }
+
+.chip-danger { background: #7f1d1d; color: #fca5a5; }
+
+.btn-render-disabled { opacity: 0.4; pointer-events: none; }
+
+.drawer-row .btn:disabled { opacity: 0.45; }
+/* =========================================================================
+   Gemini art-direction UI pass (bright comic / scrap-metal / rope / wood)
+   Palette + shapes follow the shared Gemini asset sheets:
+   明亮海水青 + 锈铁 + 彩色塑料 + 麻绳包边 + 高对比粗描边.
+   ========================================================================= */
+:root {
+  --g-ink: #101b23;
+  --g-sea: #3ecfe8;
+  --g-sea-hi: #8ff0ff;
+  --g-sea-deep: #0e6378;
+  --g-teal: #14576b;
+  --g-teal-deep: #0c3f4e;
+  --g-rope: #d9a05b;
+  --g-rope-hi: #f2cd8e;
+  --g-rope-dark: #8f5a24;
+  --g-wood: #b9762f;
+  --g-wood-hi: #e7b06a;
+  --g-wood-dark: #7c4a1c;
+  --g-rust: #b45309;
+  --g-plastic: #facc15;
+  --g-orange: #fb923c;
+  --g-cream: #fdf3d8;
+  --g-green: #2f9e6a;
+  --g-red: #d94b3f;
+}

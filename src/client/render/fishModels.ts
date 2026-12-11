@@ -12,6 +12,7 @@ import {
   toonColor,
   torus
 } from './buildingModels.ts';
+import { markSharedGeometry, ownGeometry, releaseMergeInputs } from './geometryOwnership.ts';
 
 const templates = new Map<HostileFishId, THREE.Group>();
 
@@ -24,7 +25,7 @@ function mergeByMaterial(root: THREE.Group, kit: MaterialKit): void {
     if (obj instanceof THREE.Mesh) meshes.push(obj);
   });
   for (const mesh of meshes) {
-    const geo = mesh.geometry.clone();
+    const geo = ownGeometry(mesh.geometry.clone());
     geo.applyMatrix4(mesh.matrixWorld);
     all.push(geo);
     const list = buckets.get(mesh.material as THREE.Material) ?? [];
@@ -35,7 +36,6 @@ function mergeByMaterial(root: THREE.Group, kit: MaterialKit): void {
   for (const [mat, geos] of buckets) {
     const merged = mergeGeometries(geos, false);
     if (!merged) continue;
-    merged.userData.sharedGeo = true;
     const mesh = new THREE.Mesh(merged, mat);
     mesh.frustumCulled = false;
     root.add(mesh);
@@ -43,17 +43,17 @@ function mergeByMaterial(root: THREE.Group, kit: MaterialKit): void {
   // One back-face shell expanded along normals gives the fish the same bold ink
   // outline as the rest of the comic art without detaching on elongated silhouettes.
   const mergedAll = mergeGeometries(all, false);
-  for (const g of all) g.dispose();
   if (mergedAll) {
     const expanded = expandNormals(mergedAll, 0.032);
     mergedAll.dispose();
-    expanded.userData.sharedGeo = true;
     const outline = new THREE.Mesh(expanded, kit.outlineMat);
     outline.frustumCulled = false;
     outline.userData.isOutline = true;
     outline.userData.sharedMat = true;
     root.add(outline);
   }
+  // The per-material merges copied every input, so the temporary clones can go now.
+  releaseMergeInputs(all, null);
 }
 
 function addGills(
@@ -274,6 +274,11 @@ export function createHostileFishModel(kit: MaterialKit, kind: HostileFishId): T
   const root = new THREE.Group();
   BUILDERS[kind](root, kit);
   mergeByMaterial(root, kit);
+  // Instances are clones that share this template's geometry: teardown of one fish must not
+  // free the buffers every other fish of the same species still renders with.
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) markSharedGeometry(obj.geometry);
+  });
   templates.set(kind, root);
   return root.clone(true);
 }

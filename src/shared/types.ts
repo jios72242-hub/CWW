@@ -775,6 +775,11 @@ export interface SeaRaidSnapshot {
   bounties?: RaidBountyState[];
   /** Team tactical pings visible in 3D and HUD. */
   pings?: RaidPingState[];
+  /**
+   * Content signature of `lootNodes` + `pois`. A transport may omit both lists while the
+   * signature is unchanged and refill them from the last full payload.
+   */
+  staticsSig?: number;
 }
 
 /** A large shark circling/chasing salvage boats; jettisoned cargo makes it feed. */
@@ -806,6 +811,8 @@ export interface AuthoritativeWorldSnapshot {
   lastAckInputSeq: number;
   members: RoomMemberInfo[];
   shelter: ShelterState;
+  /** Monotonic per-room counter of structural shelter changes (clock-only ticks do not bump it). */
+  shelterVersion?: number;
   selfGear: PlayerGear;
   /** Hook Lv.2 upgrade entry unlocked after the first purifier water is collected (P1-6). */
   unlockedHookLv2: boolean;

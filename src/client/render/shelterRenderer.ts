@@ -1,0 +1,1289 @@
+import * as THREE from 'three';
+import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
+import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
+import {
+  canLinkBuildings,
+  getBuildingUtilityPorts,
+  isAdjacentToRaft,
+  isExposedBarricadeSide,
+  relocateBuilding,
+  validateBarricadePlacement,
+  validateBuildingPlacement,
+  validateWallPlacement,
+  wallPlacementSides
+} from '../../shared/sim/shelterSim.ts';
+import { BARRICADE_SIDES } from '../../shared/config/barricades.ts';
+import { computeAdjacency, previewAdjacency } from '../../shared/config/adjacency.ts';
+import { WALL_DEFS, isWallKind, wallCollisionCenter } from '../../shared/config/walls.ts';
+import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
+import { previewFarmFishSpecies } from '../../shared/config/fishCatalog.ts';
+import { findNpcEvent } from '../../shared/config/npcEvents.ts';
+import type {
+  AuthoritativeWorldSnapshot,
+  BarricadeSide,
+  BuildingKind,
+  NpcId,
+  ShelterState,
+  WallKind
+} from '../../shared/types.ts';
+import type { SnapshotInterpolator } from '../net/interpolator.ts';
+import {
+  createGrapplingClawModel,
+  createPlayerRaftActor,
+  updatePlayerActorPose
+} from './entityModels.ts';
+import { createShelterBuildingModel } from './buildingModels.ts';
+import { createRaftWallModel } from './wallModels.ts';
+import { createMooredBoatModel } from './sceneryModels.ts';
+import type { AdjacencyCandidate } from './adjacencyPreview.ts';
+import { createNpcModel } from './npcModels.ts';
+import { createHostileFishModel } from './fishModels.ts';
+import { disposeObject3D as disposeModelTree } from './geometryOwnership.ts';
+import { NPC_POS, WALL_SIDE_YAW } from './sceneConsts.ts';
+import type { SceneRenderer } from './sceneRenderer.ts';
+
+export type ShelterRendererHost = Pick<
+  SceneRenderer,
+  | 'adjacencyHitsByCell'
+  | 'adjacencyHover'
+  | 'adjacencyPreview'
+  | 'adjacencyPreviewSig'
+  | 'aimMarkerGroup'
+  | 'aimReticleMesh'
+  | 'animTime'
+  | 'attackRangeGroup'
+  | 'buildingFxNext'
+  | 'buildingMeshes'
+  | 'clearAdjacencyPreview'
+  | 'clearBuildingAttackRange'
+  | 'createConstructionFrame'
+  | 'disposeObject3D'
+  | 'disposeWallGroup'
+  | 'ensurePlayerActor'
+  | 'ghostWallKind'
+  | 'ghostWallMat'
+  | 'ghostWallMesh'
+  | 'hostileFishActors'
+  | 'hostileFishFxAt'
+  | 'hostileFishLastPos'
+  | 'kit'
+  | 'kitMaterials'
+  | 'lastRenderDt'
+  | 'lastWireLinkSig'
+  | 'lastWirePortSig'
+  | 'microWeatherActors'
+  | 'npcActors'
+  | 'npcWander'
+  | 'oceanMat'
+  | 'playerActors'
+  | 'playerVisual'
+  | 'pools'
+  | 'powerCableMat'
+  | 'raidGroup'
+  | 'salvageReticle'
+  | 'scaffoldMat'
+  | 'shelterBoat'
+  | 'shelterBoatLevel'
+  | 'shelterBoatPopSec'
+  | 'shelterGroup'
+  | 'shelterWorkshop'
+  | 'smoothedSelfSpeed'
+  | 'syncAdjacencyPreview'
+  | 'syncNpcActors'
+  | 'syncUtilityLinks'
+  | 'syncWalls'
+  | 'wallHitSeen'
+  | 'wallMeshes'
+  | 'waterPipeMat'
+  | 'wireLinksGroup'
+  | 'wirePortsGroup'
+>;
+
+export function syncShelterScene(
+  self: ShelterRendererHost,
+  snap: AuthoritativeWorldSnapshot,
+  interpolator: SnapshotInterpolator,
+  alpha: number,
+  selfPos: { x: number; y: number; z: number; facingAngle: number },
+  dt: number,
+  showBuildHints: boolean,
+  demolishMode: boolean,
+  buildPlacementKind: BuildingKind | 'barricade' | WallKind | null,
+  deckPlacement: boolean,
+  wireMode = false,
+  wireSourceUid: string | null = null,
+  relocateUid: string | null = null
+): void {
+  self.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null, dt, snap.shelter);
+  self.syncUtilityLinks(snap.shelter, wireMode, wireSourceUid);
+  const buildingAdjacency = computeAdjacency(snap.shelter.buildings);
+  self.aimReticleMesh.visible = false;
+  self.aimMarkerGroup.visible = false;
+  self.salvageReticle.visible = false;
+  self.pools.syncShelterTiles(
+    snap.shelter.tiles,
+    showBuildHints,
+    snap.shelter.buildings,
+    snap.shelter.walls ?? []
+  );
+  self.pools.syncBarricades(snap.shelter.barricades ?? []);
+  self.syncWalls(snap.shelter);
+  // Facility placement / relocation is the only session that can trigger adjacency combos.
+  let adjacencySession: {
+    spots: Array<{ gx: number; gz: number }>;
+    kind: BuildingKind;
+    level: 1 | 2 | 3;
+    ignoreUid: string | null;
+  } | null = null;
+  if (relocateUid) {
+    const targetB = snap.shelter.buildings.find((x) => x.uid === relocateUid);
+    const spots: Array<{ gx: number; gz: number }> = [];
+    if (targetB && (targetB.constructionSec ?? 0) <= 0) {
+      for (const t of snap.shelter.tiles) {
+        if (t.gx === targetB.gx && t.gz === targetB.gz) continue;
+        const tempShelter: ShelterState = {
+          ...snap.shelter,
+          buildings: snap.shelter.buildings.map((x) => ({ ...x })),
+          links: [...(snap.shelter.links ?? [])]
+        };
+        const check = relocateBuilding(tempShelter, relocateUid, t.gx, t.gz, [
+          { x: selfPos.x, z: selfPos.z }
+        ]);
+        if (check.ok) spots.push({ gx: t.gx, gz: t.gz });
+      }
+    }
+    self.pools.syncBuildHints(spots);
+    if (targetB) {
+      adjacencySession = { spots, kind: targetB.kind, level: targetB.level, ignoreUid: relocateUid };
+    }
+  } else if (deckPlacement) {
+    const spots: Array<{ gx: number; gz: number }> = [];
+    for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
+      for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
+        if (!isAdjacentToRaft(snap.shelter, gx, gz)) continue;
+        const blocked = (snap.shelter.walls ?? []).some(
+          (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
+        );
+        if (!blocked) spots.push({ gx, gz });
+      }
+    }
+    self.pools.syncBuildHints(spots);
+  } else if (buildPlacementKind === 'barricade') {
+    const spots: Array<{ gx: number; gz: number }> = [];
+    for (const t of snap.shelter.tiles) {
+      const okSide = BARRICADE_SIDES.some(
+        (side) =>
+          isExposedBarricadeSide(snap.shelter, t.gx, t.gz, side) &&
+          validateBarricadePlacement(snap.shelter, t.gx, t.gz, side, { checkCosts: false }).ok
+      );
+      if (okSide) spots.push({ gx: t.gx, gz: t.gz });
+    }
+    self.pools.syncBuildHints(spots);
+  } else if (buildPlacementKind && isWallKind(buildPlacementKind)) {
+    const spots: Array<{ gx: number; gz: number }> = [];
+    const kind = buildPlacementKind;
+    for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
+      for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
+        const sides = wallPlacementSides(snap.shelter, kind, gx, gz);
+        if (sides.length === 0) continue;
+        if (!validateWallPlacement(snap.shelter, kind, gx, gz, sides[0], { checkCosts: false }).ok) continue;
+        spots.push({ gx, gz });
+      }
+    }
+    self.pools.syncBuildHints(spots);
+  } else if (buildPlacementKind) {
+    const spots: Array<{ gx: number; gz: number }> = [];
+    for (const t of snap.shelter.tiles) {
+      const check = validateBuildingPlacement(snap.shelter, buildPlacementKind, t.gx, t.gz, {
+        checkCosts: false,
+        avoidPoints: [{ x: selfPos.x, z: selfPos.z }]
+      });
+      if (check.ok) spots.push({ gx: t.gx, gz: t.gz });
+    }
+    self.pools.syncBuildHints(spots);
+    adjacencySession = {
+      spots,
+      kind: buildPlacementKind as BuildingKind,
+      level: 1,
+      ignoreUid: null
+    };
+  } else {
+    self.pools.syncBuildHints([]);
+  }
+  if (adjacencySession) {
+    self.syncAdjacencyPreview(
+      snap,
+      adjacencySession.spots,
+      adjacencySession.kind,
+      adjacencySession.level,
+      adjacencySession.ignoreUid
+    );
+  } else {
+    self.clearAdjacencyPreview();
+  }
+
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  if (snap.shelter.tiles.length > 0) {
+    let minGx = Number.POSITIVE_INFINITY;
+    let maxGx = Number.NEGATIVE_INFINITY;
+    let minGz = Number.POSITIVE_INFINITY;
+    let maxGz = Number.NEGATIVE_INFINITY;
+    for (const t of snap.shelter.tiles) {
+      if (t.gx < minGx) minGx = t.gx;
+      if (t.gx > maxGx) maxGx = t.gx;
+      if (t.gz < minGz) minGz = t.gz;
+      if (t.gz > maxGz) maxGz = t.gz;
+    }
+    self.oceanMat.uniforms.uRaftBounds.value.set(
+      (minGx - 0.5) * step,
+      (minGz - 0.5) * step,
+      (maxGx + 0.5) * step,
+      (maxGz + 0.5) * step
+    );
+    self.shelterWorkshop.position.set((minGx + 0.25) * step, 0.27, (minGz - 1.25) * step);
+    self.shelterWorkshop.visible = false;
+    const curBoatLv = (snap.selfGear.boatLevel ?? 1) as 1 | 2 | 3 | 4;
+    const dockX = (maxGx + 1.35) * step;
+    const dockZ = (minGz + maxGz) * 0.5 * step;
+    if (curBoatLv !== self.shelterBoatLevel) {
+      self.shelterGroup.remove(self.shelterBoat);
+      self.disposeObject3D(self.shelterBoat);
+      self.shelterBoat = createMooredBoatModel(self.kit, curBoatLv);
+      self.shelterGroup.add(self.shelterBoat);
+      self.shelterBoatLevel = curBoatLv;
+      self.shelterBoatPopSec = 0.65;
+      self.pools.spawnBurst(dockX, 0.85, dockZ, 0xfde047, 14);
+      self.pools.spawnBurst(dockX, 1.05, dockZ, 0x22d3ee, 14);
+    }
+    self.shelterBoat.position.set(dockX, Math.sin(self.animTime * 1.9) * 0.07, dockZ);
+    self.shelterBoat.rotation.set(
+      Math.sin(self.animTime * 1.35) * 0.018,
+      -0.22,
+      Math.sin(self.animTime * 1.7) * 0.025
+    );
+    if (self.shelterBoatPopSec > 0) {
+      self.shelterBoatPopSec = Math.max(0, self.shelterBoatPopSec - dt);
+      const s = 1 + Math.sin((self.shelterBoatPopSec / 0.65) * Math.PI) * 0.16;
+      self.shelterBoat.scale.setScalar(s);
+    } else {
+      self.shelterBoat.scale.setScalar(1);
+    }
+    const mooredRadar = self.shelterBoat.getObjectByName('boatRadar');
+    if (mooredRadar) mooredRadar.rotation.y = self.animTime * 1.6;
+    const mooredFlags = self.shelterBoat.getObjectByName('boatFlags');
+    if (mooredFlags) mooredFlags.rotation.y = Math.sin(self.animTime * 5.2) * 0.08;
+  }
+
+  const activeB = new Set<string>();
+  for (const b of snap.shelter.buildings) {
+    activeB.add(b.uid);
+    const worker =
+      b.kind === 'pedal_generator' &&
+      (snap.shelter.captives ?? []).some(
+        (c) => c.assignmentUid === b.uid && c.workKind === 'pedal_generator'
+      );
+    const fishSpecies =
+      b.kind === 'fish_farm'
+        ? previewFarmFishSpecies({
+            storm: snap.shelter.weatherPhase === 'STORM_ACTIVE',
+            oxygen: (buildingAdjacency.glowChance.get(b.uid) ?? 0) > 0,
+            golden: (buildingAdjacency.koiChance.get(b.uid) ?? 0) > 0
+          })
+        : undefined;
+    const campStage = (
+      b.kind === 'camp_core'
+        ? Math.max(1, Math.min(5, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1)))
+        : b.level
+    ) as 1 | 2 | 3 | 4 | 5;
+    const visualLevel = Math.min(3, campStage) as 1 | 2 | 3;
+    const sig = `${b.kind}:${campStage}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
+    const existing = self.buildingMeshes.get(b.uid);
+    if (!existing || existing.sig !== sig) {
+      const isUpgrade = Boolean(existing);
+      if (existing) {
+        self.shelterGroup.remove(existing.mesh);
+        self.disposeObject3D(existing.mesh);
+      }
+      const mesh = createShelterBuildingModel(self.kit, b.kind as BuildingKind, visualLevel, {
+        worker,
+        fishSpecies,
+        campStage
+      });
+      const demolishRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.72, 1.02, 20),
+        new THREE.MeshBasicMaterial({
+          color: 0xef4444,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85
+        })
+      );
+      demolishRing.userData.noOutline = true;
+      demolishRing.rotation.x = -Math.PI / 2;
+      demolishRing.position.y = 0.49;
+      demolishRing.visible = false;
+      const constructionFrame = self.createConstructionFrame(b.kind as BuildingKind);
+      constructionFrame.visible = false;
+      mesh.add(demolishRing, constructionFrame);
+      self.shelterGroup.add(mesh);
+      const swims = b.kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
+      const bcSpawn = buildingCenter(b.gx, b.gz, b.kind, step);
+      if (isUpgrade) {
+        const burstCount = b.kind === 'camp_core' ? 12 : 6;
+        self.pools.spawnBurst(bcSpawn.x, 1.4, bcSpawn.z, 0xfde047, burstCount);
+        self.pools.spawnBurst(bcSpawn.x, 1.6, bcSpawn.z, 0x22d3ee, burstCount);
+      }
+      self.buildingMeshes.set(b.uid, {
+        sig,
+        mesh,
+        demolishRing,
+        constructionFrame,
+        upgradePopSec: isUpgrade ? 0.65 : 0,
+        anim: {
+          spin: mesh.getObjectByName('spinner'),
+          pulse: mesh.getObjectByName('pulse'),
+          jaw: mesh.getObjectByName('jaw'),
+          sway: mesh.getObjectByName('sway'),
+          arc: mesh.getObjectByName('arc'),
+          turbine: mesh.getObjectByName('turbine'),
+          radar: mesh.getObjectByName('radar'),
+          pedalWheel: mesh.getObjectByName('pedalWheel'),
+          pedalWheelR: mesh.getObjectByName('pedalWheelR'),
+          rider: mesh.getObjectByName('rider'),
+          swims
+        }
+      });
+    }
+    const entry = self.buildingMeshes.get(b.uid)!;
+    const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+    entry.mesh.position.set(bc.x, 0.29, bc.z);
+    const remBuild = b.constructionSec ?? 0;
+    if (remBuild > 0) {
+      const total = Math.max(1, b.constructionTotalSec ?? 6);
+      const frac = Math.max(0.12, Math.min(1, 1 - remBuild / total));
+      const sy = 0.42 + frac * 0.58;
+      entry.mesh.scale.set(1, sy, 1);
+      entry.constructionFrame.visible = true;
+      entry.constructionFrame.scale.set(1, 1 / sy, 1);
+    } else {
+      entry.constructionFrame.visible = false;
+      if (entry.upgradePopSec > 0) {
+        entry.upgradePopSec = Math.max(0, entry.upgradePopSec - dt);
+        const s = 1 + Math.sin((entry.upgradePopSec / 0.65) * Math.PI) * 0.14;
+        entry.mesh.scale.set(s, s, s);
+      } else {
+        entry.mesh.scale.setScalar(1);
+      }
+    }
+    entry.demolishRing.visible = demolishMode;
+    if (demolishMode) {
+      const dScale = 1 + Math.sin(self.animTime * 8) * 0.1;
+      entry.demolishRing.scale.setScalar(b.kind === 'camp_core' ? dScale * 3.1 : dScale);
+    }
+
+    const { spin, pulse, jaw, sway, arc, turbine, radar, pedalWheel, pedalWheelR, rider, swims } =
+      entry.anim;
+    // The filter drum is a horizontal cylinder: spin it around its own long axis (local Y),
+    // not around Z (which made it wobble like a coin).
+    if (spin) spin.rotation.y = self.animTime * 4.5;
+    if (pulse) {
+      const sc = 1 + Math.sin(self.animTime * 4.5) * 0.14;
+      pulse.scale.setScalar(sc);
+    }
+    if (jaw) {
+      const base = (jaw.userData.baseRx as number) ?? 0;
+      jaw.rotation.x = base + Math.sin(self.animTime * 2.1) * 0.12;
+    }
+    if (sway) {
+      sway.rotation.z =
+        Math.sin(self.animTime * 1.3 + b.gx * 0.7 + b.gz * 0.6) * 0.03;
+    }
+    if (arc) {
+      arc.rotation.y = self.animTime * 1.8;
+      arc.scale.setScalar(0.85 + Math.abs(Math.sin(self.animTime * 11)) * 0.35);
+    }
+    if (turbine) {
+      turbine.rotation.z = -self.animTime * 4.6;
+    }
+    if (radar) {
+      radar.rotation.y = self.animTime * 1.45;
+    }
+    // Bike wheels lie in the XY plane; their axle is Z. Spin both around Z in the same
+    // direction so the bicycle reads as rolling forward.
+    if (pedalWheel) pedalWheel.rotation.z = -self.animTime * 7;
+    if (pedalWheelR) pedalWheelR.rotation.z = -self.animTime * 7;
+    if (rider) {
+      rider.position.y = Math.sin(self.animTime * 7 + b.gx) * 0.015;
+      rider.rotation.z = Math.sin(self.animTime * 3.5) * 0.02;
+    }
+    if (swims.length > 0) {
+      for (const child of swims) {
+        const phase = (child.userData.phase as number) ?? 0;
+        if (child.userData.baseX === undefined) {
+          child.userData.baseX = child.position.x;
+          child.userData.baseZ = child.position.z;
+        }
+        child.position.x =
+          (child.userData.baseX as number) + Math.sin(self.animTime * 0.8 + phase) * 0.16;
+        child.position.z =
+          (child.userData.baseZ as number) + Math.cos(self.animTime * 0.62 + phase) * 0.11;
+        child.rotation.y = Math.sin(self.animTime * 1.1 + phase) * 0.4;
+      }
+    }
+
+    // Facility micro-FX: filter drips, oxygen bubbles, beacon sparks, shredder dust.
+    let fxNext = self.buildingFxNext.get(b.uid) ?? 0;
+    if (self.animTime >= fxNext) {
+      const bx = entry.mesh.position.x;
+      const bz = entry.mesh.position.z;
+      if (b.kind === 'water_purifier' || b.kind === 'sea_purifier') {
+        self.pools.spawnBurst(bx + 0.32, 0.82, bz + 0.36, 0x38bdf8, 3);
+        fxNext = self.animTime + 0.85;
+      } else if (b.kind === 'eel_generator') {
+        self.pools.spawnBurst(bx - 0.24, 1.35, bz, 0xfde047, 2);
+        fxNext = self.animTime + 0.9;
+      } else if (b.kind === 'gear_bench') {
+        self.pools.spawnBurst(bx + 0.42, 1.52, bz - 0.06, 0xbae6fd, 2);
+        fxNext = self.animTime + 1.5;
+      } else if (b.kind === 'respawn_beacon') {
+        self.pools.spawnBurst(bx, 2.12, bz, 0x22d3ee, 2);
+        fxNext = self.animTime + 1.25;
+      } else if (b.kind === 'defense_turret') {
+        self.pools.spawnBurst(bx, 1.36, bz + 0.42, 0xf59e0b, 1);
+        fxNext = self.animTime + 2.1;
+      } else if (b.kind === 'puffer_oxygen') {
+        self.pools.spawnBurst(bx + 0.34, 1.22, bz + 0.3, 0x67e8f9, 2);
+        fxNext = self.animTime + 1.4;
+      } else if (b.kind === 'fish_farm') {
+        self.pools.spawnBurst(bx, 1.0, bz, 0x38bdf8, 2);
+        fxNext = self.animTime + 2.2;
+      } else if (b.kind === 'golden_toilet') {
+        self.pools.spawnBurst(bx + 0.1, 1.5, bz - 0.2, 0xfde047, 1);
+        fxNext = self.animTime + 2.8;
+      } else if (b.kind === 'megaphone') {
+        self.pools.spawnBurst(bx + 0.44, 1.7, bz + 0.5, 0xf472b6, 2);
+        fxNext = self.animTime + 1.9;
+      } else if (b.kind === 'pedal_generator') {
+        self.pools.spawnBurst(bx + 0.5, 0.8, bz - 0.3, 0xfde047, 1);
+        fxNext = self.animTime + 1.6;
+      } else if (b.kind === 'camp_core') {
+        const coreLv = Math.max(1, Math.min(5, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1)));
+        if (coreLv === 1) {
+          self.pools.spawnBurst(bx + 0.85, 2.5, bz - 0.65, 0xfde047, 2);
+        } else if (coreLv === 2) {
+          self.pools.spawnBurst(bx + 0.72, 3.9, bz - 0.6, 0xe2e8f0, 2);
+        } else if (coreLv === 3) {
+          self.pools.spawnBurst(bx + 0.35, 5.2, bz + 0.5, 0xfde047, 2);
+        } else if (coreLv === 4) {
+          self.pools.spawnBurst(bx + 1.55, 1.65, bz + 1.2, 0x22d3ee, 2);
+        } else {
+          self.pools.spawnBurst(bx, 4.1, bz, 0x22d3ee, 2);
+          self.pools.spawnBurst(bx, 7.2, bz, 0xfde047, 1);
+        }
+        fxNext = self.animTime + 1.5;
+      } else {
+        fxNext = self.animTime + 2.5;
+      }
+      self.buildingFxNext.set(b.uid, fxNext);
+    }
+  }
+  for (const [uid, entry] of self.buildingMeshes) {
+    if (!activeB.has(uid)) {
+      self.shelterGroup.remove(entry.mesh);
+      self.disposeObject3D(entry.mesh);
+      self.buildingMeshes.delete(uid);
+      self.buildingFxNext.delete(uid);
+    }
+  }
+
+  const seenPlayers = new Set<string>();
+  for (const m of snap.members) {
+    if (!m.online || m.mode !== 'SHELTER') continue;
+    seenPlayers.add(m.playerId);
+    const actor = self.ensurePlayerActor(m.playerId, m.avatar, true, self.shelterGroup);
+    actor.boatGroup.visible = false;
+    actor.boatMarkerRing.visible = false;
+    actor.diverGroup.visible = true;
+    actor.teamRing.visible = false;
+    actor.hookLine.visible = false;
+    actor.clawMesh.visible = false;
+    if (m.playerId === snap.youPlayerId) {
+      if (!Number.isFinite(self.playerVisual.x) || Math.hypot(selfPos.x - self.playerVisual.x, selfPos.z - self.playerVisual.z) > 1.8) {
+        self.playerVisual.set(selfPos.x, 0, selfPos.z);
+      } else {
+        const k = 1 - Math.exp(-Math.min(0.1, self.lastRenderDt) * 24);
+        self.playerVisual.x += (selfPos.x - self.playerVisual.x) * k;
+        self.playerVisual.z += (selfPos.z - self.playerVisual.z) * k;
+      }
+      actor.root.position.set(self.playerVisual.x, 0.51, self.playerVisual.z);
+      actor.root.scale.setScalar(1.12);
+      actor.root.rotation.y = selfPos.facingAngle;
+      updatePlayerActorPose(actor, {
+        animTime: self.animTime,
+        speed: self.smoothedSelfSpeed,
+        inRaid: false,
+        inBoat: false,
+        submerged: false,
+        weaponLevel: snap.selfGear.weaponLevel
+      });
+      actor.root.visible = !snap.sleepingInCamp;
+    } else {
+      const matePos = interpolator.interpolateShelterMember(m, alpha);
+      actor.root.position.set(matePos.x, 0.51, matePos.z);
+      actor.root.rotation.y = matePos.facingAngle;
+      updatePlayerActorPose(actor, {
+        animTime: self.animTime,
+        speed: 0,
+        inRaid: false,
+        inBoat: false,
+        submerged: false,
+        weaponLevel: m.weaponLevel
+      });
+    }
+  }
+  for (const [pid, actor] of self.playerActors) {
+    if (!seenPlayers.has(pid)) actor.root.visible = false;
+    else if (pid !== snap.youPlayerId) actor.root.visible = true;
+  }
+}
+
+/** Frees the merged geometry of a wall model (materials/textures are shared by the kit). */
+export function disposeWallGroup(self: ShelterRendererHost, group: THREE.Object3D): void {
+  disposeModelTree(group, self.kitMaterials);
+}
+
+/**
+ * Modular walls: one detailed model per placed wall, oriented by its facing side.
+ * Floating water obstacles bob on the swell; all walls shake and spark while being chewed.
+ */
+export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): void {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const active = new Set<string>();
+  const hitAges = new Map<string, number>();
+  for (const hit of shelter.defense?.wallHits ?? []) hitAges.set(hit.uid, hit.ageSec);
+
+  for (const w of shelter.walls ?? []) {
+    active.add(w.uid);
+    const sig = `${w.kind}:${w.level}`;
+    let entry = self.wallMeshes.get(w.uid);
+    if (!entry || entry.sig !== sig) {
+      if (entry) {
+        self.shelterGroup.remove(entry.mesh);
+        self.disposeWallGroup(entry.mesh);
+      }
+      const mesh = createRaftWallModel(self.kit, w.kind, w.level);
+      self.shelterGroup.add(mesh);
+      entry = { sig, mesh };
+      self.wallMeshes.set(w.uid, entry);
+    }
+    const blueprint = WALL_DEFS[w.kind];
+    const water = blueprint?.footprint === 'water_cell';
+    const bob = water
+      ? Math.sin(self.animTime * 1.35 + w.gx * 0.8 + w.gz * 0.6) * 0.045
+      : 0;
+    const mesh = entry.mesh;
+    mesh.position.set(w.gx * step, (water ? 0.06 : 0.51) + bob, w.gz * step);
+    mesh.rotation.set(
+      water ? Math.sin(self.animTime * 1.1 + w.gx) * 0.025 : 0,
+      WALL_SIDE_YAW[w.side],
+      water ? Math.cos(self.animTime * 0.9 + w.gz) * 0.02 : 0
+    );
+
+    const hitAge = hitAges.get(w.uid);
+    if (hitAge !== undefined) {
+      const prev = self.wallHitSeen.get(w.uid);
+      // A fresh bite resets ageSec to ~0; refresh sparks then (not every frame).
+      if (prev === undefined || hitAge + 0.06 < prev) {
+        const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+        const sparkColor = blueprint?.color
+          ? Number.parseInt(blueprint.color.slice(1), 16)
+          : 0xf59e0b;
+        self.pools.spawnBurst(box.x, water ? 0.8 : 1.15, box.z, sparkColor, 4);
+      }
+      self.wallHitSeen.set(w.uid, hitAge);
+
+      const shake = Math.max(0, 1 - hitAge / 0.3);
+      mesh.position.x += Math.sin(self.animTime * 62) * 0.04 * shake;
+      mesh.position.z += Math.cos(self.animTime * 55) * 0.03 * shake;
+    }
+  }
+
+  for (const [uid, entry] of self.wallMeshes) {
+    if (active.has(uid)) continue;
+    self.shelterGroup.remove(entry.mesh);
+    self.disposeWallGroup(entry.mesh);
+    self.wallMeshes.delete(uid);
+    self.wallHitSeen.delete(uid);
+  }
+}
+
+/**
+ * Combo preview for the current placement session: a ring on every legal cell that would
+ * trigger a rule, plus beams / partner rings for the hovered cell. The per-cell evaluation is
+ * cached behind a signature so a static base costs nothing per frame.
+ */
+export function syncAdjacencyPreview(
+  self: ShelterRendererHost,
+  snap: AuthoritativeWorldSnapshot,
+  spots: ReadonlyArray<{ gx: number; gz: number }>,
+  kind: BuildingKind,
+  level: 1 | 2 | 3,
+  ignoreUid: string | null
+): void {
+  const buildings = snap.shelter.buildings;
+  let sig = `${kind}:${level}:${ignoreUid ?? ''}|`;
+  for (const s of spots) sig += `${s.gx},${s.gz};`;
+  sig += '|';
+  for (const b of buildings) sig += `${b.uid}:${b.gx},${b.gz}:${b.level}:${b.hp > 0 ? 1 : 0};`;
+  if (sig !== self.adjacencyPreviewSig) {
+    self.adjacencyPreviewSig = sig;
+    const candidates: AdjacencyCandidate[] = [];
+    self.adjacencyHitsByCell.clear();
+    for (const s of spots) {
+      const hits = previewAdjacency(buildings, kind, level, s.gx, s.gz, { ignoreUid });
+      if (hits.length === 0) continue;
+      self.adjacencyHitsByCell.set(`${s.gx},${s.gz}`, hits);
+      const lead = hits.find((h) => !h.needsLevel) ?? hits[0];
+      candidates.push({ gx: s.gx, gz: s.gz, color: lead.rule.color });
+    }
+    self.adjacencyPreview.setCandidates(candidates);
+  }
+  const hover = self.adjacencyHover;
+  const hoverHits = hover ? self.adjacencyHitsByCell.get(`${hover.gx},${hover.gz}`) : undefined;
+  if (hover && hoverHits) self.adjacencyPreview.setHover(hover.gx, hover.gz, hoverHits);
+  else self.adjacencyPreview.clearHover();
+}
+
+export function clearAdjacencyPreview(self: ShelterRendererHost): void {
+  if (self.adjacencyPreviewSig === '') return;
+  self.adjacencyPreviewSig = '';
+  self.adjacencyHitsByCell.clear();
+  self.adjacencyPreview.setCandidates([]);
+  self.adjacencyPreview.clearHover();
+}
+
+/**
+ * Translucent placement preview for the currently selected wall: exact model, real orientation
+ * and a green/red tint telling whether that rim or water cell is a legal anchor.
+ */
+export function setWallGhost(
+  self: ShelterRendererHost,
+  kind: WallKind | null,
+  gx = 0,
+  gz = 0,
+  side: BarricadeSide = 'S',
+  valid = true
+): void {
+  if (!kind) {
+    self.ghostWallKind = null;
+    if (self.ghostWallMesh) {
+      self.shelterGroup.remove(self.ghostWallMesh);
+      self.disposeWallGroup(self.ghostWallMesh);
+      self.ghostWallMesh = null;
+    }
+    return;
+  }
+  if (self.ghostWallKind !== kind || !self.ghostWallMesh) {
+    self.ghostWallKind = kind;
+    if (self.ghostWallMesh) {
+      self.shelterGroup.remove(self.ghostWallMesh);
+      self.disposeWallGroup(self.ghostWallMesh);
+    }
+    const model = createRaftWallModel(self.kit, kind, 1);
+    model.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.userData.isOutline) {
+        obj.visible = false;
+        return;
+      }
+      obj.material = self.ghostWallMat;
+    });
+    model.userData.isGhost = true;
+    self.ghostWallMesh = model;
+    self.shelterGroup.add(model);
+  }
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const water = WALL_DEFS[kind].footprint === 'water_cell';
+  self.ghostWallMesh.position.set(gx * step, water ? 0.08 : 0.51, gz * step);
+  self.ghostWallMesh.rotation.y = WALL_SIDE_YAW[side];
+  self.ghostWallMat.color.setHex(valid ? 0x4ade80 : 0xef4444);
+  self.ghostWallMat.opacity = valid ? 0.42 : 0.3;
+}
+
+export function createConstructionFrame(
+  self: ShelterRendererHost,
+  kind: BuildingKind
+): THREE.Group {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const span = kind === 'camp_core' ? 2 : 1;
+  const hw = span * step * 0.44;
+  const hd = span * step * 0.44;
+  if (!self.scaffoldMat) {
+    self.scaffoldMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  }
+  const g = new THREE.Group();
+  g.userData.noOutline = true;
+  const postGeo = new THREE.CylinderGeometry(0.04, 0.048, 1.38, 6);
+  for (const sx of [-hw, hw]) {
+    for (const sz of [-hd, hd]) {
+      const post = new THREE.Mesh(postGeo, self.scaffoldMat);
+      post.position.set(sx, 0.92, sz);
+      post.userData.sharedMat = true;
+      g.add(post);
+    }
+  }
+  const barX = new THREE.BoxGeometry(hw * 2 + 0.08, 0.065, 0.065);
+  const barZ = new THREE.BoxGeometry(0.065, 0.065, hd * 2 + 0.08);
+  for (const sz of [-hd, hd]) {
+    const top = new THREE.Mesh(barX, self.scaffoldMat);
+    top.position.set(0, 1.56, sz);
+    top.userData.sharedMat = true;
+    g.add(top);
+  }
+  for (const sx of [-hw, hw]) {
+    const top = new THREE.Mesh(barZ, self.scaffoldMat);
+    top.position.set(sx, 1.56, 0);
+    top.userData.sharedMat = true;
+    g.add(top);
+  }
+  return g;
+}
+
+export function syncUtilityLinks(
+  self: ShelterRendererHost,
+  shelter: ShelterState,
+  wireMode: boolean,
+  selectedSourceUid: string | null
+): void {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const links = shelter.links ?? [];
+
+  let linkSig = '';
+  for (let i = 0; i < links.length; i++) {
+    const l = links[i];
+    const a = shelter.buildings.find((b) => b.uid === l.fromUid && b.hp > 0);
+    const b = shelter.buildings.find((it) => it.uid === l.toUid && it.hp > 0);
+    if (a && b) linkSig += `${l.id}:${l.kind}:${a.gx},${a.gz}->${b.gx},${b.gz};`;
+  }
+  if (linkSig !== self.lastWireLinkSig) {
+    self.lastWireLinkSig = linkSig;
+    while (self.wireLinksGroup.children.length > 0) {
+      const ch = self.wireLinksGroup.children[0];
+      self.wireLinksGroup.remove(ch);
+      if (ch instanceof THREE.Mesh) ch.geometry.dispose();
+    }
+    for (const l of links) {
+      const a = shelter.buildings.find((b) => b.uid === l.fromUid && b.hp > 0);
+      const b = shelter.buildings.find((it) => it.uid === l.toUid && it.hp > 0);
+      if (!a || !b) continue;
+      const ac = buildingCenter(a.gx, a.gz, a.kind, step);
+      const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+      const midX = (ac.x + bc.x) * 0.5;
+      const midZ = (ac.z + bc.z) * 0.5;
+      const baseY = l.kind === 'power' ? 1.24 : 0.88;
+      const sagY = l.kind === 'power' ? 0.72 : 0.52;
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(ac.x, baseY, ac.z),
+        new THREE.Vector3(midX, sagY, midZ),
+        new THREE.Vector3(bc.x, baseY, bc.z)
+      ]);
+      const radius = l.kind === 'power' ? 0.042 : 0.055;
+      const tubeGeo = new THREE.TubeGeometry(curve, 14, radius, 6, false);
+      const mat = (l.kind === 'power' ? self.powerCableMat : self.waterPipeMat)!;
+      const tube = new THREE.Mesh(tubeGeo, mat);
+      self.wireLinksGroup.add(tube);
+    }
+  }
+
+  let portSig = wireMode ? `1|${selectedSourceUid ?? ''}|` : '0';
+  if (wireMode) {
+    for (const b of shelter.buildings) {
+      portSig += `${b.uid}:${b.gx},${b.gz}:${b.hp > 0 ? 1 : 0};`;
+    }
+  }
+  if (portSig !== self.lastWirePortSig) {
+    self.lastWirePortSig = portSig;
+    while (self.wirePortsGroup.children.length > 0) {
+      const ch = self.wirePortsGroup.children[0];
+      self.wirePortsGroup.remove(ch);
+      if (ch instanceof THREE.Mesh) {
+        ch.geometry.dispose();
+        if (!Array.isArray(ch.material)) ch.material.dispose();
+      }
+    }
+    if (wireMode) {
+      for (const b of shelter.buildings) {
+        if (b.hp <= 0) continue;
+        const ports = getBuildingUtilityPorts(b.kind);
+        const hasAnyPort =
+          ports.powerSource || ports.powerConsumer || ports.waterSource || ports.waterConsumer;
+        if (!hasAnyPort) continue;
+
+        let colorHex = 0x94a3b8;
+        let ringScale = 1.0;
+        if (selectedSourceUid) {
+          if (b.uid === selectedSourceUid) {
+            colorHex = 0x4ade80;
+            ringScale = 1.18;
+          } else {
+            const check = canLinkBuildings(shelter, selectedSourceUid, b.uid);
+            if (!check.ok) continue;
+            colorHex = check.kind === 'power' ? 0xfacc15 : 0x38bdf8;
+            ringScale = 1.14;
+          }
+        } else {
+          colorHex =
+            ports.powerSource || ports.powerConsumer
+              ? ports.waterSource || ports.waterConsumer
+                ? 0xe879f9
+                : 0xfacc15
+              : 0x38bdf8;
+        }
+
+        const footprintScale = b.kind === 'camp_core' ? 2.15 : 1;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.85, 1.08, 24),
+          new THREE.MeshBasicMaterial({
+            color: colorHex,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        const bc = buildingCenter(b.gx, b.gz, b.kind, step);
+        ring.position.set(bc.x, 0.56, bc.z);
+        ring.userData.baseScale = ringScale * footprintScale;
+        ring.scale.setScalar(ringScale * footprintScale);
+        self.wirePortsGroup.add(ring);
+      }
+    }
+  }
+  if (wireMode && self.wirePortsGroup.children.length > 0) {
+    const pulse = 1 + Math.sin(self.animTime * 6) * 0.08;
+    for (const ch of self.wirePortsGroup.children) {
+      const base = (ch.userData.baseScale as number) ?? 1;
+      ch.scale.setScalar(base * pulse);
+    }
+  }
+}
+
+export function syncNpcActors(
+  self: ShelterRendererHost,
+  activeEventId: string | null,
+  dt: number,
+  shelter: ShelterState
+): void {
+  const activeNpc = findNpcEvent(activeEventId)?.npc ?? null;
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const tileKeys = new Set(shelter.tiles.map((t) => `${t.gx},${t.gz}`));
+  const buildingCellOccupancy = new Set<string>();
+  for (const b of shelter.buildings) {
+    // NPCs may wander into the camp's 2x2 interior; all other facilities block them.
+    if (b.kind === 'camp_core') continue;
+    for (const cell of buildingCells(b.gx, b.gz, b.kind)) {
+      buildingCellOccupancy.add(`${cell.gx},${cell.gz}`);
+    }
+  }
+  const blockedCells = new Set<string>();
+  for (const w of shelter.walls ?? []) {
+    if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') blockedCells.add(`${w.gx},${w.gz}`);
+  }
+  const freeCell = (gx: number, gz: number): boolean =>
+    tileKeys.has(`${gx},${gz}`) &&
+    !buildingCellOccupancy.has(`${gx},${gz}`) &&
+    !blockedCells.has(`${gx},${gz}`);
+  const cellCenter = (gx: number, gz: number): { x: number; z: number } => ({
+    x: gx * step,
+    z: gz * step
+  });
+  const neighbors: Array<[number, number]> = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+  ];
+  for (const id of Object.keys(NPC_POS) as NpcId[]) {
+    let actor = self.npcActors.get(id);
+    if (!actor) {
+      actor = createNpcModel(self.kit, id);
+      self.shelterGroup.add(actor);
+      self.npcActors.set(id, actor);
+    }
+    let wander = self.npcWander.get(id);
+    if (!wander) {
+      const home = NPC_POS[id];
+      wander = { x: home.x, z: home.z, tx: home.x, tz: home.z, timer: 0.3 };
+      self.npcWander.set(id, wander);
+    }
+    // Snap a legacy/overlapping spawn to the nearest walkable tile centre.
+    let curGx = Math.round(wander.x / step);
+    let curGz = Math.round(wander.z / step);
+    if (!freeCell(curGx, curGz)) {
+      let best = Number.POSITIVE_INFINITY;
+      let bestGx = curGx;
+      let bestGz = curGz;
+      for (const t of shelter.tiles) {
+        if (!freeCell(t.gx, t.gz)) continue;
+        const d = Math.hypot(t.gx * step - wander.x, t.gz * step - wander.z);
+        if (d < best) {
+          best = d;
+          bestGx = t.gx;
+          bestGz = t.gz;
+        }
+      }
+      const c = cellCenter(bestGx, bestGz);
+      wander.x = c.x;
+      wander.z = c.z;
+      wander.tx = c.x;
+      wander.tz = c.z;
+      curGx = bestGx;
+      curGz = bestGz;
+    }
+    wander.timer -= dt;
+    const dist = Math.hypot(wander.tx - wander.x, wander.tz - wander.z);
+    if (dist < 0.06 && wander.timer <= 0) {
+      const options = neighbors
+        .map(([dx, dz]) => [curGx + dx, curGz + dz] as [number, number])
+        .filter(([gx, gz]) => freeCell(gx, gz));
+      if (options.length > 0) {
+        const [gx, gz] = options[Math.floor(Math.random() * options.length)];
+        const c = cellCenter(gx, gz);
+        wander.tx = c.x;
+        wander.tz = c.z;
+      }
+      wander.timer = 2.0 + Math.random() * 3.5;
+    }
+    const dx = wander.tx - wander.x;
+    const dz = wander.tz - wander.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.02) {
+      const move = Math.min(d, dt * 0.9);
+      wander.x += (dx / d) * move;
+      wander.z += (dz / d) * move;
+      actor.rotation.y = Math.atan2(dx, dz);
+    }
+    // Hard guarantee: no NPC may leave the laid deck.
+    const finalGx = Math.round(wander.x / step);
+    const finalGz = Math.round(wander.z / step);
+    if (!tileKeys.has(`${finalGx},${finalGz}`)) {
+      const c = cellCenter(curGx, curGz);
+      wander.x = c.x;
+      wander.z = c.z;
+    }
+    actor.position.set(
+      wander.x,
+      0.505 + Math.sin(self.animTime * 4.2 + wander.x * 0.7) * 0.014,
+      wander.z
+    );
+    actor.scale.setScalar(id === activeNpc ? 1.12 : 1.02);
+  }
+}
+
+export function getNpcPosition(self: ShelterRendererHost, id: NpcId): { x: number; z: number } {
+  return self.npcWander.get(id) ?? NPC_POS[id];
+}
+
+export function syncHostileFishModels(
+  self: ShelterRendererHost,
+  def: ShelterState['defense'],
+  dt: number
+): void {
+  const seen = new Set<string>();
+  for (const fish of def.fish) {
+    if (!isHostileFishKind(fish.kind)) continue;
+    seen.add(fish.uid);
+    let actor = self.hostileFishActors.get(fish.uid);
+    if (!actor || actor.kind !== fish.kind) {
+      if (actor) self.shelterGroup.remove(actor.group);
+
+      const group = createHostileFishModel(self.kit, fish.kind);
+      self.shelterGroup.add(group);
+      actor = { group, kind: fish.kind };
+      self.hostileFishActors.set(fish.uid, actor);
+    }
+    const bob = Math.sin(self.animTime * 2.6 + fish.x * 0.13) * 0.06;
+    const telegraph = (fish.chargeSec ?? 0) > 0;
+    const pulse = telegraph ? 1 + Math.sin(self.animTime * 10) * 0.08 : 1;
+    const attackT = Math.max(0, Math.min(1, (fish.attackAnimSec ?? 0) / 0.5));
+    const attackPulse = 1 + Math.sin(attackT * Math.PI) * 0.07;
+    const lungeAmp =
+      fish.attackKind === 'ram'
+        ? 0.3
+        : fish.attackKind === 'lunge'
+          ? 0.3
+          : fish.attackKind === 'bite'
+            ? 0.16
+            : fish.attackKind === 'saw'
+              ? 0.2
+              : fish.attackKind === 'explode'
+                ? 0.15
+                : 0;
+    const lunge = Math.sin((1 - attackT) * Math.PI) * lungeAmp;
+    actor.group.visible = true;
+    actor.group.position.set(
+      fish.x + Math.sin(fish.angle) * lunge,
+      0.42 + bob,
+      fish.z + Math.cos(fish.angle) * lunge
+    );
+    const prevHeading = Number(actor.group.userData.prevHeading ?? fish.angle);
+    let headingDelta = fish.angle - prevHeading;
+    while (headingDelta > Math.PI) headingDelta -= Math.PI * 2;
+    while (headingDelta < -Math.PI) headingDelta += Math.PI * 2;
+    actor.group.userData.prevHeading = fish.angle;
+    const seed = Math.abs(Math.sin(fish.x * 4.1 + fish.z * 2.7));
+    const targetBank = Math.max(-0.38, Math.min(0.38, headingDelta * 7))
+      + Math.sin(self.animTime * 3.2 + seed * 6.28) * 0.035;
+    const currentBank = Number(actor.group.userData.bank ?? 0);
+    const bank = currentBank + (targetBank - currentBank) * Math.min(1, dt * 10);
+    actor.group.userData.bank = bank;
+    actor.group.rotation.y = fish.angle;
+    actor.group.rotation.z = bank;
+    const chomp =
+      fish.attackKind === 'bite' && attackT > 0
+        ? Math.sin((1 - attackT) * Math.PI * 3) * 0.16
+        : 0;
+    const ramDip =
+      fish.attackKind === 'ram' && attackT > 0
+        ? Math.sin((1 - attackT) * Math.PI) * 0.14
+        : 0;
+    actor.group.rotation.x =
+      Math.sin(self.animTime * 2.1 + seed * 6.28) * 0.025 + chomp + ramDip;
+    actor.group.scale.setScalar(fish.scale * 0.45 * pulse * attackPulse);
+    self.hostileFishLastPos.set(fish.uid, { x: fish.x, z: fish.z, kind: fish.kind });
+
+    const attackAnim = fish.attackAnimSec ?? 0;
+    if (attackAnim > 0.22) {
+      const lastFx = self.hostileFishFxAt.get(fish.uid) ?? -99;
+      if (self.animTime - lastFx > 0.26) {
+        self.hostileFishFxAt.set(fish.uid, self.animTime);
+        const fxColor =
+          fish.kind === 'acid_archerfish'
+            ? 0x9be15d
+            : fish.kind === 'storm_manta'
+              ? 0xa5b4fc
+              : fish.kind === 'vortex_swordfish'
+                ? 0x67e8f9
+                : fish.kind === 'frost_hail_whale'
+                  ? 0xbfe9ff
+                  : fish.kind === 'mine_puffer'
+                    ? 0xff7a45
+                    : 0xffb066;
+        const fxX = fish.x + Math.sin(fish.angle) * 0.45;
+        const fxZ = fish.z + Math.cos(fish.angle) * 0.45;
+        self.pools.spawnBurst(fxX, 0.75, fxZ, fxColor, fish.kind === 'storm_manta' ? 10 : 5);
+        self.pools.spawnRing(fxX, 0.18, fxZ, fxColor, 1.2, 0.32);
+      }
+    }
+  }
+  for (const [uid, actor] of self.hostileFishActors) {
+    if (!seen.has(uid)) {
+      self.shelterGroup.remove(actor.group);
+      self.hostileFishActors.delete(uid);
+      self.hostileFishFxAt.delete(uid);
+      const last = self.hostileFishLastPos.get(uid);
+      self.hostileFishLastPos.delete(uid);
+      if (last && last.kind === 'mine_puffer') {
+        // The mine puffer vanished in a blast: show a bigger shockwave than a normal hit.
+        self.pools.spawnBurst(last.x, 0.8, last.z, 0xff7a45, 22);
+        self.pools.spawnRing(last.x, 0.18, last.z, 0xffb066, 4.6, 0.55);
+        self.pools.spawnRing(last.x, 0.16, last.z, 0xffffff, 2.8, 0.4);
+      }
+    }
+  }
+}
+
+export function syncMicroWeather(
+  self: ShelterRendererHost,
+  def: ShelterState['defense']
+): void {
+  const seen = new Set<string>();
+  for (const zone of def.microWeather ?? []) {
+    seen.add(zone.id);
+    let group = self.microWeatherActors.get(zone.id);
+    if (!group) {
+      group = new THREE.Group();
+      if (zone.type === 'local_thundercloud') {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0x312e81,
+          transparent: true,
+          opacity: 0.5
+        });
+        for (let i = 0; i < 5; i++) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), mat);
+          puff.position.set((i - 2) * 0.36, Math.sin(i * 1.7) * 0.1, (i % 2) * 0.24);
+          puff.scale.set(1.5, 0.8, 1.1);
+          group.add(puff);
+        }
+        const bolt = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 1.2, 4),
+          new THREE.MeshBasicMaterial({ color: 0xfde047 })
+        );
+        bolt.position.set(0, -0.72, 0);
+        group.add(bolt);
+        group.position.set(zone.x, 5.7, zone.z);
+      } else if (zone.type === 'waterspout') {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0x7dd3fc,
+          transparent: true,
+          opacity: 0.34,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.25, 4.4, 10, 1, true), mat);
+        funnel.position.y = 2.2;
+        group.add(funnel);
+        for (let i = 0; i < 4; i++) {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36 + i * 0.22, 0.045, 4, 16), mat);
+          ring.rotation.x = Math.PI / 2;
+          ring.position.y = 0.55 + i * 1.0;
+          group.add(ring);
+        }
+        group.position.set(zone.x, 0, zone.z);
+        group.scale.setScalar(0.62);
+      } else {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false
+        });
+        const fog = new THREE.Mesh(new THREE.SphereGeometry(zone.radius * 0.72, 10, 8), mat);
+        fog.scale.set(1, 0.4, 1);
+        fog.position.y = 0.8;
+        group.add(fog);
+        const iceMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          const shard = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 4), iceMat);
+          shard.position.set(Math.cos(a) * zone.radius * 0.8, 0.8, Math.sin(a) * zone.radius * 0.8);
+          group.add(shard);
+        }
+        group.position.set(zone.x, 0, zone.z);
+      }
+      self.shelterGroup.add(group);
+      self.microWeatherActors.set(zone.id, group);
+    }
+    if (zone.type === 'local_thundercloud') {
+      group.position.x = zone.x;
+      group.position.z = zone.z;
+      group.rotation.y = self.animTime * 0.25;
+    } else if (zone.type === 'waterspout') {
+      group.position.x = zone.x;
+      group.position.z = zone.z;
+      group.rotation.y = self.animTime * 3.2;
+    } else {
+      group.rotation.y = self.animTime * 0.15;
+    }
+    const nextFx = Number(group.userData.nextFx ?? 0);
+    if (self.animTime > nextFx) {
+      if (zone.type === 'local_thundercloud') {
+        group.userData.nextFx = self.animTime + 4;
+        self.pools.spawnBurst(zone.x, 1.2, zone.z, 0xfde047, 16);
+        self.pools.spawnRing(zone.x, 0.2, zone.z, 0xfef08a, 3.8, 0.45);
+      } else if (zone.type === 'waterspout') {
+        group.userData.nextFx = self.animTime + 0.7;
+        self.pools.spawnRing(zone.x, 0.2, zone.z, 0x67e8f9, 2.4, 0.4);
+        self.pools.spawnBurst(zone.x, 0.5, zone.z, 0x7dd3fc, 5);
+      } else {
+        group.userData.nextFx = self.animTime + 2.2;
+        self.pools.spawnBurst(zone.x, 0.7, zone.z, 0xbfe9ff, 8);
+        self.pools.spawnRing(zone.x, 0.2, zone.z, 0xbae6fd, 2.8, 0.6);
+      }
+    }
+  }
+  for (const [id, group] of self.microWeatherActors) {
+    if (!seen.has(id)) {
+      self.shelterGroup.remove(group);
+      self.microWeatherActors.delete(id);
+    }
+  }
+}
+
+/** Shows the circular attack range of a selected defence facility. */
+export function showBuildingAttackRange(
+  self: ShelterRendererHost,
+  kind: string,
+  level: number,
+  gx: number,
+  gz: number
+): void {
+  self.clearBuildingAttackRange();
+  if (kind !== 'defense_turret') return;
+  const lv = level === 3 ? 3 : level === 2 ? 2 : 1;
+  const radius =
+    SHELTER_DEFENSE_CONFIG.turretRangeBase +
+    (lv - 1) * SHELTER_DEFENSE_CONFIG.turretRangePerLevel;
+  const group = new THREE.Group();
+  group.name = 'turret-range-preview';
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(Math.max(0.2, radius - 0.14), radius, 72),
+    new THREE.MeshBasicMaterial({
+      color: 0xfb923c,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.12;
+  ring.renderOrder = 8;
+  const fill = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 72),
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.075,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  fill.rotation.x = -Math.PI / 2;
+  fill.position.y = 0.1;
+  fill.renderOrder = 7;
+  group.add(fill, ring);
+  group.position.set(gx * RAFT_GRID_CONFIG.tileSizeMeters, 0, gz * RAFT_GRID_CONFIG.tileSizeMeters);
+  self.shelterGroup.add(group);
+  self.attackRangeGroup = group;
+}
+
+export function clearBuildingAttackRange(self: ShelterRendererHost): void {
+  if (!self.attackRangeGroup) return;
+  self.shelterGroup.remove(self.attackRangeGroup);
+  self.attackRangeGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry.dispose();
+      (obj.material as THREE.Material).dispose();
+    }
+  });
+  self.attackRangeGroup = null;
+}
+
+export function ensurePlayerActor(
+  self: ShelterRendererHost,
+  playerId: string,
+  avatar: 'orange_diver' | 'cyan_ranger' | 'lime_tinker',
+  isTeammate: boolean,
+  parent: THREE.Group
+) {
+  let actor = self.playerActors.get(playerId);
+  if (!actor) {
+    const built = createPlayerRaftActor(self.kit, avatar, isTeammate);
+    const linePts = Array.from({ length: 14 }, () => new THREE.Vector3());
+    const hookGeo = new THREE.BufferGeometry().setFromPoints(linePts);
+    const hookLine = new THREE.Line(hookGeo, new THREE.LineBasicMaterial({ color: 0xfde047 }));
+    hookLine.visible = false;
+    const clawMesh = createGrapplingClawModel(self.kit);
+    clawMesh.visible = false;
+    built.boatGroup.visible = false;
+    self.raidGroup.add(built.boatGroup, hookLine, clawMesh);
+    actor = { ...built, hookLine, clawMesh };
+    self.playerActors.set(playerId, actor);
+  }
+  if (actor.root.parent !== parent) {
+    parent.add(actor.root);
+  }
+  return actor;
+}

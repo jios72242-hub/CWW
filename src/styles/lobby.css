@@ -1,0 +1,54 @@
+/* lobby.css — split from the former monolithic src/style.css (P3-9).
+ * Title screen, save slots, room login and modal cards.
+ * The import order in src/style.css keeps the original cascade. */
+
+.hero-banner-img { width: 100%; height: auto; display: block; }
+
+.title-heading {
+  color: #fff8e1;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  text-shadow: 0 3px 0 var(--g-ink), 0 0 14px rgba(0, 0, 0, 0.35);
+}
+
+.avatar-card {
+  background: linear-gradient(180deg, #f7e3bd, #e2bd85);
+  border: 3px solid var(--g-ink);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35), 0 3px 0 var(--g-ink);
+}
+
+.avatar-card.selected {
+  outline: 3px solid var(--g-plastic);
+  box-shadow:
+    0 0 0 6px rgba(250, 204, 21, 0.22),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.5),
+    0 3px 0 var(--g-ink);
+}
+
+.avatar-card .avatar-name { color: #2a1a06; font-weight: 800; }
+
+.text-input {
+  background: linear-gradient(180deg, #fdf3d8, #efdcb4);
+  border: 3px solid var(--g-ink);
+  border-radius: 10px;
+  color: #2a1a06;
+  font-weight: 800;
+  box-shadow: inset 0 2px 4px rgba(120, 80, 30, 0.35);
+}
+
+.divider-line { color: #cfe9f2; }
+/* ---- toasts: paper speech cards ---- */
+.toast {
+  background: linear-gradient(180deg, #fff7dc, #f1dfb4);
+  border: 3px solid var(--g-ink);
+  border-radius: 12px;
+  color: #2a1a06;
+  font-weight: 800;
+  box-shadow: 0 3px 0 var(--g-ink), 0 8px 16px rgba(6, 22, 32, 0.35);
+}
+/* ---- round 26: phone render-resolution selector ---- */
+.quality-row {
+  display: flex;
+  gap: 6px;
+}

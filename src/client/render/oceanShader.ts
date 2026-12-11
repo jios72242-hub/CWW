@@ -13,7 +13,10 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
       uDaylight: { value: 1 },
       uShowRaftFoam: { value: 1 },
       uStyle: { value: style },
-      uRaftBounds: { value: new THREE.Vector4(-5.5, -5.5, 3.3, 3.3) }
+      uRaftBounds: { value: new THREE.Vector4(-5.5, -5.5, 3.3, 3.3) },
+      // Day-cycle colour temperature multiplier and night factor (warm facility spill).
+      uTint: { value: new THREE.Color(1, 1, 1) },
+      uNight: { value: 0 }
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -51,6 +54,8 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
       uniform float uShowRaftFoam;
       uniform float uStyle;
       uniform vec4 uRaftBounds;
+      uniform vec3 uTint;
+      uniform float uNight;
       varying vec3 vWorldPos;
       varying float vWaveHeight;
 
@@ -213,6 +218,19 @@ export function createOceanShaderMaterial(style = 0): THREE.ShaderMaterial {
           );
           flood = mix(flood, vec3(0.625, 0.735, 0.720), haze * 0.14);
           col = flood;
+        }
+
+        // Colour temperature of the day cycle (dawn gold, noon cyan, dusk amber, night indigo).
+        col *= uTint;
+
+        // At night the lit facilities spill warm light onto the water around the raft.
+        if (uShowRaftFoam > 0.5 && uNight > 0.01) {
+          vec2 glowCenter = (uRaftBounds.xy + uRaftBounds.zw) * 0.5;
+          vec2 glowHalf = (uRaftBounds.zw - uRaftBounds.xy) * 0.5;
+          float glowDist = length(max(abs(uv - glowCenter) - glowHalf, 0.0));
+          float spill = (1.0 - smoothstep(0.0, 8.0, glowDist)) * uNight;
+          float flicker = 0.78 + 0.22 * sin(uv.x * 1.3 + uTime * 1.6) * cos(uv.y * 1.1 - uTime * 1.3);
+          col += vec3(1.0, 0.70, 0.34) * spill * 0.20 * flicker;
         }
 
         // Clean cartoon shoreline foam ring outside the shelter raft perimeter only

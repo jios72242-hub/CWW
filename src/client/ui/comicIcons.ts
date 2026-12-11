@@ -21,7 +21,7 @@ export const WEAPON_ICON_URLS: Record<1 | 2 | 3, string> = {
   3: './art/icons/wpn_lv3.webp'
 };
 
-const ITEM_PNG_MAP: Partial<Record<ItemId, string>> = {
+const ITEM_ART_MAP: Partial<Record<ItemId, string>> = {
   driftwood: './art/icons/driftwood.webp',
   polymer_scrap: './art/icons/polymer_scrap.webp',
   scrap_alloy: './art/icons/scrap_alloy.webp',
@@ -32,7 +32,7 @@ const ITEM_PNG_MAP: Partial<Record<ItemId, string>> = {
   abyssal_core: './art/icons/abyssal_core.webp'
 };
 
-const BUILDING_PNG_MAP: Partial<Record<BuildingKind, string>> = {
+const BUILDING_ART_MAP: Partial<Record<BuildingKind, string>> = {
   water_purifier: './art/icons/water_purifier.webp',
   sea_purifier: './art/icons/sea_purifier.webp',
   eel_generator: './art/icons/eel_generator.webp',
@@ -42,6 +42,29 @@ const BUILDING_PNG_MAP: Partial<Record<BuildingKind, string>> = {
   gear_bench: './art/icons/gear_bench.webp',
   respawn_beacon: './art/icons/respawn_beacon.webp'
 };
+
+const TURRET_ICON_URLS: Record<1 | 2 | 3, string> = {
+  1: './art/icons/turret_lv1.webp',
+  2: './art/icons/turret_lv2.webp',
+  3: './art/icons/turret_lv3.webp'
+};
+
+/**
+ * Every art URL the in-game HUD can show. The lobby portraits are left out because they are
+ * already on screen when the preloader runs. Used by the lobby idle preloader.
+ */
+export function getInGameArtUrls(): string[] {
+  const urls = [
+    TUB_BOAT_ICON_URL,
+    HOOK_SLING_ICON_URL,
+    ...Object.values(RAFT_TILE_ICON_URLS),
+    ...Object.values(WEAPON_ICON_URLS),
+    ...Object.values(TURRET_ICON_URLS),
+    ...Object.values(ITEM_ART_MAP),
+    ...Object.values(BUILDING_ART_MAP)
+  ];
+  return urls.filter((url): url is string => typeof url === 'string');
+}
 
 function makeComicSvg(inner: string, size = 26): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" class="comic-svg">${inner}</svg>`;
@@ -95,12 +118,12 @@ export const HUD_SVGS = {
 };
 
 /**
- * Returns a texture URL for an item exactly like the inventory icon: the shared PNG art when
+ * Returns a texture URL for an item exactly like the inventory icon: the shared WebP art when
  * available, otherwise the generated comic SVG as a data URL. Used by floating loot models.
  */
 export function getItemIconTextureUrl(itemId: ItemId): string {
-  const png = ITEM_PNG_MAP[itemId];
-  if (png) return png;
+  const art = ITEM_ART_MAP[itemId];
+  if (art) return art;
   const html = renderItemIconHtml(itemId, 64);
   const img = html.match(/src="([^"]+)"/);
   if (img) return img[1];
@@ -111,9 +134,9 @@ export function getItemIconTextureUrl(itemId: ItemId): string {
 }
 
 export function renderItemIconHtml(itemId: ItemId, size = 34): string {
-  const png = ITEM_PNG_MAP[itemId];
-  if (png) {
-    return `<img src="${png}" alt="${itemId}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
+  const art = ITEM_ART_MAP[itemId];
+  if (art) {
+    return `<img src="${art}" alt="${itemId}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
   switch (itemId) {
     case 'water_pouch':
@@ -180,11 +203,11 @@ export function renderItemIconHtml(itemId: ItemId, size = 34): string {
 export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40): string {
   if (kind === 'defense_turret') {
     const lv = level === 3 ? 3 : level === 2 ? 2 : 1;
-    return `<img src="./art/icons/turret_lv${lv}.webp" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
+    return `<img src="${TURRET_ICON_URLS[lv]}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
-  const png = BUILDING_PNG_MAP[kind];
-  if (png) {
-    return `<img src="${png}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
+  const art = BUILDING_ART_MAP[kind];
+  if (art) {
+    return `<img src="${art}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
   switch (kind) {
     case 'camp_core':

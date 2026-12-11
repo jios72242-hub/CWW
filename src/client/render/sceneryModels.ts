@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBoatTierMesh } from './entityModels.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
+import { bakeGeometry, ownGeometry, releaseMergeInputs } from './geometryOwnership.ts';
 
 /** Static comic scenery is batched by material, including one merged ink-outline shell. */
 function finalizeStatic(root: THREE.Group, kit: MaterialKit): THREE.Group {
@@ -12,13 +13,13 @@ function finalizeStatic(root: THREE.Group, kit: MaterialKit): THREE.Group {
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    const geo = (obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone()) as THREE.BufferGeometry;
+    const geo = bakeGeometry(obj.geometry);
     geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverseRoot, obj.matrixWorld));
     const list = buckets.get(obj.material as THREE.Material) ?? [];
     list.push(geo);
     buckets.set(obj.material as THREE.Material, list);
     if (obj.userData.noOutline) return;
-    const ink = geo.clone();
+    const ink = ownGeometry(geo.clone());
     const pos = ink.getAttribute('position');
     const nrm = ink.getAttribute('normal');
     if (pos && nrm) {
@@ -33,10 +34,12 @@ function finalizeStatic(root: THREE.Group, kit: MaterialKit): THREE.Group {
   for (const [mat, geos] of buckets) {
     const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
     if (merged) baked.add(new THREE.Mesh(merged, mat));
+    releaseMergeInputs(geos, merged);
   }
   if (outlines.length) {
     const mergedInk = mergeGeometries(outlines, false);
     if (mergedInk) baked.add(new THREE.Mesh(mergedInk, kit.outlineMat));
+    releaseMergeInputs(outlines, mergedInk);
   }
   return baked;
 }
