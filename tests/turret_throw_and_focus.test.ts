@@ -4,11 +4,16 @@ import { createShelterBuildingModel } from '../src/client/render/buildingModels.
 import {
   TURRET_ARM_COCKED,
   TURRET_ARM_RELEASE,
+  TURRET_BLOWER_BOOST_RAD,
   TURRET_RECOCK_SEC,
   TURRET_SETTLE_SEC,
   TURRET_SWING_SEC,
+  TURRET_TESLA_DISCHARGE_SEC,
   turretArmAngle,
-  turretStoneScale
+  turretAttackKind,
+  turretBlowerSpinBoost,
+  turretStoneScale,
+  turretTeslaDischarge
 } from '../src/client/render/turretThrow.ts';
 import type { MaterialKit } from '../src/client/render/proceduralTextures.ts';
 import { BUILDINGS } from '../src/shared/config/buildings.ts';
@@ -139,39 +144,82 @@ function stepUntilStonesLand(sh: ShelterState, dt = 0.05): void {
 }
 
 
-describe('Catapult throwing arm (model + release animation)', () => {
-  it('gives every turret level a cockable arm with a stone in its cup', () => {
+describe('Turret attack modules (model + fire animation)', () => {
+  it('gives the Lv1 catapult a cockable arm with a stone in its cup', () => {
     const kit = makeMockKit();
-    for (const level of [1, 2, 3] as const) {
-      const model = createShelterBuildingModel(kit, 'defense_turret', level);
-      const arm = model.getObjectByName('throwArm');
-      expect(arm, `Lv.${level} must expose a throwArm`).toBeDefined();
-      expect(arm!.userData.cocked).toBe(TURRET_ARM_COCKED);
-      expect(arm!.userData.release).toBe(TURRET_ARM_RELEASE);
-      // Rest pose is already cocked, so a turret that never fires still looks loaded.
-      expect(arm!.rotation.x).toBeCloseTo(TURRET_ARM_COCKED, 5);
-      const stone = model.getObjectByName('throwStone');
-      expect(stone).toBeDefined();
-      expect(stone!.parent).toBe(arm);
-      // The cup end points behind the pivot while cocked and in front of it once released.
-      const cockedTip = new THREE.Vector3(0, 1, 0)
-        .applyQuaternion(arm!.quaternion)
-        .add(arm!.position);
-      expect(cockedTip.z).toBeLessThan(arm!.position.z);
-      arm!.rotation.x = TURRET_ARM_RELEASE;
-      const releasedTip = new THREE.Vector3(0, 1, 0)
-        .applyQuaternion(arm!.quaternion)
-        .add(arm!.position);
-      expect(releasedTip.z).toBeGreaterThan(arm!.position.z);
+    const model = createShelterBuildingModel(kit, 'defense_turret', 1);
+    const arm = model.getObjectByName('throwArm');
+    expect(arm, 'Lv1 must expose a throwArm').toBeDefined();
+    expect(arm!.userData.cocked).toBe(TURRET_ARM_COCKED);
+    expect(arm!.userData.release).toBe(TURRET_ARM_RELEASE);
+    // Rest pose is already cocked, so a turret that never fires still looks loaded.
+    expect(arm!.rotation.x).toBeCloseTo(TURRET_ARM_COCKED, 5);
+    const stone = model.getObjectByName('throwStone');
+    expect(stone).toBeDefined();
+    expect(stone!.parent).toBe(arm);
+    // The cup end points behind the pivot while cocked and in front of it once released.
+    const cockedTip = new THREE.Vector3(0, 1, 0)
+      .applyQuaternion(arm!.quaternion)
+      .add(arm!.position);
+    expect(cockedTip.z).toBeLessThan(arm!.position.z);
+    arm!.rotation.x = TURRET_ARM_RELEASE;
+    const releasedTip = new THREE.Vector3(0, 1, 0)
+      .applyQuaternion(arm!.quaternion)
+      .add(arm!.position);
+    expect(releasedTip.z).toBeGreaterThan(arm!.position.z);
+  });
+
+  it('swaps the attack module to match the level name', () => {
+    const kit = makeMockKit();
+    const lv1 = createShelterBuildingModel(kit, 'defense_turret', 1);
+    const lv2 = createShelterBuildingModel(kit, 'defense_turret', 2);
+    const lv3 = createShelterBuildingModel(kit, 'defense_turret', 3);
+    // Only the catapult throws stones.
+    expect(lv1.getObjectByName('throwArm')).toBeDefined();
+    expect(lv2.getObjectByName('throwArm')).toBeUndefined();
+    expect(lv3.getObjectByName('throwArm')).toBeUndefined();
+    // Lv2 彩虹暴风吹风炮 attacks with its turbine.
+    expect(lv2.getObjectByName('turbine')).toBeDefined();
+    expect(lv3.getObjectByName('turbine')).toBeUndefined();
+    // Lv3 电鳗特斯拉塔 attacks with the arcs on its top electrode.
+    expect(lv3.getObjectByName('arc')).toBeDefined();
+    expect(lv2.getObjectByName('arc')).toBeUndefined();
+    expect(turretAttackKind(1)).toBe('catapult');
+    expect(turretAttackKind(2)).toBe('blower');
+    expect(turretAttackKind(3)).toBe('tesla');
+  });
+
+  it('hands every turret its own attack module so instances animate independently', () => {
+    const kit = makeMockKit();
+    const a = createShelterBuildingModel(kit, 'defense_turret', 1);
+    const b = createShelterBuildingModel(kit, 'defense_turret', 1);
+    expect(a.getObjectByName('throwArm')).not.toBe(b.getObjectByName('throwArm'));
+    expect(a.getObjectByName('throwStone')).not.toBe(b.getObjectByName('throwStone'));
+    const c = createShelterBuildingModel(kit, 'defense_turret', 2);
+    const d = createShelterBuildingModel(kit, 'defense_turret', 2);
+    expect(c.getObjectByName('turbine')).not.toBe(d.getObjectByName('turbine'));
+    const e = createShelterBuildingModel(kit, 'defense_turret', 3);
+    const f = createShelterBuildingModel(kit, 'defense_turret', 3);
+    expect(e.getObjectByName('arc')).not.toBe(f.getObjectByName('arc'));
+  });
+
+  it('spins the blower up after a gust and lets it settle back', () => {
+    expect(turretBlowerSpinBoost(0)).toBe(0);
+    expect(turretBlowerSpinBoost(99)).toBeCloseTo(TURRET_BLOWER_BOOST_RAD, 3);
+    let prev = turretBlowerSpinBoost(0);
+    for (let t = 0.05; t < 3; t += 0.05) {
+      const next = turretBlowerSpinBoost(t);
+      expect(next).toBeGreaterThan(prev);
+      prev = next;
     }
   });
 
-  it('hands every turret its own arm so instances animate independently', () => {
-    const kit = makeMockKit();
-    const a = createShelterBuildingModel(kit, 'defense_turret', 2);
-    const b = createShelterBuildingModel(kit, 'defense_turret', 2);
-    expect(a.getObjectByName('throwArm')).not.toBe(b.getObjectByName('throwArm'));
-    expect(a.getObjectByName('throwStone')).not.toBe(b.getObjectByName('throwStone'));
+  it('discharges the tesla coil on the release frame and fades it out', () => {
+    expect(turretTeslaDischarge(0)).toBe(1);
+    expect(turretTeslaDischarge(0.2)).toBeGreaterThan(0);
+    expect(turretTeslaDischarge(0.2)).toBeLessThan(1);
+    expect(turretTeslaDischarge(TURRET_TESLA_DISCHARGE_SEC)).toBe(0);
+    expect(turretTeslaDischarge(99)).toBe(0);
   });
 
   it('swings forward on release, bounces off the crossbar and winds back', () => {
@@ -311,5 +359,38 @@ describe('Focus-fire mark', () => {
         action: 'NUKE'
       }).ok
     ).toBe(false);
+  });
+});
+
+describe('Turret shots follow the level module', () => {
+  it('tags each shot with its turret level and fires it from the matching module', () => {
+    const sh = makeShelter();
+    const turret = addTurret(sh, 0, 0);
+    const fish = addFish(sh, 'armor', 4, 0, 'target');
+    const seen: Array<{
+      level?: number;
+      fromY: number;
+      arcHeight?: number;
+      flightSec?: number;
+    }> = [];
+    for (const level of [1, 2, 3] as const) {
+      turret.level = level;
+      turret.progressSec = 99;
+      stepShelterDefense(sh, 0.05);
+      const shot = sh.defense.shots.filter((s) => s.fromUid === turret.uid).pop();
+      expect(shot, 'Lv' + level + ' must fire a shot').toBeDefined();
+      seen.push(shot!);
+      stepUntilStonesLand(sh);
+    }
+    expect(seen.map((s) => s.level)).toEqual([1, 2, 3]);
+    // Lv1 lobs from the throwing arm, Lv2 blows a flatter gust out of the horn and Lv3 snaps
+    // a bolt off the top electrode.
+    expect(seen[0]!.fromY).toBeCloseTo(1.7, 5);
+    expect(seen[1]!.fromY).toBeLessThan(seen[0]!.fromY);
+    expect(seen[2]!.fromY).toBeGreaterThan(2.5);
+    expect(seen[1]!.arcHeight!).toBeLessThan(seen[0]!.arcHeight!);
+    expect(seen[2]!.arcHeight!).toBeLessThan(0.1);
+    expect(seen[2]!.flightSec!).toBeLessThan(seen[0]!.flightSec!);
+    expect(fish.hp).toBeLessThan(fish.maxHp);
   });
 });

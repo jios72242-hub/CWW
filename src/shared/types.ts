@@ -354,6 +354,8 @@ export interface ShelterDefenseShot {
   id: number;
   /** Turret that threw the stone, so the renderer can play its release animation. */
   fromUid?: string;
+  /** Turret level that fired it: Lv1 lobbed junk stone, Lv2 wind gust, Lv3 tesla bolt. */
+  level?: 1 | 2 | 3;
   fromX: number;
   fromY: number;
   fromZ: number;

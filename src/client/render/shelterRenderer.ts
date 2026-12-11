@@ -37,7 +37,10 @@ import {
   TURRET_ARM_COCKED,
   TURRET_ARM_RELEASE,
   turretArmAngle,
-  turretStoneScale
+  turretAttackKind,
+  turretBlowerSpinBoost,
+  turretStoneScale,
+  turretTeslaDischarge
 } from './turretThrow.ts';
 import { createRaftWallModel } from './wallModels.ts';
 import { createMooredBoatModel } from './sceneryModels.ts';
@@ -477,35 +480,71 @@ export function syncShelterScene(
         aimX = shot.toX;
         aimZ = shot.toZ;
       }
+      const attack = turretAttackKind(b.level);
       if (newest > throwState.shotId) {
         throwState.shotId = newest;
         throwState.fireAgeSec = 0;
         const dx = aimX - bc.x;
         const dz = aimZ - bc.z;
         if (dx * dx + dz * dz > 0.01) throwState.aimYaw = Math.atan2(dx, dz);
-        self.pools.spawnBurst(bc.x, 0.62, bc.z, 0xe7e5e4, 4);
+        // Muzzle cue at the module that actually fired.
+        const muzzleX = bc.x + Math.sin(throwState.aimYaw) * 0.5;
+        const muzzleZ = bc.z + Math.cos(throwState.aimYaw) * 0.5;
+        if (attack === 'catapult') {
+          self.pools.spawnBurst(bc.x, 0.62, bc.z, 0xe7e5e4, 4);
+        } else if (attack === 'blower') {
+          self.pools.spawnRing(muzzleX, 0.29 + 1.28, muzzleZ, 0xe0f2fe, 1.9, 0.38);
+          self.pools.spawnBurst(muzzleX, 0.29 + 1.28, muzzleZ, 0x7dd3fc, 6);
+        } else {
+          self.pools.spawnBurst(bc.x, 0.29 + 2.98, bc.z, 0x22d3ee, 8);
+          self.pools.spawnBurst(bc.x, 0.29 + 2.98, bc.z, 0xfde047, 5);
+        }
       }
       let yawDiff =
         ((throwState.aimYaw - entry.mesh.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
       if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
       entry.mesh.rotation.y += yawDiff * (1 - Math.exp(-Math.max(0.001, dt) * 14));
-      if (throwArm) {
-        throwArm.rotation.x = turretArmAngle(
-          throwState.fireAgeSec,
-          self.animTime + b.gx * 0.7 + b.gz * 0.5,
-          (throwArm.userData.cocked as number) ?? TURRET_ARM_COCKED,
-          (throwArm.userData.release as number) ?? TURRET_ARM_RELEASE
-        );
+      if (attack === 'catapult') {
+        if (throwArm) {
+          throwArm.rotation.x = turretArmAngle(
+            throwState.fireAgeSec,
+            self.animTime + b.gx * 0.7 + b.gz * 0.5,
+            (throwArm.userData.cocked as number) ?? TURRET_ARM_COCKED,
+            (throwArm.userData.release as number) ?? TURRET_ARM_RELEASE
+          );
+        }
+        if (throwStone) {
+          const loaded = turretStoneScale(throwState.fireAgeSec);
+          throwStone.visible = loaded > 0;
+          if (loaded > 0) throwStone.scale.setScalar(loaded);
+        }
+        // Whole-body kick while the arm slams into the crossbar.
+        const kick =
+          throwState.fireAgeSec < 0.3 ? Math.sin((throwState.fireAgeSec / 0.3) * Math.PI) : 0;
+        entry.mesh.rotation.x = -kick * 0.05;
+      } else if (attack === 'blower') {
+        // The turbine keeps its idle spin and whips up to full speed after every gust.
+        if (turbine) {
+          turbine.rotation.z =
+            -(self.animTime * 4.6 + turretBlowerSpinBoost(throwState.fireAgeSec));
+        }
+        const recoil =
+          throwState.fireAgeSec < 0.3 ? Math.sin((throwState.fireAgeSec / 0.3) * Math.PI) : 0;
+        entry.mesh.rotation.x = -recoil * 0.035;
+      } else {
+        // The coil discharges on the release frame: the arcs flare and the eel lights up.
+        const discharge = turretTeslaDischarge(throwState.fireAgeSec);
+        if (arc) {
+          arc.rotation.y = self.animTime * (1.8 + discharge * 9);
+          arc.scale.setScalar(
+            0.85 + Math.abs(Math.sin(self.animTime * 11)) * 0.35 + discharge * 1.25
+          );
+        }
+        if (pulse) {
+          pulse.scale.setScalar(1 + Math.sin(self.animTime * 4.5) * 0.14 + discharge * 0.5);
+        }
+        entry.mesh.rotation.x = 0;
       }
-      if (throwStone) {
-        const loaded = turretStoneScale(throwState.fireAgeSec);
-        throwStone.visible = loaded > 0;
-        if (loaded > 0) throwStone.scale.setScalar(loaded);
-      }
-      // Whole-body kick while the arm slams into the crossbar.
-      const kick =
-        throwState.fireAgeSec < 0.3 ? Math.sin((throwState.fireAgeSec / 0.3) * Math.PI) : 0;
-      entry.mesh.rotation.x = -kick * 0.05;
     }
 
     // Facility micro-FX: filter drips, oxygen bubbles, beacon sparks, shredder dust.

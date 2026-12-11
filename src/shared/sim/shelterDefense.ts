@@ -872,25 +872,42 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     if (overloaded && power) {
       power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
     }
-    // The stone is only thrown here: the damage, the swordfish interrupt and the kill all settle
+    // The shot is only launched here: the damage, the swordfish interrupt and the kill all settle
     // when it lands (resolveLandedShots), so the hit always matches the splash the player sees.
     const throwDist = Math.hypot(best.x - tx, best.z - tz);
-    // The stone leaves the throwing arm, not the turret centre: start it a little way along
-    // the throw direction and at arm height so the release reads as one motion.
     const ux = throwDist > 0.01 ? (best.x - tx) / throwDist : 0;
     const uz = throwDist > 0.01 ? (best.z - tz) / throwDist : 1;
+    // Every level attacks with the module its name promises: Lv1 lobs a junk stone from the
+    // throwing arm, Lv2 blows a flat rainbow gust out of the horn, Lv3 snaps a bolt off the top
+    // electrode. Muzzle height, flight time and arc follow that module, not the turret centre.
+    const level = Math.max(1, Math.min(3, Math.round(b.level))) as 1 | 2 | 3;
+    const muzzleFwd = level === 3 ? 0 : 0.5;
+    const muzzleY = level === 3 ? 3.05 : level === 2 ? 1.57 : 1.7;
+    const flightSec =
+      level === 3
+        ? Math.max(0.16, shotFlightSec(throwDist) * 0.45)
+        : level === 2
+          ? shotFlightSec(throwDist) * 0.8
+          : shotFlightSec(throwDist);
+    const arcHeight =
+      level === 3
+        ? 0.05
+        : level === 2
+          ? shotArcHeight(throwDist) * 0.3
+          : shotArcHeight(throwDist);
     pushDefenseShot(def, {
       id: def.nextShotId++,
       fromUid: b.uid,
-      fromX: tx + ux * 0.5,
-      fromY: 1.7,
-      fromZ: tz + uz * 0.5,
+      level,
+      fromX: tx + ux * muzzleFwd,
+      fromY: muzzleY,
+      fromZ: tz + uz * muzzleFwd,
       toX: best.x,
       toY: best.y,
       toZ: best.z,
       ageSec: 0,
-      flightSec: shotFlightSec(throwDist),
-      arcHeight: shotArcHeight(throwDist),
+      flightSec,
+      arcHeight,
       targetUid: best.uid,
       pendingDamage: damage
     });

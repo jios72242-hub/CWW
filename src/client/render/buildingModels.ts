@@ -3256,23 +3256,29 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
     );
     add(root, cyl(0.04, 0.04, 0.06, 8), steel, 0.3, 0.47, 0.56, Math.PI / 2);
 
-    // --- 侧置投石勺：三级炮台都会抛石，这里挂在机座左侧 ---
-    add(root, box(0.28, 0.04, 0.2), dark, -0.62, 0.36, -0.05);
-    for (const sx of [-1, 1]) {
-      add(root, box(0.05, 0.64, 0.1), rust, -0.62 + sx * 0.08, 0.68, -0.05);
-      add(root, sphere(0.026, 6, 5), steel, -0.62 + sx * 0.08, 0.4, 0.0, 0, 0, 0, { noOutline: true });
-    }
-    add(root, cyl(0.028, 0.028, 0.24, 8), steel, -0.62, 0.95, -0.05, 0, 0, Math.PI / 2);
-    addThrowArm(root, kit, {
-      pivotX: -0.62,
-      pivotY: 0.95,
-      pivotZ: -0.05,
-      length: 0.5,
-      beamWidth: 0.12,
-      cupR: 0.11,
-      cupH: 0.13,
-      cocked: TURRET_ARM_COCKED
-    });
+    // --- 储气罐：给喇叭筒供风的压缩空气罐（攻击模组的一部分） ---
+    add(root, box(0.34, 0.05, 0.34), dark, -0.62, 0.375, -0.1);
+    add(root, cyl(0.15, 0.15, 0.46, 14), steel, -0.62, 0.63, -0.1);
+    add(root, sphere(0.15, 12, 8), steel, -0.62, 0.86, -0.1);
+    add(root, cyl(0.16, 0.16, 0.05, 14), brass, -0.62, 0.52, -0.1);
+    add(root, cyl(0.16, 0.16, 0.05, 14), brass, -0.62, 0.76, -0.1);
+    add(root, torus(0.155, 0.028, 6, 16), rainbow[2], -0.62, 0.64, -0.1, Math.PI / 2);
+    add(root, cyl(0.03, 0.03, 0.14, 8), brass, -0.62, 1.04, -0.1);
+    add(root, torus(0.05, 0.014, 5, 10), kit.hullRed, -0.62, 1.1, -0.1, Math.PI / 2);
+    add(
+      root,
+      curvedPipe(
+        'tr_lv2_pipe_c',
+        [
+          new THREE.Vector3(-0.62, 1.02, -0.1),
+          new THREE.Vector3(-0.52, 1.16, -0.06),
+          new THREE.Vector3(-0.4, 1.06, 0.0),
+          new THREE.Vector3(-0.34, 0.94, 0.02)
+        ],
+        0.035
+      ),
+      cyanPipe
+    );
     mergeChildMeshes(horn);
     return;
   }
@@ -3407,23 +3413,6 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
     copper
   );
   add(root, box(0.14, 0.03, 0.12), brass, 0.56, 0.42, 0.5);
-  // --- 侧置投石勺：三级炮台都会抛石，这里挂在机座左侧 ---
-  add(root, box(0.28, 0.04, 0.2), dark, -0.62, 0.36, -0.08);
-  for (const sx of [-1, 1]) {
-    add(root, box(0.05, 0.64, 0.1), rust, -0.62 + sx * 0.08, 0.68, -0.08);
-    add(root, sphere(0.026, 6, 5), steel, -0.62 + sx * 0.08, 0.4, -0.03, 0, 0, 0, { noOutline: true });
-  }
-  add(root, cyl(0.028, 0.028, 0.24, 8), steel, -0.62, 0.95, -0.08, 0, 0, Math.PI / 2);
-  addThrowArm(root, kit, {
-    pivotX: -0.62,
-    pivotY: 0.95,
-    pivotZ: -0.08,
-    length: 0.5,
-    beamWidth: 0.12,
-    cupR: 0.11,
-    cupH: 0.13,
-    cocked: TURRET_ARM_COCKED
-  });
 }
 
 

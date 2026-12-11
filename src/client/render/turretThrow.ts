@@ -53,3 +53,27 @@ export function turretStoneScale(fireAgeSec: number): number {
   if (fireAgeSec < loadedAt) return 0;
   return Math.min(1, (fireAgeSec - loadedAt) / 0.2);
 }
+
+/** Attack module a turret level fires with, matching the level name. */
+export type TurretAttackKind = 'catapult' | 'blower' | 'tesla';
+
+export function turretAttackKind(level: number): TurretAttackKind {
+  return level >= 3 ? 'tesla' : level === 2 ? 'blower' : 'catapult';
+}
+
+/** Lv2 彩虹暴风吹风炮: extra turbine spin (radians) piled on the idle spin after a gust. */
+export const TURRET_BLOWER_BOOST_RAD = 26;
+export const TURRET_BLOWER_BOOST_SEC = 0.9;
+
+export function turretBlowerSpinBoost(fireAgeSec: number): number {
+  if (fireAgeSec <= 0) return 0;
+  return TURRET_BLOWER_BOOST_RAD * (1 - Math.exp(-fireAgeSec / TURRET_BLOWER_BOOST_SEC));
+}
+
+/** Lv3 电鳗特斯拉塔: discharge intensity, 1 on the release frame and gone in under half a second. */
+export const TURRET_TESLA_DISCHARGE_SEC = 0.45;
+
+export function turretTeslaDischarge(fireAgeSec: number): number {
+  if (fireAgeSec < 0) return 0;
+  return Math.max(0, 1 - fireAgeSec / TURRET_TESLA_DISCHARGE_SEC);
+}

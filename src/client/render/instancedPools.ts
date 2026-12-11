@@ -273,7 +273,7 @@ export class InstancedPools {
   /** In-flight stones we have already seen, so muzzle/impact FX fire exactly once each. */
   private shotState = new Map<
     number,
-    { toX: number; toY: number; toZ: number; hostile: boolean; impacted: boolean }
+    { toX: number; toY: number; toZ: number; hostile: boolean; level: number; impacted: boolean }
   >();
   private lastBarricadesSig = '';
   private lastBuildHintsSig = '';
@@ -1777,7 +1777,10 @@ export class InstancedPools {
       const flight = shot.flightSec ?? 0.4;
       const arc = shot.arcHeight ?? 0.35;
       const t = Math.max(0, Math.min(1, shot.ageSec / flight));
-      const baseColor = shot.color ?? (shot.hostile ? 0xf87171 : 0xb0a99f);
+      const level = shot.hostile ? 0 : (shot.level ?? 1);
+      const baseColor =
+        shot.color ??
+        (shot.hostile ? 0xf87171 : level === 3 ? 0x67e8f9 : level === 2 ? 0xe0f2fe : 0xb0a99f);
       let st = this.shotState.get(shot.id);
       if (!st) {
         st = {
@@ -1785,20 +1788,50 @@ export class InstancedPools {
           toY: shot.toY,
           toZ: shot.toZ,
           hostile: Boolean(shot.hostile),
+          level,
           impacted: false
         };
         this.shotState.set(shot.id, st);
-        // Muzzle puff: the first frame a stone is seen is when it leaves the turret.
-        if (!shot.hostile) this.spawnBurst(shot.fromX, shot.fromY + 0.1, shot.fromZ, 0xfde68a, 5);
+        // Muzzle puff: the first frame a shot is seen is when it leaves the turret. Lv2/Lv3
+        // muzzle FX belong to the turret renderer, which knows where the module points.
+        if (shot.hostile || level === 1) {
+          this.spawnBurst(shot.fromX, shot.fromY + 0.1, shot.fromZ, 0xfde68a, 5);
+        }
       }
-      // The stone homes in on its mark, so keep the cached landing point in step with the
-      // authoritative target: the splash has to appear where the stone really comes down.
+      // The shot homes in on its mark, so keep the cached landing point in step with the
+      // authoritative target: the splash has to appear where the shot really comes down.
       st.toX = shot.toX;
       st.toY = shot.toY;
       st.toZ = shot.toZ;
       if (t >= 1 && !st.impacted) {
         st.impacted = true;
         this.spawnShotImpact(st);
+      }
+      if (level === 3) {
+        // Tesla bolt: a jittering chain of sparks from the electrode down to the mark.
+        const reach = Math.max(0.05, t);
+        const segLen = (len * reach) / 6;
+        dir.normalize();
+        euler.set(Math.acos(Math.max(-1, Math.min(1, dir.y))), Math.atan2(dir.x, dir.z), 0, 'YXZ');
+        quat.setFromEuler(euler);
+        for (let s = 0; s < 6; s++) {
+          if (stoneIdx >= 96) break;
+          const ts = (reach * (s + 0.5)) / 6;
+          const jitter = Math.sin(shot.id * 12.9898 + s * 78.233 + animTime * 47) * 0.14;
+          const px = shot.fromX + (shot.toX - shot.fromX) * ts + dir.z * jitter;
+          const py =
+            shot.fromY + (shot.toY - shot.fromY) * ts + Math.sin(ts * Math.PI) * arc + jitter * 0.5;
+          const pz = shot.fromZ + (shot.toZ - shot.fromZ) * ts - dir.x * jitter;
+          this.dummy.position.set(px, py, pz);
+          this.dummy.quaternion.copy(quat);
+          this.dummy.scale.set(0.3, Math.max(0.5, segLen * 2.4), 0.3);
+          this.dummy.updateMatrix();
+          this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
+          this.tmpColor.setHex(s % 3 === 0 ? 0xffffff : s % 3 === 1 ? 0x67e8f9 : 0xfde047);
+          this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
+          stoneIdx++;
+        }
+        continue;
       }
       // The stone itself plus two shrinking ghosts: reads as a thrown rock with a motion trail.
       for (let g = 0; g < 3; g++) {
@@ -1807,16 +1840,27 @@ export class InstancedPools {
         const px = shot.fromX + (shot.toX - shot.fromX) * tg;
         const py = shot.fromY + (shot.toY - shot.fromY) * tg + Math.sin(tg * Math.PI) * arc;
         const pz = shot.fromZ + (shot.toZ - shot.fromZ) * tg;
-        euler.set(tg * 11, tg * 8, tg * 6);
+        if (level === 2) {
+          euler.set(tg * 22, tg * 17, tg * 13, 'XYZ');
+        } else {
+          euler.set(tg * 11, tg * 8, tg * 6, 'XYZ');
+        }
         quat.setFromEuler(euler);
         this.dummy.position.set(px, py, pz);
         this.dummy.quaternion.copy(quat);
-        this.dummy.scale.setScalar((shot.hostile ? 1 : 1.3) * (g === 0 ? 1 : g === 1 ? 0.72 : 0.48));
+        this.dummy.scale.setScalar(
+          (shot.hostile ? 1 : level === 2 ? 1.7 : 1.3) * (g === 0 ? 1 : g === 1 ? 0.72 : 0.48)
+        );
         this.dummy.updateMatrix();
         this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
-        // Turrets throw plain rock; hostile specials keep their elemental stone tint.
-        this.tmpColor.setHex(baseColor);
-        if (g > 0) this.tmpColor.multiplyScalar(1.3);
+        if (level === 2) {
+          // A gust is a pale, fast-spinning puff that cycles through the horn's rainbow.
+          this.tmpColor.setHex(g === 0 ? 0xffffff : g === 1 ? 0x7dd3fc : 0xc4b5fd);
+        } else {
+          // Turrets throw plain rock; hostile specials keep their elemental stone tint.
+          this.tmpColor.setHex(baseColor);
+          if (g > 0) this.tmpColor.multiplyScalar(1.3);
+        }
         this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
         stoneIdx++;
       }
@@ -1840,10 +1884,33 @@ export class InstancedPools {
     }
   }
 
-  /** Splash + ring where a thrown stone lands. */
-  private spawnShotImpact(st: { toX: number; toY: number; toZ: number; hostile: boolean }): void {
-    this.spawnBurst(st.toX, Math.max(0.3, st.toY), st.toZ, st.hostile ? 0xfca5a5 : 0xe0f2fe, 9);
-    this.spawnRing(st.toX, 0.3, st.toZ, st.hostile ? 0xf87171 : 0x7dd3fc, st.hostile ? 1.8 : 2.4, 0.42);
+  /** Splash + ring where a shot lands; the look follows the module that fired it. */
+  private spawnShotImpact(st: {
+    toX: number;
+    toY: number;
+    toZ: number;
+    hostile: boolean;
+    level: number;
+  }): void {
+    const y = Math.max(0.3, st.toY);
+    if (st.hostile) {
+      this.spawnBurst(st.toX, y, st.toZ, 0xfca5a5, 9);
+      this.spawnRing(st.toX, 0.3, st.toZ, 0xf87171, 1.8, 0.42);
+      return;
+    }
+    if (st.level === 3) {
+      this.spawnBurst(st.toX, y, st.toZ, 0xfde047, 10);
+      this.spawnBurst(st.toX, y, st.toZ, 0x67e8f9, 6);
+      this.spawnRing(st.toX, 0.3, st.toZ, 0x22d3ee, 2.6, 0.45);
+      return;
+    }
+    if (st.level === 2) {
+      this.spawnBurst(st.toX, y, st.toZ, 0xffffff, 8);
+      this.spawnRing(st.toX, 0.3, st.toZ, 0xe0f2fe, 3.0, 0.5);
+      return;
+    }
+    this.spawnBurst(st.toX, y, st.toZ, 0xe0f2fe, 9);
+    this.spawnRing(st.toX, 0.3, st.toZ, 0x7dd3fc, 2.4, 0.42);
   }
 
   /** Spawns an expanding flat ring (splash / electric pulse / sonic wave). */
