@@ -270,10 +270,10 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
     ${
       ctx.buildCategory === 'deck'
         ? `<div class="row-btns" style="margin-bottom:8px">
-            <button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="start-deck-placement"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" class="comic-sprite-icon" /> 选位扩建甲板</button>
+            <button type="button" id="btn-expand-one-tile" class="btn btn-sm btn-ok" data-act="start-deck-placement"><img src="${RAFT_TILE_ICON_URLS[1]}" width="22" height="22" loading="lazy" decoding="async" class="comic-sprite-icon" /> 选位扩建甲板</button>
             ${
               upgradeableTile
-                ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
+                ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="reinforce-tile" data-gx="${upgradeableTile.gx}" data-gz="${upgradeableTile.gz}" title="Lv${upgradeableTile.tier} ▸ Lv${upgradeableTile.tier + 1} 平台加固"><img src="${RAFT_TILE_ICON_URLS[Math.min(3, upgradeableTile.tier + 1) as 2 | 3]}" width="22" height="22" loading="lazy" decoding="async" class="comic-sprite-icon" /> 平台升级 Lv${upgradeableTile.tier + 1}</button>`
                 : ''
             }
           </div>

@@ -132,8 +132,8 @@ interface RoomRuntime {
   memberIds: Set<string>;
   /** Set once the simulation advanced the room since the last save. */
   dirty?: boolean;
-  /** When the last online member left; drives idle-room eviction. */
-  idleSinceMs?: number;
+  /** Last time the room had an online member; drives idle-room eviction. */
+  lastActiveAtMs: number;
   /** Set while waiting for the final snapshot to reach disk before the room is unloaded. */
   evicting?: boolean;
   /** Bumped whenever the shelter changes structurally; lets transports skip unchanged payloads. */
@@ -229,7 +229,12 @@ export class AuthoritativeServerCore {
     if (existing) return existing;
     const loaded = this.store.loadRoom(code);
     if (!loaded) return null;
-    const rt: RoomRuntime = { roomCode: code, save: loaded, memberIds: new Set() };
+    const rt: RoomRuntime = {
+      roomCode: code,
+      save: loaded,
+      memberIds: new Set(),
+      lastActiveAtMs: this.nowMsFn()
+    };
     this.rooms.set(code, rt);
     return rt;
   }
@@ -240,7 +245,12 @@ export class AuthoritativeServerCore {
       code = generateRoomCode(this.nowMsFn() + this.roomSeq++ * 7919);
     }
     const save = createNewRoomSaveV2(code, false);
-    const rt: RoomRuntime = { roomCode: code, save, memberIds: new Set() };
+    const rt: RoomRuntime = {
+      roomCode: code,
+      save,
+      memberIds: new Set(),
+      lastActiveAtMs: this.nowMsFn()
+    };
     this.rooms.set(code, rt);
     this.persistRoom(rt);
     return rt;
@@ -460,7 +470,7 @@ export class AuthoritativeServerCore {
 
     // Somebody is joining: a pending idle eviction must not unload the room under them.
     room.evicting = false;
-    room.idleSinceMs = undefined;
+    room.lastActiveAtMs = this.nowMsFn();
 
     // Enforce co-op limit (max 4 players per shelter)
     const isAlreadyInRoom =
@@ -1843,6 +1853,18 @@ export class AuthoritativeServerCore {
     return true;
   }
 
+  /** Number of rooms currently held in memory (diagnostics & tests). */
+  public get loadedRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  /** Writes every room still in memory to the save store (used when the transport shuts down). */
+  public persistAllRooms(): void {
+    for (const room of this.rooms.values()) {
+      this.persistRoom(room);
+    }
+  }
+
   private persistRoom(room: RoomRuntime): void {
     room.dirty = false;
     room.save.version = CURRENT_SAVE_VERSION;
@@ -1887,15 +1909,11 @@ export class AuthoritativeServerCore {
     const now = this.nowMsFn();
     for (const [code, room] of [...this.rooms]) {
       if (this.hasOnlineMember(room)) {
-        room.idleSinceMs = undefined;
+        room.lastActiveAtMs = now;
         room.evicting = false;
         continue;
       }
-      if (room.idleSinceMs === undefined) {
-        room.idleSinceMs = now;
-        continue;
-      }
-      if (now - room.idleSinceMs < this.idleRoomTtlMs) continue;
+      if (now - room.lastActiveAtMs < this.idleRoomTtlMs) continue;
       if (!room.evicting) {
         room.evicting = true;
         this.persistRoom(room);

@@ -1196,6 +1196,7 @@ export function syncMicroWeather(
   for (const [id, group] of self.microWeatherActors) {
     if (!seen.has(id)) {
       self.shelterGroup.remove(group);
+      disposeModelTree(group, self.kitMaterials);
       self.microWeatherActors.delete(id);
     }
   }

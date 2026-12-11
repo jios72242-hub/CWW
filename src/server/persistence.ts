@@ -6,6 +6,8 @@ import type { SaveStore } from '../shared/save/saveStore.ts';
 interface RoomWriteQueue {
   /** Newest snapshot that still has to be written; older ones are dropped. */
   pending: RoomSaveDataV2 | null;
+  /** Snapshot currently being written to disk. */
+  inFlight: RoomSaveDataV2 | null;
   running: boolean;
   chain: Promise<void>;
 }
@@ -39,7 +41,18 @@ export class FileRoomSaveStore implements SaveStore {
   }
 
   public loadRoom(roomCode: string): RoomSaveDataV2 | null {
-    const p = this.filePath(roomCode);
+    const code = this.safeCode(roomCode);
+    // A snapshot that is still queued or in flight is newer than anything on disk.
+    const q = this.queues.get(code);
+    const newest = q?.pending ?? q?.inFlight ?? null;
+    if (newest) {
+      try {
+        return migrateSaveData(JSON.parse(JSON.stringify(newest)), roomCode);
+      } catch {
+        // Fall through to disk
+      }
+    }
+    const p = this.filePath(code);
     if (!fs.existsSync(p)) return null;
     try {
       const txt = fs.readFileSync(p, 'utf8');
@@ -57,11 +70,22 @@ export class FileRoomSaveStore implements SaveStore {
     this.writes += 1;
   }
 
+  public deleteRoom(roomCode: string): void {
+    const code = this.safeCode(roomCode);
+    this.queues.delete(code);
+    const p = this.filePath(code);
+    try {
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    } catch {
+      // ignore missing file
+    }
+  }
+
   public queueSaveRoom(data: RoomSaveDataV2): Promise<void> {
     const code = this.safeCode(data.roomCode);
     let q = this.queues.get(code);
     if (!q) {
-      q = { pending: null, running: false, chain: Promise.resolve() };
+      q = { pending: null, inFlight: null, running: false, chain: Promise.resolve() };
       this.queues.set(code, q);
     }
     q.pending = data;
@@ -75,6 +99,7 @@ export class FileRoomSaveStore implements SaveStore {
       while (q.pending) {
         const data = q.pending;
         q.pending = null;
+        q.inFlight = data;
         const p = this.filePath(code);
         // Unique per write so two drains can never race on the same temp file.
         const tmp = `${p}.${process.pid}.${this.tmpSeq++}.tmp`;
@@ -82,6 +107,7 @@ export class FileRoomSaveStore implements SaveStore {
         await fs.promises.writeFile(tmp, json, 'utf8');
         await fs.promises.rename(tmp, p);
         this.writes += 1;
+        if (q.inFlight === data) q.inFlight = null;
       }
     })()
       .catch((err) => {
@@ -89,6 +115,7 @@ export class FileRoomSaveStore implements SaveStore {
       })
       .finally(() => {
         q.running = false;
+        q.inFlight = null;
         // A snapshot arrived while the last write was finishing: start another drain.
         if (q.pending) this.pump(code, q);
       });

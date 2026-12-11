@@ -271,7 +271,7 @@ describe('snapshot wire (P1)', () => {
   });
 
   it('closes connections that flood frames', async () => {
-    const server = new SeaWsServer(undefined, { maxMessagesPerSec: 5 });
+    const server = new SeaWsServer(undefined, { maxMessagesPerSec: 5, killMessagesPerSec: 10 });
     const port = await server.start(0, '127.0.0.1');
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     await new Promise<void>((res, rej) => {
@@ -292,6 +292,32 @@ describe('snapshot wire (P1)', () => {
       ws.send(JSON.stringify({ type: 'PING', protocolVersion: PROTOCOL_VERSION, clientTimeMs: Date.now() }));
     }
     expect(await waitForClose(ws, 3000)).toBe(true);
+    await server.stop();
+  });
+
+  it('drops frames beyond the per-second budget without closing the connection', async () => {
+    const server = new SeaWsServer(undefined, { maxMessagesPerSec: 2, killMessagesPerSec: 1000 });
+    const port = await server.start(0, '127.0.0.1');
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    await new Promise<void>((res, rej) => {
+      ws.addEventListener('open', () => res());
+      ws.addEventListener('error', () => rej(new Error('WebSocket error')));
+    });
+    ws.send(
+      JSON.stringify({
+        type: 'HELLO',
+        protocolVersion: PROTOCOL_VERSION,
+        authToken: 'wire_drop',
+        playerName: '限流测试',
+        avatar: 'orange_diver',
+        createRoom: true
+      })
+    );
+    for (let i = 0; i < 20; i++) {
+      ws.send(JSON.stringify({ type: 'PING', protocolVersion: PROTOCOL_VERSION, clientTimeMs: Date.now() }));
+    }
+    expect(await waitForClose(ws, 500)).toBe(false);
+    ws.close();
     await server.stop();
   });
 

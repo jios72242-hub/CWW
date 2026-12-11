@@ -552,8 +552,8 @@ export class SceneRenderer {
   private applyRenderPixelRatio(): void {
     if (!this.renderer) return;
     const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    // HD gives phones a visibly sharper canvas (cap 1.75 instead of the old 1.25); the
-    // in-lobby quality toggle can drop to 1.0 for weak devices.
+    // HD gives phones a visibly sharper canvas (cap 1.95); the in-lobby quality toggle can
+    // drop to 1.0 for weak devices.
     const cap = this.qualityMode === 'smooth'
       ? (coarsePointer ? 1.15 : 1.3)
       : (coarsePointer ? 1.95 : 2.0);
@@ -1309,9 +1309,30 @@ export class SceneRenderer {
   }
 
   public dispose(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     // Prototype models outlive every instance, so their buffers are released here.
     disposeShelterBuildingPrototypes(this.kit);
     disposeRaftWallPrototypes(this.kit);
+    for (const [, entry] of this.buildingMeshes) {
+      this.shelterGroup.remove(entry.mesh);
+      this.disposeObject3D(entry.mesh);
+    }
+    this.buildingMeshes.clear();
+    for (const [, entry] of this.wallMeshes) {
+      this.shelterGroup.remove(entry.mesh);
+      this.disposeWallGroup(entry.mesh);
+    }
+    this.wallMeshes.clear();
+    for (const [, actor] of this.hostileFishActors) {
+      this.shelterGroup.remove(actor.group);
+    }
+    this.hostileFishActors.clear();
+    for (const [, group] of this.microWeatherActors) {
+      this.shelterGroup.remove(group);
+      this.disposeObject3D(group);
+    }
+    this.microWeatherActors.clear();
     for (const [, entry] of this.poiMeshes) {
       this.raidGroup.remove(entry.group);
       this.disposeObject3D(entry.group);

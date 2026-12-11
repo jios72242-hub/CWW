@@ -26,8 +26,12 @@ export interface SeaWsServerOptions {
   heartbeatIntervalMs?: number;
   /** Refuse new connections beyond this many open sockets (default 200). */
   maxConnections?: number;
-  /** Close a connection that sends more than this many frames per second (default 120). */
+  /** Drop frames beyond this many per second on one connection (default 120). */
   maxMessagesPerSec?: number;
+  /** Close a connection that sends more than this many frames per second (default 400). */
+  killMessagesPerSec?: number;
+  /** Ping connections that have sent nothing for this long (default 20s). */
+  heartbeatPingMs?: number;
 }
 
 interface WsClientConn {
@@ -132,6 +136,7 @@ function decodeWsFrames(
  */
 export class SeaWsServer {
   public readonly core: AuthoritativeServerCore;
+  private store?: SaveStore;
   private httpServer: http.Server;
   private conns = new Map<number, WsClientConn>();
   private playerToConn = new Map<string, WsClientConn>();
@@ -143,12 +148,17 @@ export class SeaWsServer {
   private heartbeatIntervalMs: number;
   private maxConnections: number;
   private maxMessagesPerSec: number;
+  private killMessagesPerSec: number;
+  private heartbeatPingMs: number;
 
   constructor(store?: SaveStore, options: SeaWsServerOptions = {}) {
+    this.store = store;
     this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 30_000;
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 10_000;
     this.maxConnections = options.maxConnections ?? 200;
     this.maxMessagesPerSec = options.maxMessagesPerSec ?? 120;
+    this.killMessagesPerSec = options.killMessagesPerSec ?? 400;
+    this.heartbeatPingMs = options.heartbeatPingMs ?? 20_000;
     this.core = new AuthoritativeServerCore({
       store,
       sender: (playerId, msg) => this.sendToPlayer(playerId, msg)
@@ -234,7 +244,9 @@ export class SeaWsServer {
     conn.buffer = remaining;
 
     for (const f of frames) {
-      if (!this.allowFrame(conn)) return;
+      const verdict = this.judgeFrame(conn);
+      if (verdict === 'kill') return;
+      if (verdict === 'drop') continue;
       if (f.opcode === 0x8) {
         try {
           conn.socket.end(encodeWsFrame(0x8, Buffer.alloc(0)));
@@ -249,6 +261,10 @@ export class SeaWsServer {
       }
       if (f.opcode === 0x9) {
         conn.socket.write(encodeWsFrame(0xA, f.payload));
+        continue;
+      }
+      if (f.opcode === 0xA) {
+        // Pong: the peer is alive. lastSeenAtMs was already refreshed above.
         continue;
       }
       if (f.opcode === 0x1) {
@@ -277,8 +293,11 @@ export class SeaWsServer {
     }
   }
 
-  /** Per-connection flood guard: too many frames inside one second closes the socket. */
-  private allowFrame(conn: WsClientConn): boolean {
+  /**
+   * Per-connection flood guard. Frames beyond `maxMessagesPerSec` are dropped, and a connection
+   * that keeps flooding past `killMessagesPerSec` is closed.
+   */
+  private judgeFrame(conn: WsClientConn): 'ok' | 'drop' | 'kill' {
     const now = Date.now();
     conn.lastSeenAtMs = now;
     if (now - conn.msgWindowStartMs >= 1000) {
@@ -286,21 +305,31 @@ export class SeaWsServer {
       conn.msgCount = 0;
     }
     conn.msgCount += 1;
-    if (conn.msgCount > this.maxMessagesPerSec) {
+    if (conn.msgCount > this.killMessagesPerSec) {
       conn.socket.destroy();
       this.onSocketClose(conn);
-      return false;
+      return 'kill';
     }
-    return true;
+    if (conn.msgCount > this.maxMessagesPerSec) return 'drop';
+    return 'ok';
   }
 
-  /** Drops zombie connections that stopped sending (no packets for heartbeatTimeoutMs). */
+  /** Pings silent connections and drops the ones that stopped answering (heartbeatTimeoutMs). */
   private sweepIdleConnections(): void {
     const now = Date.now();
     for (const conn of [...this.conns.values()]) {
-      if (now - conn.lastSeenAtMs > this.heartbeatTimeoutMs) {
+      if (conn.closed || conn.socket.destroyed) continue;
+      const idle = now - conn.lastSeenAtMs;
+      if (idle > this.heartbeatTimeoutMs) {
         conn.socket.destroy();
         this.onSocketClose(conn);
+      } else if (idle > this.heartbeatPingMs) {
+        // A silent but alive peer answers the ping with a pong, which refreshes lastSeenAtMs.
+        try {
+          conn.socket.write(encodeWsFrame(0x9, Buffer.alloc(0)));
+        } catch {
+          this.onSocketClose(conn);
+        }
       }
     }
   }
@@ -444,6 +473,8 @@ export class SeaWsServer {
     }
     this.conns.clear();
     this.playerToConn.clear();
+    this.core.persistAllRooms();
+    await this.store?.flush?.();
     await new Promise<void>((resolve) => {
       this.httpServer.close(() => resolve());
     });

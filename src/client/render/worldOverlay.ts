@@ -160,6 +160,9 @@ export function revealDurabilityBars(self: WorldOverlayHost, seconds = 5): void 
   self.durabilityRevealUntilMs = performance.now() + Math.max(1, seconds) * 1000;
 }
 
+/** Reused by every projection so picking never allocates a vector per call. */
+const TMP_PROJECT = new THREE.Vector3();
+
 export function projectWorld(
   self: WorldOverlayHost,
   x: number,
@@ -169,7 +172,7 @@ export function projectWorld(
   const width = self.lastCanvasW;
   const height = self.lastCanvasH;
   if (!width || !height) return null;
-  const v = new THREE.Vector3(x, y, z).project(self.camera);
+  const v = TMP_PROJECT.set(x, y, z).project(self.camera);
   if (v.z < -1 || v.z > 1) return null;
   return { x: (v.x * 0.5 + 0.5) * width, y: (-v.y * 0.5 + 0.5) * height };
 }
