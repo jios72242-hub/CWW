@@ -79,6 +79,8 @@ export interface RaidCompletionEvent {
   totalValue: number;
   durabilityLost: number;
   durationSec: number;
+  /** True when the player bailed out through the emergency evac. */
+  emergency?: boolean;
 }
 
 /** A stunned pirate successfully hooked out of the water; the server turns it into a captive. */
@@ -108,6 +110,10 @@ export interface SeaRaidRuntime {
   enemyPowerMult: number;
   /** Captures produced this tick, drained by the authoritative core into shelter captives. */
   capturedPirates: RaidCaptureEvent[];
+  /** Per-player raid tallies (kills + salvage) that feed the post-raid battle report. */
+  stats: Map<string, { pirates: number; sharks: number; salvageQty: number }>;
+  /** Players who pressed the emergency evac button; resolved on the next tick. */
+  pendingEvac: Set<string>;
 }
 
 /** Unit vector pointing from the map center towards a beacon (i.e. away from the beacon). */
@@ -227,13 +233,28 @@ function advanceRaidBounty(
   }
 }
 
+/** Per-player raid tallies (kills + salvage) that feed the post-raid battle report. */
+function raidStats(
+  runtime: SeaRaidRuntime,
+  playerId: string
+): { pirates: number; sharks: number; salvageQty: number } {
+  let st = runtime.stats.get(playerId);
+  if (!st) {
+    st = { pirates: 0, sharks: 0, salvageQty: 0 };
+    runtime.stats.set(playerId, st);
+  }
+  return st;
+}
+
 function recordSalvageBounties(
   runtime: SeaRaidRuntime,
+  playerId: string,
   itemId: ItemId,
   qty: number,
   notices: RaidNotice[]
 ): void {
   if (qty <= 0) return;
+  raidStats(runtime, playerId).salvageQty += qty;
   advanceRaidBounty(runtime, 'salvage_qty', qty, notices);
   const rarity = ITEMS[itemId]?.rarity;
   if (rarity === 'rare' || rarity === 'epic') {
@@ -560,7 +581,9 @@ export function createSeaRaidRuntime(params: {  raidId: string;
     stormStarted: false,
     teachingProtectSec: teaching ? FIRST_RUN_CONFIG.teachingPirateSafeSec : 0,
     enemyPowerMult,
-    capturedPirates: []
+    capturedPirates: [],
+    stats: new Map(),
+    pendingEvac: new Set()
   };
 
   spawnLootNodesForSea(runtime, SEA_MAP_CONFIG.maxWorldLootNodes);
@@ -731,7 +754,7 @@ function collectHookLoot(
     else collected.push({ itemId: node.itemId, qty: added });
     node.qty -= added;
     if (node.qty <= 0) node.collected = true;
-    recordSalvageBounties(runtime, node.itemId, added, notices);
+    recordSalvageBounties(runtime, player.playerId, node.itemId, added, notices);
   }
   const summary = collected.map((stack) => `${ITEMS[stack.itemId].name}×${stack.qty}`).join('、');
   if (collected.length > 0) {
@@ -965,7 +988,7 @@ export function pickupNearbyInRaid(
       if (added > 0) {
         st.qty -= added;
         totalAdded += added;
-        recordSalvageBounties(runtime, st.itemId, added, []);
+        recordSalvageBounties(runtime, player.playerId, st.itemId, added, []);
         if (st.qty <= 0) bag.items.splice(i, 1);
       }
     }
@@ -996,7 +1019,7 @@ export function pickupNearbyInRaid(
     }
     node.qty -= added;
     if (node.qty <= 0) node.collected = true;
-    recordSalvageBounties(runtime, node.itemId, added, []);
+    recordSalvageBounties(runtime, player.playerId, node.itemId, added, []);
     return { ok: true, itemsAdded: added };
   }
 
@@ -1018,6 +1041,7 @@ function applyPirateDamage(
     const bag = createPirateLootBag(runtime.rng, allocUid(runtime, 'pbag'), pir);
     s.lootBags.push(bag);
     s.pirates.splice(pirIndex, 1);
+    raidStats(runtime, attackerId).pirates += 1;
     advanceRaidBounty(runtime, 'kill_threat', 1, notices);
     notices.push({
       playerId: attackerId,
@@ -1066,6 +1090,7 @@ function applySharkDamage(
       ttlSec: SEA_MAP_CONFIG.lootBagTtlSec
     });
     s.sharks.splice(sharkIndex, 1);
+    raidStats(runtime, attackerId).sharks += 1;
     advanceRaidBounty(runtime, 'kill_threat', 1, notices);
     notices.push({
       playerId: attackerId,
@@ -1446,6 +1471,57 @@ function generateBotInput(runtime: SeaRaidRuntime, bot: PlayerSimState): ClientI
 }
 
 /**
+ * Marks a player for an emergency evac; the next tick settles it through the normal
+ * completion path so the server banks the secure pod and drops the backpack.
+ */
+export function requestEmergencyEvac(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState
+): { ok: boolean; reason?: string } {
+  if (!player.alive || player.extracted) return { ok: false, reason: '当前状态无法撤离' };
+  runtime.pendingEvac.add(player.playerId);
+  return { ok: true };
+}
+
+/**
+ * Emergency evac: the stop-loss exit. The player returns to the shelter immediately, the
+ * whole backpack is dumped into the sea and only the secure pod comes home.
+ */
+export function emergencyEvacuate(
+  runtime: SeaRaidRuntime,
+  player: PlayerSimState,
+  notices: RaidNotice[],
+  completions: RaidCompletionEvent[]
+): void {
+  const lost = player.inventory.backpack.map((st) => ({ ...st }));
+  const secured = player.inventory.securePod.map((st) => ({ ...st }));
+  player.inventory.backpack = [];
+  player.inventory.securePod = [];
+  player.hook.active = false;
+  player.hook.latchedNodeUid = null;
+  player.extracted = true;
+  player.extractionResolved = true;
+  player.extractionProgressSec = 0;
+  notices.push({
+    teamId: player.teamId,
+    level: 'warn',
+    text: `${player.name} 拉响紧急撤离：背包物资全部抛入海中，立刻返航！`
+  });
+  completions.push({
+    playerId: player.playerId,
+    outcome: 'EXTRACTED',
+    reason: '紧急撤离：背包物资全部丢弃，仅安全箱物资带回',
+    extractedItems: [],
+    securedItems: secured,
+    lostItems: lost,
+    totalValue: calcStacksValue(secured),
+    durabilityLost: 0,
+    durationSec: runtime.elapsedSec,
+    emergency: true
+  });
+}
+
+/**
  * Advances the entire sea raid simulation by fixed dt (typically 0.05s / 20Hz).
  */
 export function stepSeaRaidTick(
@@ -1554,6 +1630,10 @@ export function stepSeaRaidTick(
   // Step players (movement, diving, survival, hooks, storm damage, extraction)
   for (const player of s.players) {
     if (!player.alive || player.extracted) continue;
+    if (runtime.pendingEvac.delete(player.playerId)) {
+      emergencyEvacuate(runtime, player, notices, completions);
+      continue;
+    }
 
     player.spawnProtectionSec = Math.max(0, player.spawnProtectionSec - dt);
     player.fireCooldownSec = Math.max(0, player.fireCooldownSec - dt);
@@ -1736,7 +1816,7 @@ export function stepSeaRaidTick(
           if (added > 0) {
             node.qty -= added;
             if (node.qty <= 0) node.collected = true;
-            recordSalvageBounties(runtime, node.itemId, added, notices);
+            recordSalvageBounties(runtime, player.playerId, node.itemId, added, notices);
           }
         }
       }

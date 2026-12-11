@@ -63,6 +63,7 @@ import {
 } from './comicIcons.ts';
 import { HUD_ART_BUTTON_SKINS, preloadInGameArt } from './artPreload.ts';
 import { buildRadarFrame, SeaRadar } from './seaRadar.ts';
+import { buildRaidReport } from '../../shared/sim/raidReport.ts';
 import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, vibrate } from './haptics.ts';
 
 import * as lobbyView from './lobbyView.ts';
@@ -277,6 +278,8 @@ export class ClientHud {
   public drawerEl!: HTMLElement;
   public controlsEl!: HTMLElement;
   private resultModalEl!: HTMLElement;
+  private evacModalEl!: HTMLElement;
+  private evacBtn!: HTMLButtonElement;
   private prepEl!: HTMLElement;
   private extractHintEl!: HTMLElement;
   public returnHoldBtn!: HTMLButtonElement;
@@ -450,6 +453,20 @@ export class ClientHud {
     this.resultModalEl = document.createElement('div');    this.resultModalEl.className = 'modal-backdrop';
     this.resultModalEl.style.display = 'none';
 
+    this.evacModalEl = document.createElement('div');
+    this.evacModalEl.className = 'modal-backdrop';
+    this.evacModalEl.style.display = 'none';
+    this.evacModalEl.innerHTML = `
+      <div class="panel comic-panel modal-card interactive">
+        <h2 style="margin:0 0 6px;color:#f87171">🚨 紧急撤离？</h2>
+        <p class="subtitle">立刻返航止损：<b>背包里的物资会全部丢进海里</b>，只有安全箱里的物资能带回庇护所。此操作无法撤销。</p>
+        <div class="evac-actions">
+          <button type="button" id="btn-evac-confirm" class="btn btn-danger btn-lg" data-testid="btn-evac-confirm">确认撤离（丢弃背包）</button>
+          <button type="button" id="btn-evac-cancel" class="btn btn-lg" data-testid="btn-evac-cancel">再撑一下</button>
+        </div>
+      </div>
+    `;
+
     this.pauseMenuEl = document.createElement('div');
     this.pauseMenuEl.className = 'modal-backdrop pause-backdrop';
     this.pauseMenuEl.style.display = 'none';
@@ -492,6 +509,7 @@ export class ClientHud {
       this.drawerEl,
       this.controlsEl,
       this.resultModalEl,
+      this.evacModalEl,
       this.pauseMenuEl,
       this.helpEl
     );
@@ -568,6 +586,7 @@ export class ClientHud {
     this.draftMarkerEl = this.topHudEl.querySelector('#draft-marker')!;
     this.draftTrackEl = this.topHudEl.querySelector('#draft-track')!;
     this.jettisonBtn = this.topHudEl.querySelector('#btn-jettison')!;
+    this.evacBtn = this.topHudEl.querySelector('#btn-evac')!;
     this.turboBtn = this.topHudEl.querySelector('#btn-turbo')!;
     this.sonarBtn = this.topHudEl.querySelector('#btn-sonar')!;
     this.pingToggleBtn = this.topHudEl.querySelector('#btn-ping')!;
@@ -766,6 +785,25 @@ export class ClientHud {
         action: 'JETTISON',
         withBots: false
       });
+    });
+    this.evacBtn?.addEventListener('click', () => {
+      if (!this.latestSnap || this.latestSnap.mode !== 'SEA_RAID') return;
+      this.audio.unlock();
+      this.audio.playAlert();
+      this.evacModalEl.style.display = 'flex';
+    });
+    this.evacModalEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('#btn-evac-confirm')) {
+        this.evacModalEl.style.display = 'none';
+        this.cb.onSend({
+          type: 'RAID_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'EMERGENCY_EVAC'
+        });
+      } else if (target.closest('#btn-evac-cancel')) {
+        this.evacModalEl.style.display = 'none';
+      }
     });
     this.turboBtn?.addEventListener('click', () => {
       this.audio.unlock();
@@ -1443,7 +1481,8 @@ export class ClientHud {
       this.paused ||
       this.pauseVisible ||
       this.helpVisible ||
-      this.resultModalEl.style.display !== 'none'
+      this.resultModalEl.style.display !== 'none' ||
+      this.evacModalEl.style.display !== 'none'
     );
   }
 
@@ -1508,6 +1547,7 @@ export class ClientHud {
 
   public showRaidResult(summary: RaidResultSummary): void {
     this.pendingResult = summary;
+    this.evacModalEl.style.display = 'none';
     const isOk = summary.outcome === 'EXTRACTED';
     if (isOk) this.audio.playExtractSuccess();
     else this.audio.playAlert();
@@ -1534,12 +1574,54 @@ export class ClientHud {
       return '下次出航前检查饥渴、氧气与背包空间。';
     })();
 
+    const report = buildRaidReport({
+      outcome: summary.outcome,
+      emergency: summary.emergency,
+      bankedValue: summary.totalValue,
+      lostValue: summary.lostValue ?? 0,
+      piratesKilled: summary.kills?.pirates ?? 0,
+      sharksKilled: summary.kills?.sharks ?? 0,
+      salvageQty: summary.salvageQty ?? 0,
+      bountyCount: summary.bountyRewards?.length ?? 0,
+      durationSec: summary.durationSec
+    });
+    const rating = summary.rating ?? report.rating;
+    const netValue = summary.netValue ?? report.netValue;
+    const score = summary.score ?? report.score;
+    const killTotal = (summary.kills?.pirates ?? 0) + (summary.kills?.sharks ?? 0);
+    const salvageQty = summary.salvageQty ?? 0;
+    const highlights = summary.highlights ?? report.highlights;
+
     this.resultModalEl.innerHTML = `
       <div class="panel comic-panel modal-card interactive">
         <h2 style="margin:0 0 6px;color:${isOk ? '#4ade80' : '#f87171'}">
-          ${isOk ? (bankedQty > 0 ? '⚓ 成功撤离回归！' : '⚓ 安全返航（未带回物资）') : '💀 海上失事撤回'}
+          ${
+            isOk
+              ? summary.emergency
+                ? '🚨 紧急撤离成功'
+                : bankedQty > 0
+                  ? '⚓ 成功撤离回归！'
+                  : '⚓ 安全返航（未带回物资）'
+              : '💀 海上失事撤回'
+          }
         </h2>
         <p class="subtitle">${summary.reason} · 历时 ${Math.round(summary.durationSec)}s</p>
+        <div class="raid-report">
+          <div class="raid-report-grade grade-${rating}">${rating}</div>
+          <div class="raid-report-stats">
+            <div><span>净收益</span><b class="${netValue >= 0 ? 'pos' : 'neg'}">${netValue >= 0 ? '+' : ''}${netValue}</b></div>
+            <div><span>击杀</span><b>${killTotal}</b></div>
+            <div><span>打捞</span><b>${salvageQty}</b></div>
+            <div><span>评分</span><b>${score}</b></div>
+          </div>
+        </div>
+        ${
+          highlights.length > 0
+            ? `<div class="raid-report-highlights">${highlights
+                .map((h) => `<span class="raid-report-chip">${h}</span>`)
+                .join('')}</div>`
+            : ''
+        }
         <div class="summary-block">
           ${
             isOk && bankedQty === 0

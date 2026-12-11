@@ -68,6 +68,7 @@ export function topHudHtml(): string {
           <div class="extract-lbl" id="extract-lbl">正在返航…</div>
           <div class="bar-track"><div id="extract-fill" class="bar-fill bar-ok"></div></div>
         </div>
+        <button type="button" id="btn-evac" class="btn btn-xs btn-danger evac-btn" data-testid="btn-evac" title="立刻返航止损：背包物资全部丢弃，只保留安全箱">🚨 紧急撤离</button>
       </div>
       <div class="panel comic-panel defense-panel interactive" id="defense-panel" style="display:none">
         <div class="defense-top">

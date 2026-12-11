@@ -57,10 +57,12 @@ import {
   stepPlayerHook,
   killPlayerInRaid,
   pickupNearbyInRaid,
+  requestEmergencyEvac,
   spawnPlayerInRaid,
   stepSeaRaidTick,
   type SeaRaidRuntime
 } from '../shared/sim/seaRaidSim.ts';
+import { buildRaidReport } from '../shared/sim/raidReport.ts';
 import { describeCrateOpen, openSealedCrate } from '../shared/sim/crateSystem.ts';
 import { resolveNpcOption } from '../shared/sim/npcEvents.ts';
 import {
@@ -1244,6 +1246,25 @@ export class AuthoritativeServerCore {
           this.sendSnapshotToPlayer(session);
           return;
         }
+        if (msg.action === 'EMERGENCY_EVAC') {
+          if (session.mode !== 'SEA_RAID' || !session.activeRaidId) {
+            this.sendNotice(session.playerId, 'warn', '只有出海时才能紧急撤离');
+            return;
+          }
+          const container = this.raids.get(session.activeRaidId);
+          const sim = container?.runtime.snapshot.players.find(
+            (p) => p.playerId === session.playerId
+          );
+          if (!container || !sim) {
+            this.sendNotice(session.playerId, 'warn', '当前海域状态异常，无法撤离');
+            return;
+          }
+          const res = requestEmergencyEvac(container.runtime, sim);
+          if (!res.ok) {
+            this.sendNotice(session.playerId, 'warn', res.reason ?? '无法紧急撤离');
+          }
+          return;
+        }
         if (msg.action === 'TURBO_BOOST' || msg.action === 'SONAR_PULSE' || msg.action === 'SEND_PING') {
           if (session.mode !== 'SEA_RAID' || !session.activeRaidId) {
             this.sendNotice(session.playerId, 'warn', '只有出海时才能使用船艇技能或战术标点');
@@ -1746,11 +1767,13 @@ export class AuthoritativeServerCore {
                 .join('、');
               this.sendNotice(s.playerId, 'success', `📋 悬赏结算入库：${txt}！`);
             }
-            room.save.shelter.totalRaidsCompleted += 1;
+            if (!comp.emergency) room.save.shelter.totalRaidsCompleted += 1;
             room.save.shelter.totalExtractedValue += summaryValue;
+            // An emergency evac is a stop-loss, not a finished run: it earns value XP only, so
+            // starting a raid and bailing out immediately cannot farm the extraction bonus.
             this.awardRoomXp(
               room,
-              XP_REWARD.extractionBase +
+              (comp.emergency ? 0 : XP_REWARD.extractionBase) +
                 Math.floor(summaryValue / XP_REWARD.extractionValueDivisor)
             );
             const extractedQty = banked.reduce((n, it) => n + it.qty, 0);
@@ -1800,6 +1823,24 @@ export class AuthoritativeServerCore {
           this.persistRoom(room);
         }
 
+        const raidStats = rt.stats.get(comp.playerId) ?? {
+          pirates: 0,
+          sharks: 0,
+          salvageQty: 0
+        };
+        const lostValue = calcStacksValue(summaryLost);
+        const report = buildRaidReport({
+          outcome: comp.outcome,
+          emergency: comp.emergency,
+          bankedValue: summaryValue,
+          lostValue,
+          piratesKilled: raidStats.pirates,
+          sharksKilled: raidStats.sharks,
+          salvageQty: raidStats.salvageQty,
+          bountyCount: bountyRewards.length,
+          durationSec: comp.durationSec
+        });
+
         this.send(s.playerId, {
           type: 'RAID_RESULT',
           protocolVersion: PROTOCOL_VERSION,
@@ -1813,7 +1854,15 @@ export class AuthoritativeServerCore {
             totalValue: summaryValue,
             durabilityLost: comp.durabilityLost,
             durationSec: comp.durationSec,
-            bountyRewards: bountyRewards.length > 0 ? bountyRewards : undefined
+            bountyRewards: bountyRewards.length > 0 ? bountyRewards : undefined,
+            emergency: comp.emergency,
+            kills: { pirates: raidStats.pirates, sharks: raidStats.sharks },
+            salvageQty: raidStats.salvageQty,
+            lostValue,
+            netValue: report.netValue,
+            score: report.score,
+            rating: report.rating,
+            highlights: report.highlights
           }
         });
       }

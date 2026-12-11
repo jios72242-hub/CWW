@@ -138,7 +138,8 @@ export type ClientMessage =
         | 'JETTISON'
         | 'TURBO_BOOST'
         | 'SONAR_PULSE'
-        | 'SEND_PING';
+        | 'SEND_PING'
+        | 'EMERGENCY_EVAC';
       withBots?: boolean;
       pingKind?: RaidPingKind;
       x?: number;
@@ -503,7 +504,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         raw.action !== 'JETTISON' &&
         raw.action !== 'TURBO_BOOST' &&
         raw.action !== 'SONAR_PULSE' &&
-        raw.action !== 'SEND_PING'
+        raw.action !== 'SEND_PING' &&
+        raw.action !== 'EMERGENCY_EVAC'
       ) {
         return { ok: false, reason: 'Invalid RAID_ACTION' };
       }

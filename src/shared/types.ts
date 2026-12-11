@@ -736,6 +736,9 @@ export interface RaidPingState {
   ttlSec: number;
 }
 
+/** Battle-report letter grade for one finished raid. */
+export type RaidRating = 'S' | 'A' | 'B' | 'C' | 'D';
+
 export interface RaidResultSummary {
   raidId: string;
   outcome: 'EXTRACTED' | 'DIED' | 'TIMEOUT';
@@ -747,6 +750,21 @@ export interface RaidResultSummary {
   durabilityLost: number;
   durationSec: number;
   bountyRewards?: Array<{ title: string; itemId: ItemId; qty: number; xp: number }>;
+  /** True when the player bailed out with the emergency evac (backpack dumped on purpose). */
+  emergency?: boolean;
+  /** Kills during the raid, shown on the battle report. */
+  kills?: { pirates: number; sharks: number };
+  /** Items salvaged into the backpack during the raid. */
+  salvageQty?: number;
+  /** Value of the cargo that stayed on the sea. */
+  lostValue?: number;
+  /** Banked value minus lost value. */
+  netValue?: number;
+  /** Battle-report score and letter grade. */
+  score?: number;
+  rating?: RaidRating;
+  /** One-line highlights shown on the battle report. */
+  highlights?: string[];
 }
 
 export interface SeaRaidSnapshot {
