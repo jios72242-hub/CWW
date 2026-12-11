@@ -1,11 +1,12 @@
 import type { ClientHud } from './clientHud.ts';
 import { HOSTILE_FISH, isHostileFishKind } from '../../shared/config/hostileFish.ts';
+import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import type { ShelterFishKind, ShelterFishState } from '../../shared/types.ts';
 import { uiIcon } from './comicIcons.ts';
 
 export type FishInspectorHost = Pick<
   ClientHud,
-  'audio' | 'closeBuildingMenu' | 'closeFishMenu' | 'fishMenuEl' | 'latestSnap'
+  'audio' | 'cb' | 'closeBuildingMenu' | 'closeFishMenu' | 'fishMenuEl' | 'latestSnap'
 >;
 
 /** Display names for the wave fish that are not part of the hostile design table. */
@@ -57,7 +58,7 @@ function findFish(self: FishInspectorHost, uid: string | undefined): ShelterFish
   return snap.shelter.defense?.fish.find((f) => f.uid === uid) ?? null;
 }
 
-function renderFishMenuHtml(fish: ShelterFishState): string {
+function renderFishMenuHtml(fish: ShelterFishState, focused: boolean): string {
   const info = fishInfo(fish.kind);
   const pct = Math.max(0, Math.min(100, Math.round((fish.hp / Math.max(1, fish.maxHp)) * 100)));
   const state = fish.aiState ? STATE_LABEL[fish.aiState] ?? fish.aiState : '逼近中';
@@ -77,8 +78,21 @@ function renderFishMenuHtml(fish: ShelterFishState): string {
       <div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${pct}%"></div></div>
     </div>
     <div class="bcm-stats">状态：${state}${fuse}</div>
+    ${focused ? `<div class="bcm-warn">${uiIcon('swords', 12)} 已标记集火：炮台优先锁定，伤害 +50%</div>` : ''}
+    <div class="bcm-actions">
+      ${focused
+        ? `<button type="button" class="btn btn-sm btn-danger" data-fish-act="unfocus">${uiIcon('close', 13)} 取消集火</button>`
+        : `<button type="button" class="btn btn-sm btn-primary" data-fish-act="focus">${uiIcon('swords', 14)} 标记集火</button>`}
+    </div>
     <div class="bcm-foot dim">右键鱼群查看血量 · 面板随战况实时刷新</div>
   `;
+}
+
+/** True while this fish is the player-marked focus-fire target. */
+function isFocus(self: FishInspectorHost, uid: string | undefined): boolean {
+  const snap = self.latestSnap;
+  if (!snap || snap.mode !== 'SHELTER' || !uid) return false;
+  return snap.shelter.defense?.focusUid === uid;
 }
 
 /** Re-renders the open fish panel from the latest snapshot, or closes it when the fish is gone. */
@@ -90,10 +104,11 @@ export function syncFishMenu(self: FishInspectorHost): void {
     self.closeFishMenu();
     return;
   }
-  const sig = `${Math.ceil(fish.hp)}|${fish.maxHp}|${fish.aiState ?? ''}|${(fish.chargeSec ?? 0).toFixed(1)}`;
+  const focused = isFocus(self, el.dataset.uid);
+  const sig = `${Math.ceil(fish.hp)}|${fish.maxHp}|${fish.aiState ?? ''}|${(fish.chargeSec ?? 0).toFixed(1)}|${focused ? 1 : 0}`;
   if (sig === el.dataset.sig) return;
   el.dataset.sig = sig;
-  el.innerHTML = renderFishMenuHtml(fish);
+  el.innerHTML = renderFishMenuHtml(fish, focused);
 }
 
 export function openFishMenu(
@@ -107,7 +122,7 @@ export function openFishMenu(
   self.closeBuildingMenu();
   self.fishMenuEl.dataset.sig = '';
   self.fishMenuEl.dataset.uid = uid;
-  self.fishMenuEl.innerHTML = renderFishMenuHtml(fish);
+  self.fishMenuEl.innerHTML = renderFishMenuHtml(fish, isFocus(self, uid));
   self.fishMenuEl.style.display = 'block';
   const w = self.fishMenuEl.offsetWidth;
   const h = self.fishMenuEl.offsetHeight;
@@ -128,6 +143,16 @@ export function bindFishMenuEvents(self: FishInspectorHost): void {
     const target = e.target instanceof Element ? e.target.closest('[data-fish-act]') : null;
     if (!target) return;
     self.audio.playUiClick();
+    const act = target.getAttribute('data-fish-act');
+    const uid = self.fishMenuEl.dataset.uid;
+    if ((act === 'focus' || act === 'unfocus') && uid) {
+      self.cb.onSend({
+        type: 'DEFENSE_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: act === 'focus' ? 'SET_FOCUS' : 'CLEAR_FOCUS',
+        fishUid: uid
+      });
+    }
     self.closeFishMenu();
   });
   document.addEventListener(

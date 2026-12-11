@@ -206,6 +206,8 @@ export class SceneRenderer {
         pedalWheel: THREE.Object3D | undefined;
         pedalWheelR: THREE.Object3D | undefined;
         rider: THREE.Object3D | undefined;
+        throwArm: THREE.Object3D | undefined;
+        throwStone: THREE.Object3D | undefined;
         swims: THREE.Object3D[];
       };
     }
@@ -227,6 +229,10 @@ export class SceneRenderer {
     depthWrite: false
   });
   public buildingFxNext = new Map<string, number>();
+  /** Per-turret throw state: newest stone seen, seconds since release, aim yaw. */
+  public turretThrow = new Map<string, { shotId: number; fireAgeSec: number; aimYaw: number }>();
+  /** Lazily created marker hovering over the fish the player marked for focus fire. */
+  public focusMarker: THREE.Group | null = null;
   public pirateMeshes = new Map<string, THREE.Group>();
   public beaconMeshes = new Map<string, THREE.Group>();
   public bagMeshes = new Map<string, THREE.Group>();
@@ -1320,6 +1326,12 @@ export class SceneRenderer {
       this.disposeObject3D(entry.mesh);
     }
     this.buildingMeshes.clear();
+    this.turretThrow.clear();
+    if (this.focusMarker) {
+      this.shelterGroup.remove(this.focusMarker);
+      this.disposeObject3D(this.focusMarker);
+      this.focusMarker = null;
+    }
     for (const [, entry] of this.wallMeshes) {
       this.shelterGroup.remove(entry.mesh);
       this.disposeWallGroup(entry.mesh);

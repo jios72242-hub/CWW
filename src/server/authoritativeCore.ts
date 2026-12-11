@@ -88,7 +88,11 @@ import {
 import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
 import { feedAllCaptives, repairAllShelter } from '../shared/sim/shelterOps.ts';
 import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
-import { startShelterDefenseWaveNow, strikeShelterFish } from '../shared/sim/shelterDefense.ts';
+import {
+  setShelterFocusFish,
+  startShelterDefenseWaveNow,
+  strikeShelterFish
+} from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -1104,6 +1108,17 @@ export class AuthoritativeServerCore {
         if (msg.action === 'START_WAVE') {
           const res = startShelterDefenseWaveNow(room.save.shelter);
           if (!res.ok) this.sendNotice(session.playerId, 'warn', res.reason ?? '暂时无法开始防御');
+          this.sendSnapshotToPlayer(session);
+        } else if (msg.action === 'SET_FOCUS' || msg.action === 'CLEAR_FOCUS') {
+          const res = setShelterFocusFish(
+            room.save.shelter,
+            msg.action === 'SET_FOCUS' ? (msg.fishUid ?? null) : null
+          );
+          if (!res.ok) {
+            this.sendNotice(session.playerId, 'warn', res.reason ?? '无法标记集火目标');
+          } else if (msg.action === 'CLEAR_FOCUS') {
+            this.sendNotice(session.playerId, 'info', '已取消集火标记');
+          }
           this.sendSnapshotToPlayer(session);
         }
         return;

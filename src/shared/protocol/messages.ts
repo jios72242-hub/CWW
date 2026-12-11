@@ -147,7 +147,9 @@ export type ClientMessage =
   | {
       type: 'DEFENSE_ACTION';
       protocolVersion: number;
-      action: 'START_WAVE';
+      action: 'START_WAVE' | 'SET_FOCUS' | 'CLEAR_FOCUS';
+      /** Target fish for SET_FOCUS. */
+      fishUid?: string;
     }
   | {
       type: 'PING';
@@ -431,7 +433,28 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         }
       };
     }
-    case 'DEFENSE_ACTION': {      if (raw.action !== 'START_WAVE') {
+    case 'DEFENSE_ACTION': {
+      if (raw.action === 'SET_FOCUS') {
+        if (typeof raw.fishUid !== 'string' || raw.fishUid.length === 0 || raw.fishUid.length > 48) {
+          return { ok: false, reason: 'Invalid DEFENSE_ACTION fishUid' };
+        }
+        return {
+          ok: true,
+          msg: {
+            type: 'DEFENSE_ACTION',
+            protocolVersion: PROTOCOL_VERSION,
+            action: 'SET_FOCUS',
+            fishUid: raw.fishUid.slice(0, 48)
+          }
+        };
+      }
+      if (raw.action === 'CLEAR_FOCUS') {
+        return {
+          ok: true,
+          msg: { type: 'DEFENSE_ACTION', protocolVersion: PROTOCOL_VERSION, action: 'CLEAR_FOCUS' }
+        };
+      }
+      if (raw.action !== 'START_WAVE') {
         return { ok: false, reason: 'Invalid DEFENSE_ACTION action' };
       }
       return {

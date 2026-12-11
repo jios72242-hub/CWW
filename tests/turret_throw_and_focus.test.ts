@@ -1,0 +1,290 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { createShelterBuildingModel } from '../src/client/render/buildingModels.ts';
+import {
+  TURRET_ARM_COCKED,
+  TURRET_ARM_RELEASE,
+  TURRET_RECOCK_SEC,
+  TURRET_SETTLE_SEC,
+  TURRET_SWING_SEC,
+  turretArmAngle,
+  turretStoneScale
+} from '../src/client/render/turretThrow.ts';
+import type { MaterialKit } from '../src/client/render/proceduralTextures.ts';
+import { BUILDINGS } from '../src/shared/config/buildings.ts';
+import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../src/shared/config/shelterDefense.ts';
+import { PROTOCOL_VERSION, parseClientMessage } from '../src/shared/protocol/messages.ts';
+import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
+import {
+  setShelterFocusFish,
+  stepShelterDefense,
+  strikeShelterFish
+} from '../src/shared/sim/shelterDefense.ts';
+import type {
+  PlacedBuilding,
+  ShelterFishKind,
+  ShelterFishState,
+  ShelterState
+} from '../src/shared/types.ts';
+
+function makeMockKit(): MaterialKit {
+  const toonGradient = new THREE.DataTexture(new Uint8Array([92, 165, 224, 255]), 4, 1, THREE.RedFormat);
+  const toon = (color: number) => new THREE.MeshToonMaterial({ color, gradientMap: toonGradient });
+  const basic = (color: number) => new THREE.MeshBasicMaterial({ color });
+  return {
+    textures: [],
+    toonGradient,
+    outlineMat: new THREE.MeshBasicMaterial({ color: 0x111827, side: THREE.BackSide }),
+    woodDeck: toon(0xc29563),
+    woodTrim: toon(0x9a6d3f),
+    rustIron: toon(0xb45309),
+    steel: toon(0xcbd5e1),
+    darkSteel: toon(0x475569),
+    hullRed: toon(0xef4444),
+    ceramicWhite: toon(0xf1f5f9),
+    brassGold: toon(0xf59e0b),
+    copper: toon(0xd97706),
+    hazard: toon(0xfacc15),
+    glassCyan: toon(0x67e8f9),
+    glowCyan: basic(0x22d3ee),
+    glowYellow: basic(0xfde047),
+    barrelBlue: toon(0x3b82f6),
+    barrelYellow: toon(0xeab308),
+    ropeTan: toon(0xd6b88d),
+    seabed: toon(0x475569),
+    pirateHull: toon(0x3f2e24),
+    portRed: basic(0xef4444),
+    portBlue: basic(0x38bdf8),
+    portYellow: basic(0xfacc15),
+    dispose: () => {}
+  };
+}
+
+function makeShelter(): ShelterState {
+  const sh = createInitialShelterState('THROW01');
+  sh.buildings = [];
+  sh.defense.phase = 'WAVE';
+  sh.defense.wave = 1;
+  sh.weatherPhase = 'CLEAR';
+  return sh;
+}
+
+function addTurret(sh: ShelterState, gx = 0, gz = 0): PlacedBuilding {
+  const spec = BUILDINGS.defense_turret.levels[1];
+  const turret: PlacedBuilding = {
+    uid: `turret_${gx}_${gz}`,
+    kind: 'defense_turret',
+    gx,
+    gz,
+    level: 1,
+    rotation: 0,
+    progressSec: 0,
+    readyQty: 0,
+    hp: spec.maxHp,
+    maxHp: spec.maxHp
+  };
+  sh.buildings.push(turret);
+  return turret;
+}
+
+function addFish(
+  sh: ShelterState,
+  kind: ShelterFishKind,
+  x: number,
+  z: number,
+  uid: string,
+  hp = 5000
+): ShelterFishState {
+  const stats = shelterFishStats(kind, sh.defense.wave, sh.weatherPhase);
+  const fish: ShelterFishState = {
+    uid,
+    kind,
+    x,
+    y: 0.2,
+    z,
+    angle: Math.atan2(-x, -z),
+    hp,
+    maxHp: hp,
+    speed: stats.speed,
+    targetGx: 0,
+    targetGz: 0,
+    biteCooldownSec: 0,
+    biteFlashSec: 0,
+    collisionRadius: stats.collisionRadius,
+    attackKind: stats.attackKind,
+    attackAnimSec: 0,
+    aiState: 'APPROACH',
+    stateTimerSec: 0,
+    chargeSec: 0,
+    targetUid: null,
+    scale: stats.scale
+  };
+  sh.defense.fish.push(fish);
+  return fish;
+}
+
+describe('Catapult throwing arm (model + release animation)', () => {
+  it('gives every turret level a cockable arm with a stone in its cup', () => {
+    const kit = makeMockKit();
+    for (const level of [1, 2, 3] as const) {
+      const model = createShelterBuildingModel(kit, 'defense_turret', level);
+      const arm = model.getObjectByName('throwArm');
+      expect(arm, `Lv.${level} must expose a throwArm`).toBeDefined();
+      expect(arm!.userData.cocked).toBe(TURRET_ARM_COCKED);
+      expect(arm!.userData.release).toBe(TURRET_ARM_RELEASE);
+      // Rest pose is already cocked, so a turret that never fires still looks loaded.
+      expect(arm!.rotation.x).toBeCloseTo(TURRET_ARM_COCKED, 5);
+      const stone = model.getObjectByName('throwStone');
+      expect(stone).toBeDefined();
+      expect(stone!.parent).toBe(arm);
+      // The cup end points behind the pivot while cocked and in front of it once released.
+      const cockedTip = new THREE.Vector3(0, 1, 0)
+        .applyQuaternion(arm!.quaternion)
+        .add(arm!.position);
+      expect(cockedTip.z).toBeLessThan(arm!.position.z);
+      arm!.rotation.x = TURRET_ARM_RELEASE;
+      const releasedTip = new THREE.Vector3(0, 1, 0)
+        .applyQuaternion(arm!.quaternion)
+        .add(arm!.position);
+      expect(releasedTip.z).toBeGreaterThan(arm!.position.z);
+    }
+  });
+
+  it('hands every turret its own arm so instances animate independently', () => {
+    const kit = makeMockKit();
+    const a = createShelterBuildingModel(kit, 'defense_turret', 2);
+    const b = createShelterBuildingModel(kit, 'defense_turret', 2);
+    expect(a.getObjectByName('throwArm')).not.toBe(b.getObjectByName('throwArm'));
+    expect(a.getObjectByName('throwStone')).not.toBe(b.getObjectByName('throwStone'));
+  });
+
+  it('swings forward on release, bounces off the crossbar and winds back', () => {
+    expect(turretArmAngle(0)).toBeCloseTo(TURRET_ARM_COCKED, 5);
+    expect(turretArmAngle(TURRET_SWING_SEC)).toBeCloseTo(TURRET_ARM_RELEASE, 5);
+    let prev = turretArmAngle(0);
+    for (let t = 0.01; t < TURRET_SWING_SEC; t += 0.01) {
+      const angle = turretArmAngle(t);
+      expect(angle).toBeGreaterThan(prev);
+      prev = angle;
+    }
+    for (let t = TURRET_SWING_SEC; t < TURRET_SWING_SEC + TURRET_SETTLE_SEC; t += 0.01) {
+      expect(turretArmAngle(t)).toBeLessThanOrEqual(TURRET_ARM_RELEASE + 1e-9);
+    }
+    const reCocked = TURRET_SWING_SEC + TURRET_SETTLE_SEC + TURRET_RECOCK_SEC;
+    expect(turretArmAngle(reCocked, 0)).toBeCloseTo(TURRET_ARM_COCKED, 5);
+  });
+
+  it('empties the cup while the arm throws and reloads it once re-cocked', () => {
+    const loadedAt = TURRET_SWING_SEC + TURRET_SETTLE_SEC + TURRET_RECOCK_SEC;
+    expect(turretStoneScale(0)).toBe(0);
+    expect(turretStoneScale(TURRET_SWING_SEC)).toBe(0);
+    expect(turretStoneScale(loadedAt - 0.01)).toBe(0);
+    expect(turretStoneScale(loadedAt + 0.2)).toBeCloseTo(1, 5);
+    expect(turretStoneScale(99)).toBe(1);
+  });
+});
+
+describe('Focus-fire mark', () => {
+  it('makes turrets lock the marked fish first, hit it harder and tag the shot', () => {
+    const sh = makeShelter();
+    const turret = addTurret(sh, 0, 0);
+    const near = addFish(sh, 'armor', 5, 0, 'near');
+    const far = addFish(sh, 'armor', 9, 0, 'far');
+    turret.progressSec = 5;
+    stepShelterDefense(sh, 0.05);
+    expect(near.hp).toBeLessThan(near.maxHp);
+    expect(far.hp).toBe(far.maxHp);
+
+    expect(setShelterFocusFish(sh, 'far').ok).toBe(true);
+    expect(sh.defense.focusUid).toBe('far');
+    const farBefore = far.hp;
+    const nearBefore = near.hp;
+    turret.progressSec = 5;
+    stepShelterDefense(sh, 0.05);
+    expect(near.hp).toBe(nearBefore);
+    expect(farBefore - far.hp).toBeCloseTo(
+      SHELTER_DEFENSE_CONFIG.turretDamageBase * SHELTER_DEFENSE_CONFIG.focusDamageMult,
+      5
+    );
+    const shot = sh.defense.shots.find((s) => s.fromUid === turret.uid);
+    expect(shot).toBeDefined();
+  });
+
+  it('drops the mark as soon as the marked fish is gone', () => {
+    const sh = makeShelter();
+    const turret = addTurret(sh, 0, 0);
+    addFish(sh, 'darter', 6, 0, 'doomed', 1);
+    expect(setShelterFocusFish(sh, 'ghost').ok).toBe(false);
+    expect(setShelterFocusFish(sh, 'doomed').ok).toBe(true);
+    turret.progressSec = 5;
+    stepShelterDefense(sh, 0.05);
+    stepShelterDefense(sh, 0.05);
+    expect(sh.defense.fish.some((f) => f.uid === 'doomed')).toBe(false);
+    expect(sh.defense.focusUid).toBeNull();
+    expect(setShelterFocusFish(sh, null).ok).toBe(true);
+    expect(sh.defense.focusUid).toBeNull();
+  });
+
+  it('sends the manual strike to the marked fish with the same bonus', () => {
+    const sh = makeShelter();
+    const near = addFish(sh, 'armor', 3, 0, 'near');
+    const far = addFish(sh, 'armor', 10, 0, 'far');
+    expect(strikeShelterFish(sh, 0, 0, 1).ok).toBe(true);
+    expect(near.hp).toBeLessThan(near.maxHp);
+    expect(far.hp).toBe(far.maxHp);
+    setShelterFocusFish(sh, 'far');
+    const nearBefore = near.hp;
+    const farBefore = far.hp;
+    expect(strikeShelterFish(sh, 0, 0, 1).ok).toBe(true);
+    expect(near.hp).toBe(nearBefore);
+    expect(far.hp).toBeLessThan(farBefore);
+  });
+
+  it('validates the focus-fire packets', () => {
+    const set = parseClientMessage({
+      type: 'DEFENSE_ACTION',
+      protocolVersion: PROTOCOL_VERSION,
+      action: 'SET_FOCUS',
+      fishUid: 'fish_7'
+    });
+    expect(set.ok).toBe(true);
+    if (set.ok && set.msg.type === 'DEFENSE_ACTION') {
+      expect(set.msg.action).toBe('SET_FOCUS');
+      expect(set.msg.fishUid).toBe('fish_7');
+    }
+    const clear = parseClientMessage({
+      type: 'DEFENSE_ACTION',
+      protocolVersion: PROTOCOL_VERSION,
+      action: 'CLEAR_FOCUS'
+    });
+    expect(clear.ok).toBe(true);
+    const wave = parseClientMessage({
+      type: 'DEFENSE_ACTION',
+      protocolVersion: PROTOCOL_VERSION,
+      action: 'START_WAVE'
+    });
+    expect(wave.ok).toBe(true);
+    expect(
+      parseClientMessage({
+        type: 'DEFENSE_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'SET_FOCUS'
+      }).ok
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        type: 'DEFENSE_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'SET_FOCUS',
+        fishUid: 'x'.repeat(49)
+      }).ok
+    ).toBe(false);
+    expect(
+      parseClientMessage({
+        type: 'DEFENSE_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'NUKE'
+      }).ok
+    ).toBe(false);
+  });
+});

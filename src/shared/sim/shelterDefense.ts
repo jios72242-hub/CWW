@@ -82,6 +82,7 @@ export function createInitialShelterDefenseState(): ShelterDefenseState {
     clearHoldSec: 0,
     fish: [],
     shots: [],
+    focusUid: null,
     events: [],
     surgeTimerSec: SHELTER_DEFENSE_CONFIG.surgeIntervalSec,
     surgeWarnSec: 0,
@@ -139,6 +140,7 @@ export function normalizeShelterDefense(raw: unknown): ShelterDefenseState {
           })
       : [],
     shots: [],
+    focusUid: typeof r.focusUid === 'string' && r.focusUid.length > 0 ? r.focusUid : null,
     events: [],
     surgeTimerSec:
       typeof r.surgeTimerSec === 'number' ? r.surgeTimerSec : SHELTER_DEFENSE_CONFIG.surgeIntervalSec,
@@ -668,6 +670,28 @@ export function startShelterDefenseWaveNow(shelter: ShelterState): { ok: boolean
   return { ok: true };
 }
 
+/**
+ * Player-marked focus target. Turrets always pick it first while it is in range and hit it
+ * harder; the mark clears itself as soon as the fish is gone.
+ */
+export function setShelterFocusFish(
+  shelter: ShelterState,
+  fishUid: string | null
+): { ok: boolean; reason?: string } {
+  const def = shelter.defense;
+  if (!def) return { ok: false, reason: '防御系统尚未初始化' };
+  if (!fishUid) {
+    def.focusUid = null;
+    return { ok: true };
+  }
+  const fish = def.fish.find((f) => f.uid === fishUid && f.hp > 0);
+  if (!fish) return { ok: false, reason: '目标鱼群已不在场' };
+  def.focusUid = fish.uid;
+  const name = isHostileFishKind(fish.kind) ? HOSTILE_FISH[fish.kind]?.name : undefined;
+  pushDefenseEvent(def, 'info', `🎯 集火标记：${name ?? '鱼群'}（炮台优先锁定，伤害 +50%）`);
+  return { ok: true };
+}
+
 function grantWaveRewards(shelter: ShelterState, wave: number): string {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const fish = Math.max(1, Math.round(cfg.rewardFishBase + Math.floor(wave * cfg.rewardFishPerWave)));
@@ -777,7 +801,9 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
             ? -5
             : 0
         : 0;
-      const score = d + priorityBias;
+      // A player-marked focus target outranks everything else inside the range.
+      const focusBias = f.uid === def.focusUid ? -cfg.focusScoreBias : 0;
+      const score = d + priorityBias + focusBias;
       if (score < bestScore) {
         bestScore = score;
         best = f;
@@ -792,7 +818,8 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       (cfg.turretDamageBase + (b.level - 1) * cfg.turretDamagePerLevel) *
       (overloaded ? POWER_CONFIG.overloadTurretDamageMult : 1) *
       (wiredPower ? 1.15 : 1) *
-      gunnerDmgMult;
+      gunnerDmgMult *
+      (best.uid === def.focusUid ? cfg.focusDamageMult : 1);
     if (overloaded && power) {
       power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
     }
@@ -804,11 +831,16 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       pushDefenseEvent(def, 'success', '💥 声波/电击打断了龙卷剑鱼的蓄力，它眩晕 4 秒！');
     }
     const throwDist = Math.hypot(best.x - tx, best.z - tz);
+    // The stone leaves the throwing arm, not the turret centre: start it a little way along
+    // the throw direction and at arm height so the release reads as one motion.
+    const ux = throwDist > 0.01 ? (best.x - tx) / throwDist : 0;
+    const uz = throwDist > 0.01 ? (best.z - tz) / throwDist : 1;
     def.shots.push({
       id: def.nextShotId++,
-      fromX: tx,
-      fromY: 1.15,
-      fromZ: tz,
+      fromUid: b.uid,
+      fromX: tx + ux * 0.5,
+      fromY: 1.7,
+      fromZ: tz + uz * 0.5,
       toX: best.x,
       toY: best.y,
       toZ: best.z,
@@ -1326,6 +1358,8 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   // pressure on the base; clearing the current fish only gives a short breather.
   stepSurge(shelter, dt);
   stepFish(shelter, def, dt);
+  // The mark never outlives its fish: clear it before the turrets pick their next target.
+  if (def.focusUid && !def.fish.some((f) => f.uid === def.focusUid)) def.focusUid = null;
   stepTurretFire(shelter, def, dt);
   def.prepSec -= dt;
   if (def.prepSec <= 0) {
@@ -1363,8 +1397,11 @@ export function strikeShelterFish(
   for (const f of def.fish) {
     if (f.hp <= 0) continue;
     const d = Math.hypot(f.x - playerX, f.z - playerZ);
-    if (d <= bestD) {
-      bestD = d;
+    if (d > maxRange) continue;
+    // A focus-marked fish is always the first thing a manual strike goes for.
+    const score = d - (f.uid === def.focusUid ? SHELTER_DEFENSE_CONFIG.focusScoreBias : 0);
+    if (score <= bestD) {
+      bestD = score;
       best = f;
     }
   }
@@ -1373,6 +1410,7 @@ export function strikeShelterFish(
   }
 
   let rawDmg = GEAR_CONFIG.weaponByLevel[weaponLevel].damage * 1.15;
+  if (best.uid === def.focusUid) rawDmg *= SHELTER_DEFENSE_CONFIG.focusDamageMult;
   if (weaponLevel >= 2 && shelter.weatherPhase === 'STORM_ACTIVE') {
     rawDmg *= 1.35;
   }
@@ -1410,6 +1448,7 @@ export function strikeShelterFish(
       addItemToUnlimitedStacks(shelter.storage, 'scrap_alloy', 1);
     }
     def.fish = def.fish.filter((f) => f.uid !== best!.uid);
+    if (def.focusUid === best.uid) def.focusUid = null;
   }
   recalcIntegrity(shelter);
   return { ok: true, killed, damage, targetKind: normalizeFishKind(best.kind) };

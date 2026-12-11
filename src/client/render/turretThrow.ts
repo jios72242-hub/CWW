@@ -1,0 +1,55 @@
+/**
+ * Catapult release animation, shared by the turret model (rest pose) and the shelter renderer
+ * (motion). The throwing arm is modelled along its local +Y axis and swings around X:
+ * negative angles hold it cocked behind the turret, positive angles throw it over the
+ * front crossbar.
+ */
+
+export const TURRET_ARM_COCKED = -1.8;
+export const TURRET_ARM_RELEASE = 1.0;
+/** Seconds from the release frame until the arm slams into the crossbar. */
+export const TURRET_SWING_SEC = 0.1;
+/** Bounce on the crossbar before the arm starts to wind back. */
+export const TURRET_SETTLE_SEC = 0.12;
+/** Wind-back to the cocked pose; a fresh stone is loaded once it is done. */
+export const TURRET_RECOCK_SEC = 0.7;
+
+/**
+ * Arm angle (radians around local X) `fireAgeSec` seconds after a throw.
+ *
+ * A catapult accelerates into its stop, so the swing eases in and then stops dead; the arm
+ * bounces once, winds back to the cocked pose and then only creaks while it waits.
+ */
+export function turretArmAngle(
+  fireAgeSec: number,
+  animTime = 0,
+  cocked = TURRET_ARM_COCKED,
+  release = TURRET_ARM_RELEASE
+): number {
+  if (fireAgeSec < TURRET_SWING_SEC) {
+    const p = Math.max(0, fireAgeSec) / TURRET_SWING_SEC;
+    return cocked + (release - cocked) * p * p;
+  }
+  const afterSwing = fireAgeSec - TURRET_SWING_SEC;
+  if (afterSwing < TURRET_SETTLE_SEC) {
+    const p = afterSwing / TURRET_SETTLE_SEC;
+    return release - Math.sin(p * Math.PI) * 0.16;
+  }
+  const afterSettle = afterSwing - TURRET_SETTLE_SEC;
+  if (afterSettle < TURRET_RECOCK_SEC) {
+    const p = afterSettle / TURRET_RECOCK_SEC;
+    const eased = p * p * (3 - 2 * p);
+    return release + (cocked - release) * eased;
+  }
+  return cocked + Math.sin(animTime * 1.7) * 0.025;
+}
+
+/**
+ * Scale of the stone sitting in the cup: 0 while the arm is throwing or winding back, then
+ * it grows back in as the next stone is loaded.
+ */
+export function turretStoneScale(fireAgeSec: number): number {
+  const loadedAt = TURRET_SWING_SEC + TURRET_SETTLE_SEC + TURRET_RECOCK_SEC;
+  if (fireAgeSec < loadedAt) return 0;
+  return Math.min(1, (fireAgeSec - loadedAt) / 0.2);
+}

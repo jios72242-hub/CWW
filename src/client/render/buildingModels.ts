@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { BuildingKind, FishSpeciesId } from '../../shared/types.ts';
 import { FISH_CATALOG } from '../../shared/config/fishCatalog.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
+import { TURRET_ARM_COCKED, TURRET_ARM_RELEASE } from './turretThrow.ts';
 import {
   bakeGeometry,
   cloneSharedModel,
@@ -1353,6 +1354,85 @@ function buildRespawnBeacon(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
 /* ------------------------------------------------------------------ */
 /* 鲨口粉碎机炮台（防卫炮台）                                          */
 /* ------------------------------------------------------------------ */
+/**
+ * Catapult throwing arm: a beam pivoting on the axle, a cup at its far end and the stone
+ * currently loaded in it. Both named nodes stay separate from the merged static mesh so the
+ * renderer can swing the arm and hide the stone at the moment of release.
+ */
+function addThrowArm(
+  root: THREE.Group,
+  kit: MaterialKit,
+  spec: {
+    pivotY: number;
+    pivotZ: number;
+    length: number;
+    beamWidth: number;
+    beamMat: THREE.Material;
+    cupTop: number;
+    cupBottom: number;
+    cupHeight: number;
+    cupMat: THREE.Material;
+    band?: THREE.BufferGeometry;
+    bandMat?: THREE.Material;
+  }
+): void {
+  const arm = new THREE.Group();
+  arm.name = 'throwArm';
+  arm.position.set(0, spec.pivotY, spec.pivotZ);
+  arm.userData.cocked = TURRET_ARM_COCKED;
+  arm.userData.release = TURRET_ARM_RELEASE;
+  // The beam runs along local +Y and pokes a little past the pivot as a counterweight stub.
+  add(
+    arm,
+    box(spec.beamWidth, spec.length, spec.beamWidth),
+    spec.beamMat,
+    0,
+    spec.length * 0.5 - 0.07,
+    0
+  );
+  // The cup opens along local +Z: straight up while the arm is cocked, forward once it has
+  // swung over the crossbar.
+  const cupZ = spec.cupHeight * 0.3;
+  add(
+    arm,
+    cyl(spec.cupTop, spec.cupBottom, spec.cupHeight, 10),
+    spec.cupMat,
+    0,
+    spec.length,
+    cupZ,
+    Math.PI / 2
+  );
+  if (spec.band && spec.bandMat) add(arm, spec.band, spec.bandMat, 0, spec.length, cupZ);
+  // A dark hollow on the rim: the cup then reads as a ladle and the loaded stone pops on it.
+  add(
+    arm,
+    cyl(spec.cupTop * 0.9, spec.cupTop * 0.9, 0.02, 10),
+    kit.darkSteel,
+    0,
+    spec.length,
+    cupZ + spec.cupHeight * 0.5 + 0.004,
+    Math.PI / 2,
+    0,
+    0,
+    { noOutline: true }
+  );
+  const stoneRadius = Math.round(spec.cupTop * 72) / 100;
+  add(
+    arm,
+    dodeca(stoneRadius),
+    toonColor(kit, 0xa8a29e),
+    0,
+    spec.length,
+    cupZ + spec.cupHeight * 0.25,
+    0,
+    0,
+    0,
+    { name: 'throwStone' }
+  );
+  arm.rotation.x = TURRET_ARM_COCKED;
+  root.add(arm);
+}
+
 function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   // The shield turret now follows the reference sheet's EVOLUTION of the junk catapult:
   // Lv1 tire-band catapult -> Lv2 winch/counterweight launcher -> Lv3 power-belt auto catapult.
@@ -1370,17 +1450,29 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
       add(root, box(0.11, 0.82, 0.11), kit.woodTrim, sx * 0.5, 1.0, -0.32, 0.34, 0, sx * 0.1);
       add(root, box(0.16, 0.09, 0.86), kit.woodDeck, sx * 0.5, 1.36, 0);
       add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, sx * 0.5, 1.16, 0.32, Math.PI / 2);
+      // Crossbar braces: one per side, so the throwing arm can swing between them.
+      add(root, cyl(0.03, 0.03, 0.86, 6), kit.steel, sx * 0.34, 1.36, 0.42, 0.85, 0, 0);
     }
     add(root, cyl(0.055, 0.055, 1.2, 6), kit.woodDeck, 0, 1.42, 0, 0, 0, Math.PI / 2);
-    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, -0.06, 1.3, 0.4, 0.62, 0, 0);
-    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, 0.06, 1.3, 0.4, -0.62, 0, 0);
-    add(root, cyl(0.2, 0.15, 0.24, 10), kit.rustIron, 0, 1.64, 0.02);
-    add(root, cyl(0.03, 0.03, 0.86, 6), kit.steel, 0, 1.36, 0.42, 0.85, 0, 0);
+    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, -0.09, 1.3, 0.4, 0.62, 0, 0);
+    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, 0.09, 1.3, 0.4, -0.62, 0, 0);
     add(root, box(0.34, 0.12, 0.24), kit.rustIron, 0.38, 0.42, -0.46);
     add(root, box(0.24, 0.22, 0.24), kit.woodDeck, -0.44, 0.5, -0.44);
     addTire(-0.52, 0.52);
     addTire(0.52, 0.52);
-    add(root, torus(0.16, 0.03, 5, 10), kit.ropeTan, 0, 1.66, 0.02, Math.PI / 2);
+    addThrowArm(root, kit, {
+      pivotY: 1.42,
+      pivotZ: 0,
+      length: 0.78,
+      beamWidth: 0.1,
+      beamMat: kit.woodDeck,
+      cupTop: 0.2,
+      cupBottom: 0.15,
+      cupHeight: 0.24,
+      cupMat: kit.rustIron,
+      band: torus(0.16, 0.03, 5, 10),
+      bandMat: kit.ropeTan
+    });
   } else if (level === 2) {
     // Lv2 "Winch & Counterweight Launcher": bigger frame, crank winch, counterweights, shock tires.
     for (const sx of [-1, 1]) {
@@ -1389,6 +1481,7 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
       add(root, box(0.18, 0.1, 0.96), kit.woodDeck, sx * 0.52, 1.44, 0);
       add(root, box(0.08, 0.5, 0.08), kit.steel, sx * 0.62, 1.62, -0.1, 0, 0, sx * 0.24);
       add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, sx * 0.52, 1.2, 0.36, Math.PI / 2);
+      add(root, cyl(0.035, 0.035, 1.0, 6), kit.steel, sx * 0.36, 1.44, 0.46, 0.82, 0, 0);
     }
     add(root, cyl(0.06, 0.06, 1.3, 6), kit.steel, 0, 1.5, 0, 0, 0, Math.PI / 2);
     // winch drum + crank (spins)
@@ -1399,15 +1492,24 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
     add(root, cyl(0.03, 0.03, 0.5, 5), kit.steel, 0.58, 1.42, -0.2, 0, 0, 0.5);
     add(root, box(0.32, 0.14, 0.42), kit.darkSteel, -0.55, 0.62, -0.3);
     add(root, box(0.38, 0.12, 0.34), kit.steel, -0.55, 0.76, -0.3);
-    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, 0.08, 1.34, 0.4, 0.62, 0, 0);
-    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, -0.08, 1.34, 0.4, -0.62, 0, 0);
-    add(root, cyl(0.24, 0.17, 0.28, 10), kit.rustIron, 0, 1.74, 0.02);
-    add(root, cyl(0.035, 0.035, 1.0, 6), kit.steel, 0, 1.44, 0.46, 0.82, 0, 0);
+    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, 0.11, 1.34, 0.4, 0.62, 0, 0);
+    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, -0.11, 1.34, 0.4, -0.62, 0, 0);
     add(root, box(0.5, 0.06, 0.16), kit.hazard, 0.28, 1.1, -0.48, 0, 0.4, 0);
     addTire(-0.58, 0.44);
     addTire(0.58, 0.44);
     addTire(0.58, -0.42);
     add(root, box(0.4, 0.09, 0.3), kit.rustIron, 0.3, 0.44, 0.4);
+    addThrowArm(root, kit, {
+      pivotY: 1.5,
+      pivotZ: 0,
+      length: 0.86,
+      beamWidth: 0.12,
+      beamMat: kit.steel,
+      cupTop: 0.24,
+      cupBottom: 0.17,
+      cupHeight: 0.28,
+      cupMat: kit.rustIron
+    });
   } else {
     // Lv3 "Power-Belt Automatic Catapult": steel frame, loader belt, motor, springs,
     // hazard-striped armor and yellow power terminals.
@@ -1415,6 +1517,7 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
       add(root, box(0.12, 0.95, 0.12), kit.steel, sx * 0.54, 1.02, 0.34, -0.22, 0, sx * 0.06);
       add(root, box(0.12, 0.95, 0.12), kit.steel, sx * 0.54, 1.02, -0.32, 0.22, 0, sx * 0.06);
       add(root, box(0.18, 0.1, 1.0), kit.steel, sx * 0.54, 1.5, 0);
+      add(root, cyl(0.04, 0.04, 1.2, 6), kit.steel, sx * 0.38, 1.52, 0.5, 0.78, 0, 0);
     }
     add(root, box(0.94, 0.16, 0.5), kit.hazard, 0, 1.02, -0.28, 0.1, 0, 0);
     add(root, box(0.9, 0.08, 0.42), kit.darkSteel, 0, 1.16, -0.28, 0.1, 0, 0);
@@ -1431,8 +1534,6 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
       add(root, torus(0.08, 0.02, 5, 10), kit.copper, -0.44, 1.35 + i * 0.04, 0.28, Math.PI / 2);
     }
     add(root, cyl(0.05, 0.05, 1.1, 6), kit.steel, 0, 1.5, 0.1, 0, 0, Math.PI / 2);
-    add(root, cyl(0.33, 0.22, 0.34, 12), kit.rustIron, 0, 1.86, 0.02);
-    add(root, cyl(0.04, 0.04, 1.2, 6), kit.steel, 0, 1.52, 0.5, 0.78, 0, 0);
     add(root, box(0.98, 0.18, 0.12), kit.hazard, 0, 1.02, 0.52);
     add(root, box(0.2, 0.26, 0.2), kit.portYellow, 0.62, 0.56, 0.5, 0, 0, 0, { noOutline: true });
     add(root, cyl(0.025, 0.025, 0.6, 6), kit.darkSteel, 0.5, 0.72, 0.42, 0.3, 0, 0.4);
@@ -1442,6 +1543,17 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
     addTire(-0.6, 0.54);
     addTire(0.6, 0.54);
     add(root, sphere(0.07, 8, 6), kit.glowYellow, 0.62, 0.72, 0.5, 0, 0, 0, { noOutline: true });
+    addThrowArm(root, kit, {
+      pivotY: 1.5,
+      pivotZ: 0.1,
+      length: 0.92,
+      beamWidth: 0.13,
+      beamMat: kit.steel,
+      cupTop: 0.33,
+      cupBottom: 0.22,
+      cupHeight: 0.34,
+      cupMat: kit.rustIron
+    });
   }
 }
 

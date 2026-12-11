@@ -348,6 +348,8 @@ export interface ShelterFishState {
 
 export interface ShelterDefenseShot {
   id: number;
+  /** Turret that threw the stone, so the renderer can play its release animation. */
+  fromUid?: string;
   fromX: number;
   fromY: number;
   fromZ: number;
@@ -481,6 +483,8 @@ export interface ShelterDefenseState {
   clearHoldSec: number;
   fish: ShelterFishState[];
   shots: ShelterDefenseShot[];
+  /** Fish the player marked for focus fire: turrets lock it first and hit it harder. */
+  focusUid: string | null;
   events: ShelterDefenseEvent[];
   surgeTimerSec: number;
   surgeWarnSec: number;

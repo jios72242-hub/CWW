@@ -35,6 +35,10 @@ export const SHELTER_DEFENSE_CONFIG = {
   turretDamagePerLevel: 8,
   turretCooldownSec: 1.0,
 
+  /** Player-marked focus target: turrets always prefer it in range and hit it harder. */
+  focusDamageMult: 1.5,
+  focusScoreBias: 1000,
+
   /** Rogue-wave events start from this wave onward. */
   surgeFromWave: 2,
   surgeEveryWaves: 2,

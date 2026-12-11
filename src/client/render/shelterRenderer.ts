@@ -33,6 +33,12 @@ import {
   updatePlayerActorPose
 } from './entityModels.ts';
 import { createShelterBuildingModel } from './buildingModels.ts';
+import {
+  TURRET_ARM_COCKED,
+  TURRET_ARM_RELEASE,
+  turretArmAngle,
+  turretStoneScale
+} from './turretThrow.ts';
 import { createRaftWallModel } from './wallModels.ts';
 import { createMooredBoatModel } from './sceneryModels.ts';
 import type { AdjacencyCandidate } from './adjacencyPreview.ts';
@@ -54,6 +60,7 @@ export type ShelterRendererHost = Pick<
   | 'attackRangeGroup'
   | 'buildingFxNext'
   | 'buildingMeshes'
+  | 'focusMarker'
   | 'clearAdjacencyPreview'
   | 'clearBuildingAttackRange'
   | 'createConstructionFrame'
@@ -92,6 +99,7 @@ export type ShelterRendererHost = Pick<
   | 'syncNpcActors'
   | 'syncUtilityLinks'
   | 'syncWalls'
+  | 'turretThrow'
   | 'wallHitSeen'
   | 'wallMeshes'
   | 'waterPipeMat'
@@ -309,6 +317,8 @@ export function syncShelterScene(
         fishSpecies,
         campStage
       });
+      // Turrets turn like a turntable and kick back on release: yaw first, then local pitch.
+      if (b.kind === 'defense_turret') mesh.rotation.order = 'YXZ';
       const demolishRing = new THREE.Mesh(
         new THREE.RingGeometry(0.72, 1.02, 20),
         new THREE.MeshBasicMaterial({
@@ -350,6 +360,8 @@ export function syncShelterScene(
           pedalWheel: mesh.getObjectByName('pedalWheel'),
           pedalWheelR: mesh.getObjectByName('pedalWheelR'),
           rider: mesh.getObjectByName('rider'),
+          throwArm: mesh.getObjectByName('throwArm'),
+          throwStone: mesh.getObjectByName('throwStone'),
           swims
         }
       });
@@ -381,8 +393,21 @@ export function syncShelterScene(
       entry.demolishRing.scale.setScalar(b.kind === 'camp_core' ? dScale * 3.1 : dScale);
     }
 
-    const { spin, pulse, jaw, sway, arc, turbine, radar, pedalWheel, pedalWheelR, rider, swims } =
-      entry.anim;
+    const {
+      spin,
+      pulse,
+      jaw,
+      sway,
+      arc,
+      turbine,
+      radar,
+      pedalWheel,
+      pedalWheelR,
+      rider,
+      throwArm,
+      throwStone,
+      swims
+    } = entry.anim;
     // The filter drum is a horizontal cylinder: spin it around its own long axis (local Y),
     // not around Z (which made it wobble like a coin).
     if (spin) spin.rotation.y = self.animTime * 4.5;
@@ -431,6 +456,54 @@ export function syncShelterScene(
       }
     }
 
+    if (b.kind === 'defense_turret') {
+      let throwState = self.turretThrow.get(b.uid);
+      if (!throwState) {
+        throwState = { shotId: 0, fireAgeSec: 99, aimYaw: entry.mesh.rotation.y };
+        self.turretThrow.set(b.uid, throwState);
+      }
+      throwState.fireAgeSec += dt;
+      // A stone that was not in the air last frame is the release frame of a new throw.
+      let newest = 0;
+      let aimX = 0;
+      let aimZ = 0;
+      for (const shot of snap.shelter.defense?.shots ?? []) {
+        if (shot.hostile || shot.fromUid !== b.uid || shot.id <= newest) continue;
+        newest = shot.id;
+        aimX = shot.toX;
+        aimZ = shot.toZ;
+      }
+      if (newest > throwState.shotId) {
+        throwState.shotId = newest;
+        throwState.fireAgeSec = 0;
+        const dx = aimX - bc.x;
+        const dz = aimZ - bc.z;
+        if (dx * dx + dz * dz > 0.01) throwState.aimYaw = Math.atan2(dx, dz);
+        self.pools.spawnBurst(bc.x, 0.62, bc.z, 0xe7e5e4, 4);
+      }
+      let yawDiff =
+        ((throwState.aimYaw - entry.mesh.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      entry.mesh.rotation.y += yawDiff * (1 - Math.exp(-Math.max(0.001, dt) * 14));
+      if (throwArm) {
+        throwArm.rotation.x = turretArmAngle(
+          throwState.fireAgeSec,
+          self.animTime + b.gx * 0.7 + b.gz * 0.5,
+          (throwArm.userData.cocked as number) ?? TURRET_ARM_COCKED,
+          (throwArm.userData.release as number) ?? TURRET_ARM_RELEASE
+        );
+      }
+      if (throwStone) {
+        const loaded = turretStoneScale(throwState.fireAgeSec);
+        throwStone.visible = loaded > 0;
+        if (loaded > 0) throwStone.scale.setScalar(loaded);
+      }
+      // Whole-body kick while the arm slams into the crossbar.
+      const kick =
+        throwState.fireAgeSec < 0.3 ? Math.sin((throwState.fireAgeSec / 0.3) * Math.PI) : 0;
+      entry.mesh.rotation.x = -kick * 0.05;
+    }
+
     // Facility micro-FX: filter drips, oxygen bubbles, beacon sparks, shredder dust.
     let fxNext = self.buildingFxNext.get(b.uid) ?? 0;
     if (self.animTime >= fxNext) {
@@ -449,7 +522,15 @@ export function syncShelterScene(
         self.pools.spawnBurst(bx, 2.12, bz, 0x22d3ee, 2);
         fxNext = self.animTime + 1.25;
       } else if (b.kind === 'defense_turret') {
-        self.pools.spawnBurst(bx, 1.36, bz + 0.42, 0xf59e0b, 1);
+        // The idle spark belongs to the front of the frame, so follow the turret yaw.
+        const yaw = entry.mesh.rotation.y;
+        self.pools.spawnBurst(
+          bx + Math.sin(yaw) * 0.42,
+          1.36,
+          bz + Math.cos(yaw) * 0.42,
+          0xf59e0b,
+          1
+        );
         fxNext = self.animTime + 2.1;
       } else if (b.kind === 'puffer_oxygen') {
         self.pools.spawnBurst(bx + 0.34, 1.22, bz + 0.3, 0x67e8f9, 2);
@@ -493,6 +574,7 @@ export function syncShelterScene(
       self.disposeObject3D(entry.mesh);
       self.buildingMeshes.delete(uid);
       self.buildingFxNext.delete(uid);
+      self.turretThrow.delete(uid);
     }
   }
 
@@ -545,6 +627,60 @@ export function syncShelterScene(
     if (!seenPlayers.has(pid)) actor.root.visible = false;
     else if (pid !== snap.youPlayerId) actor.root.visible = true;
   }
+  syncFocusMarker(self, snap.shelter.defense);
+}
+
+/**
+ * Focus-fire marker: a spinning arrow over the marked fish plus a pulsing ring on the water.
+ * Created on first use and kept on the shelter group until the renderer is disposed.
+ */
+function ensureFocusMarker(self: ShelterRendererHost): THREE.Group {
+  if (self.focusMarker) return self.focusMarker;
+  const group = new THREE.Group();
+  group.name = 'focus-fire-marker';
+  const arrow = new THREE.Mesh(
+    new THREE.ConeGeometry(0.32, 0.7, 4),
+    new THREE.MeshBasicMaterial({ color: 0xff4d2e })
+  );
+  arrow.rotation.x = Math.PI;
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.82, 1.0, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xffb020,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.22;
+  group.add(arrow, ring);
+  group.visible = false;
+  self.shelterGroup.add(group);
+  self.focusMarker = group;
+  return group;
+}
+
+/** Hovers the focus-fire marker over the marked fish, or hides it once the mark is gone. */
+export function syncFocusMarker(
+  self: ShelterRendererHost,
+  def: ShelterState['defense']
+): void {
+  const focus = def.focusUid ? def.fish.find((f) => f.uid === def.focusUid) : null;
+  if (!focus) {
+    if (self.focusMarker) self.focusMarker.visible = false;
+    return;
+  }
+  const marker = ensureFocusMarker(self);
+  marker.visible = true;
+  marker.position.set(focus.x, 0, focus.z);
+  const arrow = marker.children[0];
+  const ring = marker.children[1];
+  arrow.position.y = 1.9 + (focus.scale ?? 1) * 0.55 + Math.sin(self.animTime * 6) * 0.14;
+  arrow.rotation.y = self.animTime * 3;
+  const pulse = 1 + Math.sin(self.animTime * 7) * 0.12;
+  ring.scale.setScalar(Math.max(0.9, (focus.collisionRadius ?? 0.8) * 1.45) * pulse);
 }
 
 /** Frees the merged geometry of a wall model (materials/textures are shared by the kit). */
