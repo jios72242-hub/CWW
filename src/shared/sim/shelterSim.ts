@@ -275,9 +275,24 @@ export function resolveShelterDeckMove(
   targetZ: number,
   radius = SHELTER_PLAYER_RADIUS
 ): { x: number; z: number } {
-  const start = clampToNearestShelterDeckPos(shelter, curX, curZ, radius);
+  // Only pull the player back onto the deck when they are genuinely standing off it. A start
+  // position that merely overlaps a facility used to be clamped to the nearest free cell,
+  // which could move the character a whole tile in a single frame - the visible "teleport"
+  // whenever the diver brushed against a wall. Overlap is now resolved by the minimal
+  // push-out below, so touching a building only ever nudges the diver by the penetration depth.
+  const onDeck = isWalkableOnShelterDeck(shelter, curX, curZ, radius, true);
+  const start = onDeck
+    ? { x: curX, z: curZ }
+    : clampToNearestShelterDeckPos(shelter, curX, curZ, radius);
   let px = start.x;
   let pz = start.z;
+  if (onDeck && !isWalkableOnShelterDeck(shelter, px, pz, radius)) {
+    const freed = pushOutOfFacilities(shelter, px, pz, radius);
+    if (isWalkableOnShelterDeck(shelter, freed.x, freed.z, radius)) {
+      px = freed.x;
+      pz = freed.z;
+    }
+  }
 
   const totalDx = targetX - px;
   const totalDz = targetZ - pz;

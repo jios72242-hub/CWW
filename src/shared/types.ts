@@ -359,6 +359,10 @@ export interface ShelterDefenseShot {
   hostile?: boolean;
   /** Optional per-attack tracer tint (acid green, frost blue, storm violet...). */
   color?: number;
+  /** Lobbed-stone flight time; longer throws stay in the air longer. Defaults to 0.4s. */
+  flightSec?: number;
+  /** Apex height of the throw, scaled with distance. Defaults to a flat 0.35m. */
+  arcHeight?: number;
 }
 
 export interface ShelterDefenseEvent {

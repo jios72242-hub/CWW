@@ -713,6 +713,16 @@ function stepSurge(shelter: ShelterState, dt: number): void {
   }
 }
 
+/** Lobbed-stone flight time: a long throw hangs in the air longer, so the arc reads as a real throw. */
+function shotFlightSec(distance: number): number {
+  return Math.max(0.3, Math.min(0.62, 0.26 + distance * 0.022));
+}
+
+/** Apex height of the lob, scaled with distance so long shots clear the deck railings. */
+function shotArcHeight(distance: number): number {
+  return Math.max(0.7, Math.min(2.4, 0.55 + distance * 0.1));
+}
+
 function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: number): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
@@ -793,6 +803,7 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       best.chargeSec = 0;
       pushDefenseEvent(def, 'success', '💥 声波/电击打断了龙卷剑鱼的蓄力，它眩晕 4 秒！');
     }
+    const throwDist = Math.hypot(best.x - tx, best.z - tz);
     def.shots.push({
       id: def.nextShotId++,
       fromX: tx,
@@ -801,7 +812,9 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       toX: best.x,
       toY: best.y,
       toZ: best.z,
-      ageSec: 0
+      ageSec: 0,
+      flightSec: shotFlightSec(throwDist),
+      arcHeight: shotArcHeight(throwDist)
     });
     if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
   }
@@ -1278,7 +1291,7 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   for (const s of def.shatters) s.ageSec += dt;
   def.shatters = def.shatters.filter((s) => s.ageSec < 3);
   for (const shot of def.shots) shot.ageSec += dt;
-  def.shots = def.shots.filter((s) => s.ageSec < 0.4);
+  def.shots = def.shots.filter((s) => s.ageSec < (s.flightSec ?? 0.4) + 0.06);
   for (const hit of def.tileHits) hit.ageSec += dt;
   def.tileHits = def.tileHits.filter((h) => h.ageSec < 6);
   if (!Array.isArray(def.wallHits)) def.wallHits = [];

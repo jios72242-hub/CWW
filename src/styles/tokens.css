@@ -80,6 +80,7 @@ body {
 .comic-svg {
   vertical-align: middle;
   flex-shrink: 0;
+  filter: drop-shadow(0 1px 0 rgba(27, 36, 44, 0.8));
 }
 
 

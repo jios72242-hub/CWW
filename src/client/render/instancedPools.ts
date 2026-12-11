@@ -144,8 +144,20 @@ interface ShatterPiece {
 
 const SHATTER_CAPACITY = 96;
 
+/**
+ * Stable per-cell deck look. A checkerboard bias keeps neighbours from repeating, so the raft
+ * reads as a patchwork of salvaged materials instead of one repeated tile.
+ */
+function tileVariantIndex(gx: number, gz: number): number {
+  const h = Math.abs(Math.sin(gx * 269.5 + gz * 183.3) * 43758.5453) % 1;
+  const even = ((gx + gz) & 1) === 0;
+  return even ? (h < 0.5 ? 0 : 2) : h < 0.5 ? 1 : 3;
+}
+
 export class InstancedPools {
   public readonly shelterTilesMesh: THREE.InstancedMesh;
+  /** Extra deck looks (driftwood, scrap patchwork, lashed logs) so the raft is not one repeated tile. */
+  public readonly shelterTileVariants: THREE.InstancedMesh[] = [];
   public readonly shelterRailsMesh: THREE.InstancedMesh;
   public readonly shelterBarrelsMesh: THREE.InstancedMesh;
   public readonly expandHintsMesh: THREE.InstancedMesh;
@@ -210,6 +222,11 @@ export class InstancedPools {
   private lastProjectiles = new Map<string, { x: number; y: number; z: number; color: number }>();
   private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
   private lastShelterTilesSig = '';
+  /** In-flight stones we have already seen, so muzzle/impact FX fire exactly once each. */
+  private shotState = new Map<
+    number,
+    { toX: number; toY: number; toZ: number; hostile: boolean; impacted: boolean }
+  >();
   private lastBarricadesSig = '';
   private lastBuildHintsSig = '';
   private prevActiveBursts = 0;
@@ -298,6 +315,104 @@ export class InstancedPools {
     this.shelterTilesMesh = new THREE.InstancedMesh(tileGeo, tileMat, 256);
     this.shelterTilesMesh.count = 0;
     this.shelterTilesMesh.frustumCulled = false;
+
+    // 1c-1e. Three more deck looks so the raft reads as a hand-built junk raft instead of one
+    // repeated tile: raw driftwood, a scrap patchwork plate and lashed logs. Every variant keeps
+    // the walkable top surface at the same height as the painted plank tile.
+    const deckTop = 0.1725;
+    const variantSpecs: Array<Array<[THREE.BufferGeometry, number]>> = [];
+
+    // Driftwood: uneven warm planks running along Z with nail heads at the corners.
+    {
+      const parts: Array<[THREE.BufferGeometry, number]> = [];
+      const baseGeo = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
+      baseGeo.translate(0, -0.08, 0);
+      parts.push([baseGeo, 0x6b4a2b]);
+      const planks = 5;
+      for (let i = 0; i < planks; i++) {
+        const width = tileSize / planks - 0.04;
+        const px = -tileSize / 2 + (i + 0.5) * (tileSize / planks);
+        const len = tileSize * (0.84 + ((i * 37) % 5) * 0.03);
+        const plank = new THREE.BoxGeometry(width, 0.095, len);
+        plank.translate(px, 0.125, ((i * 13) % 5 - 2) * 0.035);
+        parts.push([plank, i % 3 === 0 ? 0xc08a52 : i % 3 === 1 ? 0xa8703f : 0xd9a05b]);
+        const grain = new THREE.BoxGeometry(0.014, 0.008, len * 0.76);
+        grain.translate(px, deckTop + 0.004, 0);
+        parts.push([grain, 0x7a5230]);
+      }
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const nail = new THREE.CylinderGeometry(0.035, 0.035, 0.03, 6);
+          nail.translate(sx * (tileSize / 2 - 0.12), deckTop + 0.012, sz * (tileSize / 2 - 0.12));
+          parts.push([nail, 0x3b3f45]);
+        }
+      }
+      variantSpecs.push(parts);
+    }
+
+    // Scrap patchwork: corrugated sheet on one half, planks on the other, rust + hazard stripe.
+    {
+      const parts: Array<[THREE.BufferGeometry, number]> = [];
+      const baseGeo = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
+      baseGeo.translate(0, -0.08, 0);
+      parts.push([baseGeo, 0x475569]);
+      const sheet = new THREE.BoxGeometry(tileSize * 0.5, 0.09, tileSize * 0.96);
+      sheet.translate(-tileSize * 0.25, 0.125, 0);
+      parts.push([sheet, 0x94a3b8]);
+      for (let i = 0; i < 6; i++) {
+        const ridge = new THREE.BoxGeometry(0.05, 0.02, tileSize * 0.94);
+        ridge.translate(-tileSize * 0.5 + (i + 0.5) * ((tileSize * 0.5) / 6), deckTop + 0.004, 0);
+        parts.push([ridge, 0xcbd5e1]);
+      }
+      for (let i = 0; i < 3; i++) {
+        const depth = tileSize / 3 - 0.03;
+        const pz = -tileSize / 2 + (i + 0.5) * (tileSize / 3);
+        const plank = new THREE.BoxGeometry(tileSize * 0.48, 0.095, depth);
+        plank.translate(tileSize * 0.25, 0.125, pz);
+        parts.push([plank, i === 1 ? 0xb45309 : 0xc08a52]);
+      }
+      const rust = new THREE.BoxGeometry(tileSize * 0.24, 0.012, tileSize * 0.3);
+      rust.translate(-tileSize * 0.28, deckTop + 0.006, tileSize * 0.2);
+      parts.push([rust, 0xb45309]);
+      const hazard = new THREE.BoxGeometry(tileSize * 0.46, 0.014, 0.09);
+      hazard.translate(tileSize * 0.25, deckTop + 0.006, -tileSize * 0.36);
+      parts.push([hazard, 0xfacc15]);
+      variantSpecs.push(parts);
+    }
+
+    // Lashed logs: five round logs bound by two rope bands.
+    {
+      const parts: Array<[THREE.BufferGeometry, number]> = [];
+      const baseGeo = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
+      baseGeo.translate(0, -0.08, 0);
+      parts.push([baseGeo, 0x5a3e22]);
+      const logs = 5;
+      const radius = tileSize / logs / 2 - 0.012;
+      for (let i = 0; i < logs; i++) {
+        const log = new THREE.CylinderGeometry(radius, radius, tileSize * 0.97, 8);
+        log.rotateZ(Math.PI / 2);
+        log.translate(0, deckTop - radius, -tileSize / 2 + (i + 0.5) * (tileSize / logs));
+        parts.push([log, i % 2 === 0 ? 0xa8703f : 0x8a5a33]);
+      }
+      for (const x of [-tileSize * 0.3, tileSize * 0.3]) {
+        const band = new THREE.BoxGeometry(0.11, 0.03, tileSize * 0.97);
+        band.translate(x, deckTop + 0.006, 0);
+        parts.push([band, 0xe2d6b4]);
+      }
+      variantSpecs.push(parts);
+    }
+
+    const variantMat = new THREE.MeshToonMaterial({
+      vertexColors: true,
+      gradientMap: kit.toonGradient
+    });
+    for (const parts of variantSpecs) {
+      const geo = mergedColored(parts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
+      const mesh = new THREE.InstancedMesh(geo, variantMat, 256);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.shelterTileVariants.push(mesh);
+    }
 
     // 1b. Perimeter wooden fence: posts + two rails + rope lashings (asset sheet construction).
     const railLength = RAFT_GRID_CONFIG.tileSizeMeters * 0.94;
@@ -504,12 +619,22 @@ export class InstancedPools {
     this.shelterTracerMesh.count = 0;
     this.shelterTracerMesh.frustumCulled = false;
 
-    const stoneGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    // A chunky lobbed rock: one main stone with two smaller chips so it reads as a
+    // hand-thrown boulder instead of a perfect polyhedron.
+    const stoneParts: Array<[THREE.BufferGeometry, number]> = [];
+    stoneParts.push([new THREE.DodecahedronGeometry(0.26, 0), 0xffffff]);
+    const chipA = new THREE.DodecahedronGeometry(0.13, 0);
+    chipA.translate(0.17, 0.1, -0.08);
+    stoneParts.push([chipA, 0xe2e8f0]);
+    const chipB = new THREE.DodecahedronGeometry(0.1, 0);
+    chipB.translate(-0.14, -0.12, 0.12);
+    stoneParts.push([chipB, 0xcbd5e1]);
+    const stoneGeo = mergedColored(stoneParts) ?? new THREE.DodecahedronGeometry(0.24, 0);
     const stoneMat = new THREE.MeshToonMaterial({
-      color: 0xffffff,
+      vertexColors: true,
       gradientMap: kit.toonGradient
     });
-    this.shelterStoneMesh = new THREE.InstancedMesh(stoneGeo, stoneMat, 32);
+    this.shelterStoneMesh = new THREE.InstancedMesh(stoneGeo, stoneMat, 96);
     this.shelterStoneMesh.count = 0;
     this.shelterStoneMesh.frustumCulled = false;
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
@@ -819,8 +944,8 @@ export class InstancedPools {
     this.lastShelterTilesSig = sig;
 
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    this.shelterTilesMesh.count = count;
     this.shelterBarrelsMesh.count = count * 2;
+    const variantCounts = [0, 0, 0, 0];
 
     const barrelPalette = [0x2596ff, 0xfbbf24, 0xef4444];
     const occupied = new Set<string>();
@@ -837,23 +962,30 @@ export class InstancedPools {
       const wx = t.gx * step;
       const wz = t.gz * step;
 
+      const variant = tileVariantIndex(t.gx, t.gz);
+      const tileMesh =
+        variant === 0 ? this.shelterTilesMesh : this.shelterTileVariants[variant - 1];
+      const slot = variantCounts[variant]++;
+
       this.dummy.position.set(wx, 0.34, wz);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
-      this.shelterTilesMesh.setMatrixAt(i, this.dummy.matrix);
+      tileMesh.setMatrixAt(slot, this.dummy.matrix);
 
       const hpRatio = Math.max(0.3, t.hp / t.maxHp);
       const cellHash = Math.abs(Math.sin(t.gx * 127.1 + t.gz * 311.7) * 43758.5453) % 1;
-      const ironLean = t.tier >= 2 || cellHash < 0.22;
-      if (ironLean) {
+      if (variant === 0 && (t.tier >= 2 || cellHash < 0.22)) {
         this.tmpColor.setRGB(0.76 * hpRatio, 0.8 * hpRatio, 0.82 * hpRatio);
-      } else if (t.tier === 2) {
+      } else if (variant === 0 && t.tier === 2) {
         this.tmpColor.setRGB(0.68 * hpRatio, 0.9 * hpRatio, 0.9 * hpRatio);
+      } else if (t.tier >= 2) {
+        // Reinforced variants keep their own material colour and only get a cool brightening.
+        this.tmpColor.setRGB(0.95 * hpRatio, 0.98 * hpRatio, 1.0 * hpRatio);
       } else {
         this.tmpColor.setRGB(1.02 * hpRatio, 0.98 * hpRatio, 0.88 * hpRatio);
       }
-      this.shelterTilesMesh.setColorAt(i, this.tmpColor);
+      tileMesh.setColorAt(slot, this.tmpColor);
 
       // Pair of colorful tied barrels underneath
       for (let b = 0; b < 2; b++) {
@@ -873,8 +1005,15 @@ export class InstancedPools {
       }
     }
 
+    this.shelterTilesMesh.count = variantCounts[0];
     this.shelterTilesMesh.instanceMatrix.needsUpdate = true;
     if (this.shelterTilesMesh.instanceColor) this.shelterTilesMesh.instanceColor.needsUpdate = true;
+    for (let v = 0; v < this.shelterTileVariants.length; v++) {
+      const mesh = this.shelterTileVariants[v];
+      mesh.count = variantCounts[v + 1];
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
     this.shelterBarrelsMesh.instanceMatrix.needsUpdate = true;
     if (this.shelterBarrelsMesh.instanceColor) this.shelterBarrelsMesh.instanceColor.needsUpdate = true;
 
@@ -1150,6 +1289,7 @@ export class InstancedPools {
       this.lastTileTopologyKey = topologyKey;
       if (count > 0) {
         this.shelterTilesMesh.computeBoundingSphere();
+        for (const mesh of this.shelterTileVariants) mesh.computeBoundingSphere();
         this.shelterBarrelsMesh.computeBoundingSphere();
       }
       if (railCount > 0) {
@@ -1440,22 +1580,58 @@ export class InstancedPools {
       dir.set(shot.toX - shot.fromX, shot.toY - shot.fromY, shot.toZ - shot.fromZ);
       const len = dir.length();
       if (len < 0.01) continue;
-      const t = Math.max(0, Math.min(1, shot.ageSec / 0.4));
-      const px = shot.fromX + (shot.toX - shot.fromX) * t;
-      const py = shot.fromY + (shot.toY - shot.fromY) * t + Math.sin(t * Math.PI) * 0.35;
-      const pz = shot.fromZ + (shot.toZ - shot.fromZ) * t;
-      if (stoneIdx >= 32) continue;
-      euler.set(t * 9, t * 7, t * 5);
-      quat.setFromEuler(euler);
-      this.dummy.position.set(px, py, pz);
-      this.dummy.quaternion.copy(quat);
-      this.dummy.scale.setScalar(shot.hostile ? 1 : 0.85);
-      this.dummy.updateMatrix();
-      this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
-      // Turrets throw plain grey stones; hostile specials keep their elemental stone tint.
-      this.tmpColor.setHex(shot.color ?? (shot.hostile ? 0xf87171 : 0x9ca3af));
-      this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
-      stoneIdx++;
+      const flight = shot.flightSec ?? 0.4;
+      const arc = shot.arcHeight ?? 0.35;
+      const t = Math.max(0, Math.min(1, shot.ageSec / flight));
+      const baseColor = shot.color ?? (shot.hostile ? 0xf87171 : 0xb0a99f);
+      let st = this.shotState.get(shot.id);
+      if (!st) {
+        st = {
+          toX: shot.toX,
+          toY: shot.toY,
+          toZ: shot.toZ,
+          hostile: Boolean(shot.hostile),
+          impacted: false
+        };
+        this.shotState.set(shot.id, st);
+        // Muzzle puff: the first frame a stone is seen is when it leaves the turret.
+        if (!shot.hostile) this.spawnBurst(shot.fromX, shot.fromY + 0.1, shot.fromZ, 0xfde68a, 5);
+      }
+      if (t >= 1 && !st.impacted) {
+        st.impacted = true;
+        this.spawnShotImpact(st);
+      }
+      // The stone itself plus two shrinking ghosts: reads as a thrown rock with a motion trail.
+      for (let g = 0; g < 3; g++) {
+        if (stoneIdx >= 96) break;
+        const tg = Math.max(0, t - g * 0.07);
+        const px = shot.fromX + (shot.toX - shot.fromX) * tg;
+        const py = shot.fromY + (shot.toY - shot.fromY) * tg + Math.sin(tg * Math.PI) * arc;
+        const pz = shot.fromZ + (shot.toZ - shot.fromZ) * tg;
+        euler.set(tg * 11, tg * 8, tg * 6);
+        quat.setFromEuler(euler);
+        this.dummy.position.set(px, py, pz);
+        this.dummy.quaternion.copy(quat);
+        this.dummy.scale.setScalar((shot.hostile ? 1 : 1.3) * (g === 0 ? 1 : g === 1 ? 0.72 : 0.48));
+        this.dummy.updateMatrix();
+        this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
+        // Turrets throw plain rock; hostile specials keep their elemental stone tint.
+        this.tmpColor.setHex(baseColor);
+        if (g > 0) this.tmpColor.multiplyScalar(1.3);
+        this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
+        stoneIdx++;
+      }
+    }
+    // A stone can expire on the server between two client frames: land it anyway so the
+    // throw always ends in a splash instead of vanishing mid-air.
+    if (this.shotState.size > 0) {
+      const live = new Set<number>();
+      for (const shot of def.shots) live.add(shot.id);
+      for (const [id, st] of this.shotState) {
+        if (live.has(id)) continue;
+        if (!st.impacted) this.spawnShotImpact(st);
+        this.shotState.delete(id);
+      }
     }
     this.shelterTracerMesh.count = 0;
     if (stoneIdx > 0 || this.shelterStoneMesh.count > 0) {
@@ -1463,6 +1639,12 @@ export class InstancedPools {
       this.shelterStoneMesh.instanceMatrix.needsUpdate = true;
       if (this.shelterStoneMesh.instanceColor) this.shelterStoneMesh.instanceColor.needsUpdate = true;
     }
+  }
+
+  /** Splash + ring where a thrown stone lands. */
+  private spawnShotImpact(st: { toX: number; toY: number; toZ: number; hostile: boolean }): void {
+    this.spawnBurst(st.toX, Math.max(0.3, st.toY), st.toZ, st.hostile ? 0xfca5a5 : 0xe0f2fe, 9);
+    this.spawnRing(st.toX, 0.3, st.toZ, st.hostile ? 0xf87171 : 0x7dd3fc, st.hostile ? 1.8 : 2.4, 0.42);
   }
 
   /** Spawns an expanding flat ring (splash / electric pulse / sonic wave). */

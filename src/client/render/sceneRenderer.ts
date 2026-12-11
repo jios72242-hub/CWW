@@ -388,6 +388,7 @@ export class SceneRenderer {
     this.shelterGroup.add(
       sunkenCity,
       this.pools.shelterTilesMesh,
+      ...this.pools.shelterTileVariants,
       this.pools.shelterRailsMesh,
       this.pools.shelterBarrelsMesh,
       this.pools.shelterAmbientGroup,

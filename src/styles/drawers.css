@@ -201,6 +201,13 @@
   font-weight: 900;
 }
 
+.bcm-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .bcm-close {
   width: 24px;
   height: 24px;
@@ -239,6 +246,12 @@
 .bcm-track { flex: 1 1 auto; height: 7px; }
 
 .bcm-stats { margin: 5px 0 2px; color: #bae6fd; font-size: 10.5px; }
+
+/* Fish right-click panel reuses the building menu chrome. */
+.fish-context-menu { width: min(240px, 88vw); }
+.fish-context-menu .bcm-head { margin-bottom: 4px; }
+.fish-context-menu .chip-danger { margin-left: 6px; }
+.fish-context-menu .bcm-hp span { white-space: nowrap; }
 
 .bcm-cost { font-size: 10px; line-height: 1.35; }
 

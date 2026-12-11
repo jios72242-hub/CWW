@@ -118,6 +118,38 @@ export const HUD_SVGS = {
 };
 
 /**
+ * Hand-drawn menu glyphs. The build drawer and the right-click inspector used to lean on OS
+ * emoji, which render with a different font on every platform (and vanish into the cream row
+ * background on some of them). These keep the menus on one consistent comic icon set.
+ */
+const UI_ICON_INNER = {
+  hammer: `<path d="M7 26L18 15" stroke="#1b242c" stroke-width="3.8" stroke-linecap="round"/><path d="M7 26L18 15" stroke="#c08a52" stroke-width="1.9" stroke-linecap="round"/><path d="M13 7l8 8-3.5 3.5-8-8z" fill="#94a3b8" stroke="#1b242c" stroke-width="2.4" stroke-linejoin="round"/><path d="M19 4l6 6-3 3-6-6z" fill="#e2e8f0" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/>`,
+  plank: `<rect x="4" y="6" width="24" height="6" rx="1.5" fill="#d9a05b" stroke="#1b242c" stroke-width="2.2"/><rect x="4" y="13" width="24" height="6" rx="1.5" fill="#c08a52" stroke="#1b242c" stroke-width="2.2"/><rect x="4" y="20" width="24" height="6" rx="1.5" fill="#a8703f" stroke="#1b242c" stroke-width="2.2"/>`,
+  swords: `<path d="M6 26L22 10M26 26L10 10" stroke="#1b242c" stroke-width="3.8" stroke-linecap="round"/><path d="M6 26L22 10M26 26L10 10" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round"/><path d="M20 6l6 6-3 3-6-6z" fill="#cbd5e1" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 6L6 12l3 3 6-6z" fill="#cbd5e1" stroke="#1b242c" stroke-width="2.2" stroke-linejoin="round"/><circle cx="6" cy="26" r="2.6" fill="#f59e0b" stroke="#1b242c" stroke-width="2"/><circle cx="26" cy="26" r="2.6" fill="#f59e0b" stroke="#1b242c" stroke-width="2"/>`,
+  shield: `<path d="M16 4l10 3v8c0 6-4.4 10.4-10 12-5.6-1.6-10-6-10-12V7z" fill="#38bdf8" stroke="#1b242c" stroke-width="2.6" stroke-linejoin="round"/><path d="M16 8v14M9 13h14" stroke="#1b242c" stroke-width="1.8" opacity="0.5"/>`,
+  crane: `<path d="M8 28V8M8 8h18M8 13l7-5" stroke="#1b242c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 8v6" stroke="#1b242c" stroke-width="2"/><rect x="19" y="14" width="8" height="6" rx="1" fill="#f59e0b" stroke="#1b242c" stroke-width="2.2"/><rect x="13" y="22" width="13" height="6" fill="#94a3b8" stroke="#1b242c" stroke-width="2.2"/>`,
+  clipboard: `<rect x="7" y="7" width="18" height="21" rx="2.5" fill="#f6dfae" stroke="#1b242c" stroke-width="2.4"/><rect x="12" y="4" width="8" height="5" rx="1.5" fill="#94a3b8" stroke="#1b242c" stroke-width="2.2"/><path d="M11 15h10M11 19h10M11 23h6" stroke="#1b242c" stroke-width="2" stroke-linecap="round"/>`,
+  brick: `<rect x="4" y="8" width="24" height="16" rx="1.5" fill="#c2593f" stroke="#1b242c" stroke-width="2.4"/><path d="M4 16h24M12 8v8M20 8v8M8 16v8M16 16v8M24 16v8" stroke="#1b242c" stroke-width="1.8"/>`,
+  link: `<path d="M14 18l-4 4a4.5 4.5 0 0 1-6.4-6.4l4-4" fill="none" stroke="#1b242c" stroke-width="3.6" stroke-linecap="round"/><path d="M18 14l4-4a4.5 4.5 0 0 1 6.4 6.4l-4 4" fill="none" stroke="#1b242c" stroke-width="3.6" stroke-linecap="round"/><path d="M12 20l8-8" stroke="#f59e0b" stroke-width="3.2" stroke-linecap="round"/>`,
+  lock: `<rect x="8" y="14" width="16" height="13" rx="2.5" fill="#f59e0b" stroke="#1b242c" stroke-width="2.4"/><path d="M11 14v-3a5 5 0 0 1 10 0v3" fill="none" stroke="#1b242c" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="20.5" r="2.2" fill="#1b242c"/>`,
+  bolt: `<path d="M17 3L7 17h7l-3 12 12-17h-8z" fill="#fde047" stroke="#1b242c" stroke-width="2.5" stroke-linejoin="round"/>`,
+  drop: `<path d="M16 4s9 10.2 9 16.2A9 9 0 0 1 7 20.2C7 14.2 16 4 16 4z" fill="#38bdf8" stroke="#1b242c" stroke-width="2.5"/><circle cx="13" cy="21" r="2.2" fill="#e0f2fe"/>`,
+  plug: `<path d="M12 4v6M20 4v6" stroke="#1b242c" stroke-width="3" stroke-linecap="round"/><rect x="8" y="10" width="16" height="9" rx="2.5" fill="#22c55e" stroke="#1b242c" stroke-width="2.4"/><path d="M16 19v5M11 27h10" stroke="#1b242c" stroke-width="2.8" stroke-linecap="round"/>`,
+  truck: `<rect x="3" y="11" width="14" height="10" rx="1.5" fill="#f59e0b" stroke="#1b242c" stroke-width="2.4"/><path d="M17 14h6l4 4v3H17z" fill="#fbbf24" stroke="#1b242c" stroke-width="2.4" stroke-linejoin="round"/><circle cx="9" cy="23" r="3.2" fill="#334155" stroke="#1b242c" stroke-width="2.2"/><circle cx="22" cy="23" r="3.2" fill="#334155" stroke="#1b242c" stroke-width="2.2"/>`,
+  bed: `<path d="M4 10v15M28 17v8" stroke="#1b242c" stroke-width="3.2" stroke-linecap="round"/><rect x="4" y="16" width="24" height="6" rx="2" fill="#f6dfae" stroke="#1b242c" stroke-width="2.4"/><rect x="7" y="11" width="9" height="6" rx="2" fill="#e0f2fe" stroke="#1b242c" stroke-width="2.2"/>`,
+  sun: `<circle cx="16" cy="16" r="6.5" fill="#fde047" stroke="#1b242c" stroke-width="2.4"/><path d="M16 3v4M16 25v4M3 16h4M25 16h4M6.8 6.8l2.8 2.8M22.4 22.4l2.8 2.8M25.2 6.8l-2.8 2.8M9.6 22.4l-2.8 2.8" stroke="#1b242c" stroke-width="2.6" stroke-linecap="round"/>`,
+  mouse: `<rect x="9" y="4" width="14" height="24" rx="7" fill="#e2e8f0" stroke="#1b242c" stroke-width="2.4"/><path d="M16 4v9M9 13h14" stroke="#1b242c" stroke-width="2.2"/>`,
+  arrowUp: `<path d="M16 27V8M8 15l8-9 8 9" fill="none" stroke="#1b242c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 27V8M8 15l8-9 8 9" fill="none" stroke="#fde047" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  close: `<path d="M9 9l14 14M23 9L9 23" stroke="#1b242c" stroke-width="4" stroke-linecap="round"/>`
+} as const;
+
+export type UiIconName = keyof typeof UI_ICON_INNER;
+
+export function uiIcon(name: UiIconName, size = 16): string {
+  return makeComicSvg(UI_ICON_INNER[name], size);
+}
+
+/**
  * Returns a texture URL for an item exactly like the inventory icon: the shared WebP art when
  * available, otherwise the generated comic SVG as a data URL. Used by floating loot models.
  */
@@ -322,8 +354,8 @@ export function renderWallIconHtml(kind: WallKind, size = 40): string {
          <circle cx="11" cy="18" r="4" fill="#24282e" stroke="#1b242c" stroke-width="2"/>
          <circle cx="11" cy="18" r="1.4" fill="#8b95a2"/>
          <circle cx="22" cy="17" r="3.6" fill="#24282e" stroke="#1b242c" stroke-width="2"/>
-         <path d="M14 8l6-4M20 10l6-4M9 9l3-5" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
-         <path d="M14 8l6-4M20 10l6-4" stroke="#1b242c" stroke-width="1" opacity="0.5"/>`,
+         <path d="M14 8l6-4M20 10l6-4M9 9l3-5" stroke="#1b242c" stroke-width="5.4" stroke-linecap="round"/>
+         <path d="M14 8l6-4M20 10l6-4M9 9l3-5" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/>`,
         size
       );
     case 'barrel_wall':
@@ -344,8 +376,8 @@ export function renderWallIconHtml(kind: WallKind, size = 40): string {
          <rect x="6" y="12" width="8" height="7" fill="#3b4958" stroke="#1b242c" stroke-width="1.4"/>
          <path d="M7 14h6M7 16.5h6" stroke="#8ea2b8" stroke-width="1.2"/>
          <rect x="16" y="12" width="6" height="10" fill="#6f8296" stroke="#1b242c" stroke-width="1.4"/>
-         <path d="M23 12l5-2M23 16l5-2M23 20l5-2M23 24l5-2" stroke="#cfd8e3" stroke-width="3.2" stroke-linecap="round"/>
-         <path d="M8 9l2-5M13 9l2-5M18 9l2-5" stroke="#cfd8e3" stroke-width="2.6" stroke-linecap="round"/>
+         <path d="M23 12l5-2M23 16l5-2M23 20l5-2M23 24l5-2M8 9l2-5M13 9l2-5M18 9l2-5" stroke="#1b242c" stroke-width="5.2" stroke-linecap="round"/>
+         <path d="M23 12l5-2M23 16l5-2M23 20l5-2M23 24l5-2M8 9l2-5M13 9l2-5M18 9l2-5" stroke="#cfd8e3" stroke-width="2.6" stroke-linecap="round"/>
          <rect x="3" y="24" width="22" height="4" rx="2" fill="#2596ff" stroke="#1b242c" stroke-width="1.6"/>
          <path d="M7 24v4M13 24v4M19 24v4" stroke="#0b63b8" stroke-width="1.2"/>`,
         size

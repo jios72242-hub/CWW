@@ -8,6 +8,7 @@ import { ITEMS } from '../../shared/config/items.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { countItemInStacks } from '../../shared/sim/inventory.ts';
 import { getBuildingUtilityPorts, getFacilityLinkBonuses } from '../../shared/sim/shelterSim.ts';
+import { renderBuildingIconHtml, uiIcon } from './comicIcons.ts';
 
 export type BuildingInspectorHost = Pick<ClientHud, 'activeDrawer' | 'audio' | 'buildCategory' | 'buildPlacementBarEl' | 'buildPlacementCostEl' | 'buildPlacementTitleEl' | 'buildWorkerUid' | 'buildingMenuEl' | 'cb' | 'closeBuildingMenu' | 'controlsEl' | 'deckPlacementMode' | 'demolishBannerEl' | 'demolishMode' | 'drawerEl' | 'lastDrawerSig' | 'lastNoticeTop' | 'lastPlacementVisible' | 'lastWorkerOptionsHtml' | 'latestSnap' | 'quickBuildAnchor' | 'relocatingUid' | 'renderDrawer' | 'selectedBuildKind' | 'setWireMode' | 'setWireSource' | 'syncBuildPlacementBar' | 'syncBuildPlacementBarInner' | 'syncDemolishUi' | 'syncToasts' | 'wireBannerEl' | 'wireMode' | 'wireSourceUid'>;
 
@@ -101,32 +102,32 @@ export function openBuildingMenu(self: BuildingInspectorHost, uid: string, scree
     ports.powerSource || ports.powerConsumer || ports.waterSource || ports.waterConsumer;
   const linkBonus = getFacilityLinkBonuses(snap.shelter, b.uid);
   const portChips: string[] = [];
-  if (ports.powerSource) portChips.push('<span class="bcm-port-chip power">⚡ 供电输出端</span>');
+  if (ports.powerSource) portChips.push(`<span class="bcm-port-chip power">${uiIcon('bolt', 12)} 供电输出端</span>`);
   if (ports.powerConsumer) {
     portChips.push(
-      `<span class="bcm-port-chip power">${linkBonus.powered ? '⚡ 已通电 (+45%/+15%)' : '⚡ 可接电线提速'}</span>`
+      `<span class="bcm-port-chip power">${uiIcon('bolt', 12)} ${linkBonus.powered ? '已通电 (+45%/+15%)' : '可接电线提速'}</span>`
     );
   }
-  if (ports.waterSource) portChips.push('<span class="bcm-port-chip water">💧 供水输出端</span>');
+  if (ports.waterSource) portChips.push(`<span class="bcm-port-chip water">${uiIcon('drop', 12)} 供水输出端</span>`);
   if (ports.waterConsumer) {
     portChips.push(
-      `<span class="bcm-port-chip water">${linkBonus.watered ? '💧 已接水管 (+30%)' : '💧 可接水管增效'}</span>`
+      `<span class="bcm-port-chip water">${uiIcon('drop', 12)} ${linkBonus.watered ? '已接水管 (+30%)' : '可接水管增效'}</span>`
     );
   }
   self.buildingMenuEl.innerHTML = `
-    <div class="bcm-head"><b>${def.name} Lv.${b.level}</b><button type="button" class="bcm-close" data-menu-act="close">✕</button></div>
+    <div class="bcm-head"><span class="bcm-title">${renderBuildingIconHtml(b.kind, b.level, 30)}<b>${def.name} Lv.${b.level}</b></span><button type="button" class="bcm-close" data-menu-act="close" aria-label="关闭">${uiIcon('close', 12)}</button></div>
     <div class="bcm-desc"><span class="bcm-desc-tag">作用</span>${BUILDING_SUMMARY[b.kind]}</div>
     <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
     <div class="bcm-stats">${stats}</div>
     ${portChips.length ? `<div class="bcm-ports">${portChips.join('')}</div>` : ''}
     <div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>
-    ${!levelUnlocked && nextLv ? `<div class="bcm-warn">🔒 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}
+    ${!levelUnlocked && nextLv ? `<div class="bcm-warn">${uiIcon('lock', 12)} 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}
     ${missing.length ? `<div class="bcm-warn">还差 ${missing.map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(ownedStacks, c.itemId)}`).join('、')}</div>` : ''}
     <div class="bcm-actions">
-      ${b.kind === 'camp_core' ? `<button type="button" class="btn btn-sm btn-ok" data-menu-act="sleep" data-uid="${b.uid}">${snap.sleepingInCamp ? '☀ 起床' : '🛏 进屋睡觉'}</button>` : ''}
-      ${hasUtilityPorts ? `<button type="button" class="btn btn-sm comic-tab" data-menu-act="wire" data-uid="${b.uid}">🔌 连线</button>` : ''}
-      <button type="button" class="btn btn-sm btn-primary" data-menu-act="relocate" data-uid="${b.uid}" data-testid="btn-relocate" ${(b.constructionSec ?? 0) > 0 ? 'disabled' : ''}>🚚 搬迁</button>
-      ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${!levelUnlocked ? `Lv.${buildingUpgradeRequirementText(nextLv)}` : canUpgrade ? '⬆ 升级' : '材料不足'}</button>` : ''}
+      ${b.kind === 'camp_core' ? `<button type="button" class="btn btn-sm btn-ok" data-menu-act="sleep" data-uid="${b.uid}">${snap.sleepingInCamp ? `${uiIcon('sun', 14)} 起床` : `${uiIcon('bed', 14)} 进屋睡觉`}</button>` : ''}
+      ${hasUtilityPorts ? `<button type="button" class="btn btn-sm comic-tab" data-menu-act="wire" data-uid="${b.uid}">${uiIcon('plug', 14)} 连线</button>` : ''}
+      <button type="button" class="btn btn-sm btn-primary" data-menu-act="relocate" data-uid="${b.uid}" data-testid="btn-relocate" ${(b.constructionSec ?? 0) > 0 ? 'disabled' : ''}>${uiIcon('truck', 14)} 搬迁</button>
+      ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-menu-act="upgrade" data-uid="${b.uid}" ${canUpgrade ? '' : 'disabled'}>${!levelUnlocked ? `Lv.${buildingUpgradeRequirementText(nextLv)}` : canUpgrade ? `${uiIcon('arrowUp', 13)} 升级` : '材料不足'}</button>` : ''}
       <button type="button" class="btn btn-sm btn-danger" data-menu-act="demolish" data-uid="${b.uid}">拆除 (返90%)</button>
     </div>
     <div class="bcm-foot dim">右键选中建筑 · 拆除仅返还 90% 建造/升级材料</div>
@@ -205,7 +206,7 @@ export function syncBuildPlacementBarInner(self: BuildingInspectorHost): void {
   if (self.relocatingUid && snap0 && snap0.mode === 'SHELTER') {
     const targetB = snap0.shelter.buildings.find((x) => x.uid === self.relocatingUid);
     if (targetB) {
-      self.buildPlacementTitleEl.textContent = `🚚 搬迁设施：${BUILDINGS[targetB.kind].name}`;
+      self.buildPlacementTitleEl.innerHTML = `${uiIcon('truck', 15)} 搬迁设施：${BUILDINGS[targetB.kind].name}`;
       self.buildPlacementCostEl.textContent = '点击绿色高亮甲板免费搬迁（保留等级、耐久与水电连线 · Esc 取消）';
       self.buildPlacementCostEl.classList.remove('warn');
       self.buildPlacementBarEl.style.display = 'flex';
@@ -217,7 +218,7 @@ export function syncBuildPlacementBarInner(self: BuildingInspectorHost): void {
     const cost = RAFT_GRID_CONFIG.expandCost
       .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap0.shelter.storage, c.itemId)}/${c.qty}`)
       .join(' · ');
-    self.buildPlacementTitleEl.textContent = '🪵 选位扩建甲板';
+    self.buildPlacementTitleEl.innerHTML = `${uiIcon('plank', 15)} 选位扩建甲板`;
     self.buildPlacementCostEl.textContent = `点击水面绿色高亮铺一块甲板 · ${cost} · 有水上设施的格子不能铺`;
     self.buildPlacementBarEl.style.display = 'flex';
     return;
@@ -235,7 +236,7 @@ export function syncBuildPlacementBarInner(self: BuildingInspectorHost): void {
     const costW = BARRICADE_CONFIG.buildCosts
       .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
       .join(' · ');
-    self.buildPlacementTitleEl.textContent = `🛡 选位装墙：${BARRICADE_CONFIG.name}`;
+    self.buildPlacementTitleEl.innerHTML = `${uiIcon('shield', 15)} 选位装墙：${BARRICADE_CONFIG.name}`;
     self.buildPlacementCostEl.textContent = `点击临水甲板边缘绿色高亮处装墙 · ${costW}${
       missingW.length ? ' · 材料不足' : ''
     } · 不占甲板`;
@@ -262,7 +263,7 @@ export function syncBuildPlacementBarInner(self: BuildingInspectorHost): void {
         : ` +铺板 ${RAFT_GRID_CONFIG.expandCost
             .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
             .join('+')}`;
-    self.buildPlacementTitleEl.textContent = `🧱 选位建造：${wallDef.name}`;
+    self.buildPlacementTitleEl.innerHTML = `${uiIcon('brick', 15)} 选位建造：${wallDef.name}`;
     self.buildPlacementCostEl.textContent = `${where} · ${costW}${deckCost}${missingW.length ? ' · 材料不足' : ''}`;
     self.buildPlacementCostEl.classList.toggle('warn', missingW.length > 0);
     self.buildPlacementBarEl.style.display = 'flex';
@@ -275,7 +276,7 @@ export function syncBuildPlacementBarInner(self: BuildingInspectorHost): void {
   const costTxt = def.buildCosts
     .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
     .join(' · ');
-  self.buildPlacementTitleEl.textContent = `🔨 选位建造：${def.name}`;
+  self.buildPlacementTitleEl.innerHTML = `${uiIcon('hammer', 15)} 选位建造：${def.name}`;
   self.buildPlacementCostEl.textContent = `点击甲板绿色高亮处建造 · ${costTxt}${
     missing.length ? ' · 材料不足' : ''
   }${def.requiresEdgeWater ? ' · 需临海边缘' : ''}`;
@@ -335,9 +336,9 @@ export function setWireSource(self: BuildingInspectorHost, uid: string | null, l
   if (self.wireBannerEl) {
     self.wireBannerEl.style.display =
       self.wireMode && self.latestSnap?.mode === 'SHELTER' ? 'block' : 'none';
-    self.wireBannerEl.textContent = uid
-      ? `🔌 已选中【${label ?? '设施'}】作为起点：点击另一座可配对设施完成/断开水电连接（Esc 退出）`
-      : '🔌 水电连线：点击第1座设施作为起点，再点第2座同属性(⚡供电 / 💧供水)设施连接/断开（Esc 退出）';
+    self.wireBannerEl.innerHTML = uid
+      ? `${uiIcon('plug', 14)} 已选中【${label ?? '设施'}】作为起点：点击另一座可配对设施完成/断开水电连接（Esc 退出）`
+      : `${uiIcon('plug', 14)} 水电连线：点击第1座设施作为起点，再点第2座同属性（供电 / 供水）设施连接/断开（Esc 退出）`;
   }
 }
 

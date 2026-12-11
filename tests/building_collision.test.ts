@@ -169,4 +169,18 @@ describe('Building collision volumes (no clipping through facilities)', () => {
     const clamped = clampToNearestShelterDeckPos(shelter, 0.1, 0.1);
     expect(isWalkableOnShelterDeck(shelter, clamped.x, clamped.z)).toBe(true);
   });
+
+  it('never teleports when a step starts while touching a facility', () => {
+    const shelter = shelterWithMaterials();
+    const chest = shelter.buildings.find((b) => b.kind === 'storage_chest')!;
+    const box = getBuildingCollisionBox(chest.kind, chest.level);
+    // 2 cm inside the collision skin: exactly where a diagonal slide can leave the diver.
+    const startZ = chest.gz * TILE + box.halfZ + SHELTER_PLAYER_RADIUS - 0.02;
+    expect(isWalkableOnShelterDeck(shelter, 0, startZ)).toBe(false);
+    const moved = resolveShelterDeckMove(shelter, 0, startZ, 0, startZ + 0.05);
+    // Resolved by a minimal push-out, never by snapping to the nearest free cell.
+    expect(Math.hypot(moved.x, moved.z - startZ)).toBeLessThan(0.2);
+    expect(isWalkableOnShelterDeck(shelter, moved.x, moved.z)).toBe(true);
+    assertOutsideChest(shelter, moved.x, moved.z);
+  });
 });

@@ -69,6 +69,7 @@ import * as lobbyView from './lobbyView.ts';
 import * as hudTopBar from './hudTopBar.ts';
 import * as mobileControls from './mobileControls.ts';
 import * as buildingInspector from './buildingInspector.ts';
+import * as fishInspector from './fishInspector.ts';
 import { patchDrawerHtml, type DrawerRenderContext } from './drawers/drawerPatch.ts';
 import { renderBagDrawer } from './drawers/bagDrawer.ts';
 import { renderBuildDrawer } from './drawers/buildDrawer.ts';
@@ -255,6 +256,7 @@ export class ClientHud {
   public buildPlacementTitleEl!: HTMLElement;
   public buildPlacementCostEl!: HTMLElement;
   public buildingMenuEl!: HTMLElement;
+  public fishMenuEl!: HTMLElement;
   private upgradeTodoBtn!: HTMLButtonElement;
   private upgradeTodoPanel!: HTMLElement;
   private upgradeTodoBadge!: HTMLElement;
@@ -512,6 +514,12 @@ export class ClientHud {
     this.buildingMenuEl.style.display = 'none';
     this.root.appendChild(this.buildingMenuEl);
     buildingInspector.bindBuildingMenuEvents(this);
+
+    this.fishMenuEl = document.createElement('div');
+    this.fishMenuEl.className = 'building-context-menu fish-context-menu';
+    this.fishMenuEl.style.display = 'none';
+    this.root.appendChild(this.fishMenuEl);
+    fishInspector.bindFishMenuEvents(this);
 
     this.upgradeTodoPanel = document.createElement('div');
     this.upgradeTodoPanel.className = 'panel comic-panel upgrade-todo-panel';
@@ -1929,6 +1937,7 @@ export class ClientHud {
     ) {
       this.closeBuildingMenu();
     }
+    fishInspector.syncFishMenu(this);
 
     // ---- Post-apocalyptic tower-defense panel (fish waves + rogue swells) ----
     const def = !inRaid ? snap.shelter.defense : null;
@@ -2142,7 +2151,13 @@ export class ClientHud {
 
   /** Right-click facility panel: inspect stats, upgrade or demolish in place. */
   public openBuildingMenu(uid: string, screenX: number, screenY: number): void {
+    this.closeFishMenu();
     buildingInspector.openBuildingMenu(this, uid, screenX, screenY);
+  }
+
+  /** Right-click fish panel: live health, role and what the fish is doing right now. */
+  public openFishMenu(uid: string, screenX: number, screenY: number): void {
+    fishInspector.openFishMenu(this, uid, screenX, screenY);
   }
 
   /** Right-clicked empty deck: open the construction catalogue on the development tab. */
@@ -2152,6 +2167,10 @@ export class ClientHud {
 
   public closeBuildingMenu(): boolean {
     return buildingInspector.closeBuildingMenu(this);
+  }
+
+  public closeFishMenu(): boolean {
+    return fishInspector.closeFishMenu(this);
   }
 
   private updateUpgradeTodo(snap: AuthoritativeWorldSnapshot): void {

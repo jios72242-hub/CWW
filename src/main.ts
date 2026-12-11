@@ -573,6 +573,7 @@ window.addEventListener('keydown', (e) => {
       setPaused(false);
       return;
     }
+    if (hud.closeFishMenu()) return;
     if (hud.closeBuildingMenu()) return;
     if (hud.selectedBuildKind || hud.deckPlacementMode || hud.relocatingUid) {
       hud.cancelBuildPlacement();
@@ -762,6 +763,26 @@ window.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
     const hitDeck = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.51);
+    const hitFish = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.42);
+    // Fish swim around the raft, so a right-click on one reports its health before the
+    // building / empty-deck menus get a chance to claim the click.
+    let fishTarget: string | null = null;
+    let fishDist = Number.POSITIVE_INFINITY;
+    for (const h of [hitFish, hitBody]) {
+      if (!h) continue;
+      for (const f of latestSnap.shelter.defense?.fish ?? []) {
+        const d = Math.hypot(h.x - f.x, h.z - f.z) - (f.collisionRadius ?? 0.6);
+        if (d < fishDist) {
+          fishDist = d;
+          fishTarget = f.uid;
+        }
+      }
+    }
+    if (fishTarget && fishDist < 0.55) {
+      audio.playUiClick();
+      hud.openFishMenu(fishTarget, e.clientX, e.clientY);
+      return;
+    }
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
     let target: string | null = null;
     let best = 1.9;
@@ -803,6 +824,7 @@ window.addEventListener('contextmenu', (e) => {
         }
       }
       hud.closeBuildingMenu();
+      hud.closeFishMenu();
     }
     return;
   }

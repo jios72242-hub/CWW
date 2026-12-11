@@ -9,7 +9,7 @@ import { ITEMS } from '../../../shared/config/items.ts';
 import { countItemInStacks, hasRequiredItems } from '../../../shared/sim/inventory.ts';
 import { isAdjacentToRaft } from '../../../shared/sim/shelterSim.ts';
 import type { AuthoritativeWorldSnapshot } from '../../../shared/types.ts';
-import { RAFT_TILE_ICON_URLS, renderBuildingIconHtml, renderItemIconHtml, renderWallIconHtml } from '../comicIcons.ts';
+import { RAFT_TILE_ICON_URLS, renderBuildingIconHtml, renderItemIconHtml, renderWallIconHtml, uiIcon } from '../comicIcons.ts';
 
 export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerRenderContext): string {
   let nextExpand: { gx: number; gz: number } | null = null;
@@ -54,8 +54,8 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
         ${renderBuildingIconHtml(kind, 1, 40)}
         <div>
           <b>${def.name}</b> ${kind === 'camp_core' ? '<span class="chip chip-gold">占 2×2</span>' : ''} ${def.requiresEdgeWater ? '<span class="chip">需临海</span>' : ''}
-          ${unlocked ? '' : `<span class="chip chip-locked">🔒 ${buildingUnlockText(kind)}</span>`}
-          ${def.comboHint ? `<div class="dim combo-hint">🔗 ${def.comboHint}</div>` : ''}
+          ${unlocked ? '' : `<span class="chip chip-locked">${uiIcon('lock', 12)} ${buildingUnlockText(kind)}</span>`}
+          ${def.comboHint ? `<div class="dim combo-hint">${uiIcon('link', 13)} ${def.comboHint}</div>` : ''}
           <div class="dim">${costTxt}</div>
           ${unlocked && missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
         </div>
@@ -64,9 +64,9 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
         ${
           unlocked
             ? ctx.quickBuildAnchor
-              ? `<button type="button" class="btn btn-sm btn-primary" data-act="quick-build" data-kind="${kind}">⚡ 直接建造</button>`
-              : `<button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">🔨 选位建造</button>`
-            : `<button type="button" class="btn btn-sm" disabled>🔒 未解锁</button>`
+              ? `<button type="button" class="btn btn-sm btn-primary" data-act="quick-build" data-kind="${kind}">${uiIcon('bolt', 14)} 直接建造</button>`
+              : `<button type="button" class="btn btn-sm btn-primary" data-act="select-build-kind" data-kind="${kind}">${uiIcon('hammer', 14)} 选位建造</button>`
+            : `<button type="button" class="btn btn-sm" disabled>${uiIcon('lock', 13)} 未解锁</button>`
         }
       </div>
     </div>`;
@@ -108,7 +108,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
         </div>
       </div>
       <div class="row-btns">
-        <button type="button" class="btn btn-sm btn-primary" data-act="select-wall-kind" data-kind="${kind}">🧱 选位建造</button>
+        <button type="button" class="btn btn-sm btn-primary" data-act="select-wall-kind" data-kind="${kind}">${uiIcon('brick', 14)} 选位建造</button>
       </div>
     </div>`;
   }).join('');
@@ -157,7 +157,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
             nextLv
               ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-wall" data-uid="${w.uid}" ${
                   canUpgrade ? '' : 'disabled title="材料不足"'
-                }>${canUpgrade ? '⬆ 升级' : '材料不足'}</button>`
+                }>${canUpgrade ? `${uiIcon('arrowUp', 13)} 升级` : '材料不足'}</button>`
               : ''
           }
           ${
@@ -208,7 +208,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
           )
         : 100;
       const stateLabel = constructing
-        ? `<span class="chip chip-gold">🔨 建造中 ${buildPct}%${b.builderCaptiveUid ? ' · 俘虏' : ' · 玩家'}</span>`
+        ? `<span class="chip chip-gold">${uiIcon('hammer', 12)} 建造中 ${buildPct}%${b.builderCaptiveUid ? ' · 俘虏' : ' · 玩家'}</span>`
         : !isPurifier
           ? ''
           : runState === 'OFF'
@@ -243,7 +243,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
         <div class="row-btns">
           ${isPurifier && runState === 'OFF' ? `<button type="button" class="btn btn-sm btn-ok" data-act="start-machine" data-uid="${b.uid}">按住启动</button>` : ''}
           ${isPurifier && (runState === 'RUNNING' || runState === 'OUTPUT_FULL') ? `<button type="button" class="btn btn-sm" data-act="stop-machine" data-uid="${b.uid}">停止</button>` : ''}
-          ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-building" data-uid="${b.uid}" ${canUpgradeNow ? '' : 'disabled title="材料不足"'}>${canUpgradeNow ? '⬆ 升级' : '材料不足'}</button>` : ''}
+          ${nextLv ? `<button type="button" class="btn btn-sm btn-upgrade" data-act="upgrade-building" data-uid="${b.uid}" ${canUpgradeNow ? '' : 'disabled title="材料不足"'}>${canUpgradeNow ? `${uiIcon('arrowUp', 13)} 升级` : '材料不足'}</button>` : ''}
           <button type="button" class="btn btn-sm btn-danger" data-act="demolish-building" data-uid="${b.uid}">拆除(90%)</button>
         </div>
       </div>`;
@@ -252,19 +252,19 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
 
   return `
     <div class="drawer-head">
-      <b>🔨 木筏扩建与设施建造 (${snap.shelter.tiles.length} 块甲板)</b>
-      <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
+      <b>${uiIcon('hammer', 18)} 木筏扩建与设施建造 (${snap.shelter.tiles.length} 块甲板)</b>
+      <button type="button" class="btn btn-sm" data-act="close-drawer" aria-label="关闭">${uiIcon('close', 13)}</button>
     </div>
     <div class="build-cat-tabs">
-      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'deck' ? 'btn-warm' : ''}" data-act="build-category" data-cat="deck">🪵 甲板</button>
-      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'attack' ? 'btn-warm' : ''}" data-act="build-category" data-cat="attack">⚔ 攻击</button>
-      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'defense' ? 'btn-warm' : ''}" data-act="build-category" data-cat="defense">🛡 防御</button>
-      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'development' ? 'btn-warm' : ''}" data-act="build-category" data-cat="development">🏗 发展</button>
-      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'built' ? 'btn-warm' : ''}" data-act="build-category" data-cat="built">📋 已建设施 (${snap.shelter.buildings.length + (snap.shelter.walls ?? []).length})</button>
+      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'deck' ? 'btn-warm' : ''}" data-act="build-category" data-cat="deck">${uiIcon('plank', 14)} 甲板</button>
+      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'attack' ? 'btn-warm' : ''}" data-act="build-category" data-cat="attack">${uiIcon('swords', 14)} 攻击</button>
+      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'defense' ? 'btn-warm' : ''}" data-act="build-category" data-cat="defense">${uiIcon('shield', 14)} 防御</button>
+      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'development' ? 'btn-warm' : ''}" data-act="build-category" data-cat="development">${uiIcon('crane', 14)} 发展</button>
+      <button type="button" class="btn btn-sm ${ctx.buildCategory === 'built' ? 'btn-warm' : ''}" data-act="build-category" data-cat="built">${uiIcon('clipboard', 14)} 已建设施 (${snap.shelter.buildings.length + (snap.shelter.walls ?? []).length})</button>
     </div>
     ${
       ctx.quickBuildAnchor
-        ? `<div class="build-cat-hint">🖱 已选中甲板格 (${ctx.quickBuildAnchor.gx},${ctx.quickBuildAnchor.gz})：点「⚡ 直接建造」会直接落在这里；从建造按钮打开的菜单仍是选位模式。</div>`
+        ? `<div class="build-cat-hint">${uiIcon('mouse', 13)} 已选中甲板格 (${ctx.quickBuildAnchor.gx},${ctx.quickBuildAnchor.gz})：点「直接建造」会直接落在这里；从建造按钮打开的菜单仍是选位模式。</div>`
         : ''
     }
     ${
@@ -287,18 +287,19 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
     ${
       ctx.buildCategory === 'built'
         ? `<div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 点击建筑可右键检查/升级/拆除）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
-           <div class="drawer-sec"><b>🧱 已建围墙（${(snap.shelter.walls ?? []).length} 座）</b>${wallRows || '<div class="dim">暂无围墙</div>'}</div>`
+           <div class="drawer-sec"><b>${uiIcon('brick', 14)} 已建围墙（${(snap.shelter.walls ?? []).length} 座）</b>${wallRows || '<div class="dim">暂无围墙</div>'}</div>`
         : ''
     }
     ${
       ctx.buildCategory === 'defense'
-        ? `<div class="drawer-sec"><b>建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
+        ? `<div class="drawer-sec"><b>${uiIcon('shield', 14)} 防御建筑</b>${buildingCards || '<div class="dim">此分类暂无可建造项目</div>'}</div>
+           <div class="drawer-sec"><b>${uiIcon('brick', 14)} 建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
            <div class="drawer-sec"><b>简易甲板边缘护板（旧式 · 不占甲板格）</b>
              <div class="drawer-row">
                <div class="row-item-title">
                  ${renderItemIconHtml('scrap_alloy', 38)}
                  <div>
-                   <b>🛡 ${BARRICADE_CONFIG.name}</b>
+                   <b>${uiIcon('shield', 15)} ${BARRICADE_CONFIG.name}</b>
                    <div class="dim">优先承受攻击 · 不占甲板格</div>
                    <div class="dim">${BARRICADE_CONFIG.buildCosts
                      .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
@@ -306,7 +307,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
                  </div>
                </div>
                <div class="row-btns">
-                 <button type="button" class="btn btn-sm btn-primary" data-act="select-barricade">🛡 选位装墙</button>
+                 <button type="button" class="btn btn-sm btn-primary" data-act="select-barricade">${uiIcon('shield', 14)} 选位装墙</button>
                </div>
              </div>
            </div>`
@@ -314,14 +315,14 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
     }
     ${
       ctx.buildCategory === 'attack' || ctx.buildCategory === 'development'
-        ? `<div class="drawer-sec"><b>${ctx.buildCategory === 'attack' ? '⚔ 攻击建筑' : '🏗 发展建筑'}</b>${
+        ? `<div class="drawer-sec"><b>${ctx.buildCategory === 'attack' ? `${uiIcon('swords', 14)} 攻击建筑` : `${uiIcon('crane', 14)} 发展建筑`}</b>${
             buildingCards || '<div class="dim">此分类暂无可建造项目</div>'
           }</div>`
         : ''
     }
     ${
       ctx.buildCategory === 'development'
-        ? `<div class="drawer-sec"><b>🔗 1×1 荒诞相邻组合（上下左右 4 邻域）</b>
+        ? `<div class="drawer-sec"><b>${uiIcon('link', 14)} 1×1 荒诞相邻组合（上下左右 4 邻域）</b>
              ${ADJACENCY_RULES.map(
                (r) => `<div class="dim combo-rule">【${r.name}】${r.description}</div>`
              ).join('')}
