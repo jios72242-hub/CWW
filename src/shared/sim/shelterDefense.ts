@@ -19,6 +19,7 @@ import type {
   RaftTile,
   RaftWallState,
   ShelterDefenseEvent,
+  ShelterDefenseShot,
   ShelterDefenseState,
   ShelterFishKind,
   ShelterFishState,
@@ -737,6 +738,54 @@ function stepSurge(shelter: ShelterState, dt: number): void {
   }
 }
 
+/** Hard cap on the visual shot list, so a huge base cannot grow it without bound. */
+const MAX_DEFENSE_SHOTS = 24;
+
+/**
+ * Appends a shot and trims the list back to MAX_DEFENSE_SHOTS. Only shots that carry no
+ * unresolved payload are dropped, so a stone still in flight is never discarded silently
+ * (that would lose its damage) when a late-game base floods the list.
+ */
+function pushDefenseShot(def: ShelterDefenseState, shot: ShelterDefenseShot): void {
+  def.shots.push(shot);
+  for (let i = 0; i < def.shots.length && def.shots.length > MAX_DEFENSE_SHOTS; ) {
+    if (def.shots[i].landed || def.shots[i].pendingDamage === undefined) {
+      def.shots.splice(i, 1);
+    } else {
+      i++;
+    }
+  }
+}
+
+/**
+ * Ages every shot and settles the stones that reached the end of their flight.
+ * A lobbed stone homes in on its mark while it flies, so the splash, the damage and the
+ * kill all happen at one spot; a mark that died or slipped away first only gets a splash.
+ */
+function resolveLandedShots(def: ShelterDefenseState, dt: number): void {
+  for (const shot of def.shots) {
+    shot.ageSec += dt;
+    if (shot.landed || shot.pendingDamage === undefined) continue;
+    const target = shot.targetUid ? def.fish.find((f) => f.uid === shot.targetUid) : undefined;
+    if (target && target.hp > 0) {
+      shot.toX = target.x;
+      shot.toY = target.y;
+      shot.toZ = target.z;
+    }
+    if (shot.ageSec < (shot.flightSec ?? 0.4)) continue;
+    shot.landed = true;
+    if (!target || target.hp <= 0) continue;
+    target.hp -= shot.pendingDamage;
+    if (target.kind === 'vortex_swordfish' && target.aiState === 'TELEGRAPH') {
+      target.aiState = 'STUNNED';
+      target.stateTimerSec = 4;
+      target.chargeSec = 0;
+      pushDefenseEvent(def, 'success', '💥 声波/电击打断了龙卷剑鱼的蓄力，它眩晕 4 秒！');
+    }
+  }
+  def.shots = def.shots.filter((s) => s.ageSec < (s.flightSec ?? 0.4) + 0.06);
+}
+
 /** Lobbed-stone flight time: a long throw hangs in the air longer, so the arc reads as a real throw. */
 function shotFlightSec(distance: number): number {
   return Math.max(0.3, Math.min(0.62, 0.26 + distance * 0.022));
@@ -823,19 +872,14 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
     if (overloaded && power) {
       power.charge = Math.max(0, power.charge - POWER_CONFIG.overloadChargePerShot);
     }
-    best.hp -= damage;
-    if (best.kind === 'vortex_swordfish' && best.aiState === 'TELEGRAPH') {
-      best.aiState = 'STUNNED';
-      best.stateTimerSec = 4;
-      best.chargeSec = 0;
-      pushDefenseEvent(def, 'success', '💥 声波/电击打断了龙卷剑鱼的蓄力，它眩晕 4 秒！');
-    }
+    // The stone is only thrown here: the damage, the swordfish interrupt and the kill all settle
+    // when it lands (resolveLandedShots), so the hit always matches the splash the player sees.
     const throwDist = Math.hypot(best.x - tx, best.z - tz);
     // The stone leaves the throwing arm, not the turret centre: start it a little way along
     // the throw direction and at arm height so the release reads as one motion.
     const ux = throwDist > 0.01 ? (best.x - tx) / throwDist : 0;
     const uz = throwDist > 0.01 ? (best.z - tz) / throwDist : 1;
-    def.shots.push({
+    pushDefenseShot(def, {
       id: def.nextShotId++,
       fromUid: b.uid,
       fromX: tx + ux * 0.5,
@@ -846,9 +890,10 @@ function stepTurretFire(shelter: ShelterState, def: ShelterDefenseState, dt: num
       toZ: best.z,
       ageSec: 0,
       flightSec: shotFlightSec(throwDist),
-      arcHeight: shotArcHeight(throwDist)
+      arcHeight: shotArcHeight(throwDist),
+      targetUid: best.uid,
+      pendingDamage: damage
     });
-    if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
   }
 }
 
@@ -1138,7 +1183,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         );
       }
       const acidTargetPos = target ? buildingCenter(target.gx, target.gz, target.kind, step) : null;
-      def.shots.push({
+      pushDefenseShot(def, {
         id: def.nextShotId++,
         fromX: fish.x,
         fromY: 0.75,
@@ -1150,7 +1195,6 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         hostile: true,
         color: 0x9be15d
       });
-      if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
       pushDefenseEvent(def, 'warn', '🧪 酸液射水鱼命中炮台：攻速 -50%，持续 6 秒！');
       survivors.push(fish);
       continue;
@@ -1174,7 +1218,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         );
       }
       const rangedTargetPos = target ? buildingCenter(target.gx, target.gz, target.kind, step) : null;
-      def.shots.push({
+      pushDefenseShot(def, {
         id: def.nextShotId++,
         fromX: fish.x,
         fromY: 0.75,
@@ -1186,7 +1230,6 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         hostile: true,
         color: fish.kind === 'storm_eel' ? 0x60a5fa : 0xf87171
       });
-      if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
     } else {
       damageTileAndBuilding(
         shelter,
@@ -1322,8 +1365,7 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   if (!Array.isArray(def.shatters)) def.shatters = [];
   for (const s of def.shatters) s.ageSec += dt;
   def.shatters = def.shatters.filter((s) => s.ageSec < 3);
-  for (const shot of def.shots) shot.ageSec += dt;
-  def.shots = def.shots.filter((s) => s.ageSec < (s.flightSec ?? 0.4) + 0.06);
+  resolveLandedShots(def, dt);
   for (const hit of def.tileHits) hit.ageSec += dt;
   def.tileHits = def.tileHits.filter((h) => h.ageSec < 6);
   if (!Array.isArray(def.wallHits)) def.wallHits = [];
@@ -1425,7 +1467,7 @@ export function strikeShelterFish(
     best.stateTimerSec = 4;
     best.chargeSec = 0;
   }
-  def.shots.push({
+  pushDefenseShot(def, {
     id: def.nextShotId++,
     fromX: playerX,
     fromY: 1.0,
@@ -1436,7 +1478,6 @@ export function strikeShelterFish(
     ageSec: 0,
     color: weaponLevel >= 3 ? 0xfb923c : weaponLevel === 2 ? 0x38bdf8 : 0x7fe7ff
   });
-  if (def.shots.length > 24) def.shots.splice(0, def.shots.length - 24);
 
   let killed = false;
   if (best.hp <= 0) {

@@ -35,8 +35,22 @@ import {
 } from '../src/shared/sim/shelterSim.ts';
 import { AuthoritativeServerCore } from '../src/server/authoritativeCore.ts';
 import type { ServerMessage } from '../src/shared/protocol/messages.ts';
-import type { ClientInputState, PlayerSimState } from '../src/shared/types.ts';
+import type { ClientInputState, PlayerSimState, ShelterState } from '../src/shared/types.ts';
 
+/** Steps the sim until every stone that is already in the air has landed and settled its damage. */
+function stepUntilStonesLand(sh: ShelterState, dt = 0.05): void {
+  const pending = new Set(
+    sh.defense.shots.filter((s) => s.pendingDamage !== undefined && !s.landed).map((s) => s.id)
+  );
+  for (let i = 0; i < 40 && pending.size > 0; i++) {
+    stepShelterDefense(sh, dt);
+    for (const id of pending) {
+      const shot = sh.defense.shots.find((s) => s.id === id);
+      if (!shot || shot.landed) pending.delete(id);
+    }
+  }
+  if (pending.size > 0) throw new Error('a thrown stone never landed');
+}
 function makeSimPlayer(id = 'p1', boatLevel: 1 | 2 | 3 = 1): PlayerSimState {
   return {
     playerId: id,
@@ -451,6 +465,9 @@ describe('Round 22 upgrades · Boat tiers, POIs, Bounties, Relocation, Automatio
     turret.progressSec = 5;
     stepShelterDefense(shelter, 0.05);
     expect(shelter.defense.shots.length).toBeGreaterThanOrEqual(1);
+    // The gunner's stone is still in the air: the bonus only shows up once it lands.
+    expect(shelter.defense.fish[0].hp).toBe(200);
+    stepUntilStonesLand(shelter);
     const dmgWithGunner = 200 - shelter.defense.fish[0].hp;
     expect(dmgWithGunner).toBeGreaterThan(10); // base Lv1 turret is 10
 

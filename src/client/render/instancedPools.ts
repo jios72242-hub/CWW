@@ -1791,6 +1791,11 @@ export class InstancedPools {
         // Muzzle puff: the first frame a stone is seen is when it leaves the turret.
         if (!shot.hostile) this.spawnBurst(shot.fromX, shot.fromY + 0.1, shot.fromZ, 0xfde68a, 5);
       }
+      // The stone homes in on its mark, so keep the cached landing point in step with the
+      // authoritative target: the splash has to appear where the stone really comes down.
+      st.toX = shot.toX;
+      st.toY = shot.toY;
+      st.toZ = shot.toZ;
       if (t >= 1 && !st.impacted) {
         st.impacted = true;
         this.spawnShotImpact(st);

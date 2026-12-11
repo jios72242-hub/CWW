@@ -369,6 +369,12 @@ export interface ShelterDefenseShot {
   flightSec?: number;
   /** Apex height of the throw, scaled with distance. Defaults to a flat 0.35m. */
   arcHeight?: number;
+  /** Turret stone still in the air: its damage settles when it lands, not when it is thrown. */
+  targetUid?: string;
+  /** Damage this stone deals to `targetUid` on landing. Absent for instant (manual/hostile) shots. */
+  pendingDamage?: number;
+  /** True once the stone has touched down and its payload was resolved. */
+  landed?: boolean;
 }
 
 export interface ShelterDefenseEvent {

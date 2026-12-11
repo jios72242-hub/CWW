@@ -123,6 +123,22 @@ function addFish(
   return fish;
 }
 
+/** Steps the sim until every stone that is already in the air has landed and settled its damage. */
+function stepUntilStonesLand(sh: ShelterState, dt = 0.05): void {
+  const pending = new Set(
+    sh.defense.shots.filter((s) => s.pendingDamage !== undefined && !s.landed).map((s) => s.id)
+  );
+  for (let i = 0; i < 40 && pending.size > 0; i++) {
+    stepShelterDefense(sh, dt);
+    for (const id of pending) {
+      const shot = sh.defense.shots.find((s) => s.id === id);
+      if (!shot || shot.landed) pending.delete(id);
+    }
+  }
+  if (pending.size > 0) throw new Error('a thrown stone never landed');
+}
+
+
 describe('Catapult throwing arm (model + release animation)', () => {
   it('gives every turret level a cockable arm with a stone in its cup', () => {
     const kit = makeMockKit();
@@ -192,6 +208,9 @@ describe('Focus-fire mark', () => {
     const far = addFish(sh, 'armor', 9, 0, 'far');
     turret.progressSec = 5;
     stepShelterDefense(sh, 0.05);
+    // Throwing only queues the stone: the fish is untouched until it lands.
+    expect(near.hp).toBe(near.maxHp);
+    stepUntilStonesLand(sh);
     expect(near.hp).toBeLessThan(near.maxHp);
     expect(far.hp).toBe(far.maxHp);
 
@@ -201,13 +220,18 @@ describe('Focus-fire mark', () => {
     const nearBefore = near.hp;
     turret.progressSec = 5;
     stepShelterDefense(sh, 0.05);
-    expect(near.hp).toBe(nearBefore);
-    expect(farBefore - far.hp).toBeCloseTo(
+    // The stone flies at the marked fish and still carries its payload while airborne.
+    const shot = sh.defense.shots.find((s) => s.fromUid === turret.uid && s.targetUid === 'far');
+    expect(shot).toBeDefined();
+    expect(shot!.landed).toBeFalsy();
+    expect(shot!.pendingDamage).toBeCloseTo(
       SHELTER_DEFENSE_CONFIG.turretDamageBase * SHELTER_DEFENSE_CONFIG.focusDamageMult,
       5
     );
-    const shot = sh.defense.shots.find((s) => s.fromUid === turret.uid);
-    expect(shot).toBeDefined();
+    expect(far.hp).toBe(farBefore);
+    stepUntilStonesLand(sh);
+    expect(near.hp).toBe(nearBefore);
+    expect(farBefore - far.hp).toBeCloseTo(shot!.pendingDamage!, 5);
   });
 
   it('drops the mark as soon as the marked fish is gone', () => {
@@ -218,7 +242,8 @@ describe('Focus-fire mark', () => {
     expect(setShelterFocusFish(sh, 'doomed').ok).toBe(true);
     turret.progressSec = 5;
     stepShelterDefense(sh, 0.05);
-    stepShelterDefense(sh, 0.05);
+    // The kill lands with the stone, and the mark is dropped in the same tick.
+    stepUntilStonesLand(sh);
     expect(sh.defense.fish.some((f) => f.uid === 'doomed')).toBe(false);
     expect(sh.defense.focusUid).toBeNull();
     expect(setShelterFocusFish(sh, null).ok).toBe(true);

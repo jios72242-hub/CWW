@@ -108,6 +108,20 @@ function makeFish(gx: number, gz: number, dist = 6): ShelterFishState {
   };
 }
 
+/** Steps the sim until every stone that is already in the air has landed and settled its damage. */
+function stepUntilStonesLand(sh: ShelterState, dt = 0.05): void {
+  const pending = new Set(
+    sh.defense.shots.filter((s) => s.pendingDamage !== undefined && !s.landed).map((s) => s.id)
+  );
+  for (let i = 0; i < 40 && pending.size > 0; i++) {
+    stepShelterDefense(sh, dt);
+    for (const id of pending) {
+      const shot = sh.defense.shots.find((s) => s.id === id);
+      if (!shot || shot.landed) pending.delete(id);
+    }
+  }
+  if (pending.size > 0) throw new Error('a thrown stone never landed');
+}
 function makeSimPlayer(id: string): PlayerSimState {
   const profile = createDefaultPlayerProfile(id, id, id, 'orange_diver');
   return {
@@ -287,11 +301,16 @@ describe('Module 1 · 150% overload grid', () => {
     overloaded.power.overload = true;
     stepShelterDefense(normal, 0.05);
     stepShelterDefense(overloaded, 0.05);
+    // The overload drains the battery on the throw; the damage only lands with the stone.
+    expect(overloaded.power.charge).toBeLessThan(100);
+    expect(fishA.hp).toBe(fishA.maxHp);
+    expect(fishB.hp).toBe(fishB.maxHp);
+    stepUntilStonesLand(normal);
+    stepUntilStonesLand(overloaded);
     const dmgA = fishA.maxHp - fishA.hp;
     const dmgB = fishB.maxHp - fishB.hp;
     expect(dmgA).toBeGreaterThan(0);
     expect(dmgB).toBeCloseTo(dmgA * POWER_CONFIG.overloadTurretDamageMult, 5);
-    expect(overloaded.power.charge).toBeLessThan(100);
   });
 });
 
