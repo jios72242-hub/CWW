@@ -59,13 +59,13 @@ describe('P1 · 荒诞相邻组合演出 + 俘虏气泡与喊话安抚', () => {
   it('gives every adjacency rule its own visible performance', () => {
     for (const rule of ADJACENCY_RULES) {
       expect(ADJACENCY_FX_SPECS[rule.effect]).toBeDefined();
-      expect(ADJACENCY_FX_SPECS[rule.effect].beads).toBeGreaterThan(0);
+      expect(ADJACENCY_FX_SPECS[rule.effect].glow).toBeGreaterThan(0);
     }
     expect(ADJACENCY_FX_SPECS.crop_bonus.beat).toBe(true);
     expect(ADJACENCY_FX_SPECS.power.beat).toBe(true);
   });
 
-  it('streams beads from the supplier to the receiver and retires the combo when it ends', () => {
+  it('highlights the pair with a soft link and retires the combo when it ends', () => {
     const host = makeFxHost();
     const buildings = [
       makeBuilding('b_toilet', 'golden_toilet', 0, 0),
@@ -76,13 +76,14 @@ describe('P1 · 荒诞相邻组合演出 + 俘虏气泡与喊话安抚', () => {
     syncAdjacencyFx(host, adj.bonuses, buildings);
     expect(host.adjacencyFx.size).toBe(1);
     const actor = [...host.adjacencyFx.values()][0];
-    expect(actor.beads.length).toBe(ADJACENCY_FX_SPECS.crop_growth.beads);
+    expect(actor.group.children.length).toBe(2);
     expect(actor.from.distanceTo(actor.to)).toBeGreaterThan(0.5);
+    expect(actor.link.scale.y).toBeGreaterThan(0.5);
     host.animTime = 0.4;
     animateAdjacencyFx(host);
-    const mid = actor.beads[0].position;
-    expect(mid.x).toBeGreaterThan(actor.from.x - 0.01);
-    expect(mid.x).toBeLessThan(actor.to.x + 0.01);
+    const linkMat = actor.link.material as THREE.MeshBasicMaterial;
+    expect(linkMat.opacity).toBeGreaterThan(0);
+    expect(linkMat.opacity).toBeLessThanOrEqual(ADJACENCY_FX_SPECS.crop_growth.glow);
 
     syncAdjacencyFx(host, [], buildings);
     expect(host.adjacencyFx.size).toBe(0);

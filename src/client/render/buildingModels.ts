@@ -189,16 +189,30 @@ function addPortsStrip(group: THREE.Group, kit: MaterialKit): void {
 }
 
 /** Wooden pallet + steel edge + corner bolts + colored wiring ports, shared by all facilities. */
+/** Wooden pallet + steel frame + corner brackets + colored wiring ports, shared by all facilities. */
 function addBase(root: THREE.Group, kit: MaterialKit): void {
+  // Thick plank deck; the seams keep it reading as boards instead of one slab.
   add(root, box(1.48, 0.18, 1.48), kit.woodDeck, 0, 0.25, 0);
+  for (const z of [-0.37, 0, 0.37]) {
+    add(root, box(1.44, 0.012, 0.022), kit.darkSteel, 0, 0.342, z, 0, 0, 0, { noOutline: true });
+  }
+  // Steel edge frame.
   add(root, box(1.52, 0.06, 0.1), kit.darkSteel, 0, 0.15, 0.72);
   add(root, box(1.52, 0.06, 0.1), kit.darkSteel, 0, 0.15, -0.72);
   add(root, box(0.1, 0.06, 1.52), kit.darkSteel, 0.72, 0.15, 0);
   add(root, box(0.1, 0.06, 1.52), kit.darkSteel, -0.72, 0.15, 0);
+  // Corner brackets with a bolt head each.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.22, 0.04, 0.22), kit.steel, sx * 0.66, 0.352, sz * 0.66);
+      add(root, cyl(0.05, 0.055, 0.06, 8), kit.darkSteel, sx * 0.66, 0.385, sz * 0.66);
+    }
+  }
+  // Rusty mounting plate every machine stands on, bolted down at its corners.
   add(root, box(0.92, 0.05, 0.92), kit.rustIron, 0, 0.37, 0);
-  for (const sx of [-0.66, 0.66]) {
-    for (const sz of [-0.66, 0.66]) {
-      add(root, cyl(0.055, 0.06, 0.09, 8), kit.steel, sx, 0.34, sz);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, sphere(0.03, 6, 5), kit.steel, sx * 0.4, 0.4, sz * 0.4, 0, 0, 0, { noOutline: true });
     }
   }
   addPortsStrip(root, kit);
@@ -353,248 +367,531 @@ function finalize(root: THREE.Group, kit: MaterialKit, outlineThickness = OUTLIN
 /* 海水过滤器（集露净水器）                                            */
 /* ------------------------------------------------------------------ */
 function buildWaterPurifier(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const orange = toonColor(kit, 0xe8792a);
-  const panelBlue = toonColor(kit, 0x2c7fb0);
+  const pipeCyan = toonColor(kit, 0x15b4d6);
+  const pipeDeep = toonColor(kit, 0x0c7b9b);
+  const rustDark = toonColor(kit, 0x8a4a2c);
+  const warmSteel = toonColor(kit, 0xa7b4c0);
+  const valveRed = toonColor(kit, 0xdb4a2a);
 
   if (level === 1) {
-    // Lv.1 Humble rustic tin boiler piped to horizontal spinning cyan filter drum + red handwheel
-    add(root, box(1.14, 0.14, 0.92), panelBlue, 0, 0.44, 0);
-    add(root, cyl(0.32, 0.34, 0.86, 12), orange, -0.34, 0.92, -0.06);
-    add(root, cyl(0.34, 0.32, 0.1, 12), kit.darkSteel, -0.34, 1.36, -0.06);
-    add(root, cyl(0.14, 0.14, 0.12, 10), kit.brassGold, -0.34, 1.44, -0.06);
-    add(root, torus(0.345, 0.025, 5, 14), kit.rustIron, -0.34, 0.82, -0.06, Math.PI / 2);
-
-    // Horizontal cyan filter drum (spins around local Y)
-    add(root, cyl(0.26, 0.26, 0.62, 14), kit.glassCyan, 0.28, 0.96, 0.04, Math.PI / 2, 0, 0, {
-      name: 'spinner'
-    });
-    add(root, cyl(0.16, 0.16, 0.58, 10), kit.glowCyan, 0.28, 0.96, 0.04, Math.PI / 2, 0, 0, {
-      noOutline: true
-    });
-    for (const z of [-0.28, 0.36]) {
-      add(root, cyl(0.24, 0.24, 0.08, 12), kit.steel, 0.28, 0.96, z, Math.PI / 2);
-      add(root, torus(0.255, 0.022, 5, 14), kit.darkSteel, 0.28, 0.96, z);
+    // ---------- 锈铁锅炉（后右）+ 集露漏斗 ----------
+    add(root, cyl(0.33, 0.29, 0.1, 16), kit.darkSteel, 0.22, 0.45, -0.18);
+    add(root, cyl(0.3, 0.315, 0.62, 16), warmSteel, 0.22, 0.81, -0.18);
+    add(root, cyl(0.302, 0.302, 0.18, 16), kit.rustIron, 0.22, 0.62, -0.18);
+    add(root, box(0.14, 0.24, 0.03), rustDark, 0.32, 0.98, -0.12, 0, 0.5, 0);
+    add(root, box(0.1, 0.16, 0.03), rustDark, 0.12, 0.72, -0.12, 0, -0.6, 0);
+    add(root, torus(0.313, 0.022, 6, 18), warmSteel, 0.22, 0.6, -0.18, Math.PI / 2);
+    add(root, torus(0.318, 0.036, 6, 18), warmSteel, 0.22, 0.86, -0.18, Math.PI / 2);
+    wpBoltRing(root, 0.22, 0.86, -0.18, 0.322, 12, kit.darkSteel);
+    for (let i = 0; i < 4; i++) {
+      const a = 0.6 + (i / 4) * Math.PI * 2;
+      add(root, box(0.035, 0.58, 0.05), rustDark, 0.22 + Math.cos(a) * 0.3, 0.81, -0.18 + Math.sin(a) * 0.3, 0, Math.PI / 2 - a, 0);
     }
-    for (const z of [-0.14, 0.22]) {
-      add(root, box(0.09, 0.38, 0.1), kit.steel, 0.28, 0.68, z);
+    add(root, cyl(0.3, 0.16, 0.14, 16), kit.rustIron, 0.22, 1.16, -0.18);
+    add(root, cyl(0.115, 0.1, 0.12, 12), kit.copper, 0.22, 1.26, -0.18);
+    add(root, cyl(0.3, 0.12, 0.34, 16), warmSteel, 0.22, 1.48, -0.18);
+    add(root, cyl(0.29, 0.115, 0.1, 16), kit.rustIron, 0.22, 1.36, -0.18);
+    add(root, torus(0.3, 0.03, 6, 20), warmSteel, 0.22, 1.645, -0.18, Math.PI / 2);
+    add(root, cyl(0.263, 0.263, 0.014, 16), kit.glowCyan, 0.22, 1.622, -0.18, 0, 0, 0, { noOutline: true });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(root, sphere(0.026, 6, 5), kit.darkSteel, 0.22 + Math.cos(a) * 0.3, 1.645, -0.18 + Math.sin(a) * 0.3, 0, 0, 0, { noOutline: true });
     }
-    add(root, cyl(0.035, 0.035, 0.9, 8), kit.darkSteel, 0.28, 0.96, 0.04, Math.PI / 2);
-    add(root, sphere(0.06, 8, 6), kit.brassGold, 0.28, 0.96, 0.5);
+    wpGauge(root, kit, 0.2, 1.0, 0.13, 0.085);
+    add(root, box(0.17, 0.11, 0.02), warmSteel, 0.04, 0.58, 0.13, 0, 0.35, 0);
+    add(root, box(0.13, 0.05, 0.012), kit.darkSteel, 0.04, 0.58, 0.15, 0, 0.35, 0, { noOutline: true });
 
-    // Top curved copper arch pipe + handwheel
-    add(
-      root,
-      curvedPipe(
-        'wp_lv1_arch',
-        [
-          new THREE.Vector3(-0.34, 1.48, -0.06),
-          new THREE.Vector3(-0.14, 1.72, 0),
-          new THREE.Vector3(0.22, 1.62, 0.04),
-          new THREE.Vector3(0.28, 1.24, 0.04)
-        ],
-        0.045
-      ),
-      kit.copper
-    );
-    add(root, torus(0.12, 0.032, 6, 12), kit.hullRed, 0.06, 1.76, 0.02, Math.PI / 2);
-    add(root, cyl(0.035, 0.035, 0.12, 6), kit.brassGold, 0.06, 1.7, 0.02);
+    // ---------- 透明滤芯滚筒（前左，spinner） ----------
+    wpDrum(root, kit, -0.22, 0.72, 0.24, 0.2, 0.4);
 
-    // Side spout & drip pan
-    add(root, cyl(0.045, 0.045, 0.34, 8), kit.copper, 0.28, 0.68, 0.38);
-    add(root, box(0.4, 0.08, 0.3), kit.darkSteel, 0.28, 0.48, 0.42);
-    add(root, box(0.32, 0.03, 0.22), kit.glowCyan, 0.28, 0.525, 0.42, 0, 0, 0, { noOutline: true });
+    // ---------- 净水箱（右） ----------
+    add(root, cyl(0.135, 0.14, 0.44, 14), kit.rustIron, 0.58, 0.63, 0.14);
+    add(root, cyl(0.145, 0.145, 0.05, 14), kit.darkSteel, 0.58, 0.86, 0.14);
+    add(root, cyl(0.06, 0.06, 0.07, 10), kit.brassGold, 0.58, 0.91, 0.14);
+    add(root, torus(0.138, 0.016, 5, 14), kit.darkSteel, 0.58, 0.72, 0.14, Math.PI / 2);
+    add(root, torus(0.138, 0.016, 5, 14), kit.darkSteel, 0.58, 0.5, 0.14, Math.PI / 2);
+    add(root, cyl(0.135, 0.135, 0.05, 14), kit.rustIron, 0.58, 0.42, 0.14);
+    // 出水龙头
+    add(root, cyl(0.022, 0.022, 0.14, 8), kit.brassGold, 0.66, 0.5, 0.14, 0, 0, Math.PI / 2);
+    add(root, cyl(0.026, 0.026, 0.09, 8), kit.brassGold, 0.71, 0.46, 0.14);
+    add(root, torus(0.036, 0.012, 5, 10), kit.brassGold, 0.71, 0.42, 0.14);
+
+    // ---------- 铜阀 + 红手轮 ----------
+    wpValve(root, kit, 0.26, 0.8, 0.42, valveRed);
+    wpDripPan(root, kit, 0.3, 0.4);
+
+    // ---------- 青色管路 ----------
+    add(root, curvedPipe('wpw4_l1_a', [
+      new THREE.Vector3(0.06, 1.24, -0.12),
+      new THREE.Vector3(-0.1, 1.24, -0.02),
+      new THREE.Vector3(-0.24, 1.12, 0.14),
+      new THREE.Vector3(-0.24, 1.04, 0.26)
+    ], 0.045), pipeCyan);
+    add(root, curvedPipe('wpw4_l1_b', [
+      new THREE.Vector3(-0.24, 0.86, 0.02),
+      new THREE.Vector3(-0.22, 0.7, 0.2),
+      new THREE.Vector3(-0.02, 0.62, 0.32),
+      new THREE.Vector3(0.16, 0.72, 0.4)
+    ], 0.04), pipeCyan);
+    add(root, curvedPipe('wpw4_l1_c', [
+      new THREE.Vector3(0.38, 0.52, -0.12),
+      new THREE.Vector3(0.44, 0.56, 0.0),
+      new THREE.Vector3(0.47, 0.6, 0.1)
+    ], 0.036), pipeDeep);
+    add(root, curvedPipe('wpw4_l1_d', [
+      new THREE.Vector3(0.26, 0.72, 0.42),
+      new THREE.Vector3(0.29, 0.6, 0.41),
+      new THREE.Vector3(0.3, 0.5, 0.4)
+    ], 0.026), pipeCyan);
+    for (const p of [
+      [0.06, 1.24, -0.12],
+      [-0.24, 1.04, 0.26],
+      [0.47, 0.6, 0.1]
+    ] as const) {
+      add(root, torus(0.055, 0.016, 5, 10), kit.brassGold, p[0], p[1], p[2], Math.PI / 2);
+    }
     return;
   }
 
   if (level === 2) {
-    // Lv.2 Twin-Condenser Industrial Skid: elevated steel boiler + dual gauges + twin copper-capped cyan condensers
-    add(root, box(1.26, 0.14, 1.12), kit.darkSteel, 0, 0.44, 0);
-    for (const sx of [-0.52, 0.04]) {
-      for (const sz of [-0.46, 0.06]) {
-        add(root, box(0.09, 0.52, 0.09), kit.steel, sx, 0.76, sz);
+    // ---------- 钢架高台 + 锈铁锅炉 ----------
+    for (const dx of [-0.26, 0.26]) {
+      for (const dz of [-0.26, 0.26]) {
+        add(root, box(0.07, 0.36, 0.07), kit.darkSteel, 0.22 + dx, 0.575, -0.18 + dz);
       }
     }
-    add(root, box(0.68, 0.08, 0.64), kit.steel, -0.24, 1.02, -0.2);
-
-    // Elevated steel pressure boiler
-    add(root, cyl(0.29, 0.29, 0.72, 12), kit.steel, -0.24, 1.42, -0.2);
-    add(root, sphere(0.29, 12, 8), kit.steel, -0.24, 1.76, -0.2);
-    for (const ty of [1.22, 1.62]) {
-      add(root, torus(0.3, 0.024, 5, 14), kit.darkSteel, -0.24, ty, -0.2, Math.PI / 2);
+    add(root, box(0.68, 0.06, 0.64), kit.steel, 0.22, 0.78, -0.18);
+    add(root, box(0.72, 0.04, 0.68), kit.rustIron, 0.22, 0.44, -0.18);
+    add(root, cyl(0.3, 0.315, 0.72, 16), warmSteel, 0.22, 1.16, -0.18);
+    add(root, cyl(0.302, 0.302, 0.2, 16), kit.rustIron, 0.22, 0.96, -0.18);
+    add(root, torus(0.313, 0.022, 6, 18), warmSteel, 0.22, 0.92, -0.18, Math.PI / 2);
+    add(root, torus(0.318, 0.036, 6, 18), warmSteel, 0.22, 1.2, -0.18, Math.PI / 2);
+    wpBoltRing(root, 0.22, 1.2, -0.18, 0.322, 12, kit.darkSteel);
+    for (let i = 0; i < 4; i++) {
+      const a = 0.6 + (i / 4) * Math.PI * 2;
+      add(root, box(0.035, 0.68, 0.05), rustDark, 0.22 + Math.cos(a) * 0.3, 1.16, -0.18 + Math.sin(a) * 0.3, 0, Math.PI / 2 - a, 0);
     }
-    // Dual front brass pressure gauges
-    for (const [gx, gy] of [
-      [-0.46, 1.18],
-      [-0.2, 1.24]
-    ]) {
-      add(root, cyl(0.09, 0.09, 0.05, 12), kit.ceramicWhite, gx, gy, 0.14, Math.PI / 2);
-      add(root, torus(0.095, 0.018, 5, 12), kit.brassGold, gx, gy, 0.17);
-      add(root, box(0.018, 0.075, 0.014), kit.hullRed, gx, gy + 0.015, 0.2);
+    add(root, cyl(0.3, 0.16, 0.14, 16), kit.rustIron, 0.22, 1.58, -0.18);
+    add(root, cyl(0.115, 0.1, 0.12, 12), kit.copper, 0.22, 1.68, -0.18);
+    add(root, cyl(0.31, 0.13, 0.36, 16), warmSteel, 0.22, 1.9, -0.18);
+    add(root, torus(0.31, 0.03, 6, 20), warmSteel, 0.22, 2.075, -0.18, Math.PI / 2);
+    add(root, cyl(0.272, 0.272, 0.014, 16), kit.glowCyan, 0.22, 2.05, -0.18, 0, 0, 0, { noOutline: true });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(root, sphere(0.026, 6, 5), kit.darkSteel, 0.22 + Math.cos(a) * 0.31, 2.075, -0.18 + Math.sin(a) * 0.31, 0, 0, 0, { noOutline: true });
     }
+    // 正面控制盘：双表 + 铭牌
+    add(root, box(0.42, 0.3, 0.06), kit.steel, 0.2, 1.42, 0.13);
+    wpGauge(root, kit, 0.1, 1.46, 0.18, 0.075);
+    wpGauge(root, kit, 0.29, 1.42, 0.18, 0.075);
+    add(root, box(0.1, 0.04, 0.012), kit.glowCyan, 0.19, 1.3, 0.17, 0, 0, 0, { noOutline: true });
 
-    // Twin cyan condenser columns connected by sweeping copper U-arches
-    for (const [cx, cz, isFront] of [
-      [0.36, -0.24, false],
-      [0.24, 0.34, true]
+    // ---------- 玻璃冷凝柱（左后） ----------
+    add(root, box(0.36, 0.1, 0.36), kit.steel, -0.46, 0.44, -0.34);
+    add(root, cyl(0.165, 0.165, 0.86, 14), kit.glassCyan, -0.46, 0.92, -0.34);
+    add(root, cyl(0.115, 0.115, 0.78, 12), kit.glowCyan, -0.46, 0.92, -0.34, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.185, 0.185, 0.1, 14), kit.brassGold, -0.46, 1.4, -0.34);
+    add(root, cyl(0.185, 0.185, 0.1, 14), kit.brassGold, -0.46, 0.47, -0.34);
+    for (const gy of [0.66, 0.92, 1.18]) {
+      add(root, torus(0.168, 0.018, 5, 14), kit.brassGold, -0.46, gy, -0.34, Math.PI / 2);
+    }
+    // 铜拱管把漏斗和冷凝柱连起来
+    add(root, curvedPipe('wpw4_l2_a', [
+      new THREE.Vector3(0.1, 1.74, -0.18),
+      new THREE.Vector3(-0.14, 1.8, -0.24),
+      new THREE.Vector3(-0.42, 1.64, -0.32),
+      new THREE.Vector3(-0.46, 1.46, -0.34)
+    ], 0.044), kit.copper);
+    add(root, curvedPipe('wpw4_l2_b', [
+      new THREE.Vector3(-0.46, 0.44, -0.34),
+      new THREE.Vector3(-0.4, 0.42, -0.12),
+      new THREE.Vector3(-0.1, 0.44, 0.0)
+    ], 0.038), pipeCyan);
+
+    // ---------- 透明滤芯滚筒（前左） ----------
+    wpDrum(root, kit, -0.22, 0.74, 0.22, 0.21, 0.42);
+
+    // ---------- 净水箱（右） ----------
+    add(root, cyl(0.145, 0.15, 0.52, 14), kit.rustIron, 0.6, 0.66, 0.16);
+    add(root, cyl(0.155, 0.155, 0.05, 14), kit.darkSteel, 0.6, 0.93, 0.16);
+    add(root, cyl(0.065, 0.065, 0.08, 10), kit.brassGold, 0.6, 0.99, 0.16);
+    add(root, torus(0.148, 0.016, 5, 14), kit.darkSteel, 0.6, 0.76, 0.16, Math.PI / 2);
+    add(root, torus(0.148, 0.016, 5, 14), kit.darkSteel, 0.6, 0.52, 0.16, Math.PI / 2);
+    add(root, cyl(0.145, 0.145, 0.05, 14), kit.rustIron, 0.6, 0.43, 0.16);
+    add(root, cyl(0.024, 0.024, 0.16, 8), kit.brassGold, 0.7, 0.5, 0.16, 0, 0, Math.PI / 2);
+    add(root, cyl(0.028, 0.028, 0.1, 8), kit.brassGold, 0.76, 0.46, 0.16);
+    wpGauge(root, kit, 0.52, 1.06, 0.26, 0.07);
+
+    // ---------- 铜阀 + 红手轮 + 滴水盘 ----------
+    wpValve(root, kit, 0.26, 0.82, 0.44, valveRed);
+    wpDripPan(root, kit, 0.3, 0.42);
+
+    // ---------- 管路 ----------
+    add(root, curvedPipe('wpw4_l2_c', [
+      new THREE.Vector3(0.06, 1.26, -0.12),
+      new THREE.Vector3(-0.1, 1.26, -0.02),
+      new THREE.Vector3(-0.24, 1.14, 0.14),
+      new THREE.Vector3(-0.24, 1.06, 0.26)
+    ], 0.045), pipeCyan);
+    add(root, curvedPipe('wpw4_l2_d', [
+      new THREE.Vector3(-0.24, 0.88, 0.0),
+      new THREE.Vector3(-0.22, 0.72, 0.2),
+      new THREE.Vector3(-0.02, 0.64, 0.34),
+      new THREE.Vector3(0.16, 0.74, 0.42)
+    ], 0.04), pipeCyan);
+    add(root, curvedPipe('wpw4_l2_e', [
+      new THREE.Vector3(0.4, 0.54, -0.12),
+      new THREE.Vector3(0.46, 0.58, 0.0),
+      new THREE.Vector3(0.49, 0.62, 0.12)
+    ], 0.036), pipeDeep);
+    add(root, curvedPipe('wpw4_l2_f', [
+      new THREE.Vector3(0.26, 0.74, 0.44),
+      new THREE.Vector3(0.29, 0.62, 0.43),
+      new THREE.Vector3(0.3, 0.52, 0.42)
+    ], 0.026), pipeCyan);
+    add(root, curvedPipe('wpw4_l2_g', [
+      new THREE.Vector3(-0.3, 0.44, 0.3),
+      new THREE.Vector3(0.1, 0.42, 0.44),
+      new THREE.Vector3(0.26, 0.62, 0.44)
+    ], 0.034), pipeDeep);
+    for (const p of [
+      [0.06, 1.26, -0.12],
+      [-0.24, 1.06, 0.26],
+      [0.49, 0.62, 0.12]
     ] as const) {
-      add(root, cyl(0.2, 0.2, 0.62, 12), kit.glassCyan, cx, 0.88, cz, 0, 0, 0, isFront ? { name: 'spinner' } : {});
-      add(root, cyl(0.13, 0.13, 0.58, 10), kit.glowCyan, cx, 0.88, cz, 0, 0, 0, { noOutline: true });
-      add(root, cyl(0.22, 0.22, 0.1, 12), kit.copper, cx, 1.22, cz);
-      add(root, cyl(0.22, 0.22, 0.1, 12), kit.brassGold, cx, 0.54, cz);
-      for (const gy of [0.74, 0.92, 1.08]) {
-        add(root, torus(0.205, 0.022, 5, 12), kit.brassGold, cx, gy, cz, Math.PI / 2);
-      }
+      add(root, torus(0.055, 0.016, 5, 10), kit.brassGold, p[0], p[1], p[2], Math.PI / 2);
     }
-    add(
-      root,
-      curvedPipe(
-        'wp_lv2_u1',
-        [
-          new THREE.Vector3(-0.24, 1.98, -0.2),
-          new THREE.Vector3(0.08, 2.26, -0.22),
-          new THREE.Vector3(0.36, 2.02, -0.24),
-          new THREE.Vector3(0.36, 1.26, -0.24)
-        ],
-        0.048
-      ),
-      kit.copper
-    );
-    add(
-      root,
-      curvedPipe(
-        'wp_lv2_u2',
-        [
-          new THREE.Vector3(0.36, 1.26, -0.24),
-          new THREE.Vector3(0.3, 1.72, 0.05),
-          new THREE.Vector3(0.24, 1.56, 0.34),
-          new THREE.Vector3(0.24, 1.26, 0.34)
-        ],
-        0.045
-      ),
-      kit.copper
-    );
-    add(root, box(0.46, 0.08, 0.32), kit.darkSteel, -0.26, 0.54, 0.44);
-    add(root, box(0.36, 0.03, 0.22), kit.glowCyan, -0.26, 0.585, 0.44, 0, 0, 0, { noOutline: true });
     return;
   }
 
-  // Lv.3 Tall Gleaming Brass-and-Steel Pressurized Desalination Tower
-  add(root, cyl(0.56, 0.62, 0.18, 12), kit.darkSteel, 0, 0.46, 0);
-  // Central brass & steel multi-ring reactor tower
-  add(root, cyl(0.38, 0.42, 1.66, 14), kit.steel, -0.06, 1.38, -0.1);
-  add(root, sphere(0.39, 14, 10), kit.brassGold, -0.06, 2.2, -0.1);
-  add(root, cyl(0.11, 0.14, 0.22, 10), kit.brassGold, -0.06, 2.6, -0.1);
-  add(root, torus(0.14, 0.03, 5, 12), kit.copper, -0.06, 2.72, -0.1, Math.PI / 2);
-
-  // Three glowing cyan pressurized condenser rings
-  for (const ry of [0.95, 1.38, 1.82]) {
-    add(root, torus(0.41, 0.048, 6, 16), kit.brassGold, -0.06, ry - 0.1, -0.1, Math.PI / 2);
-    add(root, torus(0.39, 0.045, 6, 16), kit.glowCyan, -0.06, ry, -0.1, Math.PI / 2, 0, 0, {
-      noOutline: true
-    });
-    add(root, torus(0.41, 0.048, 6, 16), kit.brassGold, -0.06, ry + 0.1, -0.1, Math.PI / 2);
+  // ---------- Lv.3 高压冷凝塔 ----------
+  // 塔体
+  add(root, cyl(0.36, 0.4, 0.14, 16), kit.darkSteel, 0.22, 0.46, -0.2);
+  add(root, cyl(0.32, 0.335, 1.5, 16), warmSteel, 0.22, 1.28, -0.2);
+  add(root, cyl(0.322, 0.322, 0.22, 16), kit.rustIron, 0.22, 1.0, -0.2);
+  add(root, box(0.13, 0.3, 0.03), rustDark, 0.44, 1.5, -0.24, 0, 0.5, 0);
+  add(root, box(0.1, 0.2, 0.03), rustDark, 0.02, 0.8, -0.24, 0, -0.6, 0);
+  add(root, cyl(0.345, 0.345, 0.08, 16), kit.brassGold, 0.22, 0.72, -0.2);
+  add(root, cyl(0.345, 0.345, 0.08, 16), kit.brassGold, 0.22, 1.42, -0.2);
+  add(root, cyl(0.345, 0.345, 0.08, 16), kit.brassGold, 0.22, 2.0, -0.2);
+  wpBoltRing(root, 0.22, 0.72, -0.2, 0.35, 14, kit.darkSteel);
+  wpBoltRing(root, 0.22, 1.42, -0.2, 0.35, 14, kit.darkSteel);
+  wpBoltRing(root, 0.22, 2.0, -0.2, 0.35, 14, kit.darkSteel);
+  for (const by of [1.07, 1.71]) {
+    add(root, torus(0.33, 0.035, 6, 18), kit.glowCyan, 0.22, by, -0.2, Math.PI / 2, 0, 0, { noOutline: true });
+    add(root, torus(0.345, 0.024, 6, 18), kit.brassGold, 0.22, by + 0.06, -0.2, Math.PI / 2);
+    add(root, torus(0.345, 0.024, 6, 18), kit.brassGold, 0.22, by - 0.06, -0.2, Math.PI / 2);
   }
-
-  // Twin flanking vertical cyan glass purification columns + manifold pipes
-  const colPositions: Array<[number, number, boolean]> = [
-    [0.44, 0.18, true],
-    [0.18, 0.48, false]
-  ];
-  for (const [cx, cz, isSpin] of colPositions) {
-    add(root, cyl(0.16, 0.18, 0.14, 10), kit.brassGold, cx, 0.56, cz);
-    add(root, cyl(0.15, 0.15, 0.88, 12), kit.glassCyan, cx, 1.06, cz, 0, 0, 0, isSpin ? { name: 'spinner' } : {});
-    add(root, cyl(0.1, 0.1, 0.84, 10), kit.glowCyan, cx, 1.06, cz, 0, 0, 0, { noOutline: true });
-    add(root, cyl(0.17, 0.17, 0.12, 10), kit.brassGold, cx, 1.54, cz);
-    add(
-      root,
-      curvedPipe(
-        `wp_lv3_pipe_${cx}`,
-        [
-          new THREE.Vector3(-0.06, 2.08, -0.1),
-          new THREE.Vector3((cx - 0.06) * 0.55, 2.22, (cz - 0.1) * 0.55),
-          new THREE.Vector3(cx, 1.9, cz),
-          new THREE.Vector3(cx, 1.58, cz)
-        ],
-        0.045
-      ),
-      kit.copper
-    );
+  for (let i = 0; i < 4; i++) {
+    const a = 0.6 + (i / 4) * Math.PI * 2;
+    add(root, box(0.035, 1.44, 0.05), rustDark, 0.22 + Math.cos(a) * 0.33, 1.28, -0.2 + Math.sin(a) * 0.33, 0, Math.PI / 2 - a, 0);
   }
-  add(root, cyl(0.055, 0.055, 0.55, 8), kit.brassGold, -0.48, 0.72, 0.25, 0, 0, 0.35);
-  add(root, box(0.42, 0.09, 0.3), kit.darkSteel, -0.44, 0.52, 0.42);
-  add(root, box(0.32, 0.03, 0.22), kit.glowCyan, -0.44, 0.57, 0.42, 0, 0, 0, {
-    name: 'pulse',
-    noOutline: true
-  });
+  // 塔顶集露漏斗 + 排气立管
+  add(root, cyl(0.32, 0.17, 0.16, 16), kit.rustIron, 0.22, 2.12, -0.2);
+  add(root, cyl(0.33, 0.14, 0.38, 16), warmSteel, 0.22, 2.39, -0.2);
+  add(root, torus(0.33, 0.032, 6, 20), kit.brassGold, 0.22, 2.575, -0.2, Math.PI / 2);
+  add(root, cyl(0.29, 0.29, 0.014, 16), kit.glowCyan, 0.22, 2.55, -0.2, 0, 0, 0, { noOutline: true });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    add(root, sphere(0.028, 6, 5), kit.darkSteel, 0.22 + Math.cos(a) * 0.33, 2.575, -0.2 + Math.sin(a) * 0.33, 0, 0, 0, { noOutline: true });
+  }
+  add(root, cyl(0.085, 0.085, 0.34, 10), kit.brassGold, 0.22, 2.86, -0.2);
+  add(root, torus(0.1, 0.022, 5, 12), kit.copper, 0.22, 3.02, -0.2, Math.PI / 2);
+  add(root, sphere(0.075, 8, 6), kit.glowYellow, 0.22, 3.1, -0.2, 0, 0, 0, { noOutline: true });
+
+  // 走道平台 + 栏杆
+  add(root, box(0.92, 0.05, 0.14), kit.steel, 0.22, 1.62, 0.36);
+  add(root, box(0.14, 0.05, 0.5), kit.steel, -0.2, 1.62, 0.12);
+  for (let i = 0; i < 4; i++) {
+    add(root, box(0.04, 0.24, 0.04), kit.darkSteel, -0.16 + i * 0.24, 1.76, 0.4);
+  }
+  add(root, box(0.96, 0.035, 0.035), kit.darkSteel, 0.22, 1.88, 0.4);
+  add(root, box(0.035, 0.035, 0.5), kit.darkSteel, -0.2, 1.88, 0.12);
+
+  // 正面控制盘 + 三表
+  add(root, box(0.5, 0.34, 0.07), kit.steel, 0.2, 1.66, 0.13);
+  wpGauge(root, kit, 0.06, 1.7, 0.19, 0.08);
+  wpGauge(root, kit, 0.26, 1.7, 0.19, 0.08);
+  wpGauge(root, kit, 0.16, 1.5, 0.19, 0.08);
+  add(root, box(0.08, 0.04, 0.012), kit.glowCyan, 0.34, 1.5, 0.18, 0, 0, 0, { noOutline: true });
+
+  // 双玻璃冷凝柱
+  add(root, cyl(0.15, 0.15, 1.0, 14), kit.glassCyan, -0.5, 0.9, -0.3);
+  add(root, cyl(0.1, 0.1, 0.92, 12), kit.glowCyan, -0.5, 0.9, -0.3, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.17, 0.17, 0.1, 14), kit.brassGold, -0.5, 1.45, -0.3);
+  add(root, cyl(0.17, 0.17, 0.1, 14), kit.brassGold, -0.5, 0.38, -0.3);
+  for (const gy of [0.62, 0.9, 1.18]) {
+    add(root, torus(0.153, 0.018, 5, 14), kit.brassGold, -0.5, gy, -0.3, Math.PI / 2);
+  }
+  add(root, cyl(0.15, 0.15, 0.74, 14), kit.glassCyan, -0.42, 1.02, 0.42);
+  add(root, cyl(0.1, 0.1, 0.68, 12), kit.glowCyan, -0.42, 1.02, 0.42, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.17, 0.17, 0.09, 14), kit.brassGold, -0.42, 1.43, 0.42);
+  add(root, cyl(0.17, 0.17, 0.09, 14), kit.brassGold, -0.42, 0.61, 0.42);
+
+  // 透明滤芯滚筒（前左）
+  wpDrum(root, kit, -0.24, 0.76, 0.2, 0.22, 0.42);
+
+  // 净水箱（右）
+  add(root, cyl(0.15, 0.155, 0.56, 14), kit.rustIron, 0.6, 0.68, 0.18);
+  add(root, cyl(0.16, 0.16, 0.05, 14), kit.darkSteel, 0.6, 0.98, 0.18);
+  add(root, cyl(0.07, 0.07, 0.08, 10), kit.brassGold, 0.6, 1.04, 0.18);
+  add(root, torus(0.153, 0.016, 5, 14), kit.darkSteel, 0.6, 0.78, 0.18, Math.PI / 2);
+  add(root, torus(0.153, 0.016, 5, 14), kit.darkSteel, 0.6, 0.54, 0.18, Math.PI / 2);
+  add(root, cyl(0.15, 0.15, 0.05, 14), kit.rustIron, 0.6, 0.44, 0.18);
+  add(root, cyl(0.026, 0.026, 0.18, 8), kit.brassGold, 0.7, 0.52, 0.18, 0, 0, Math.PI / 2);
+  add(root, cyl(0.03, 0.03, 0.12, 8), kit.brassGold, 0.78, 0.47, 0.18);
+
+  // 铜阀 + 红手轮 + 滴水盘
+  wpValve(root, kit, 0.26, 0.84, 0.46, valveRed);
+  wpDripPan(root, kit, 0.3, 0.44);
+
+  // 管路
+  add(root, curvedPipe('wpw4_l3_a', [
+    new THREE.Vector3(0.06, 1.9, -0.14),
+    new THREE.Vector3(-0.16, 1.86, -0.16),
+    new THREE.Vector3(-0.4, 1.66, -0.24),
+    new THREE.Vector3(-0.5, 1.5, -0.3)
+  ], 0.046), kit.copper);
+  add(root, curvedPipe('wpw4_l3_b', [
+    new THREE.Vector3(-0.5, 0.36, -0.3),
+    new THREE.Vector3(-0.3, 0.42, -0.16),
+    new THREE.Vector3(0.0, 0.44, -0.16)
+  ], 0.038), pipeCyan);
+  add(root, curvedPipe('wpw4_l3_c', [
+    new THREE.Vector3(0.4, 0.56, -0.14),
+    new THREE.Vector3(0.47, 0.6, 0.0),
+    new THREE.Vector3(0.49, 0.64, 0.14)
+  ], 0.036), pipeDeep);
+  add(root, curvedPipe('wpw4_l3_d', [
+    new THREE.Vector3(-0.24, 0.9, -0.02),
+    new THREE.Vector3(-0.26, 0.74, 0.18),
+    new THREE.Vector3(-0.04, 0.66, 0.34),
+    new THREE.Vector3(0.16, 0.76, 0.44)
+  ], 0.04), pipeCyan);
+  add(root, curvedPipe('wpw4_l3_e', [
+    new THREE.Vector3(0.26, 0.76, 0.46),
+    new THREE.Vector3(0.29, 0.64, 0.45),
+    new THREE.Vector3(0.3, 0.54, 0.44)
+  ], 0.026), pipeCyan);
+  add(root, curvedPipe('wpw4_l3_f', [
+    new THREE.Vector3(-0.42, 1.48, 0.42),
+    new THREE.Vector3(-0.2, 1.58, 0.5),
+    new THREE.Vector3(0.1, 1.56, 0.46)
+  ], 0.034), pipeDeep);
+  for (const p of [
+    [-0.5, 1.5, -0.3],
+    [0.49, 0.64, 0.14],
+    [-0.42, 1.48, 0.42]
+  ] as const) {
+    add(root, torus(0.055, 0.016, 5, 10), kit.brassGold, p[0], p[1], p[2], Math.PI / 2);
+  }
 }
 
 /* ------------------------------------------------------------------ */
 /* 渔网架                                                              */
 /* ------------------------------------------------------------------ */
 function buildFishingNet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const log = toonColor(kit, 0xb8763c);
-  const logEnd = toonColor(kit, 0xe8b478);
-  const netBlue = toonColor(kit, 0x2c7be0);
+  const postWood = toonColor(kit, 0xc98247);
+  const postWoodDark = toonColor(kit, 0x9a5c2b);
+  const netBlue = toonColor(kit, 0x2f86d8);
+  const netBlueDark = toonColor(kit, 0x1c5ea6);
   const floatOrange = toonColor(kit, 0xf97316);
+  const floatOrangeDark = toonColor(kit, 0xd4520a);
+  const fishBody = toonColor(kit, 0x9db9d6);
+  const fishPale = toonColor(kit, 0xeef4fa);
+  const fishFin = toonColor(kit, 0x6f8fb4);
+  const hookGold = toonColor(kit, 0xd8a23f);
 
-  // Four chunky corner logs, each lashed where the net rim is tied off.
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      add(root, cyl(0.1, 0.115, 1.5, 10), log, sx * 0.6, 1.09, sz * 0.6);
-      add(root, cyl(0.09, 0.09, 0.03, 10), logEnd, sx * 0.6, 1.855, sz * 0.6, 0, 0, 0, {
-        noOutline: true
-      });
-      add(root, torus(0.118, 0.028, 5, 10), kit.ropeTan, sx * 0.6, 1.36, sz * 0.6, Math.PI / 2);
-      addDirected(
-        root,
-        cyl(0.02, 0.02, 0.3, 5),
-        kit.ropeTan,
-        new THREE.Vector3(sx * 0.5, 1.36, sz * 0.5),
-        new THREE.Vector3(-sx, 0, -sz)
-      );
+  const deckTop = 0.46;
+  const ropeY = 1.495;
+  const ropeZ = -0.09;
+  const netTop = 1.44;
+  const netBot = 0.5;
+  const netHalf = 0.52;
+
+  // ---------- 铺板甲板 ----------
+  add(root, box(1.36, 0.06, 1.26), kit.woodDeck, 0, 0.43, 0);
+  add(root, box(1.38, 0.035, 0.05), kit.woodTrim, 0, 0.445, 0.625);
+  add(root, box(1.38, 0.035, 0.05), kit.woodTrim, 0, 0.445, -0.625);
+  add(root, box(0.05, 0.035, 1.2), kit.woodTrim, 0.665, 0.445, 0);
+  add(root, box(0.05, 0.035, 1.2), kit.woodTrim, -0.665, 0.445, 0);
+  for (const nx of [-0.52, -0.17, 0.18, 0.53]) {
+    for (const nz of [-0.44, 0.44]) {
+      add(root, sphere(0.017, 6, 5), kit.darkSteel, nx, deckTop, nz, 0, 0, 0, { noOutline: true });
     }
   }
 
-  // Blue net: a bowl of rope rings plus radial strands hanging from the rim rope.
-  const profile: Array<[number, number]> = [
-    [0.56, 1.36],
-    [0.53, 1.12],
-    [0.45, 0.92],
-    [0.33, 0.77],
-    [0.17, 0.67],
-    [0.02, 0.63]
-  ];
-  add(root, torus(0.56, 0.024, 5, 20), netBlue, 0, 1.36, 0, Math.PI / 2);
-  for (const [r, y] of profile.slice(1)) {
-    add(root, torus(r, 0.014, 4, 16), netBlue, 0, y, 0, Math.PI / 2, 0, 0, { noOutline: true });
+  // ---------- 立柱：左矮右高，柱脚铁箍 + 铆钉 ----------
+  const leftH = 0.85;
+  const rightH = 1.175;
+  add(root, box(0.15, leftH, 0.15), postWood, -0.58, deckTop + leftH / 2, -0.2);
+  add(root, box(0.19, 0.05, 0.19), postWoodDark, -0.58, deckTop + leftH + 0.025, -0.2);
+  add(root, box(0.15, rightH, 0.15), postWood, 0.58, deckTop + rightH / 2, -0.2);
+  add(root, box(0.19, 0.05, 0.19), postWoodDark, 0.58, deckTop + rightH + 0.025, -0.2);
+  for (const px of [-0.58, 0.58]) {
+    add(root, box(0.21, 0.05, 0.21), kit.darkSteel, px, deckTop + 0.025, -0.2);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(
+          root,
+          sphere(0.018, 6, 5),
+          kit.steel,
+          px + sx * 0.065,
+          deckTop + 0.055,
+          -0.2 + sz * 0.065,
+          0,
+          0,
+          0,
+          { noOutline: true }
+        );
+      }
+    }
   }
-  const strand = curvedPipe(
-    'net_strand',
-    profile.map(([r, y]) => new THREE.Vector3(r, y, 0)),
-    0.014
-  );
-  for (let i = 0; i < 12; i++) {
-    add(root, strand, netBlue, 0, 0, 0, 0, (i / 12) * Math.PI * 2, 0, { noOutline: true });
+  // 左柱外挑木销 + 麻绳捆扎
+  add(root, cyl(0.05, 0.055, 0.2, 8), postWoodDark, -0.66, 1.1, -0.2, 0, 0, Math.PI / 2);
+  add(root, torus(0.07, 0.022, 5, 10), kit.ropeTan, -0.725, 1.1, -0.2, 0, Math.PI / 2, 0);
+  add(root, torus(0.062, 0.018, 5, 10), kit.ropeTan, -0.66, 1.1, -0.2, 0, Math.PI / 2, 0);
+  // 右柱与横梁交接处的角铁
+  add(root, box(0.21, 0.05, 0.2), kit.darkSteel, 0.58, 1.345, -0.13);
+  add(root, sphere(0.021, 6, 5), kit.steel, 0.58, 1.375, -0.045, 0, 0, 0, { noOutline: true });
+
+  // ---------- 横梁 + 穿绳 ----------
+  add(root, box(1.46, 0.13, 0.14), postWood, 0.03, 1.37, -0.09);
+  add(root, box(1.4, 0.02, 0.025), postWoodDark, 0.03, 1.3, -0.155, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.028, 0.028, 1.4, 8), kit.ropeTan, 0.02, ropeY, ropeZ, 0, 0, Math.PI / 2);
+  for (const sx of [-0.52, -0.06, 0.4, 0.7]) {
+    add(root, box(0.03, 0.07, 0.035), kit.ropeTan, sx, ropeY - 0.045, ropeZ);
   }
 
-  // Orange floats strung along the rim.
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
-    add(root, sphere(0.078, 8, 6), floatOrange, Math.cos(a) * 0.57, 1.39, Math.sin(a) * 0.57);
+  // ---------- 橙色浮球（麻绳串挂） ----------
+  const floatCount = level === 1 ? 5 : level === 2 ? 6 : 7;
+  for (let i = 0; i < floatCount; i++) {
+    const fx = -0.48 + i * 0.19;
+    add(root, cyl(0.055, 0.055, 0.13, 10), floatOrange, fx, ropeY, ropeZ, 0, 0, Math.PI / 2);
+    add(root, torus(0.056, 0.014, 5, 10), floatOrangeDark, fx - 0.04, ropeY, ropeZ, 0, Math.PI / 2, 0);
+    add(root, torus(0.056, 0.014, 5, 10), floatOrangeDark, fx + 0.04, ropeY, ropeZ, 0, Math.PI / 2, 0);
+  }
+  for (let i = 0; i < floatCount - 1; i++) {
+    const wx = -0.48 + i * 0.19 + 0.095;
+    add(root, torus(0.042, 0.016, 5, 10), kit.ropeTan, wx, ropeY, ropeZ, 0, Math.PI / 2, 0);
   }
 
+  // ---------- 蓝渔网：9 纵 9 横的立体网面 ----------
+  const netDepth = (y: number) => Math.sin((Math.PI * (netTop - y)) / (netTop - netBot));
+  const netSpread = (x: number) => Math.cos((Math.PI * x) / (2 * netHalf));
+  const netZAt = (x: number, y: number) => ropeZ + 0.1 * netSpread(x) * netDepth(y);
+  const cols = 9;
+  const rows = 9;
+  for (let i = 0; i < cols; i++) {
+    const x = -netHalf + (i * netHalf * 2) / (cols - 1);
+    const edge = i === 0 || i === cols - 1;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 4; s++) {
+      const y = netTop - ((netTop - netBot) * s) / 4;
+      pts.push(new THREE.Vector3(x, y, netZAt(x, y)));
+    }
+    add(root, curvedPipe(`fnnet_c${i}`, pts, edge ? 0.017 : 0.011), edge ? netBlueDark : netBlue, 0, 0, 0, 0, 0, 0, {
+      noOutline: !edge
+    });
+  }
+  for (let j = 0; j < rows; j++) {
+    const y = netTop - ((netTop - netBot) * j) / (rows - 1);
+    const edge = j === 0 || j === rows - 1;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 6; s++) {
+      const x = -netHalf + (netHalf * 2 * s) / 6;
+      pts.push(new THREE.Vector3(x, y, netZAt(x, y)));
+    }
+    add(root, curvedPipe(`fnnet_r${j}`, pts, edge ? 0.017 : 0.01), edge ? netBlueDark : netBlue, 0, 0, 0, 0, 0, 0, {
+      noOutline: !edge
+    });
+  }
+  for (let i = 0; i < cols; i += 2) {
+    const x = -netHalf + (i * netHalf * 2) / (cols - 1);
+    add(root, sphere(0.023, 6, 5), kit.ropeTan, x, netTop - 0.025, ropeZ, 0, 0, 0, { noOutline: true });
+  }
+  // 网口铁卡扣
+  for (let i = 0; i < 5; i++) {
+    add(root, box(0.024, 0.05, 0.05), kit.darkSteel, -0.42 + i * 0.22, netTop - 0.025, ropeZ, 0, 0, 0, { noOutline: true });
+  }
+  // 横梁捆绳
+  for (const lx of [-0.58, 0.58]) {
+    add(root, torus(0.09, 0.02, 5, 10), kit.ropeTan, lx, 1.37, -0.09, 0, Math.PI / 2, 0);
+  }
+  // 盘在甲板上的绳头
+  add(root, cyl(0.02, 0.02, 0.2, 6), kit.ropeTan, -0.42, deckTop + 0.021, ropeZ + 0.06, 0, 0.35, Math.PI / 2);
+  add(root, cyl(0.02, 0.02, 0.14, 6), kit.ropeTan, 0.44, deckTop + 0.021, ropeZ + 0.08, 0, -0.4, Math.PI / 2);
+
+  // ---------- 挂在网上的银鱼 ----------
+  const fishSpots: Array<[number, number]> =
+    level >= 3 ? [[-0.21, -0.02], [0.15, 0.0], [0.37, -0.03]] : [[-0.19, -0.02], [0.16, 0.0]];
+  for (const [fx, fz] of fishSpots) {
+    const hy = 1.44;
+    add(
+      root,
+      curvedPipe(`fnnet_hook${fx.toFixed(2)}`, [
+        new THREE.Vector3(fx, hy + 0.02, fz),
+        new THREE.Vector3(fx, hy - 0.08, fz),
+        new THREE.Vector3(fx + 0.03, hy - 0.13, fz),
+        new THREE.Vector3(fx + 0.055, hy - 0.1, fz),
+        new THREE.Vector3(fx + 0.05, hy - 0.055, fz)
+      ], 0.014),
+      hookGold
+    );
+    add(root, sphere(0.125, 10, 8), fishBody, fx + 0.015, hy - 0.26, fz).scale.set(0.66, 1.45, 0.88);
+    add(root, cone(0.095, 0.23, 5), fishFin, fx + 0.015, hy - 0.53, fz, 0, 0, Math.PI).scale.set(1, 1, 0.3);
+    add(root, cone(0.05, 0.12, 4), fishFin, fx + 0.015, hy - 0.22, fz + 0.09, Math.PI / 2, 0, 0).scale.set(1, 1, 0.32);
+    add(root, cone(0.038, 0.085, 4), fishFin, fx + 0.065, hy - 0.3, fz + 0.05, 1.1, 0, 0.6).scale.set(1, 1, 0.4);
+    add(root, cone(0.038, 0.085, 4), fishFin, fx + 0.065, hy - 0.3, fz - 0.05, -1.1, 0, 0.6).scale.set(1, 1, 0.4);
+    add(root, sphere(0.06, 8, 6), fishPale, fx + 0.005, hy - 0.34, fz + 0.05).scale.set(0.55, 0.95, 0.5);
+    add(root, box(0.014, 0.09, 0.11), fishFin, fx + 0.07, hy - 0.21, fz);
+    add(root, sphere(0.026, 6, 5), kit.darkSteel, fx + 0.055, hy - 0.19, fz + 0.065);
+  }
+
+  // ---------- 木桶（铁箍） ----------
+  const bx = 0.46;
+  const bz = 0.24;
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    add(root, box(0.052, 0.24, 0.03), kit.woodTrim, bx + Math.sin(a) * 0.132, deckTop + 0.13, bz + Math.cos(a) * 0.132, 0, a, 0);
+  }
+  add(root, cyl(0.132, 0.132, 0.03, 12), kit.woodTrim, bx, deckTop + 0.015, bz);
+  add(root, torus(0.138, 0.022, 5, 14), kit.woodDeck, bx, deckTop + 0.25, bz, Math.PI / 2);
+  add(root, torus(0.14, 0.014, 5, 14), kit.steel, bx, deckTop + 0.08, bz, Math.PI / 2);
+  add(root, torus(0.142, 0.014, 5, 14), kit.steel, bx, deckTop + 0.19, bz, Math.PI / 2);
+  add(root, torus(0.145, 0.013, 4, 12, Math.PI), kit.steel, bx, deckTop + 0.25, bz);
+
+  // ---------- 盘绳 ----------
+  const coil = (cx: number, cz: number, r0: number, turns: number) => {
+    for (let i = 0; i < turns; i++) {
+      add(root, torus(r0 + i * 0.038, 0.028, 5, 16), kit.ropeTan, cx, deckTop + 0.03 + i * 0.004, cz, Math.PI / 2);
+    }
+  };
+  coil(-0.3, 0.16, 0.1, 3);
+  add(root, cyl(0.026, 0.026, 0.22, 6), kit.ropeTan, -0.14, deckTop + 0.03, 0.34, 0, 0.7, Math.PI / 2);
+  if (level >= 2) coil(0.06, 0.46, 0.075, 2);
+  if (level >= 3) coil(-0.6, 0.3, 0.065, 2);
+
+  // ---------- Lv2：右柱上的备用浮球托板 ----------
   if (level >= 2) {
-    add(root, box(0.34, 0.28, 0.34), kit.woodTrim, -0.52, 0.48, 0.52);
-    add(root, box(0.38, 0.05, 0.38), kit.woodDeck, -0.52, 0.645, 0.52);
-    add(root, torus(0.13, 0.032, 5, 12), kit.ropeTan, 0.52, 0.37, 0.52, Math.PI / 2);
+    add(root, box(0.26, 0.04, 0.24), kit.woodTrim, 0.58, 0.98, -0.06);
+    add(root, cyl(0.03, 0.03, 0.22, 6), kit.woodTrim, 0.58, 0.95, -0.17, 0, 0, Math.PI / 2);
+    add(root, cyl(0.05, 0.05, 0.13, 10), floatOrange, 0.58, 1.04, -0.06, 0, 0, Math.PI / 2);
+    add(root, torus(0.05, 0.012, 5, 10), floatOrangeDark, 0.54, 1.04, -0.06, 0, Math.PI / 2, 0);
+    add(root, torus(0.05, 0.012, 5, 10), floatOrangeDark, 0.62, 1.04, -0.06, 0, Math.PI / 2, 0);
+    add(root, cyl(0.008, 0.008, 0.13, 4), kit.ropeTan, 0.36, 1.43, ropeZ);
+    add(root, box(0.15, 0.09, 0.022), kit.woodTrim, 0.36, 1.32, ropeZ);
+    add(root, box(0.15, 0.022, 0.03), kit.woodTrim, 0.36, 1.36, ropeZ, 0, 0, 0, { noOutline: true });
   }
+
+  // ---------- Lv3：绞盘 + 挂灯 ----------
   if (level >= 3) {
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      add(root, sphere(0.06, 8, 6), floatOrange, Math.cos(a) * 0.42, 1.02, Math.sin(a) * 0.42);
-    }
-    add(root, cyl(0.05, 0.06, 0.12, 6), kit.darkSteel, 0.6, 1.9, 0.6);
-    add(root, sphere(0.075, 8, 6), kit.glowYellow, 0.6, 2.0, 0.6, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.085, 0.085, 0.13, 12), kit.rustIron, 0.58, 1.13, -0.04, Math.PI / 2, 0, 0);
+    add(root, torus(0.09, 0.016, 5, 12), kit.darkSteel, 0.58, 1.13, -0.04, 0, 0, 0);
+    add(root, box(0.03, 0.09, 0.03), kit.steel, 0.58, 1.13, 0.05, Math.PI / 2, 0, 0);
+    add(root, cyl(0.05, 0.055, 0.07, 8), kit.darkSteel, 0.58, 1.7, -0.2);
+    add(root, sphere(0.046, 8, 6), kit.glowYellow, 0.58, 1.7, -0.2, 0, 0, 0, { noOutline: true });
+    add(root, torus(0.05, 0.012, 4, 10), kit.darkSteel, 0.58, 1.65, -0.2, Math.PI / 2);
   }
 }
 
@@ -602,91 +899,387 @@ function buildFishingNet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3):
 /* 木板种植箱                                                          */
 /* ------------------------------------------------------------------ */
 function buildCropPlanter(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const soil = toonColor(kit, 0x4a2f19);
-  const leaf = toonColor(kit, 0x3fae6a);
-  const leafHi = toonColor(kit, 0x7ed957);
-  add(root, box(1.3, 0.1, 1.3), kit.woodTrim, 0, 0.44, 0);
-  for (const z of [-0.62, 0.62]) add(root, box(1.34, 0.34, 0.1), kit.woodDeck, 0, 0.6, z);
-  for (const x of [-0.62, 0.62]) add(root, box(0.1, 0.34, 1.34), kit.woodDeck, x, 0.6, 0);
-  for (const x of [-0.66, 0.66]) {
-    for (const z of [-0.66, 0.66]) {
-      add(root, box(0.12, 0.48, 0.12), kit.woodTrim, x, 0.6, z);
+  const soil = toonColor(kit, 0x5b3b21);
+  const soilDark = toonColor(kit, 0x3f2814);
+  const leafGreen = toonColor(kit, 0x5cc24a);
+  const leafLight = toonColor(kit, 0x9ada5c);
+  const leafDeep = toonColor(kit, 0x2f8f3a);
+  const pipeTeal = toonColor(kit, 0x2ed3c6);
+  const pipeDeep = toonColor(kit, 0x18a89c);
+  const woodLight = toonColor(kit, 0xcb9048);
+
+  const deckTop = 0.49;
+  const boxBottom = 0.64;
+  const railTop = 1.015;
+  const soilTop = 0.97;
+
+  // ---------- 底座铺板 ----------
+  add(root, box(1.3, 0.09, 1.3), kit.woodDeck, 0, 0.445, 0);
+  add(root, box(1.32, 0.04, 0.05), kit.woodTrim, 0, 0.47, 0.625);
+  add(root, box(1.32, 0.04, 0.05), kit.woodTrim, 0, 0.47, -0.625);
+  add(root, box(0.05, 0.04, 1.2), kit.woodTrim, 0.625, 0.47, 0);
+  add(root, box(0.05, 0.04, 1.2), kit.woodTrim, -0.625, 0.47, 0);
+  for (const nx of [-0.5, 0, 0.5]) {
+    for (const nz of [-0.5, 0.5]) {
+      add(root, sphere(0.017, 6, 5), kit.darkSteel, nx, deckTop, nz, 0, 0, 0, { noOutline: true });
     }
   }
-  add(root, box(1.14, 0.16, 1.14), soil, 0, 0.66, 0);
-  const vegScale = 1 + (level - 1) * 0.32;
+
+  // ---------- 四角木腿 + 螺栓 ----------
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const px = sx * 0.53;
+      const pz = sz * 0.53;
+      add(root, box(0.12, 0.155, 0.12), woodLight, px, deckTop + 0.0775, pz);
+      add(root, box(0.16, 0.035, 0.16), kit.woodTrim, px, deckTop + 0.0175, pz);
+      add(root, box(0.13, railTop + 0.045 - boxBottom, 0.13), woodLight, px, (boxBottom + railTop + 0.045) / 2, pz);
+      add(root, box(0.17, 0.04, 0.17), kit.woodTrim, px, railTop + 0.065, pz);
+      add(root, sphere(0.024, 6, 5), kit.darkSteel, px + sx * 0.068, 0.83, pz, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.024, 6, 5), kit.darkSteel, px, 0.83, pz + sz * 0.068, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.02, 6, 5), kit.steel, px + sx * 0.062, deckTop + 0.06, pz + sz * 0.062, 0, 0, 0, { noOutline: true });
+    }
+  }
+
+  // ---------- 箱体：下层厚板 + 上层围栏 ----------
+  for (const sz of [-1, 1]) {
+    add(root, box(1.06, 0.15, 0.055), woodLight, 0, 0.77, sz * 0.56);
+    add(root, box(1.22, 0.13, 0.095), woodLight, 0, 0.95, sz * 0.585);
+  }
+  for (const sx of [-1, 1]) {
+    add(root, box(0.055, 0.15, 1.06), woodLight, sx * 0.56, 0.77, 0);
+    add(root, box(0.095, 0.13, 1.22), woodLight, sx * 0.585, 0.95, 0);
+  }
+  // 木板缝 + 钉头
+  for (const sz of [-1, 1]) {
+    for (const nx of [-0.42, 0, 0.42]) {
+      add(root, box(0.018, 0.13, 0.02), kit.woodTrim, nx, 0.95, sz * 0.632, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.016, 6, 5), kit.darkSteel, nx, 0.99, sz * 0.636, 0, 0, 0, { noOutline: true });
+    }
+  }
+  // 下层厚板的拼板缝
+  for (const sz of [-1, 1]) {
+    for (const nx of [-0.35, 0.35]) {
+      add(root, box(0.016, 0.13, 0.018), kit.woodTrim, nx, 0.77, sz * 0.589, 0, 0, 0, { noOutline: true });
+    }
+  }
+  for (const sx of [-1, 1]) {
+    for (const nz of [-0.35, 0.35]) {
+      add(root, box(0.018, 0.13, 0.016), kit.woodTrim, sx * 0.589, 0.77, nz, 0, 0, 0, { noOutline: true });
+    }
+  }
+  // 箱角与木腿的麻绳捆扎
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, torus(0.075, 0.02, 5, 10), kit.ropeTan, sx * 0.53, 0.55, sz * 0.53, Math.PI / 2);
+      add(root, torus(0.082, 0.02, 5,  10), kit.ropeTan, sx * 0.53, 0.87, sz * 0.53, Math.PI / 2);
+    }
+  }
+  // 箱底撑梁
+  add(root, box(0.96, 0.055, 0.055), kit.woodTrim, 0, 0.565, 0.53);
+  add(root, box(0.96, 0.055, 0.055), kit.woodTrim, 0, 0.565, -0.53);
+  add(root, box(0.055, 0.055, 0.96), kit.woodTrim, 0.53, 0.565, 0);
+  add(root, box(0.055, 0.055, 0.96), kit.woodTrim, -0.53, 0.565, 0);
+
+  // ---------- 泥土 ----------
+  add(root, box(1.06, 0.16, 1.06), soil, 0, 0.89, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = i * 1.7;
+    const r = 0.14 + (i % 3) * 0.13;
+    add(root, dodeca(0.055 + (i % 2) * 0.015, 0), i % 2 ? soilDark : soil, Math.cos(a) * r, soilTop, Math.sin(a) * r).scale.set(
+      1.2,
+      0.45,
+      1.1
+    );
+  }
+
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.9 + 0.6;
+    add(root, dodeca(0.042, 0), toonColor(kit, 0x8d8577), Math.cos(a) * 0.3, soilTop + 0.012, Math.sin(a) * 0.27).scale.set(1.1, 0.5, 1);
+  }
+
+  // ---------- 幼苗（sway 动画组） ----------
   const sway = new THREE.Group();
   sway.name = 'sway';
   root.add(sway);
-  const addSway = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, z);
-    sway.add(mesh);
-    return mesh;
-  };
-  for (let ix = 0; ix < 3; ix++) {
-    for (let iz = 0; iz < 3; iz++) {
-      const x = -0.32 + ix * 0.32;
-      const z = -0.32 + iz * 0.32;
-      addSway(cyl(0.016, 0.02, 0.16 * vegScale, 4), leaf, x, 0.82, z);
-      addSway(sphere(0.07 * vegScale, 6, 5), leafHi, x, 0.9 + 0.05 * vegScale, z).scale.set(
-        1,
-        0.72,
-        1
-      );
-      if (level >= 3) {
-        addSway(sphere(0.035, 6, 5), kit.hullRed, x + 0.03, 0.93 + 0.05 * vegScale, z);
+  const cols = level >= 3 ? 4 : 3;
+  const rows = level === 1 ? 2 : 3;
+  for (let ix = 0; ix < cols; ix++) {
+    for (let iz = 0; iz < rows; iz++) {
+      const x = cols === 4 ? -0.42 + ix * 0.28 : -0.34 + ix * 0.34;
+      const z = rows === 2 ? -0.26 + iz * 0.52 : -0.3 + iz * 0.3;
+      add(sway, cyl(0.014, 0.021, 0.2, 5), leafDeep, x, soilTop + 0.09, z);
+      const leafCount = level >= 2 ? 5 : 4;
+      for (let k = 0; k < leafCount; k++) {
+        const a = (k / leafCount) * Math.PI * 2 + ix * 0.8 + iz * 0.5;
+        const len = 0.05 + (k % 2) * 0.012;
+        add(sway, sphere(0.054, 8, 6), k % 2 ? leafLight : leafGreen, x + Math.cos(a) * len, soilTop + 0.15 + (k % 3) * 0.026, z + Math.sin(a) * len, 0, -a, 0.3).scale.set(
+          1.35,
+          0.3,
+          0.85
+        );
+      }
+      if (level >= 3 && (ix + iz) % 2 === 0) {
+        add(sway, sphere(0.038, 7, 6), kit.hullRed, x + 0.035, soilTop + 0.22, z + 0.025, 0, 0, 0, { noOutline: true });
       }
     }
   }
-  // watering can
-  add(root, cyl(0.1, 0.12, 0.18, 8), kit.copper, -0.44, 0.56, 0.44);
-  add(root, cyl(0.024, 0.03, 0.26, 6), kit.copper, -0.27, 0.64, 0.44, 0, 0, -0.9);
-  add(root, torus(0.09, 0.022, 5, 10), kit.steel, -0.44, 0.66, 0.44, Math.PI / 2);
-  // small wooden sign
-  add(root, cyl(0.025, 0.03, 0.4, 5), kit.woodTrim, 0.5, 0.74, 0.5);
-  add(root, box(0.22, 0.14, 0.03), kit.ceramicWhite, 0.5, 0.94, 0.5);
-  add(root, torus(0.07, 0.02, 5, 10), kit.ropeTan, -0.58, 0.45, -0.58, Math.PI / 2);
+
+  // ---------- 灌溉管：立杆 + 鹅颈弯管 + 金属卡箍 ----------
+  add(root, box(0.075, 0.3, 0.075), kit.woodTrim, 0.32, 1.17, -0.52);
+  add(root, box(0.1, 0.04, 0.1), kit.darkSteel, 0.32, 1.035, -0.52);
+  add(
+    root,
+    curvedPipe('cpplanter_pipe', [
+      new THREE.Vector3(0.32, 1.28, -0.52),
+      new THREE.Vector3(0.32, 1.42, -0.52),
+      new THREE.Vector3(0.32, 1.47, -0.43),
+      new THREE.Vector3(0.32, 1.37, -0.34),
+      new THREE.Vector3(0.32, 1.17, -0.3),
+      new THREE.Vector3(0.32, 1.03, -0.3)
+    ], 0.032),
+    pipeTeal
+  );
+  add(root, cyl(0.045, 0.045, 0.05, 10), kit.steel, 0.32, 1.31, -0.52);
+  add(root, cyl(0.042, 0.042, 0.045, 10), kit.steel, 0.32, 1.015, -0.3);
+  add(root, sphere(0.017, 6, 5), kit.glowCyan, 0.32, 0.982, -0.3, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.028, 0.028, 0.12, 8), pipeDeep, 0.32, 0.96, -0.3);
+
+  // ---------- 木牌 + 金属铰片 ----------
+  add(root, cyl(0.026, 0.031, 0.28, 6), kit.woodTrim, -0.3, 1.09, 0.62);
+  add(root, box(0.22, 0.045, 0.022), kit.woodTrim, -0.3, 1.11, 0.638);
+  add(root, box(0.22, 0.045, 0.022), kit.ceramicWhite, -0.3, 1.16, 0.638);
+  add(root, box(0.22, 0.045, 0.022), kit.woodTrim, -0.3, 1.21, 0.638);
+  for (const sx of [-0.28, 0.28]) {
+    add(root, box(0.085, 0.13, 0.018), kit.steel, sx, 0.95, 0.645);
+    add(root, sphere(0.02, 6, 5), kit.darkSteel, sx, 0.95, 0.658, 0, 0, 0, { noOutline: true });
+  }
+
+  // ---------- Lv2：浇水壶 + 备用支管 + 盘管 ----------
+  if (level >= 2) {
+    add(root, cyl(0.085, 0.095, 0.15, 10), kit.copper, -0.5, deckTop + 0.075, 0.4);
+    add(root, cyl(0.09, 0.09, 0.02, 10), kit.copper, -0.5, deckTop + 0.16, 0.4);
+    add(root, cyl(0.022, 0.026, 0.2, 6), kit.copper, -0.39, deckTop + 0.13, 0.4, 0, 0, -0.95);
+    add(root, torus(0.06, 0.014, 4, 10, Math.PI), kit.copper, -0.5, deckTop + 0.15, 0.4);
+    add(root, box(0.06, 0.24, 0.06), kit.woodTrim, -0.34, 1.17, -0.52);
+    add(root, cyl(0.036, 0.036, 0.34, 8), pipeTeal, -0.34, 1.2, -0.44);
+    add(root, cyl(0.026, 0.026, 0.1, 8), pipeDeep, -0.34, 1.04, -0.44);
+    for (let i = 0; i < 2; i++) {
+      add(root, torus(0.075 + i * 0.036, 0.026, 5, 14), kit.ropeTan, 0.52, deckTop + 0.028 + i * 0.004, 0.34, Math.PI / 2);
+    }
+    add(root, box(0.42, 0.035, 0.22), kit.woodDeck, 0.18, deckTop + 0.018, 0.48);
+    add(root, box(0.42, 0.035, 0.22), kit.woodTrim, 0.19, deckTop + 0.052, 0.47, 0, 0.05, 0);
+    add(root, sphere(0.015, 6, 5), kit.darkSteel, 0.05, deckTop + 0.07, 0.48, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.015, 6, 5), kit.darkSteel, 0.33, deckTop + 0.07, 0.48, 0, 0, 0, { noOutline: true });
+  }
+
+  // ---------- Lv3：铜阀轮 + 提灯 + 育苗箱 ----------
+  if (level >= 3) {
+    add(root, torus(0.05, 0.011, 4, 12), kit.brassGold, 0.32, 1.47, -0.43, Math.PI / 2, 0, 0);
+    add(root, cyl(0.012, 0.012, 0.1, 6), kit.brassGold, 0.32, 1.47, -0.43, 0, 0, Math.PI / 2);
+    add(root, cyl(0.012, 0.012, 0.09, 6), kit.brassGold, 0.32, 1.47, -0.43, Math.PI / 2, 0, 0);
+    add(root, cyl(0.05, 0.055, 0.06, 8), kit.darkSteel, 0.53, 1.12, 0.53);
+    add(root, sphere(0.04, 8, 6), kit.glowYellow, 0.53, 1.12, 0.53, 0, 0, 0, { noOutline: true });
+    add(root, torus(0.046, 0.01, 4, 10), kit.darkSteel, 0.53, 1.085, 0.53, Math.PI / 2);
+    add(root, box(0.3, 0.1, 0.22), kit.woodTrim, 0.42, deckTop + 0.05, -0.18);
+    add(root, box(0.26, 0.03, 0.18), soil, 0.42, deckTop + 0.105, -0.18);
+    for (let i = 0; i < 3; i++) {
+      add(root, cyl(0.01, 0.014, 0.08, 4), leafDeep, 0.34 + i * 0.08, deckTop + 0.16, -0.18);
+      add(root, sphere(0.035, 6, 5), leafGreen, 0.34 + i * 0.08, deckTop + 0.2, -0.18).scale.set(1.3, 0.4, 0.9);
+    }
+  }
+
+  mergeChildMeshes(sway);
 }
 
 /* ------------------------------------------------------------------ */
 /* 晒盐池                                                              */
 /* ------------------------------------------------------------------ */
 function buildSaltRack(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const salt = toonColor(kit, 0xf3f7fb);
-  const saltShadow = toonColor(kit, 0xdbe9f4);
-  add(root, box(1.3, 0.1, 1.3), kit.rustIron, 0, 0.46, 0);
-  for (const z of [-0.64, 0.64]) add(root, box(1.36, 0.16, 0.1), kit.woodDeck, 0, 0.56, z);
-  for (const x of [-0.64, 0.64]) add(root, box(0.1, 0.16, 1.36), kit.woodDeck, x, 0.56, 0);
-  for (const x of [-0.68, 0.68]) {
-    for (const z of [-0.68, 0.68]) add(root, box(0.14, 0.4, 0.14), kit.woodTrim, x, 0.6, z);
+  const salt = toonColor(kit, 0xf6fafd);
+  const saltShade = toonColor(kit, 0xd3e4f1);
+  const brine = toonColor(kit, 0x7dd3fc);
+  const panMat = toonColor(kit, 0xb85a33);
+  const topY = level === 1 ? 1.5 : level === 2 ? 1.72 : 1.94;
+  const footY = 0.4;
+  const footZ = 0.46;
+  const headZ = 0.05;
+  const legLen = Math.hypot(topY - footY, footZ - headZ);
+  const lean = Math.atan2(footZ - headZ, topY - footY);
+  const crossY = footY + (topY - footY) * 0.46;
+  const crossZ = footZ - (footZ - headZ) * 0.46;
+  const braceY = footY + (topY - footY) * 0.8;
+  const braceZ = footZ - (footZ - headZ) * 0.8;
+  const bowlR = level === 3 ? 0.29 : 0.27;
+
+  // Two A-frame trestles carry the ridge beam.
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.66;
+    add(root, box(0.1, legLen, 0.1), kit.woodTrim, x, (footY + topY) / 2, (footZ + headZ) / 2, -lean, 0, 0);
+    add(root, box(0.1, legLen, 0.1), kit.woodTrim, x, (footY + topY) / 2, -(footZ + headZ) / 2, lean, 0, 0);
+    add(root, box(0.09, 0.09, crossZ * 2 + 0.14), kit.woodTrim, x, crossY, 0);
+    // Diagonal brace from the cross beam up to the front leg.
+    const bFrom = new THREE.Vector3(x, crossY, -crossZ);
+    const bTo = new THREE.Vector3(x, braceY, braceZ);
+    const bDir = bTo.clone().sub(bFrom);
+    addDirected(
+      root,
+      box(0.06, bDir.length(), 0.06),
+      kit.woodTrim,
+      bFrom.clone().addScaledVector(bDir, 0.5),
+      bDir
+    );
+    for (const sz of [-1, 1]) {
+      add(root, box(0.03, 0.18, 0.18), kit.steel, x + sx * 0.064, crossY, sz * crossZ);
+      add(root, sphere(0.03, 6, 5), kit.darkSteel, x + sx * 0.084, crossY, sz * crossZ, 0, 0, 0, {
+        noOutline: true
+      });
+      add(root, box(0.16, 0.06, 0.18), kit.woodDeck, x, footY + 0.03, sz * footZ);
+    }
+    add(root, torus(0.115, 0.024, 5, 12), kit.ropeTan, x, topY + 0.02, 0, 0, Math.PI / 2, 0);
   }
-  add(root, box(1.14, 0.05, 1.14), kit.steel, 0, 0.52, 0);
-  // salt crust clusters
-  const clusterCount = 6 + level * 2;
-  for (let i = 0; i < clusterCount; i++) {
-    const a = (i / clusterCount) * Math.PI * 2;
-    const r = i % 2 === 0 ? 0.36 : 0.18;
-    const mat = i % 3 === 0 ? saltShadow : salt;
-    add(root, dodeca(0.16 + (i % 3) * 0.04, 0), mat, Math.cos(a) * r, 0.58, Math.sin(a) * r).scale.set(
-      1.15,
-      0.38,
-      1.05
+  // Ridge beam with carved end blocks.
+  add(root, box(1.5, 0.14, 0.14), kit.woodTrim, 0, topY + 0.07, 0);
+  for (const sx of [-1, 1]) {
+    add(root, box(0.08, 0.19, 0.19), kit.woodDeck, sx * 0.71, topY + 0.07, 0);
+  }
+
+  // Hanging salt pans: Lv1 evaporates brine in one pan, higher levels heap crystals.
+  const panX = level === 1 ? [0] : [-0.3, 0.3];
+  for (let i = 0; i < panX.length; i++) {
+    const px = panX[i];
+    const rimY = topY - 0.16;
+    add(root, cyl(bowlR, bowlR * 0.82, 0.17, 14), panMat, px, rimY - 0.085, 0);
+    add(root, torus(bowlR, 0.026, 5, 16), kit.darkSteel, px, rimY, 0, Math.PI / 2, 0, 0);
+    add(root, torus(0.06, 0.018, 5, 10), kit.ropeTan, px, topY + 0.07, 0, 0, Math.PI / 2, 0);
+    for (const sz of [-1, 1]) {
+      const from = new THREE.Vector3(px, topY, sz * 0.05);
+      const to = new THREE.Vector3(px, rimY, sz * (bowlR - 0.03));
+      const dir = to.clone().sub(from);
+      addDirected(
+        root,
+        cyl(0.013, 0.013, dir.length(), 5),
+        kit.steel,
+        from.clone().addScaledVector(dir, 0.5),
+        dir
+      );
+      add(root, sphere(0.032, 6, 5), kit.steel, px, rimY + 0.012, sz * (bowlR - 0.03), 0, 0, 0, {
+        noOutline: true
+      });
+    }
+    if (level === 1) {
+      add(root, cyl(bowlR * 0.93, bowlR * 0.93, 0.02, 14), brine, px, rimY + 0.006, 0);
+      add(root, sphere(bowlR * 0.5, 10, 6), salt, px + 0.02, rimY - 0.01, 0).scale.set(1, 0.55, 1);
+      add(root, dodeca(0.04, 0), saltShade, px - 0.1, rimY + 0.04, 0.06, 0, 0.6, 0);
+    } else {
+      const heap = level === 3 ? 0.66 : 0.52;
+      add(root, sphere(bowlR * 0.9, 12, 8), salt, px, rimY - 0.05, 0).scale.set(1, heap, 1);
+      add(root, sphere(bowlR * 0.55, 8, 6), saltShade, px + 0.07, rimY + 0.05, 0.05).scale.set(1, 0.6, 1);
+      add(root, sphere(bowlR * 0.45, 8, 6), saltShade, px - 0.09, rimY + 0.03, -0.05).scale.set(1, 0.55, 1);
+      add(root, cone(bowlR * 0.3, 0.12, 6), salt, px, rimY + 0.14, 0);
+      for (let c = 0; c < 4; c++) {
+        const a = c * 1.7 + i;
+        add(
+          root,
+          dodeca(0.035, 0),
+          c % 2 === 0 ? salt : saltShade,
+          px + Math.cos(a) * bowlR * 0.5,
+          rimY + 0.07 + (c % 2) * 0.03,
+          Math.sin(a) * bowlR * 0.5,
+          0,
+          a,
+          0
+        );
+      }
+    }
+  }
+
+  // Plank shelf between the trestles.
+  if (level >= 2) {
+    for (const z of [-0.21, 0, 0.21]) {
+      add(root, box(1.26, 0.05, 0.19), kit.woodDeck, 0, crossY + 0.07, z);
+    }
+    add(root, box(1.3, 0.04, 0.05), kit.woodTrim, 0, crossY + 0.05, -0.32);
+    add(root, box(1.3, 0.04, 0.05), kit.woodTrim, 0, crossY + 0.05, 0.32);
+    add(root, torus(0.1, 0.03, 5, 12), kit.ropeTan, -0.5, 0.42, 0.5, Math.PI / 2, 0, 0);
+    add(root, torus(0.075, 0.028, 5, 12), kit.ropeTan, -0.5, 0.46, 0.5, Math.PI / 2, 0, 0);
+  }
+
+  // Salt heap on the deck in front of the rack, with loose crystals around it.
+  const heapR = level === 1 ? 0.19 : level === 2 ? 0.26 : 0.32;
+  const heapX = level === 1 ? 0.14 : 0.18;
+  add(root, sphere(heapR, 12, 8), salt, heapX, 0.4 + heapR * 0.1, 0.32).scale.set(1.1, 0.6, 0.9);
+  add(root, sphere(heapR * 0.6, 10, 6), saltShade, heapX - heapR * 0.75, 0.4 + heapR * 0.08, 0.38).scale.set(
+    1.05,
+    0.55,
+    0.9
+  );
+  add(root, cone(heapR * 0.34, heapR * 0.5, 6), salt, heapX + 0.02, 0.4 + heapR * 0.42, 0.31);
+  const crystals = 3 + level * 3;
+  for (let i = 0; i < crystals; i++) {
+    const a = (i / crystals) * Math.PI * 2 + level * 0.6;
+    const r = heapR * (0.95 + (i % 3) * 0.13);
+    add(
+      root,
+      dodeca(0.032 + (i % 3) * 0.012, 0),
+      i % 2 === 0 ? salt : saltShade,
+      heapX + Math.cos(a) * r,
+      0.41,
+      0.32 + Math.sin(a) * r * 0.8,
+      0,
+      a,
+      0
     );
   }
-  add(root, octa(0.12, 0), salt, 0.02, 0.66, 0.04).scale.set(1.2, 0.6, 1.1);
-  // steel drain pipe + spout + salt bucket
-  add(root, cyl(0.05, 0.05, 0.5, 8), kit.steel, 0.5, 0.76, -0.42);
-  add(root, sphere(0.07, 8, 6), kit.steel, 0.5, 0.99, -0.42);
-  add(root, cyl(0.05, 0.05, 0.3, 8), kit.steel, 0.34, 0.99, -0.42, 0, 0, Math.PI / 2);
-  add(root, cyl(0.11, 0.1, 0.2, 8), kit.copper, 0.5, 0.55, 0.46);
-  add(root, box(0.16, 0.05, 0.14), salt, 0.5, 0.65, 0.46);
+
+  // Wooden rake leaning against the shelf.
   if (level >= 2) {
-    add(root, box(0.34, 0.12, 0.34), kit.woodTrim, -0.5, 0.5, 0.5);
-    add(root, dodeca(0.14, 0), salt, -0.5, 0.6, 0.5).scale.set(1, 0.5, 1);
+    const head = new THREE.Vector3(0.36, 0.5, 0.68);
+    const grip = new THREE.Vector3(0.54, 1.36, 0.42);
+    const dir = grip.clone().sub(head);
+    addDirected(
+      root,
+      cyl(0.022, 0.022, dir.length(), 6),
+      kit.woodTrim,
+      head.clone().addScaledVector(dir, 0.5),
+      dir
+    );
+    add(root, box(0.36, 0.06, 0.06), kit.woodTrim, head.x, head.y, head.z, 0, 0.4, 0);
+    for (let t = -3; t <= 3; t++) {
+      add(
+        root,
+        box(0.022, 0.12, 0.022),
+        kit.woodTrim,
+        head.x + Math.cos(0.4) * t * 0.052,
+        head.y - 0.085,
+        head.z - Math.sin(0.4) * t * 0.052
+      );
+    }
+    add(root, torus(0.045, 0.014, 5, 10), kit.ropeTan, head.x, head.y + 0.03, head.z, 0, 0.4, 0);
   }
+
+  // Lv3: brine barrel behind the rack feeds the right pan through a pipe with a valve.
   if (level >= 3) {
-    add(root, torus(0.14, 0.025, 5, 12), kit.brassGold, 0.5, 0.6, 0.46, Math.PI / 2);
+    const px = 0.3;
+    add(root, cyl(0.17, 0.17, 0.52, 10), kit.barrelBlue, px, 0.66, -0.52);
+    add(root, torus(0.175, 0.02, 5, 14), kit.copper, px, 0.52, -0.52, Math.PI / 2, 0, 0);
+    add(root, torus(0.175, 0.02, 5, 14), kit.copper, px, 0.82, -0.52, Math.PI / 2, 0, 0);
+    add(root, cyl(0.15, 0.15, 0.03, 10), kit.darkSteel, px, 0.93, -0.52);
+    add(root, cyl(0.03, 0.03, topY + 0.2 - 0.93, 8), kit.steel, px, (0.93 + topY + 0.2) / 2, -0.52);
+    add(root, sphere(0.042, 8, 6), kit.steel, px, topY + 0.2, -0.52);
+    add(root, cyl(0.03, 0.03, 0.61, 8), kit.steel, px, topY + 0.2, -0.215, Math.PI / 2, 0, 0);
+    add(root, sphere(0.042, 8, 6), kit.steel, px, topY + 0.2, 0.09);
+    add(root, cyl(0.03, 0.03, 0.1, 8), kit.steel, px, topY + 0.16, 0.09);
+    add(root, torus(0.055, 0.016, 5, 10), kit.copper, px, topY + 0.2, -0.2);
+    add(root, cyl(0.016, 0.016, 0.26, 6), kit.glassCyan, px, topY - 0.01, 0.09, 0, 0, 0, {
+      noOutline: true
+    });
+    // Copper bucket of finished salt and a small sign.
+    add(root, cyl(0.12, 0.1, 0.2, 10), kit.copper, -0.46, 0.5, 0.52);
+    add(root, cyl(0.11, 0.11, 0.03, 10), salt, -0.46, 0.605, 0.52);
+    add(root, torus(0.115, 0.014, 5, 12), kit.steel, -0.46, 0.62, 0.52, Math.PI / 2, 0, 0);
+    add(root, cyl(0.025, 0.03, 0.5, 5), kit.woodTrim, -0.52, 0.65, -0.52);
+    add(root, box(0.3, 0.17, 0.03), kit.ceramicWhite, -0.52, 0.92, -0.52);
+    add(root, box(0.2, 0.03, 0.036), kit.hullRed, -0.52, 0.95, -0.52);
   }
 }
 
@@ -694,530 +1287,1154 @@ function buildSaltRack(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
 /* 2x2 蓝顶双层大本营（1:1 实寸多级演变：双层总部 -> 电气化 -> 钢铁要塞）     */
 /* ------------------------------------------------------------------ */
 function addCampUtilityPorts(root: THREE.Group, kit: MaterialKit): void {
-  add(root, box(0.22, 0.18, 0.16), kit.portRed, -1.62, 0.46, 2.3, 0, 0, 0, { noOutline: true });
-  add(root, box(0.22, 0.18, 0.16), kit.portBlue, -1.32, 0.46, 2.3, 0, 0, 0, { noOutline: true });
-  add(root, box(0.22, 0.18, 0.16), kit.portYellow, 1.38, 0.46, 2.3, 0, 0, 0, { noOutline: true });
+  add(root, box(0.2, 0.16, 0.13), kit.portRed, -1.42, 0.42, 2.3, 0, 0, 0, { noOutline: true });
+  add(root, box(0.2, 0.16, 0.13), kit.portBlue, -1.14, 0.42, 2.3, 0, 0, 0, { noOutline: true });
+  add(root, box(0.2, 0.16, 0.13), kit.portYellow, 1.16, 0.42, 2.3, 0, 0, 0, { noOutline: true });
+  add(root, box(0.26, 0.05, 0.13), kit.darkSteel, -1.28, 0.31, 2.3);
 }
 
 function addCampCornerBumpers(root: THREE.Group, kit: MaterialKit): void {
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      add(root, box(0.36, 0.26, 0.36), kit.woodTrim, sx * 2.16, 0.27, sz * 2.12);
+      add(root, box(0.3, 0.26, 0.3), kit.woodTrim, sx * 2.24, 0.24, sz * 2.24);
     }
   }
 }
 
 function buildCampCore(root: THREE.Group, kit: MaterialKit, stage: 1 | 2 | 3 | 4 | 5): void {
-  const plank = toonColor(kit, 0xb9793f);
-  const plankDark = toonColor(kit, 0x8a552a);
-  const beam = toonColor(kit, 0x9a5f2e);
-  const patch = toonColor(kit, 0x9aa7b6);
+  /* ---------------------------------------------------------------- */
+  /* Palette: honey timber, patched tin, storm-blue corrugated roof.  */
+  /* ---------------------------------------------------------------- */
+  const plank = toonColor(kit, 0xc0793c);
+  const plankDark = toonColor(kit, 0x77451e);
+  const beam = toonColor(kit, 0x8f5624);
+  const tin = toonColor(kit, 0x9aa7b6);
   const roofBlue = toonColor(kit, 0x2f7fd8);
-  const roofHi = toonColor(kit, 0x66b2f7);
+  const roofHi = toonColor(kit, 0x86c9fb);
   const rust = toonColor(kit, 0xb4532a);
-  const dark = toonColor(kit, 0x1a242c);
+  const dark = toonColor(kit, 0x24303a);
   const flagRed = toonColor(kit, 0xe0312e);
   const solarBlue = toonColor(kit, 0x1d4ed8);
+  const tankGrey = toonColor(kit, 0xa9bcc9);
+  const cream = toonColor(kit, 0xf1e7d3);
 
-  const hx = -0.25;
-  const hz = -0.45;
+  /* ---------------------------------------------------------------- */
+  /* Master dimensions.  Deck 4.8 x 4.8 m, house centred on the ridge  */
+  /* with the gable end facing +Z and the eave side facing +X.         */
+  /* ---------------------------------------------------------------- */
+  const deckTop = 0.31;
+  const hx = 0;
+  const hz = -0.3;
   const hw = 1.4;
   const hd = 1.45;
-  const baseY = 0.32;
-  const f1 = 1.15;
-  const f2 = 0.95;
-  const wallTop = baseY + f1 + f2;
-  const rise = 0.9;
+  const over = 0.34;
+  const twoStory = stage >= 2;
+  const f1 = twoStory ? 1.06 : 1.14;
+  const f2 = twoStory ? 0.94 : 0;
+  const wallTop = deckTop + f1 + f2;
+  const rise = twoStory ? 0.9 : 0.62;
   const ridgeY = wallTop + rise;
-  const slope = Math.atan2(rise, hw);
-  const run = hw + 0.22;
-  const panelLen = run / Math.cos(slope);
-  const balY = baseY + f1;
-  const over = 0.5;
+  const run = hw + over;
+  const slope = Math.atan2(rise, run);
+  const panelLen = Math.hypot(run, rise);
+  const roofDepth = hd * 2 + over * 2;
+  const roofYAt = (x: number): number => ridgeY - Math.tan(slope) * Math.abs(x - hx);
+  const doorX = hx - 0.45;
+  const winX = hx + 0.62;
 
-  // 2x2 plank deck, front step, utility ports and chunky corner blocks.
-  add(root, box(4.64, 0.2, 4.54), kit.woodDeck, 0, 0.22, 0);
-  for (const z of [-2.22, 2.22]) add(root, box(4.68, 0.12, 0.14), kit.woodTrim, 0, 0.32, z);
-  for (const x of [-2.28, 2.28]) add(root, box(0.14, 0.12, 4.46), kit.woodTrim, x, 0.32, 0);
-  add(root, box(1.3, 0.1, 0.42), kit.woodTrim, -0.35, 0.28, 2.3);
-  addCampUtilityPorts(root, kit);
-  addCampCornerBumpers(root, kit);
-
-  // Two plank storeys with vertical battens on the camera-facing walls + thick corner posts.
-  add(root, box(hw * 2, f1, hd * 2), plank, hx, baseY + f1 / 2, hz);
-  add(root, box(hw * 2 - 0.08, f2, hd * 2 - 0.08), plank, hx, baseY + f1 + f2 / 2, hz);
-  for (let i = -3; i <= 3; i++) {
-    add(root, box(0.07, f1 - 0.08, 0.05), plankDark, hx + i * 0.4, baseY + f1 / 2, hz + hd + 0.02);
-    add(root, box(0.05, f1 - 0.08, 0.07), plankDark, hx + hw + 0.02, baseY + f1 / 2, hz + i * 0.42);
-    add(root, box(0.07, f2 - 0.08, 0.05), plankDark, hx + i * 0.4, baseY + f1 + f2 / 2, hz + hd - 0.02);
-    add(root, box(0.05, f2 - 0.08, 0.07), plankDark, hx + hw - 0.02, baseY + f1 + f2 / 2, hz + i * 0.42);
+  /* ---------------------------------------------------------------- */
+  /* Deck: heavy plank platform with rim boards and proud battens.     */
+  /* ---------------------------------------------------------------- */
+  add(root, box(4.8, 0.22, 4.8), kit.woodDeck, 0, 0.2, 0);
+  add(root, box(4.86, 0.11, 0.16), kit.woodTrim, 0, 0.245, 2.4);
+  add(root, box(4.86, 0.11, 0.16), kit.woodTrim, 0, 0.245, -2.4);
+  add(root, box(0.16, 0.11, 4.86), kit.woodTrim, 2.4, 0.245, 0);
+  add(root, box(0.16, 0.11, 4.86), kit.woodTrim, -2.4, 0.245, 0);
+  for (const bx of [-2.1, -1.65, -1.2, -0.75, -0.3, 0.15, 0.6, 1.05, 1.5, 1.95]) {
+    add(root, box(0.09, 0.07, 4.5), plankDark, bx, 0.335, 0, 0, 0, 0, { noOutline: true });
   }
+  // Front step up to the porch.
+  add(root, box(1.05, 0.13, 0.36), kit.woodTrim, hx - 0.45, 0.27, hz + hd + 0.52);
+  add(root, box(1.15, 0.07, 0.12), kit.darkSteel, hx - 0.45, 0.34, hz + hd + 0.36);
+  // Anchor blocks under the four corner posts of the house.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.3, 0.1, 0.3), kit.darkSteel, hx + sx * hw, deckTop + 0.03, hz + sz * hd);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* House shell.                                                      */
+  /* ---------------------------------------------------------------- */
+  add(root, box(hw * 2, f1, hd * 2), plank, hx, deckTop + f1 / 2, hz);
+  if (twoStory) {
+    add(root, box(hw * 2 - 0.08, f2, hd * 2 - 0.08), plank, hx, deckTop + f1 + f2 / 2, hz);
+  }
+  // Heavy corner posts and the eave plate.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.22, wallTop - deckTop + 0.1, 0.22), beam, hx + sx * hw, (wallTop + deckTop) / 2, hz + sz * hd);
+    }
+  }
+  add(root, box(hw * 2 + 0.26, 0.14, 0.16), beam, hx, wallTop + 0.02, hz + hd + 0.03);
+  add(root, box(0.16, 0.14, hd * 2 + 0.26), beam, hx + hw + 0.03, wallTop + 0.02, hz);
+  add(root, box(hw * 2 + 0.26, 0.14, 0.16), beam, hx, wallTop + 0.02, hz - hd - 0.03);
+  if (twoStory) {
+    // Floor band that separates the two storeys.
+    add(root, box(hw * 2 + 0.16, 0.13, 0.13), beam, hx, deckTop + f1, hz + hd + 0.04);
+    add(root, box(0.13, 0.13, hd * 2 + 0.16), beam, hx + hw + 0.04, deckTop + f1, hz);
+  }
+  // Vertical plank battens on the two visible walls.
+  for (let i = -5; i <= 5; i++) {
+    const bx = hx + i * 0.26;
+    if (bx > doorX - 0.44 && bx < doorX + 0.44) continue;
+    if (bx > winX - 0.32 && bx < winX + 0.32) continue;
+    add(root, box(0.12, f1 - 0.16, 0.08), plankDark, bx, deckTop + f1 / 2, hz + hd + 0.04);
+  }
+  for (let i = -5; i <= 5; i++) {
+    const bz = hz + i * 0.28;
+    if (bz > hz - 0.9 && bz < hz - 0.2) continue;
+    add(root, box(0.08, f1 - 0.16, 0.12), plankDark, hx + hw + 0.04, deckTop + f1 / 2, bz);
+  }
+  // Mid rails tie the framing together.
+  add(root, box(hw * 2 + 0.06, 0.09, 0.09), beam, hx, deckTop + f1 * 0.52, hz + hd + 0.04);
+  add(root, box(0.09, 0.09, hd * 2 + 0.06), beam, hx + hw + 0.04, deckTop + f1 * 0.52, hz);
+  if (twoStory) {
+    for (let i = -5; i <= 5; i++) {
+      const bx = hx + i * 0.26;
+      if (bx > hx + 0.2 && bx < hx + 0.9) continue;
+      add(root, box(0.12, f2 - 0.18, 0.08), plankDark, bx, deckTop + f1 + f2 / 2, hz + hd - 0.015);
+    }
+    for (let i = -5; i <= 5; i++) {
+      const bz = hz + i * 0.28;
+      if (bz > hz + 0.4 && bz < hz + 1.05) continue;
+      add(root, box(0.08, f2 - 0.18, 0.12), plankDark, hx + hw - 0.015, deckTop + f1 + f2 / 2, bz);
+    }
+  }
+  // Corner braces.
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       add(
         root,
-        box(0.26, wallTop - baseY + 0.06, 0.26),
+        box(0.1, 0.62, 0.1),
         beam,
-        hx + sx * hw,
-        (wallTop + baseY) / 2 + 0.03,
-        hz + sz * hd
+        hx + sx * (hw - 0.2),
+        deckTop + 0.34,
+        hz + sz * (hd - 0.2),
+        0,
+        0,
+        sx * sz * 0.78
       );
     }
   }
 
-  // Grey corrugated patch plates with rivets.
-  const plate = (face: 'z' | 'x', x: number, y: number, z: number, w: number, h: number) => {
-    if (face === 'z') {
-      add(root, box(w, h, 0.05), patch, x, y, z);
-      for (const dx of [-0.36, 0.36]) {
-        for (const dy of [-0.34, 0.34]) {
-          add(root, sphere(0.028, 6, 5), kit.darkSteel, x + dx * w, y + dy * h, z + 0.04, 0, 0, 0, {
-            noOutline: true
-          });
-        }
-      }
-    } else {
-      add(root, box(0.05, h, w), patch, x, y, z);
-      for (const dz of [-0.36, 0.36]) {
-        for (const dy of [-0.34, 0.34]) {
-          add(root, sphere(0.028, 6, 5), kit.darkSteel, x + 0.04, y + dy * h, z + dz * w, 0, 0, 0, {
-            noOutline: true
-          });
-        }
-      }
-    }
-  };
-  plate('z', hx - 0.7, baseY + 0.48, hz + hd + 0.03, 0.62, 0.56);
-  plate('z', hx + 0.35, baseY + 0.62, hz + hd + 0.03, 0.46, 0.4);
-  plate('z', hx - 0.5, baseY + f1 + 0.5, hz + hd - 0.01, 0.64, 0.58);
-  plate('x', hx + hw + 0.03, baseY + 0.45, hz - 0.8, 0.5, 0.46);
-
-  // Door with iron straps and a ring handle; barred windows on the camera-right wall.
-  const doorZ = hz + 0.6;
-  add(root, box(0.08, 1.0, 0.74), plankDark, hx + hw + 0.03, baseY + 0.5, doorZ);
-  add(root, box(0.06, 0.88, 0.62), plank, hx + hw + 0.06, baseY + 0.48, doorZ);
-  for (const dy of [0.26, 0.7]) {
-    add(root, box(0.04, 0.07, 0.64), kit.darkSteel, hx + hw + 0.09, baseY + dy, doorZ);
+  /* ---------------------------------------------------------------- */
+  /* Front face (+Z): plank door with iron straps, barred window,      */
+  /* tin patches, notice board and the hanging lantern.                */
+  /* ---------------------------------------------------------------- */
+  const doorH = 0.95;
+  add(root, box(0.78, doorH + 0.12, 0.09), beam, doorX, deckTop + (doorH + 0.12) / 2, hz + hd + 0.03);
+  add(root, box(0.62, doorH, 0.08), plankDark, doorX, deckTop + doorH / 2, hz + hd + 0.07);
+  add(root, box(0.64, 0.09, 0.03), kit.darkSteel, doorX, deckTop + 0.3, hz + hd + 0.12);
+  add(root, box(0.64, 0.09, 0.03), kit.darkSteel, doorX, deckTop + 0.72, hz + hd + 0.12);
+  add(root, torus(0.055, 0.016, 5, 10), kit.darkSteel, doorX + 0.19, deckTop + 0.52, hz + hd + 0.13);
+  // Notice board nailed beside the door.
+  add(root, box(0.26, 0.2, 0.02), cream, doorX + 0.46, deckTop + 1.02, hz + hd + 0.05);
+  for (let i = 0; i < 3; i++) {
+    add(root, box(0.18, 0.015, 0.01), kit.darkSteel, doorX + 0.46, deckTop + 1.07 - i * 0.05, hz + hd + 0.06, 0, 0, 0, {
+      noOutline: true
+    });
   }
-  add(root, torus(0.06, 0.018, 5, 10), kit.darkSteel, hx + hw + 0.1, baseY + 0.5, doorZ - 0.2, 0, Math.PI / 2, 0);
-
-  const winZ = hz - 0.35;
-  add(root, box(0.06, 0.46, 0.56), dark, hx + hw + 0.03, baseY + 0.66, winZ);
-  for (const dy of [0.24, -0.24]) {
-    add(root, box(0.09, 0.06, 0.66), beam, hx + hw + 0.05, baseY + 0.66 + dy, winZ);
+  // Ground floor barred window.
+  add(root, box(0.54, 0.46, 0.07), dark, winX, deckTop + 0.7, hz + hd + 0.02);
+  add(root, box(0.62, 0.07, 0.13), beam, winX, deckTop + 0.45, hz + hd + 0.05);
+  add(root, box(0.62, 0.06, 0.11), beam, winX, deckTop + 0.94, hz + hd + 0.05);
+  for (const dx of [-0.17, 0, 0.17]) {
+    add(root, cyl(0.016, 0.016, 0.46, 5), kit.darkSteel, winX + dx, deckTop + 0.7, hz + hd + 0.07);
   }
-  for (const dz of [-0.17, 0, 0.17]) {
-    add(root, cyl(0.02, 0.02, 0.46, 5), kit.darkSteel, hx + hw + 0.07, baseY + 0.66, winZ + dz);
-  }
-
-  add(root, box(0.06, 0.4, 0.44), dark, hx + hw - 0.01, baseY + f1 + 0.5, hz + 0.4);
-  add(root, box(0.09, 0.05, 0.54), beam, hx + hw + 0.01, baseY + f1 + 0.72, hz + 0.4);
-  for (const dz of [-0.11, 0.11]) {
-    add(root, cyl(0.018, 0.018, 0.4, 5), kit.darkSteel, hx + hw + 0.02, baseY + f1 + 0.5, hz + 0.4 + dz);
-  }
-
-  // Wrap-around second-floor balcony with a chunky rail.
-  add(root, box(over, 0.1, hd * 2 + over), beam, hx + hw + over / 2, balY, hz + over / 2);
-  add(root, box(hw * 2 + over, 0.1, over), beam, hx + over / 2, balY, hz + hd + over / 2);
-  const railY = balY + 0.5;
-  add(root, box(0.08, 0.08, hd * 2 + over), beam, hx + hw + over - 0.05, railY, hz + over / 2);
-  add(root, box(hw * 2 + over, 0.08, 0.08), beam, hx + over / 2, railY, hz + hd + over - 0.05);
-  for (let i = 0; i <= 4; i++) {
-    add(root, box(0.09, 0.5, 0.09), beam, hx + hw + over - 0.05, balY + 0.25, hz - hd + 0.08 + i * 0.78);
-    add(root, box(0.09, 0.5, 0.09), beam, hx - hw + 0.08 + i * 0.75, balY + 0.25, hz + hd + over - 0.05);
-  }
-
-  // Blue corrugated gable roof (ridge runs front-to-back) with a chunky timber ridge beam.
-  for (const s of [-1, 1]) {
-    const cx = hx + s * run * 0.5;
-    const cy = ridgeY - Math.tan(slope) * run * 0.5;
-    add(root, box(panelLen, 0.1, hd * 2 + 0.44), roofBlue, cx, cy, hz, 0, 0, -s * slope);
-    for (let i = -4; i <= 4; i++) {
-      add(root, box(panelLen - 0.08, 0.05, 0.1), roofHi, cx, cy + 0.06, hz + i * 0.36, 0, 0, -s * slope, {
+  // Tin patch plates bolted over the plank walls.
+  add(root, box(0.38, 0.58, 0.05), tin, hx + 0.15, deckTop + 0.62, hz + hd + 0.05);
+  for (const dx of [-0.13, 0.13]) {
+    for (const dy of [-0.2, 0.2]) {
+      add(root, sphere(0.026, 6, 5), kit.darkSteel, hx + 0.15 + dx, deckTop + 0.62 + dy, hz + hd + 0.09, 0, 0, 0, {
         noOutline: true
       });
     }
-    for (const sz of [-1, 1]) {
-      add(root, box(panelLen + 0.04, 0.13, 0.1), beam, cx, cy - 0.01, hz + sz * (hd + 0.24), 0, 0, -s * slope);
+  }
+  if (twoStory) {
+    // Upper storey window with its own little tin awning.
+    const uy = deckTop + f1 + 0.44;
+    add(root, box(0.5, 0.42, 0.07), dark, hx + 0.55, uy, hz + hd - 0.015);
+    add(root, box(0.58, 0.06, 0.12), beam, hx + 0.55, uy + 0.24, hz + hd + 0.02);
+    add(root, box(0.58, 0.06, 0.12), beam, hx + 0.55, uy - 0.24, hz + hd + 0.02);
+    for (const dx of [-0.16, 0, 0.16]) {
+      add(root, cyl(0.015, 0.015, 0.42, 5), kit.darkSteel, hx + 0.55 + dx, uy, hz + hd + 0.03);
     }
-    add(
-      root,
-      box(0.5, 0.03, 0.38),
-      rust,
-      hx + s * 1.05,
-      ridgeY - Math.tan(slope) * 1.05 + 0.07,
-      hz + 0.5,
-      0,
-      0,
-      -s * slope,
-      { noOutline: true }
-    );
-    add(
-      root,
-      box(0.34, 0.03, 0.3),
-      rust,
-      hx + s * 0.55,
-      ridgeY - Math.tan(slope) * 0.55 + 0.07,
-      hz - 0.9,
-      0,
-      0,
-      -s * slope,
-      { noOutline: true }
-    );
+    add(root, box(0.68, 0.05, 0.22), rust, hx + 0.55, uy + 0.32, hz + hd + 0.12, -0.38, 0, 0);
   }
-  for (const sz of [-1, 1]) {
-    add(root, gableWall(hw * 2, rise, 0.12), plank, hx, wallTop, hz + sz * (hd - 0.06));
-  }
-  add(root, cyl(0.12, 0.12, hd * 2 + 0.62, 8), beam, hx, ridgeY + 0.03, hz, Math.PI / 2, 0, 0);
-
-  // Red pennant on the ridge (animated `sway`).
-  const poleH = stage === 1 ? 0.55 : stage === 2 ? 1.0 : 0.85;
-  const poleZ = hz - hd + 0.3;
-  const bannerY = ridgeY + poleH - 0.17;
-  add(root, cyl(0.045, 0.055, poleH, 6), beam, hx, ridgeY + poleH / 2, poleZ);
-  add(root, sphere(0.07, 8, 6), beam, hx, ridgeY + poleH + 0.03, poleZ);
-  const banner = new THREE.Group();
-  banner.name = 'sway';
-  banner.position.set(hx, bannerY, poleZ);
-  add(banner, cone(0.2, 0.56, 4), flagRed, 0.3, 0, 0, 0, 0, -Math.PI / 2).scale.set(1, 1, 0.22);
-  root.add(banner);
-
-  if (stage >= 2) {
-    // Stovepipe (the smoke FX anchor sits on its mouth), striped door awning and supply barrels.
-    add(root, cyl(0.1, 0.12, 1.4, 8), kit.darkSteel, 0.72, 3.2, -0.6);
-    add(root, cyl(0.14, 0.14, 0.08, 8), kit.darkSteel, 0.72, 3.87, -0.6);
-    for (let i = 0; i < 4; i++) {
-      add(
-        root,
-        box(0.5, 0.07, 0.2),
-        i % 2 === 0 ? flagRed : kit.ceramicWhite,
-        hx + hw + 0.27,
-        baseY + 1.1,
-        doorZ - 0.3 + i * 0.2,
-        0,
-        0,
-        -0.35
-      );
-    }
-    add(root, cyl(0.23, 0.23, 0.58, 10), kit.barrelBlue, -1.95, 0.61, 1.85);
-    add(root, cyl(0.21, 0.21, 0.5, 10), kit.barrelYellow, -1.48, 0.57, 2.02);
-  }
-
-  if (stage >= 3) {
-    // Solar array on the sunny tin slope + wind turbine on a mast (animated `turbine`).
-    const spX = hx + 0.95;
-    const spY = ridgeY - Math.tan(slope) * 0.95 + 0.12;
-    add(root, box(1.1, 0.07, 1.5), solarBlue, spX, spY, hz + 0.3, 0, 0, -slope);
-    for (const dz of [-0.5, 0, 0.5]) {
-      add(root, box(1.06, 0.03, 0.04), kit.steel, spX, spY + 0.04, hz + 0.3 + dz, 0, 0, -slope, {
-        noOutline: true
-      });
-    }
-    add(root, cyl(0.06, 0.08, 2.2, 8), kit.steel, 0.2, 4.15, 0.5);
-    const turbine = new THREE.Group();
-    turbine.name = 'turbine';
-    turbine.position.set(0.2, 5.25, 0.56);
-    add(turbine, sphere(0.1, 8, 6), kit.hazard, 0, 0, 0);
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3;
-      add(turbine, box(0.14, 0.5, 0.03), i === 0 ? kit.hazard : kit.steel, -Math.sin(a) * 0.3, Math.cos(a) * 0.3, 0, 0, 0, a);
-    }
-    mergeChildMeshes(turbine);
-    root.add(turbine);
-    add(root, box(0.4, 0.46, 0.3), kit.darkSteel, 1.75, 0.55, 1.9);
-    add(root, sphere(0.11, 8, 6), kit.portYellow, 1.75, 0.58, 2.06, 0, 0, 0, { noOutline: true });
-  }
-
-  if (stage >= 4) {
-    // Cyan reactor core on the balcony corner (animated `pulse` at Lv4, spark FX anchor).
-    const rx = 1.4;
-    const rz = 1.28;
-    add(root, cyl(0.2, 0.22, 0.12, 10), kit.darkSteel, rx, balY + 0.11, rz);
-    add(root, cyl(0.17, 0.17, 0.42, 12), kit.glassCyan, rx, balY + 0.38, rz);
-    add(
-      root,
-      cyl(0.11, 0.11, 0.38, 10),
-      kit.glowCyan,
-      rx,
-      balY + 0.38,
-      rz,
-      0,
-      0,
-      0,
-      stage === 4 ? { name: 'pulse', noOutline: true } : { noOutline: true }
-    );
-    for (const cy of [0.24, 0.52]) {
-      add(root, torus(0.19, 0.026, 5, 12), kit.copper, rx, balY + cy, rz, Math.PI / 2);
-    }
-    add(root, cyl(0.2, 0.2, 0.08, 10), kit.darkSteel, rx, balY + 0.63, rz);
-  }
-
-  if (stage === 4) {
-    // Third-tier lookout cabin straddling the ridge + rotating wok radar on a mast.
-    add(root, box(1.3, 1.1, 1.3), plank, hx, ridgeY + 0.25, hz);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        add(root, box(0.16, 1.16, 0.16), beam, hx + sx * 0.65, ridgeY + 0.25, hz + sz * 0.65);
-      }
-    }
-    add(root, box(0.5, 0.36, 0.06), dark, hx, ridgeY + 0.4, hz + 0.66);
-    add(root, box(0.38, 0.26, 0.04), kit.glowYellow, hx, ridgeY + 0.4, hz + 0.69, 0, 0, 0, {
-      noOutline: true
-    });
-    add(root, cone(1.05, 0.75, 4), roofBlue, hx, ridgeY + 1.17, hz, 0, Math.PI / 4, 0);
-    add(root, cyl(0.05, 0.07, 1.15, 6), kit.steel, hx, ridgeY + 2.05, hz);
-    const radar = new THREE.Group();
-    radar.name = 'radar';
-    radar.position.set(hx, ridgeY + 2.6, hz);
-    add(radar, cyl(0.12, 0.16, 0.3, 8), kit.steel, 0, 0.15, 0);
-    const dishTilt = new THREE.Group();
-    dishTilt.position.set(0, 0.42, 0.05);
-    dishTilt.rotation.x = 0.72;
-    add(dishTilt, wokDish(0.7), kit.steel, 0, 0, 0);
-    add(dishTilt, cyl(0.022, 0.022, 0.5, 6), kit.copper, 0, 0.3, 0);
-    add(dishTilt, sphere(0.08, 7, 5), kit.portRed, 0, 0.56, 0, 0, 0, 0, { noOutline: true });
-    mergeChildMeshes(dishTilt);
-    radar.add(dishTilt);
-    root.add(radar);
-  }
-
-  if (stage === 5) {
-    // Crystal energy dome on the ridge, tesla pylons with crackling arcs, twin pennants and a
-    // tall comms spire carrying the rotating radar.
-    add(root, cyl(0.72, 0.8, 0.3, 12), kit.darkSteel, 0, ridgeY + 0.05, 0);
-    add(root, torus(0.74, 0.04, 5, 16), kit.brassGold, 0, ridgeY + 0.22, 0, Math.PI / 2);
-    add(root, sphere(0.76, 16, 12), kit.glassCyan, 0, ridgeY + 0.58, 0);
-    add(root, sphere(0.54, 14, 10), kit.glowCyan, 0, ridgeY + 0.58, 0, 0, 0, 0, {
-      name: 'pulse',
-      noOutline: true
-    });
-    const arcGroup = new THREE.Group();
-    arcGroup.name = 'arc';
-    const pylonU = run - 0.12;
-    const pylonY = ridgeY - Math.tan(slope) * pylonU + 0.05;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const px = hx + sx * pylonU;
-        const pz = hz + sz * (hd + 0.12);
-        add(root, cyl(0.13, 0.17, 0.7, 8), kit.darkSteel, px, pylonY + 0.35, pz);
-        for (const cy of [0.42, 0.58]) {
-          add(root, torus(0.16, 0.03, 5, 12), kit.copper, px, pylonY + cy, pz, Math.PI / 2);
-        }
-        add(root, sphere(0.13, 8, 6), kit.glowCyan, px, pylonY + 0.82, pz, 0, 0, 0, { noOutline: true });
-        add(arcGroup, torus(0.24, 0.022, 5, 12), kit.glowCyan, px, pylonY + 0.82, pz, Math.PI / 3, 0, 0, {
-          noOutline: true
-        });
-      }
-    }
-    root.add(arcGroup);
-    for (const fx of [-1, 1]) {
-      const px = hx + fx * (hw + 0.42);
-      const pz = hz + hd + 0.42;
-      add(root, cyl(0.035, 0.045, 1.3, 6), beam, px, balY + 0.65, pz);
-      add(
-        banner,
-        cone(0.17, 0.48, 4),
-        flagRed,
-        px + 0.26 - hx,
-        balY + 1.12 - bannerY,
-        pz - poleZ,
-        0,
-        0,
-        -Math.PI / 2
-      ).scale.set(1, 1, 0.22);
-    }
-    add(root, cyl(0.08, 0.12, 2.6, 8), kit.steel, 0, ridgeY + 2.6, 0);
-    add(root, cyl(0.3, 0.34, 0.14, 8), kit.darkSteel, 0, ridgeY + 3.85, 0);
-    const radar = new THREE.Group();
-    radar.name = 'radar';
-    radar.position.set(0, ridgeY + 3.95, 0);
-    add(radar, cyl(0.1, 0.14, 0.26, 8), kit.brassGold, 0, 0.13, 0);
-    const dishTilt = new THREE.Group();
-    dishTilt.position.set(0, 0.36, 0.04);
-    dishTilt.rotation.x = 0.7;
-    add(dishTilt, wokDish(0.6), kit.steel, 0, 0, 0);
-    add(dishTilt, cyl(0.02, 0.02, 0.44, 6), kit.brassGold, 0, 0.26, 0);
-    add(dishTilt, sphere(0.07, 7, 5), kit.glowCyan, 0, 0.5, 0, 0, 0, 0, { noOutline: true });
-    mergeChildMeshes(dishTilt);
-    radar.add(dishTilt);
-    root.add(radar);
-    add(root, cyl(0.04, 0.06, 1.4, 6), kit.steel, 0, ridgeY + 5.15, 0);
-    add(root, sphere(0.11, 8, 6), kit.glowCyan, 0, ridgeY + 5.86, 0, 0, 0, 0, { noOutline: true });
-  }
-}
-
-function buildDormitory(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const beam = toonColor(kit, 0xa96b33);
-  const tile = toonColor(kit, 0xd9473f);
-  const tileHi = toonColor(kit, 0xf07a6a);
-  const ridgeDark = toonColor(kit, 0x3a4350);
-  const dark = toonColor(kit, 0x1a242c);
-
-  const hw = 0.62;
-  const hd = 0.56;
-  const baseY = 0.36;
-  const wallH = 0.8 + (level - 1) * 0.06;
-  const wallTop = baseY + wallH;
-  const rise = 0.46;
-  const ridgeY = wallTop + rise;
-  const slope = Math.atan2(rise, hw);
-  const run = hw + 0.12;
-  const panelLen = run / Math.cos(slope);
-
-  // Horizontal plank walls with corner posts (the plank texture supplies the board lines).
-  add(root, box(hw * 2, wallH, hd * 2), kit.woodDeck, 0, baseY + wallH / 2, 0);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      add(root, box(0.14, wallH + 0.04, 0.14), beam, sx * hw, baseY + wallH / 2 + 0.02, sz * hd);
-    }
-  }
-
-  // Red tile gable roof with a dark ridge beam.
-  for (const s of [-1, 1]) {
-    const cx = s * run * 0.5;
-    const cy = ridgeY - Math.tan(slope) * run * 0.5;
-    add(root, box(panelLen, 0.08, hd * 2 + 0.24), tile, cx, cy, 0, 0, 0, -s * slope);
-    for (let r = 0; r < 4; r++) {
-      const u = 0.14 + r * 0.19;
-      add(
-        root,
-        box(0.1, 0.05, hd * 2 + 0.22),
-        tileHi,
-        s * u * Math.cos(slope),
-        ridgeY - u * Math.sin(slope) + 0.06,
-        0,
-        0,
-        0,
-        -s * slope,
-        { noOutline: true }
-      );
-    }
-  }
-  for (const sz of [-1, 1]) {
-    add(root, gableWall(hw * 2, rise, 0.08), kit.woodDeck, 0, wallTop, sz * (hd - 0.04));
-  }
-  add(root, box(0.16, 0.12, hd * 2 + 0.34), ridgeDark, 0, ridgeY + 0.03, 0);
-
-  // Framed door with a small red awning on the camera-facing gable end.
-  const doorX = -0.22;
-  add(root, box(0.42, 0.6, 0.06), beam, doorX, baseY + 0.3, hd + 0.02);
-  add(root, box(0.5, 0.06, 0.08), beam, doorX, baseY + 0.62, hd + 0.03);
-  for (const dx of [-0.24, 0.24]) {
-    add(root, box(0.06, 0.62, 0.08), beam, doorX + dx, baseY + 0.31, hd + 0.03);
-  }
-  add(root, box(0.56, 0.05, 0.2), tile, doorX, baseY + 0.72, hd + 0.1, 0.35, 0, 0);
-  add(root, sphere(0.025, 6, 5), kit.darkSteel, doorX + 0.14, baseY + 0.3, hd + 0.06, 0, 0, 0, {
+  // Lantern hanging from a bracket on the left corner post.
+  const lx = hx - hw + 0.14;
+  const lz = hz + hd + 0.22;
+  add(root, box(0.06, 0.06, 0.36), kit.darkSteel, lx, deckTop + 1.14, lz - 0.15);
+  add(root, box(0.05, 0.24, 0.05), kit.darkSteel, lx, deckTop + 1.03, lz - 0.02);
+  add(root, cyl(0.085, 0.095, 0.18, 6), kit.brassGold, lx, deckTop + 0.85, lz);
+  add(root, cone(0.12, 0.11, 6), kit.brassGold, lx, deckTop + 0.99, lz);
+  add(root, cyl(0.095, 0.095, 0.045, 6), kit.brassGold, lx, deckTop + 0.74, lz);
+  add(root, cyl(0.055, 0.055, 0.13, 6), kit.glowYellow, lx, deckTop + 0.85, lz, 0, 0, 0, {
+    name: 'pulse',
     noOutline: true
   });
 
-  // Two barred windows on the camera-right wall.
-  for (const wz of [-0.26, 0.26]) {
-    add(root, box(0.06, 0.3, 0.3), dark, hw + 0.02, baseY + 0.48, wz);
-    for (const dy of [0.18, -0.18]) {
-      add(root, box(0.08, 0.05, 0.38), beam, hw + 0.03, baseY + 0.48 + dy, wz);
+  /* ---------------------------------------------------------------- */
+  /* Right face (+X): iron-banded side door, patch plates, drainpipe. */
+  /* ---------------------------------------------------------------- */
+  const sx0 = hx + hw;
+  add(root, box(0.08, 1.04, 0.7), plankDark, sx0 + 0.02, deckTop + 0.52, hz - 0.55);
+  add(root, box(0.05, 0.1, 0.74), kit.darkSteel, sx0 + 0.08, deckTop + 0.3, hz - 0.55);
+  add(root, box(0.05, 0.1, 0.74), kit.darkSteel, sx0 + 0.08, deckTop + 0.74, hz - 0.55);
+  add(root, box(0.06, 0.13, 0.11), kit.darkSteel, sx0 + 0.09, deckTop + 0.54, hz - 0.88);
+  add(root, torus(0.05, 0.014, 4, 8, Math.PI), kit.darkSteel, sx0 + 0.1, deckTop + 0.62, hz - 0.88, 0, Math.PI / 2, 0);
+  add(root, box(0.05, 0.66, 0.54), tin, sx0 + 0.05, deckTop + 0.55, hz + 0.85);
+  for (const dz of [-0.2, 0.2]) {
+    for (const dy of [-0.24, 0.24]) {
+      add(root, sphere(0.026, 6, 5), kit.darkSteel, sx0 + 0.09, deckTop + 0.55 + dy, hz + 0.85 + dz, 0, 0, 0, {
+        noOutline: true
+      });
     }
-    for (const dz of [-0.08, 0.08]) {
-      add(root, cyl(0.016, 0.016, 0.3, 5), kit.darkSteel, hw + 0.05, baseY + 0.48, wz + dz);
+  }
+  // Drain pipe from the eave down to the deck, with a valve wheel.
+  add(root, cyl(0.05, 0.05, wallTop - deckTop + 0.2, 6), kit.darkSteel, sx0 + 0.12, (wallTop + deckTop) / 2, hz + 1.2);
+  add(root, cyl(0.08, 0.08, 0.12, 6), kit.copper, sx0 + 0.12, deckTop + 0.5, hz + 1.2);
+  add(root, torus(0.085, 0.018, 4, 10), kit.hullRed, sx0 + 0.12, deckTop + 0.64, hz + 1.2, Math.PI / 2);
+  if (twoStory) {
+    add(root, box(0.07, 0.44, 0.52), dark, sx0 + 0.01, deckTop + f1 + 0.42, hz + 0.72);
+    for (const dz of [-0.16, 0, 0.16]) {
+      add(root, cyl(0.015, 0.015, 0.44, 5), kit.darkSteel, sx0 + 0.05, deckTop + f1 + 0.42, hz + 0.72 + dz);
     }
-    add(root, box(0.07, 0.03, 0.3), kit.darkSteel, hw + 0.05, baseY + 0.48, wz);
   }
 
-  if (level >= 2) {
-    // Bent stovepipe + a small awning over the windows.
-    add(root, cyl(0.06, 0.07, 0.6, 7), kit.darkSteel, 0.3, ridgeY - 0.1, -0.2);
-    add(root, cyl(0.085, 0.085, 0.06, 7), kit.darkSteel, 0.3, ridgeY + 0.2, -0.2);
-    add(root, box(0.24, 0.05, 0.8), tile, hw + 0.12, baseY + 0.78, 0, 0, 0, -0.4);
+  /* ---------------------------------------------------------------- */
+  /* Corrugated blue gable roof with ridge beam and tin gable ends.    */
+  /* ---------------------------------------------------------------- */
+  for (const s of [-1, 1]) {
+    const cx = hx + s * run * 0.5;
+    const cy = ridgeY - rise * 0.5;
+    add(root, box(panelLen, 0.1, roofDepth), roofBlue, cx, cy, hz, 0, 0, -s * slope);
+    for (let i = -4; i <= 4; i++) {
+      add(root, box(panelLen - 0.06, 0.05, 0.09), roofHi, cx, cy + 0.065, hz + i * 0.34, 0, 0, -s * slope, {
+        noOutline: true
+      });
+    }
+    add(root, box(0.1, 0.18, roofDepth), beam, hx + s * (run + 0.02), ridgeY - rise - 0.05, hz);
+    add(root, box(panelLen * 0.9, 0.03, 0.22), rust, cx, cy + 0.07, hz + s * 0.85, 0, 0, -s * slope, {
+      noOutline: true
+    });
   }
-  if (level >= 3) {
-    // Rooftop water tank on a plank deck + pennant pole.
-    add(root, box(0.5, 0.06, 0.5), beam, -0.18, ridgeY + 0.1, -0.12);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        add(root, box(0.05, 0.24, 0.05), beam, -0.18 + sx * 0.2, ridgeY, -0.12 + sz * 0.2);
+  add(root, cyl(0.11, 0.11, roofDepth + 0.3, 8), beam, hx, ridgeY + 0.02, hz, Math.PI / 2, 0, 0);
+  for (const sz of [-1, 1]) {
+    add(root, gableWall(hw * 2, rise, 0.14), plank, hx, wallTop, hz + sz * (hd - 0.07));
+  }
+  add(root, box(0.09, rise - 0.12, 0.09), beam, hx, wallTop + rise * 0.45, hz + hd - 0.07);
+  // Small attic window in the front gable.
+  add(root, box(0.34, 0.28, 0.06), dark, hx - 0.52, wallTop + rise * 0.32, hz + hd - 0.05);
+  add(root, box(0.42, 0.06, 0.1), beam, hx - 0.52, wallTop + rise * 0.32 + 0.17, hz + hd + 0.01);
+  add(root, box(0.42, 0.06, 0.1), beam, hx - 0.52, wallTop + rise * 0.32 - 0.17, hz + hd + 0.01);
+  add(root, cyl(0.014, 0.014, 0.28, 5), kit.darkSteel, hx - 0.52, wallTop + rise * 0.32, hz + hd + 0.02);
+
+  /* ---------------------------------------------------------------- */
+  /* Red pennant on the ridge (animated 'sway').                       */
+  /* ---------------------------------------------------------------- */
+  const poleZ = hz - hd + 0.4;
+  const poleH = stage === 1 ? 0.45 : stage === 2 ? 0.9 : 1;
+  add(root, cyl(0.045, 0.055, poleH, 6), beam, hx, ridgeY + poleH / 2, poleZ);
+  add(root, sphere(0.07, 8, 6), beam, hx, ridgeY + poleH + 0.04, poleZ);
+  const banner = new THREE.Group();
+  banner.name = 'sway';
+  banner.position.set(hx, ridgeY + poleH - 0.22, poleZ);
+  add(banner, box(0.34, 0.26, 0.03), flagRed, 0.18, 0, 0);
+  add(banner, box(0.16, 0.13, 0.03), flagRed, 0.41, -0.06, 0);
+  mergeChildMeshes(banner);
+  root.add(banner);
+
+  /* ---------------------------------------------------------------- */
+  /* Stove flue: the smoke anchor, taller as the house grows.          */
+  /* ---------------------------------------------------------------- */
+  const pipeX = 0.82;
+  const pipeZ = -0.7;
+  const pipeTop = stage === 1 ? 2.45 : 3.9;
+  const pipeFoot = roofYAt(pipeX) - 0.45;
+  add(root, cyl(0.075, 0.09, pipeTop - pipeFoot, 8), kit.darkSteel, pipeX, (pipeTop + pipeFoot) / 2, pipeZ);
+  add(root, cyl(0.115, 0.115, 0.07, 8), kit.darkSteel, pipeX, pipeTop + 0.02, pipeZ);
+  add(root, cyl(0.13, 0.15, 0.09, 8), kit.rustIron, pipeX, roofYAt(pipeX) + 0.02, pipeZ);
+  for (const py of [roofYAt(pipeX) + 0.42, roofYAt(pipeX) + 0.86]) {
+    add(root, torus(0.09, 0.016, 4, 8), kit.rustIron, pipeX, py, pipeZ, Math.PI / 2);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Deck props: cooking pot, crates, rope coil, barrels.              */
+  /* ---------------------------------------------------------------- */
+  add(root, cyl(0.17, 0.2, 0.24, 12), kit.steel, -1.62, deckTop + 0.12, 1.5);
+  add(root, torus(0.155, 0.018, 5, 12), kit.darkSteel, -1.62, deckTop + 0.23, 1.5, Math.PI / 2);
+  add(root, cyl(0.125, 0.125, 0.03, 12), kit.steel, -1.62, deckTop + 0.245, 1.5);
+  add(root, torus(0.15, 0.013, 4, 10, Math.PI), kit.darkSteel, -1.62, deckTop + 0.26, 1.5);
+  add(root, box(0.44, 0.36, 0.42), kit.woodTrim, -1.78, deckTop + 0.18, 0.2);
+  add(root, box(0.48, 0.05, 0.46), plankDark, -1.78, deckTop + 0.37, 0.2);
+  add(root, box(0.36, 0.3, 0.34), kit.woodTrim, -1.72, deckTop + 0.54, 0.26, 0, 0.3, 0);
+  add(root, torus(0.2, 0.045, 5, 12), kit.ropeTan, 1.72, deckTop + 0.05, 1.86, Math.PI / 2);
+  add(root, torus(0.15, 0.04, 5, 12), kit.ropeTan, 1.76, deckTop + 0.11, 1.9, Math.PI / 2);
+  add(root, cyl(0.24, 0.24, 0.56, 12), kit.barrelBlue, 1.74, deckTop + 0.28, -0.4);
+  for (const by of [deckTop + 0.08, deckTop + 0.48]) {
+    add(root, torus(0.245, 0.02, 4, 12), kit.darkSteel, 1.74, by, -0.4, Math.PI / 2);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Stage 2: second storey balcony, leaning ladder, awning, stores.   */
+  /* ---------------------------------------------------------------- */
+  if (twoStory) {
+    const balY = deckTop + f1;
+    const balX = 1.85;
+    const balZ = 0.05;
+    add(root, box(0.9, 0.13, 1.9), beam, balX, balY, balZ);
+    add(root, box(0.86, 0.04, 1.86), kit.woodDeck, balX, balY + 0.08, balZ);
+    for (const pz of [-0.82, 0.92]) {
+      add(root, cyl(0.075, 0.075, balY - deckTop, 6), beam, 1.48, (balY + deckTop) / 2, pz);
+      add(root, cyl(0.075, 0.075, balY - deckTop, 6), beam, 2.22, (balY + deckTop) / 2, pz);
+      add(root, box(0.8, 0.1, 0.1), beam, 1.85, balY - 0.1, pz, 0, 0, 0.24);
+    }
+    // Railing along the open edge of the balcony.
+    for (const pz of [-0.82, -0.2, 0.4, 0.92]) {
+      add(root, box(0.09, 0.52, 0.09), beam, 2.22, balY + 0.36, pz);
+    }
+    add(root, box(0.1, 0.09, 1.88), beam, 2.22, balY + 0.64, balZ);
+    add(root, box(0.08, 0.08, 1.88), beam, 2.22, balY + 0.32, balZ);
+    add(root, box(0.09, 0.5, 0.09), beam, 2.22, balY + 0.35, 0.95);
+    // Ladder leaning from the deck up to the balcony lip.
+    const footX = 2.26;
+    const footY = deckTop + 0.05;
+    const headX = 1.52;
+    const headY = balY + 0.12;
+    const ladLen = Math.hypot(headX - footX, headY - footY);
+    const ladAng = Math.atan2(footX - headX, headY - footY);
+    const ladMidX = (footX + headX) / 2;
+    const ladMidY = (footY + headY) / 2;
+    for (const lz of [0.02, 0.36]) {
+      add(root, box(0.08, ladLen, 0.08), kit.woodTrim, ladMidX, ladMidY, lz, 0, 0, ladAng);
+    }
+    for (let i = 1; i <= 5; i++) {
+      const t = i / 6;
+      add(root, box(0.06, 0.05, 0.32), kit.woodTrim, footX + (headX - footX) * t, footY + (headY - footY) * t, 0.19, 0, 0, ladAng);
+    }
+    // Tin awning over the porch door.
+    add(root, box(0.94, 0.05, 0.42), rust, doorX, deckTop + 1.06, hz + hd + 0.24, -0.3, 0, 0);
+    for (const ax of [-0.36, 0.36]) {
+      add(root, box(0.06, 0.34, 0.06), kit.darkSteel, doorX + ax, deckTop + 0.9, hz + hd + 0.32, -0.5, 0, 0);
+    }
+    // Stores stacked under the balcony.
+    add(root, cyl(0.23, 0.23, 0.52, 12), kit.barrelYellow, 1.78, deckTop + 0.26, -0.62);
+    for (const by of [deckTop + 0.07, deckTop + 0.45]) {
+      add(root, torus(0.235, 0.02, 4, 12), kit.darkSteel, 1.78, by, -0.62, Math.PI / 2);
+    }
+    add(root, box(0.4, 0.32, 0.38), kit.woodTrim, 1.72, deckTop + 0.16, 0.34);
+    add(root, box(0.44, 0.05, 0.42), plankDark, 1.72, deckTop + 0.33, 0.34);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Stage 3: rooftop lookout deck, signal mast, water tank.           */
+  /* ---------------------------------------------------------------- */
+  if (stage >= 3) {
+    const lkY = ridgeY + 0.05;
+    // Lookout platform cantilevered over the front roof slope.
+    add(root, box(1.2, 0.1, 1.05), beam, 0, lkY, 0.675);
+    add(root, box(1.16, 0.04, 1.0), kit.woodDeck, 0, lkY + 0.07, 0.675);
+    for (const px of [-0.5, 0.5]) {
+      for (const pz of [0.22, 1.08]) {
+        const footY = roofYAt(px);
+        add(root, cyl(0.06, 0.06, lkY - footY + 0.1, 6), beam, px, (lkY + footY) / 2, pz);
       }
     }
-    add(root, cyl(0.17, 0.17, 0.34, 10), kit.barrelBlue, -0.18, ridgeY + 0.3, -0.12);
-    add(root, torus(0.175, 0.022, 5, 12), kit.darkSteel, -0.18, ridgeY + 0.36, -0.12, Math.PI / 2);
-    add(root, cyl(0.025, 0.03, 0.7, 6), beam, 0.28, ridgeY + 0.38, 0.2);
-    add(root, cone(0.12, 0.34, 4), tile, 0.45, ridgeY + 0.6, 0.2, 0, 0, -Math.PI / 2).scale.set(1, 1, 0.22);
+    for (const pz of [0.22, 0.64, 1.08]) {
+      add(root, box(0.08, 0.42, 0.08), beam, 0.55, lkY + 0.3, pz);
+      add(root, box(0.08, 0.42, 0.08), beam, -0.55, lkY + 0.3, pz);
+    }
+    add(root, box(1.2, 0.08, 0.08), beam, 0, lkY + 0.52, 1.08);
+    add(root, box(0.08, 0.08, 0.95), beam, 0.55, lkY + 0.52, 0.64);
+    add(root, box(0.08, 0.08, 0.95), beam, -0.55, lkY + 0.52, 0.64);
+    // Watch cabin with a lit window on the lookout platform.
+    add(root, box(0.5, 0.46, 0.5), plank, -0.26, lkY + 0.3, 0.72);
+    add(root, box(0.54, 0.07, 0.54), beam, -0.26, lkY + 0.56, 0.72);
+    add(root, box(0.26, 0.22, 0.04), dark, -0.26, lkY + 0.32, 0.98);
+    add(root, box(0.2, 0.16, 0.03), kit.glowYellow, -0.26, lkY + 0.32, 1.0, 0, 0, 0, { noOutline: true });
+    // Signal mast with beacon lamp rising from the lookout (stage 5 replaces it with the tower).
+    const mastX = 0.35;
+    const mastZ = 0.5;
+    const mastTop = stage >= 4 ? 5.78 : 5.07;
+    if (stage < 5) {
+    add(root, cyl(0.055, 0.075, mastTop - lkY, 6), kit.steel, mastX, (mastTop + lkY) / 2, mastZ);
+    add(root, cyl(0.12, 0.14, 0.1, 8), kit.darkSteel, mastX, lkY + 0.12, mastZ);
+    for (const my of [lkY + 0.9, lkY + 1.5]) {
+      add(root, box(0.5, 0.05, 0.05), kit.steel, mastX, my, mastZ);
+      add(root, torus(0.07, 0.016, 4, 8), kit.rustIron, mastX + 0.25, my, mastZ, 0, Math.PI / 2, 0);
+    }
+    add(root, cyl(0.1, 0.12, 0.14, 8), kit.brassGold, mastX, mastTop + 0.05, mastZ);
+    add(root, sphere(0.1, 8, 6), kit.glowCyan, mastX, mastTop + 0.13, mastZ, 0, 0, 0, { noOutline: true });
+    add(root, cone(0.13, 0.1, 6), kit.darkSteel, mastX, mastTop + 0.24, mastZ);
+    }
+    // Water tank on the ridge with its own copper feed pipe.
+    const tankZ = -1.1;
+    add(root, box(0.7, 0.12, 0.7), kit.darkSteel, 0, ridgeY + 0.06, tankZ);
+    add(root, cyl(0.32, 0.33, 0.72, 14), tankGrey, 0, ridgeY + 0.48, tankZ);
+    add(root, torus(0.325, 0.022, 4, 14), kit.darkSteel, 0, ridgeY + 0.3, tankZ, Math.PI / 2);
+    add(root, torus(0.325, 0.022, 4, 14), kit.darkSteel, 0, ridgeY + 0.64, tankZ, Math.PI / 2);
+    add(root, cyl(0.35, 0.35, 0.09, 14), kit.steel, 0, ridgeY + 0.88, tankZ);
+    add(root, cyl(0.1, 0.11, 0.09, 8), kit.brassGold, 0, ridgeY + 0.96, tankZ);
+    add(root, torus(0.09, 0.016, 4, 8), kit.copper, 0, ridgeY + 1.03, tankZ, 0, 0, 0);
+    add(
+      root,
+      curvedPipe(
+        'camp_tank_feed',
+        [
+          new THREE.Vector3(0.12, ridgeY + 0.98, tankZ),
+          new THREE.Vector3(0.5, ridgeY + 0.82, tankZ - 0.1),
+          new THREE.Vector3(0.86, ridgeY + 0.5, tankZ + 0.12),
+          new THREE.Vector3(0.94, ridgeY - 0.25, tankZ + 0.3)
+        ],
+        0.038
+      ),
+      kit.copper
+    );
+    add(root, box(0.34, 0.26, 0.02), cream, 0, ridgeY + 0.48, tankZ + 0.33);
+    add(root, box(0.26, 0.04, 0.02), kit.hullRed, 0, ridgeY + 0.51, tankZ + 0.35, 0, 0, 0, { noOutline: true });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Stage 4: side workshop wing, solar array, deck signal lamp.       */
+  /* ---------------------------------------------------------------- */
+  if (stage >= 4) {
+    // Open-fronted workshop lean-to at the back right of the deck.
+    const wx = 1.85;
+    const wz = -1.6;
+    add(root, box(0.92, 0.08, 1.25), kit.woodDeck, wx, deckTop + 0.04, wz);
+    add(root, box(0.92, 1.12, 0.1), plank, wx, deckTop + 0.6, wz - 0.62);
+    add(root, box(0.1, 1.12, 1.25), plank, wx + 0.41, deckTop + 0.6, wz);
+    for (const pz of [wz - 0.6, wz + 0.6]) {
+      add(root, box(0.12, 1.2, 0.12), beam, wx + 0.36, deckTop + 0.6, pz);
+    }
+    add(root, box(1.15, 0.07, 1.4), tin, wx - 0.12, deckTop + 1.24, wz, 0, 0, -0.3);
+    add(root, box(0.12, 0.13, 1.44), beam, wx + 0.38, deckTop + 1.04, wz);
+    add(root, cyl(0.06, 0.07, 0.5, 6), kit.darkSteel, wx + 0.12, deckTop + 1.52, wz - 0.3);
+    add(root, cyl(0.1, 0.1, 0.06, 8), kit.darkSteel, wx + 0.12, deckTop + 1.79, wz - 0.3);
+    // Work bench with a vice, a saw and stacked timber.
+    add(root, box(0.66, 0.08, 0.3), kit.woodTrim, wx - 0.1, deckTop + 0.56, wz - 0.34);
+    for (const lx2 of [-0.32, 0.32]) {
+      add(root, box(0.07, 0.52, 0.24), beam, wx - 0.1 + lx2, deckTop + 0.3, wz - 0.34);
+    }
+    add(root, box(0.16, 0.14, 0.12), kit.darkSteel, wx + 0.18, deckTop + 0.67, wz - 0.34);
+    add(root, box(0.3, 0.02, 0.09), kit.steel, wx - 0.26, deckTop + 0.62, wz - 0.3, 0, 0.4, 0);
+    add(root, box(0.32, 0.06, 0.06), kit.steel, wx - 0.32, deckTop + 0.64, wz - 0.24, 0, 0.4, 0);
+    for (let i = 0; i < 3; i++) {
+      add(root, box(0.8, 0.06, 0.08), plankDark, wx - 0.1, deckTop + 0.08 + i * 0.07, wz + 0.28);
+    }
+    add(root, box(0.26, 0.26, 0.26), kit.hazard, wx - 0.28, deckTop + 0.17, wz + 0.34);
+    // Solar array bolted to the sunny roof slope.
+    const spX = 1.12;
+    const spY = roofYAt(spX) + 0.16;
+    add(root, box(1.05, 0.05, 1.4), kit.darkSteel, spX, spY, 0.45, 0, 0, -slope - 0.12);
+    add(root, box(0.96, 0.04, 1.3), solarBlue, spX, spY + 0.05, 0.45, 0, 0, -slope - 0.12);
+    for (let i = -2; i <= 2; i++) {
+      add(root, box(0.9, 0.02, 0.04), kit.steel, spX, spY + 0.09, 0.45 + i * 0.3, 0, 0, -slope - 0.12, {
+        noOutline: true
+      });
+    }
+    add(root, box(0.04, 0.02, 1.24), kit.steel, spX, spY + 0.09, 0.45, 0, 0, -slope - 0.12, { noOutline: true });
+    add(root, box(0.16, 0.22, 0.16), kit.darkSteel, spX - 0.42, spY - 0.14, 0.45);
+    // Deck signal lamp on a post at the front right corner.
+    add(root, cyl(0.05, 0.06, 1.24, 6), kit.darkSteel, 1.55, deckTop + 0.62, 1.2);
+    add(root, cyl(0.13, 0.1, 0.14, 6), kit.brassGold, 1.55, deckTop + 1.33, 1.2);
+    add(root, cyl(0.09, 0.09, 0.1, 6), kit.glowYellow, 1.55, deckTop + 1.34, 1.2, 0, 0, 0, { noOutline: true });
+    add(root, cone(0.13, 0.09, 6), kit.darkSteel, 1.55, deckTop + 1.44, 1.2);
+    add(root, box(0.04, 0.26, 0.04), kit.darkSteel, 1.55, deckTop + 1.16, 1.2, 0, 0, 0.7);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Stage 5: antenna tower, rotating radar, arc core, armour plate.   */
+  /* ---------------------------------------------------------------- */
+  if (stage === 5) {
+    const towerBase = ridgeY;
+    const towerTop = 7.12;
+    // Lattice legs, rungs and diagonal bracing.
+    // Machine deck at the foot of the tower.
+    add(root, box(1.0, 0.12, 0.9), kit.darkSteel, 0, towerBase + 0.06, 0);
+    add(root, box(0.86, 0.05, 0.76), kit.hazard, 0, towerBase + 0.13, 0);
+    for (const s of [-1, 1]) {
+      addDirected(
+        root,
+        box(0.13, Math.hypot(0.2, towerTop - towerBase) + 0.06, 0.13),
+        kit.steel,
+        new THREE.Vector3(s * 0.13, (towerBase + towerTop) / 2, 0),
+        new THREE.Vector3(s * 0.13, towerTop - towerBase, 0)
+      );
+    }
+    for (let i = 0; i <= 8; i++) {
+      const ty = towerBase + ((towerTop - towerBase) * i) / 8;
+      const halfSpan = 0.2 - (0.13 * (ty - towerBase)) / (towerTop - towerBase);
+      add(root, box(halfSpan * 2 + 0.1, 0.05, 0.05), kit.steel, 0, ty, 0);
+      add(root, box(0.05, 0.05, 0.3), kit.steel, 0, ty, 0);
+      if (i < 8) {
+        const ny = towerBase + ((towerTop - towerBase) * (i + 1)) / 8;
+        const nHalf = 0.2 - (0.13 * (ny - towerBase)) / (towerTop - towerBase);
+        addDirected(
+          root,
+          box(0.05, Math.hypot(nHalf - halfSpan, (towerTop - towerBase) / 8) + 0.05, 0.05),
+          kit.steel,
+          new THREE.Vector3(-halfSpan, (ty + ny) / 2, 0),
+          new THREE.Vector3(nHalf - halfSpan, ny - ty, 0)
+        );
+        addDirected(
+          root,
+          box(0.05, Math.hypot(nHalf - halfSpan, (towerTop - towerBase) / 8) + 0.05, 0.05),
+          kit.steel,
+          new THREE.Vector3(halfSpan, (ty + ny) / 2, 0),
+          new THREE.Vector3(nHalf - halfSpan, ny - ty, 0)
+        );
+      }
+    }
+    // Guy wires anchored on the deck.
+    addDirected(
+      root,
+      cyl(0.02, 0.02, 4.6, 5),
+      kit.ropeTan,
+      new THREE.Vector3(0.5, ridgeY + 2.2, 0.2),
+      new THREE.Vector3(0.4, -4.4, 0.9)
+    );
+    addDirected(
+      root,
+      cyl(0.02, 0.02, 4.6, 5),
+      kit.ropeTan,
+      new THREE.Vector3(-0.5, ridgeY + 2.2, 0.2),
+      new THREE.Vector3(-0.4, -4.4, 0.9)
+    );
+    // Energy core at the mid height of the tower.
+    add(root, cyl(0.22, 0.22, 0.3, 12), kit.darkSteel, 0, 4.1, 0);
+    add(root, cyl(0.17, 0.17, 0.26, 12), kit.glassCyan, 0, 4.1, 0);
+    add(root, cyl(0.12, 0.12, 0.22, 12), kit.glowCyan, 0, 4.1, 0, 0, 0, 0, { noOutline: true });
+    for (const cy of [3.94, 4.26]) {
+      add(root, torus(0.23, 0.025, 5, 14), kit.copper, 0, cy, 0, Math.PI / 2);
+    }
+    // Crackling arcs around the core.
+    const arc = new THREE.Group();
+    arc.name = 'arc';
+    arc.position.set(0, 4.1, 0);
+    for (const [ax, ay, az, ar] of [
+      [0.28, 0.16, 0.18, 0.11],
+      [-0.26, -0.12, 0.22, 0.1],
+      [0.07, 0.32, -0.24, 0.09]
+    ] as const) {
+      const spark = new THREE.Mesh(octa(ar, 0), kit.glowYellow);
+      spark.position.set(ax, ay, az);
+      spark.userData.noOutline = true;
+      arc.add(spark);
+    }
+    mergeChildMeshes(arc);
+    root.add(arc);
+    // Rotating radar dish on top of the tower.
+    add(root, cyl(0.07, 0.09, 0.5, 6), kit.steel, 0, towerTop - 0.05, 0);
+    const radar = new THREE.Group();
+    radar.name = 'radar';
+    radar.position.set(0, towerTop + 0.2, 0);
+    add(radar, cyl(0.1, 0.13, 0.16, 8), kit.darkSteel, 0, -0.05, 0);
+    const dish = new THREE.Group();
+    dish.position.set(0, 0.22, 0.1);
+    dish.rotation.x = 0.68;
+    add(dish, wokDish(0.82), kit.steel, 0, 0, 0);
+    add(dish, torus(0.66, 0.024, 5, 18), kit.copper, 0, 0.33, 0, Math.PI / 2);
+    add(dish, cyl(0.02, 0.02, 0.58, 6), kit.copper, 0, 0.32, 0);
+    const tip = new THREE.Mesh(sphere(0.07, 7, 5), kit.portRed);
+    tip.position.set(0, 0.6, 0);
+    tip.userData.noOutline = true;
+    dish.add(tip);
+    mergeChildMeshes(dish);
+    radar.add(dish);
+    mergeChildMeshes(radar);
+    root.add(radar);
+    // Beacon at the very top of the mast.
+    add(root, cyl(0.11, 0.13, 0.16, 8), kit.brassGold, 0, 7.12, 0);
+    add(root, sphere(0.1, 8, 6), kit.glowCyan, 0, 7.2, 0, 0, 0, 0, { noOutline: true });
+    add(root, cone(0.14, 0.12, 6), kit.darkSteel, 0, 7.32, 0);
+    // Armoured corner plates and a warning band on the door.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(root, box(0.14, 0.62, 0.06), kit.darkSteel, hx + sx * (hw - 0.07), deckTop + 0.34, hz + sz * (hd + 0.13));
+      }
+    }
+    add(root, box(0.62, 0.14, 0.05), kit.hazard, doorX, deckTop + 1.16, hz + hd + 0.05);
+    add(root, box(0.68, 0.05, 0.08), beam, doorX, deckTop + 1.25, hz + hd + 0.04);
+    // Rotor windmill bolted to the tower, spinning on its own axis.
+    const turbine = new THREE.Group();
+    turbine.name = 'turbine';
+    turbine.position.set(0.52, 5.15, 0.3);
+    add(turbine, cyl(0.11, 0.13, 0.22, 8), kit.darkSteel, 0, 0, 0, Math.PI / 2, 0, 0);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      add(turbine, box(0.13, 0.62, 0.035), kit.steel, -Math.sin(a) * 0.4, Math.cos(a) * 0.4, 0.05, 0, 0, a);
+    }
+    add(turbine, cyl(0.06, 0.06, 0.1, 6), kit.brassGold, 0, 0, 0.12, Math.PI / 2, 0, 0);
+    mergeChildMeshes(turbine);
+    root.add(turbine);
+    add(root, box(0.42, 0.08, 0.08), kit.steel, 0.3, 5.15, 0.3);
+  }
+
+  addCampUtilityPorts(root, kit);
+  addCampCornerBumpers(root, kit);
+}
+
+function buildDormitory(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const beam = toonColor(kit, 0x9c5f2c);
+  const plankLight = toonColor(kit, 0xd29a52);
+  const tile = toonColor(kit, 0xbc3a2e);
+  const tileHi = toonColor(kit, 0xdb5b45);
+  const ridgeDark = toonColor(kit, 0x2f3945);
+  const dark = toonColor(kit, 0x141b21);
+  const iron = toonColor(kit, 0x4a5561);
+  const stone = toonColor(kit, 0xbfae91);
+
+  // Lv.1 is a cramped shack, Lv.3 a roomy two-storey barrack: every number grows with the level.
+  const hx = level === 1 ? 0.4 : level === 2 ? 0.44 : 0.48;
+  const hz = level === 1 ? 0.38 : level === 2 ? 0.41 : 0.45;
+  const deckY = 0.34;
+  const floorY = 0.44;
+  const wallH = level === 1 ? 0.52 : level === 2 ? 0.64 : 0.76;
+  const wallTop = floorY + wallH;
+  const rise = level === 1 ? 0.3 : level === 2 ? 0.36 : 0.42;
+  const ridgeY = wallTop + rise;
+  const eave = 0.07;
+  const run = hx + eave;
+  const slope = Math.atan2(rise, run);
+  const panelLen = Math.hypot(run, rise);
+  const roofZ = hz + 0.06;
+
+  const seam = (x: number, y: number, z: number, w: number, d: number): void => {
+    add(root, box(w, 0.016, d), ridgeDark, x, y, z, 0, 0, 0, { noOutline: true });
+  };
+  const barrel = (x: number, z: number, r: number, h: number, mat: THREE.Material): void => {
+    add(root, cyl(r * 0.9, r, h, 12), mat, x, deckY + h / 2, z);
+    add(root, cyl(r * 0.94, r * 0.94, 0.05, 12), beam, x, deckY + h - 0.02, z);
+    for (const t of [0.26, 0.74]) {
+      add(root, torus(r * 0.99, 0.022, 5, 12), kit.darkSteel, x, deckY + h * t, z, Math.PI / 2);
+    }
+  };
+  const crate = (x: number, z: number, s: number): void => {
+    add(root, box(s, s * 0.9, s), kit.woodDeck, x, deckY + s * 0.45, z);
+    add(root, box(s * 1.06, 0.05, s * 1.06), beam, x, deckY + s * 0.9, z);
+    add(root, box(s * 1.02, 0.05, s * 1.02), beam, x, deckY + s * 0.22, z);
+    for (const dir of [1, -1]) {
+      add(root, box(s * 1.25, 0.045, 0.03), beam, x, deckY + s * 0.46, z + s / 2 + 0.012, 0, 0, dir * 0.72);
+    }
+  };
+  const rope = (x: number, z: number, r: number, turns: number): void => {
+    for (let i = 0; i < turns; i++) {
+      add(root, torus(r - i * 0.03, 0.033, 5, 14), kit.ropeTan, x, deckY + 0.036 + i * 0.05, z, Math.PI / 2);
+    }
+    add(root, cyl(0.03, 0.03, 0.16, 6), kit.ropeTan, x + 0.1, deckY + 0.032, z + 0.08, 0, 0.6, Math.PI / 2);
+  };
+
+  // ---- stone footing, sill beam and plank floor -------------------------
+  add(root, box(hx * 2 + 0.14, 0.07, hz * 2 + 0.14), stone, 0, deckY + 0.035, 0);
+  add(root, box(hx * 2 + 0.06, 0.06, hz * 2 + 0.06), beam, 0, floorY - 0.09, 0);
+  add(root, box(hx * 2 + 0.02, 0.06, hz * 2 + 0.02), kit.woodDeck, 0, floorY - 0.03, 0);
+
+  // ---- plank walls with heavy corner posts ------------------------------
+  add(root, box(hx * 2, wallH, hz * 2), kit.woodDeck, 0, floorY + wallH / 2, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.1, wallH + 0.12, 0.1), beam, sx * hx, floorY + wallH / 2 + 0.02, sz * hz);
+    }
+  }
+  for (const sz of [-1, 1]) {
+    add(root, box(hx * 2 + 0.14, 0.07, 0.07), beam, 0, wallTop - 0.05, sz * (hz + 0.03));
+  }
+  for (const sx of [-1, 1]) {
+    add(root, box(0.07, 0.07, hz * 2 + 0.14), beam, sx * (hx + 0.03), wallTop - 0.05, 0);
+  }
+  for (let i = 1; i < 5; i++) {
+    const y = floorY + (wallH * i) / 5;
+    seam(0, y, hz + 0.008, hx * 1.82, 0.014);
+    seam(hx + 0.008, y, 0, 0.014, hz * 1.82);
+    seam(-hx - 0.008, y, 0, 0.014, hz * 1.82);
+  }
+
+  // ---- gable ends --------------------------------------------------------
+  for (const sz of [-1, 1]) {
+    add(root, gableWall(hx * 2, rise, 0.08), kit.woodDeck, 0, wallTop, sz * (hz - 0.04));
+    add(root, box(hx * 2 + 0.06, 0.05, 0.05), beam, 0, wallTop + 0.01, sz * (hz + 0.02));
+  }
+
+  // ---- red barrel-tile roof ---------------------------------------------
+  for (const s of [-1, 1]) {
+    const cx = (s * run) / 2;
+    const cy = ridgeY - rise / 2;
+    add(root, box(panelLen, 0.06, roofZ * 2), tile, cx, cy, 0, 0, 0, -s * slope);
+    const dir = new THREE.Vector3(s * Math.cos(slope), -Math.sin(slope), 0);
+    const nrm = new THREE.Vector3(s * Math.sin(slope), Math.cos(slope), 0);
+    const count = 6 + level;
+    for (let i = 0; i < count; i++) {
+      const z = -roofZ + 0.1 + (i * (roofZ * 2 - 0.2)) / (count - 1);
+      const c = new THREE.Vector3(cx, cy, z).addScaledVector(nrm, 0.064);
+      addDirected(root, cyl(0.06, 0.06, panelLen * 0.97, 8), tileHi, c, dir);
+    }
+  }
+  add(root, box(0.2, 0.11, roofZ * 2 + 0.04), ridgeDark, 0, ridgeY + 0.055, 0);
+  for (const s of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(
+        root,
+        box(panelLen, 0.05, 0.05),
+        ridgeDark,
+        (s * run) / 2,
+        ridgeY - rise / 2,
+        sz * (roofZ - 0.01),
+        0,
+        0,
+        -s * slope
+      );
+    }
+  }
+
+  // ---- stove pipe through the roof --------------------------------------
+  const chX = -0.16 * (hx / 0.32);
+  const chZ = -0.1 * (hz / 0.32);
+  const surfY = ridgeY - (Math.abs(chX) / run) * rise;
+  add(root, box(0.24, 0.05, 0.24), kit.darkSteel, chX, surfY + 0.03, chZ);
+  add(root, cyl(0.075, 0.085, 0.4, 10), kit.steel, chX, surfY + 0.2, chZ);
+  add(root, torus(0.084, 0.018, 5, 12), kit.darkSteel, chX, surfY + 0.38, chZ, Math.PI / 2);
+  add(root, cyl(0.095, 0.095, 0.05, 10), kit.darkSteel, chX, surfY + 0.42, chZ);
+  add(root, cyl(0.055, 0.055, 0.06, 8), kit.darkSteel, chX, surfY + 0.47, chZ);
+
+  // ---- door on the camera-facing gable end -------------------------------
+  const doorW = 0.3;
+  const doorH = 0.46;
+  const dx = 0.02;
+  add(root, box(doorW, doorH, 0.05), dark, dx, floorY + doorH / 2, hz + 0.012);
+  add(root, box(doorW - 0.05, doorH - 0.04, 0.035), plankLight, dx, floorY + doorH / 2 - 0.01, hz + 0.04);
+  for (const t of [-1, 1]) {
+    add(root, box(0.05, doorH + 0.07, 0.055), beam, dx + t * (doorW / 2 + 0.025), floorY + doorH / 2, hz + 0.035);
+  }
+  add(root, box(doorW + 0.15, 0.06, 0.075), beam, dx, floorY + doorH + 0.035, hz + 0.035);
+  seam(dx, floorY + doorH * 0.34, hz + 0.06, doorW - 0.09, 0.012);
+  seam(dx, floorY + doorH * 0.68, hz + 0.06, doorW - 0.09, 0.012);
+  add(root, sphere(0.026, 6, 5), kit.brassGold, dx + 0.085, floorY + doorH * 0.45, hz + 0.062, 0, 0, 0, {
+    noOutline: true
+  });
+  add(root, box(0.44, 0.07, 0.16), stone, dx, deckY + 0.035, hz + 0.1);
+
+  // ---- hanging lantern on an iron bracket -------------------------------
+  const lanX = -0.21;
+  const lanY = wallTop - 0.16;
+  add(root, box(0.05, 0.05, 0.26), iron, lanX, lanY, hz + 0.13);
+  add(root, box(0.05, 0.2, 0.05), iron, lanX, lanY - 0.08, hz + 0.02);
+  add(root, torus(0.038, 0.012, 5, 10), iron, lanX, lanY - 0.13, hz + 0.24, Math.PI / 2);
+  add(root, cyl(0.012, 0.012, 0.06, 6), iron, lanX, lanY - 0.17, hz + 0.24);
+  add(root, box(0.11, 0.15, 0.11), kit.glowYellow, lanX, lanY - 0.3, hz + 0.24, 0, 0, 0, { noOutline: true });
+  for (const ox of [-0.055, 0.055]) {
+    for (const oz of [-0.055, 0.055]) {
+      add(root, box(0.016, 0.18, 0.016), iron, lanX + ox, lanY - 0.3, hz + 0.24 + oz);
+    }
+  }
+  add(root, box(0.14, 0.025, 0.14), iron, lanX, lanY - 0.395, hz + 0.24);
+  add(root, cone(0.085, 0.07, 4), iron, lanX, lanY - 0.2, hz + 0.24, 0, Math.PI / 4, 0);
+
+  // ---- barred windows on the camera-right wall --------------------------
+  const winZ = level === 1 ? [-0.17, 0.17] : level === 2 ? [-0.22, 0, 0.22] : [-0.26, 0, 0.26];
+  for (const wz of winZ) {
+    const wy = floorY + wallH * 0.52;
+    add(root, box(0.045, 0.3, 0.32), dark, hx + 0.008, wy, wz);
+    add(root, box(0.07, 0.06, 0.4), plankLight, hx + 0.028, wy + 0.19, wz);
+    add(root, box(0.07, 0.06, 0.4), plankLight, hx + 0.028, wy - 0.19, wz);
+    add(root, cyl(0.021, 0.021, 0.32, 6), iron, hx + 0.058, wy, wz - 0.08);
+    add(root, cyl(0.021, 0.021, 0.32, 6), iron, hx + 0.058, wy, wz + 0.08);
+    add(root, box(0.04, 0.04, 0.36), iron, hx + 0.058, wy, wz);
+  }
+
+  // ---- deck props --------------------------------------------------------
+  rope(-hx - 0.14, hz + 0.1, 0.15, 3);
+  barrel(hx + 0.15, -hz - 0.14, 0.15, 0.3, kit.woodTrim);
+  crate(hx + 0.14, hz + 0.12, 0.22);
+
+  if (level >= 2) {
+    // ---- porch: platform, posts and a tiled canopy ----------------------
+    add(root, box(0.62, 0.07, 0.34), kit.woodDeck, dx, deckY + 0.035, hz + 0.16);
+    for (const t of [-1, 1]) {
+      add(root, box(0.07, 0.52, 0.07), beam, dx + t * 0.25, deckY + 0.28, hz + 0.28);
+      add(root, box(0.04, 0.1, 0.16), beam, dx + t * 0.25, deckY + 0.5, hz + 0.14, 0.6, 0, 0);
+    }
+    add(root, box(0.62, 0.06, 0.3), tile, dx, deckY + 0.58, hz + 0.16, 0.2, 0, 0);
+    add(root, box(0.66, 0.05, 0.05), ridgeDark, dx, deckY + 0.53, hz + 0.29);
+    add(root, box(0.62, 0.045, 0.05), beam, dx, deckY + 0.55, hz + 0.03);
+
+    // ---- bunk sign board -------------------------------------------------
+    add(root, box(0.05, 0.05, 0.16), iron, dx + 0.28, wallTop - 0.22, hz + 0.08);
+    add(root, box(0.2, 0.11, 0.03), beam, dx + 0.28, wallTop - 0.3, hz + 0.17);
+    seam(dx + 0.28, wallTop - 0.27, hz + 0.19, 0.14, 0.012);
+    seam(dx + 0.28, wallTop - 0.33, hz + 0.19, 0.1, 0.012);
+
+    // ---- bench by the door + stacked firewood ----------------------------
+    add(root, box(0.44, 0.05, 0.14), kit.woodDeck, -hx - 0.1, deckY + 0.22, hz + 0.12);
+    for (const t of [-1, 1]) {
+      add(root, box(0.05, 0.2, 0.12), beam, -hx - 0.1 + t * 0.17, deckY + 0.1, hz + 0.12);
+    }
+    for (let i = 0; i < 4; i++) {
+      add(root, cyl(0.035, 0.035, 0.3, 6), kit.woodTrim, -hx - 0.09 + (i % 2) * 0.075, deckY + 0.04 + Math.floor(i / 2) * 0.07, -0.02, 0, 0, Math.PI / 2);
+    }
+
+    // ---- ladder against the back wall ------------------------------------
+    for (const t of [-1, 1]) {
+      add(root, box(0.04, 0.72, 0.04), beam, -hx - 0.09, deckY + 0.38, t * 0.11 - hz * 0.1, 0, 0, 0.18);
+    }
+    for (let i = 0; i < 4; i++) {
+      add(root, box(0.03, 0.03, 0.2), beam, -hx - 0.09 + 0.03 * i, deckY + 0.16 + i * 0.16, -hz * 0.1);
+    }
+    barrel(-hx - 0.15, -0.05, 0.13, 0.26, kit.barrelBlue);
+  }
+
+  if (level >= 3) {
+    // ---- rooftop water tank on a plank deck ------------------------------
+    const tankY = ridgeY + 0.14;
+    add(root, box(0.42, 0.05, 0.36), kit.woodDeck, -0.12, tankY, -0.12);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(root, box(0.05, 0.2, 0.05), beam, -0.12 + sx * 0.16, tankY - 0.12, -0.12 + sz * 0.13);
+      }
+    }
+    add(root, cyl(0.15, 0.16, 0.28, 12), kit.barrelBlue, -0.12, tankY + 0.15, -0.12);
+    add(root, cyl(0.16, 0.16, 0.04, 12), kit.darkSteel, -0.12, tankY + 0.3, -0.12);
+    add(root, torus(0.155, 0.02, 5, 12), kit.darkSteel, -0.12, tankY + 0.22, -0.12, Math.PI / 2);
+    add(root, cyl(0.03, 0.03, 0.26, 8), kit.darkSteel, -0.12, tankY + 0.42, -0.12);
+    // feed pipe down the chimney side
+    add(root, cyl(0.025, 0.025, 0.44, 8), kit.darkSteel, 0.02, tankY - 0.18, -0.12);
+    add(root, cyl(0.03, 0.03, 0.16, 8), kit.darkSteel, 0.02, tankY - 0.4, -0.05, Math.PI / 2);
+
+    // ---- pennant pole on the ridge ---------------------------------------
+    add(root, cyl(0.022, 0.022, 0.62, 6), beam, 0.12, ridgeY + 0.34, roofZ - 0.14);
+    add(root, sphere(0.035, 8, 6), kit.brassGold, 0.12, ridgeY + 0.66, roofZ - 0.14);
+    add(root, cone(0.11, 0.26, 4), tile, 0.23, ridgeY + 0.52, roofZ - 0.14, 0, 0, -Math.PI / 2).scale.set(1, 1, 0.2);
+
+    // ---- window shutters and a second lantern on the right wall ----------
+    for (const wz of [-0.26, 0.26]) {
+      add(root, box(0.03, 0.3, 0.12), beam, hx + 0.05, floorY + wallH * 0.52, wz + 0.2, 0, 0.25, 0);
+    }
+    add(root, box(0.05, 0.05, 0.18), iron, hx + 0.03, wallTop - 0.2, -0.18);
+    add(root, box(0.1, 0.14, 0.1), kit.glowYellow, hx + 0.08, wallTop - 0.32, -0.18, 0, 0, 0, { noOutline: true });
+    add(root, cone(0.075, 0.06, 4), iron, hx + 0.08, wallTop - 0.24, -0.18, 0, Math.PI / 4, 0);
+
+    // ---- extra stores on the deck ----------------------------------------
+    crate(hx + 0.15, -0.05, 0.22);
+    rope(hx + 0.02, hz + 0.2, 0.13, 2);
+    barrel(-hx - 0.13, -hz - 0.13, 0.14, 0.28, kit.barrelYellow);
   }
 }
 
 function buildStorageChest(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
+  const steelBlue = toonColor(kit, 0x8ba1b5);
+  const steelDeep = toonColor(kit, 0x47596a);
+  const rustWarm = toonColor(kit, 0x9c5c33);
+  const brass = kit.brassGold;
+  const copper = kit.copper;
+
+  // Heavier and heavier: the vault grows in every axis as the level climbs.
+  const w = level === 1 ? 1.04 : level === 2 ? 1.16 : 1.26;
+  const d = level === 1 ? 0.82 : level === 2 ? 0.9 : 0.96;
+  const bodyH = level === 1 ? 0.4 : level === 2 ? 0.54 : 0.66;
+  const lidH = level === 1 ? 0.16 : level === 2 ? 0.2 : 0.24;
+  const baseY = 0.4;
+  const bodyTop = baseY + bodyH;
+  const rimY = bodyTop + 0.05;
+  const lidTop = rimY + lidH;
+  const hw = w / 2;
+  const hd = d / 2;
+
+  const rivet = (x: number, y: number, z: number): void => {
+    add(root, sphere(0.032, 7, 6), kit.steel, x, y, z, 0, 0, 0, { noOutline: true });
+  };
+
+  // ---- body: riveted steel plating -------------------------------------
+  add(root, box(w, bodyH, d), steelBlue, 0, baseY + bodyH / 2, 0);
+  add(root, box(w * 1.02, 0.07, d * 1.02), steelDeep, 0, baseY + 0.05, 0);
+  add(root, box(w * 1.02, 0.07, d * 1.02), steelDeep, 0, bodyTop - 0.05, 0);
+
+  // ---- corner posts and foot plates -------------------------------------
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.11, bodyH + 0.1, 0.11), steelDeep, sx * hw, baseY + bodyH / 2, sz * hd);
+      add(root, box(0.17, 0.05, 0.17), steelDeep, sx * hw, baseY + 0.02, sz * hd);
+      rivet(sx * hw, baseY + 0.05, sz * hd);
+    }
+  }
+
+  // ---- riveted steel straps around the body -----------------------------
+  const straps = level === 1 ? [0.3, 0.72] : level === 2 ? [0.24, 0.55, 0.82] : [0.2, 0.45, 0.7, 0.9];
+  for (const t of straps) {
+    const y = baseY + bodyH * t;
+    add(root, box(w + 0.05, 0.075, d + 0.05), steelDeep, 0, y, 0);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        rivet(sx * (hw + 0.02), y, sz * (hd + 0.02));
+      }
+    }
+    for (let i = -1; i <= 1; i++) {
+      rivet(i * w * 0.34, y, hd + 0.03);
+      rivet(i * w * 0.34, y, -hd - 0.03);
+    }
+  }
+
+  // ---- chamfered lid: metal rim band, painted shell, two chamfer steps ----
+  add(root, box(w * 1.05, 0.1, d * 1.05), steelDeep, 0, rimY, 0);
+  add(root, box(w * 0.97, lidH, d * 0.97), steelBlue, 0, rimY + 0.05 + lidH / 2, 0);
+  add(root, box(w * 0.86, lidH * 0.46, d * 0.86), steelBlue, 0, rimY + 0.05 + lidH * 1.23, 0);
+  add(root, box(w * 0.68, lidH * 0.36, d * 0.68), kit.rustIron, 0, rimY + 0.05 + lidH * 1.64, 0);
+  add(root, box(0.22, 0.02, 0.3), rustWarm, -hw * 0.45, rimY + 0.05 + lidH * 1.83, 0, 0, 0.4, 0, { noOutline: true });
+  add(root, box(0.16, 0.02, 0.22), rustWarm, hw * 0.3, rimY + 0.05 + lidH * 1.83, -hd * 0.3, 0, -0.6, 0, { noOutline: true });
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.14, 0.06, 0.14), steelDeep, sx * hw * 0.94, rimY + 0.01, sz * hd * 0.94);
+      rivet(sx * hw * 0.94, rimY + 0.05, sz * hd * 0.94);
+    }
+  }
+
+  // ---- yellow / black hazard panel on the camera-facing side ------------
+  add(root, box(w * 0.6, bodyH * 0.6, 0.03), kit.hazard, 0, baseY + bodyH * 0.5, hd + 0.016);
+  add(root, box(w * 0.64, 0.05, 0.04), steelDeep, 0, baseY + bodyH * 0.5 + bodyH * 0.31, hd + 0.018);
+  add(root, box(w * 0.64, 0.05, 0.04), steelDeep, 0, baseY + bodyH * 0.5 - bodyH * 0.31, hd + 0.018);
+
+  // ---- copper hasp, lock plate and padlock ------------------------------
+  const haspY = bodyTop - 0.12;
+  add(root, box(0.16, 0.2, 0.05), copper, 0, haspY, hd + 0.04);
+  rivet(-0.055, haspY + 0.07, hd + 0.07);
+  rivet(0.055, haspY + 0.07, hd + 0.07);
+  add(root, torus(0.045, 0.014, 5, 12, Math.PI), kit.steel, 0, haspY - 0.01, hd + 0.075, 0, 0, 0);
+  add(root, box(0.11, 0.12, 0.05), kit.steel, 0, haspY - 0.11, hd + 0.08);
+  add(root, sphere(0.018, 6, 5), kit.darkSteel, 0, haspY - 0.1, hd + 0.11, 0, 0, 0, { noOutline: true });
+
+  // ---- D handle on the left flank ---------------------------------------
+  add(root, box(0.05, 0.09, 0.09), steelDeep, -hw - 0.02, baseY + bodyH * 0.55, 0.16);
+  add(root, box(0.05, 0.09, 0.09), steelDeep, -hw - 0.02, baseY + bodyH * 0.55, -0.16);
+  add(root, torus(0.1, 0.022, 5, 12, Math.PI), kit.steel, -hw - 0.09, baseY + bodyH * 0.55, 0, 0, Math.PI / 2, 0);
+  add(root, box(0.06, 0.05, 0.28), kit.steel, hw + 0.03, baseY + bodyH * 0.55, 0.22);
+  add(root, box(0.06, 0.05, 0.28), kit.steel, hw + 0.03, baseY + bodyH * 0.55, -0.22);
+
+  // ---- lid hinges on the back edge --------------------------------------
+  for (const sx of [-1, 1]) {
+    add(root, box(0.12, 0.18, 0.08), steelDeep, sx * w * 0.28, rimY + 0.05, -hd - 0.02);
+    add(root, cyl(0.034, 0.034, 0.15, 8), kit.steel, sx * w * 0.28, rimY + 0.12, -hd - 0.04, 0, 0, Math.PI / 2);
+    add(root, sphere(0.028, 6, 5), kit.darkSteel, sx * w * 0.28, rimY + 0.12, -hd - 0.09, 0, 0, 0, { noOutline: true });
+  }
+  // ---- sealing tag on a short chain --------------------------------------
+  add(root, torus(0.026, 0.008, 5, 10), kit.steel, 0.04, haspY - 0.16, hd + 0.1, 0, 0, 0);
+  add(root, box(0.07, 0.1, 0.012), kit.brassGold, 0.04, haspY - 0.24, hd + 0.1);
+  add(root, box(0.05, 0.012, 0.008), kit.darkSteel, 0.04, haspY - 0.22, hd + 0.108, 0, 0, 0, { noOutline: true });
+  add(root, box(0.035, 0.012, 0.008), kit.darkSteel, 0.04, haspY - 0.26, hd + 0.108, 0, 0, 0, { noOutline: true });
+  // ---- scuffs and scratches on the plating -------------------------------
+  add(root, box(0.22, 0.014, 0.01), steelDeep, -hw * 0.45, baseY + bodyH * 0.72, hd + 0.02, 0, 0, 0.12, { noOutline: true });
+  add(root, box(0.14, 0.012, 0.01), steelDeep, hw * 0.3, baseY + bodyH * 0.34, hd + 0.02, 0, 0, -0.2, { noOutline: true });
+  add(root, box(0.01, 0.012, 0.16), steelDeep, hw + 0.02, baseY + bodyH * 0.66, -hd * 0.4, 0, 0, 0, { noOutline: true });
+
+  // ---- breathing status lamp on the lid rim -----------------------------
+  const lampX = hw - 0.13;
+  add(root, cyl(0.07, 0.08, 0.05, 10), steelDeep, lampX, rimY + 0.07, hd - 0.1);
+  add(root, sphere(0.055, 10, 8), kit.glowCyan, lampX, rimY + 0.12, hd - 0.1, 0, 0, 0, {
+    name: 'pulse',
+    noOutline: true
+  });
+
   if (level === 1) {
-    // Lv.1 Wooden slatted cargo crate cinched with double rope belt & corner iron (~1.25m)
-    add(root, box(1.14, 0.78, 0.92), kit.woodDeck, 0, 0.8, 0);
-    for (const sx of [-0.48, 0.48]) {
-      for (const sz of [-0.38, 0.38]) add(root, box(0.14, 0.84, 0.14), kit.darkSteel, sx, 0.8, sz);
+    // ---- a spare crate and a coil of tie-down rope -------------------------
+    add(root, box(0.22, 0.2, 0.22), kit.woodDeck, -0.6, 0.44, 0.38);
+    add(root, box(0.24, 0.05, 0.24), kit.woodTrim, -0.6, 0.55, 0.38);
+    add(root, box(0.05, 0.05, 0.24), kit.woodTrim, -0.6, 0.44, 0.38, 0, 0, 0.7);
+    add(root, box(0.26, 0.035, 0.04), kit.woodTrim, -0.6, 0.44, 0.38, 0, 0, 0.7);
+    for (let i = 0; i < 2; i++) {
+      add(root, torus(0.1 - i * 0.02, 0.024, 5, 12), kit.ropeTan, 0.6, 0.358 + i * 0.042, -0.42, Math.PI / 2);
     }
-    add(root, box(1.18, 0.12, 0.96), kit.woodTrim, 0, 1.18, 0);
-    add(root, box(1.18, 0.07, 0.96), kit.ropeTan, 0, 0.86, 0);
-    add(root, box(1.18, 0.07, 0.96), kit.ropeTan, 0, 0.74, 0);
-    add(root, box(0.12, 0.52, 0.94), kit.woodTrim, 0, 0.8, 0, 0, 0, 0.55);
-    return;
+    add(root, cyl(0.02, 0.02, 0.14, 6), kit.ropeTan, 0.6, 0.35, -0.3, 0, 0.5, Math.PI / 2);
   }
 
-  if (level === 2) {
-    // Lv.2 Heavy yellow/black hazard steel locker + top treasure chest + flanking barrels (~1.65m)
-    add(root, box(1.12, 0.8, 0.88), kit.hazard, 0, 0.82, 0);
-    add(root, box(1.16, 0.14, 0.92), kit.steel, 0, 1.24, 0);
-    for (const x of [-0.52, 0.52]) {
-      for (const z of [-0.4, 0.4]) add(root, box(0.12, 0.88, 0.12), kit.darkSteel, x, 0.84, z);
+  if (level >= 2) {
+    // ---- brass corner caps and a plated name plate -----------------------
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        add(root, box(0.13, 0.1, 0.13), steelDeep, sx * hw, bodyTop - 0.02, sz * hd);
+        add(root, box(0.11, 0.05, 0.11), brass, sx * hw, bodyTop + 0.05, sz * hd);
+      }
     }
-    add(root, cyl(0.08, 0.08, 0.06, 10), kit.brassGold, 0, 0.92, 0.48, Math.PI / 2);
-    // Stacked mini treasure chest on lid + side supply barrels
-    add(root, box(0.56, 0.3, 0.42), kit.woodTrim, 0, 1.44, 0);
-    add(root, box(0.6, 0.07, 0.46), kit.darkSteel, 0, 1.6, 0);
-    add(root, box(0.1, 0.34, 0.44), kit.brassGold, 0, 1.44, 0);
-    add(root, cyl(0.17, 0.18, 0.42, 8), kit.barrelBlue, -0.68, 0.62, 0.12);
-    add(root, cyl(0.16, 0.17, 0.38, 8), kit.barrelYellow, 0.68, 0.6, -0.08);
-    return;
+    add(root, box(0.26, 0.11, 0.02), kit.steel, -hw * 0.5, baseY + bodyH * 0.24, hd + 0.02);
+    for (let i = 0; i < 3; i++) {
+      add(root, box(0.18, 0.014, 0.012), kit.darkSteel, -hw * 0.5, baseY + bodyH * 0.24 + 0.03 - i * 0.03, hd + 0.032, 0, 0, 0, {
+        noOutline: true
+      });
+    }
+    // ---- a second padlock on the side latch ------------------------------
+    add(root, box(0.06, 0.12, 0.05), copper, hw + 0.03, bodyTop - 0.1, 0.34);
+    add(root, torus(0.038, 0.012, 5, 12, Math.PI), kit.steel, hw + 0.03, bodyTop - 0.02, 0.34, 0, Math.PI / 2, 0);
+    // ---- a heavy locking bar bolted across the front ---------------------
+    add(root, box(w * 0.7, 0.08, 0.05), steelDeep, 0, baseY + bodyH * 0.3, hd + 0.06);
+    for (const sx of [-1, 1]) {
+      add(root, box(0.09, 0.16, 0.07), steelDeep, sx * w * 0.35, baseY + bodyH * 0.3, hd + 0.05);
+      rivet(sx * w * 0.35, baseY + bodyH * 0.3, hd + 0.09);
+    }
+    // ---- an extra lifting ring on the lid --------------------------------
+    add(root, torus(0.06, 0.016, 5, 12), steelDeep, 0, rimY + 0.05 + lidH * 1.86, hd * 0.42);
+    add(root, box(0.08, 0.07, 0.12), steelDeep, 0, rimY + 0.05 + lidH * 1.79, hd * 0.42);
   }
 
-  // Lv.3 Armored Steel & Brass Sea Vault with Circular Spoked Wheel Door + Hoist Gantry + Beacon (~2.05m)
-  add(root, box(1.26, 0.94, 0.98), kit.darkSteel, 0, 0.88, 0);
-  for (const x of [-0.58, 0.58]) {
-    for (const z of [-0.44, 0.44]) add(root, box(0.14, 1.0, 0.14), kit.brassGold, x, 0.9, z);
-  }
-  for (const x of [-0.36, 0.36]) add(root, box(0.08, 0.98, 1.02), kit.steel, x, 0.9, 0);
-  add(root, box(1.3, 0.1, 1.02), kit.brassGold, 0, 1.38, 0);
+  if (level >= 3) {
+    // ---- armoured lid ribs and a heavy brass lock bar --------------------
+    for (const sx of [-1, 1]) {
+      add(root, box(0.07, 0.06, d * 0.86), steelDeep, sx * w * 0.22, lidTop + lidH * 0.55, 0);
+    }
+    add(root, box(w * 0.86, 0.07, 0.09), brass, 0, rimY + 0.11, hd * 0.62);
+    add(root, box(0.12, 0.12, 0.09), brass, 0, rimY + 0.11, hd * 0.62);
+    add(root, cyl(0.05, 0.05, 0.08, 8), kit.steel, 0, rimY + 0.11, hd * 0.62 + 0.08, Math.PI / 2);
 
-  // Circular spoked brass bank-vault wheel door proud on +Z front face
-  add(root, cyl(0.37, 0.37, 0.09, 14), kit.steel, 0, 0.88, 0.53, Math.PI / 2);
-  add(root, cyl(0.28, 0.28, 0.06, 14), kit.darkSteel, 0, 0.88, 0.57, Math.PI / 2);
-  add(root, torus(0.31, 0.048, 6, 16), kit.brassGold, 0, 0.88, 0.59);
-  for (let i = 0; i < 3; i++) {
-    add(root, box(0.58, 0.05, 0.045), kit.brassGold, 0, 0.88, 0.61, 0, 0, (i * Math.PI) / 3);
-  }
-  add(root, cyl(0.085, 0.085, 0.09, 10), kit.brassGold, 0, 0.88, 0.62, Math.PI / 2);
+    // ---- hoist eye and lashing straps on the lid -------------------------
+    add(root, torus(0.07, 0.018, 5, 12), steelDeep, 0, lidTop + lidH * 0.62, -hd * 0.2, 0, 0, 0);
+    add(root, box(0.09, 0.09, 0.14), steelDeep, 0, lidTop + lidH * 0.5, -hd * 0.2);
+    for (const sx of [-1, 1]) {
+      add(root, box(0.05, 0.05, d * 1.05), kit.ropeTan, sx * w * 0.3, lidTop + lidH * 0.58, 0);
+    }
 
-  // Mini yellow steel rooftop hoist frame + pulsing emerald/cyan status dome beacon
-  for (const x of [-0.42, 0.12]) {
-    add(root, box(0.06, 0.48, 0.06), kit.hazard, x, 1.66, -0.12);
+    // ---- cable coil and a spare crate on the deck ------------------------
+    for (let i = 0; i < 3; i++) {
+      add(root, torus(0.12 - i * 0.02, 0.026, 5, 14), kit.ropeTan, -0.56, 0.376 + i * 0.045, 0.44, Math.PI / 2);
+    }
+    add(root, box(0.22, 0.2, 0.22), kit.woodDeck, 0.56, 0.44, 0.4);
+    add(root, box(0.24, 0.05, 0.24), kit.woodTrim, 0.56, 0.55, 0.4);
+    add(root, box(0.05, 0.05, 0.24), kit.woodTrim, 0.56, 0.44, 0.4, 0, 0, 0.7);
   }
-  add(root, box(0.68, 0.07, 0.08), kit.hazard, -0.15, 1.92, -0.12);
-  add(root, cyl(0.02, 0.02, 0.28, 6), kit.steel, -0.15, 1.74, -0.12);
-  add(root, cyl(0.11, 0.13, 0.12, 10), kit.darkSteel, 0.44, 1.48, 0.26);
-  add(root, sphere(0.1, 10, 8), kit.glowCyan, 0.44, 1.6, 0.26, 0, 0, 0, { name: 'pulse', noOutline: true });
 }
 
 /* ------------------------------------------------------------------ */
 /* 河豚造氧机（整备工坊）                                              */
 /* ------------------------------------------------------------------ */
 function buildGearBench(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const teal = toonColor(kit, 0x3f8478);
-  const finMat = toonColor(kit, 0x2f6f66);
-  for (const x of [-0.5, 0.5]) {
-    for (const z of [-0.46, 0.46]) add(root, box(0.1, 0.5, 0.1), kit.darkSteel, x, 0.6, z);
+  const teal = toonColor(kit, 0x2fa89a);
+  const tealDeep = toonColor(kit, 0x1c7b72);
+  const hoseTeal = toonColor(kit, 0x17887f);
+  const brass = kit.brassGold;
+  const iron = toonColor(kit, 0x59636e);
+  const gearTeeth = kit.brassGold;
+
+  const deckY = 0.34;
+  const benchTop = level === 1 ? 0.84 : level === 2 ? 0.88 : 0.92;
+  const legH = benchTop - 0.08 - deckY;
+  const frameTop = level === 1 ? 0 : level === 2 ? 1.72 : 1.86;
+  const pufferR = level === 1 ? 0.24 : level === 2 ? 0.3 : 0.36;
+  const pufferX = level === 1 ? 0.04 : 0.02;
+  const pufferY = benchTop + pufferR * 1.04;
+  const gaugeX = 0.42;
+  const gaugeY = 1.5;
+  const gaugeZ = -0.06;
+
+  const gearWheel = (x: number, y: number, z: number, r: number, mat: THREE.Material): void => {
+    add(root, torus(r, r * 0.28, 5, 14), mat, x, y, z);
+    const teeth = 10;
+    for (let i = 0; i < teeth; i++) {
+      const a = (i / teeth) * Math.PI * 2;
+      add(
+        root,
+        box(r * 0.34, r * 0.24, r * 0.5),
+        mat,
+        x + Math.cos(a) * r,
+        y + Math.sin(a) * r,
+        z,
+        0,
+        0,
+        a
+      );
+    }
+    add(root, cyl(r * 0.26, r * 0.26, r * 0.4, 8), mat, x, y, z, Math.PI / 2);
+  };
+  const wrench = (x: number, y: number, z: number, len: number): void => {
+    add(root, box(0.045, len, 0.03), iron, x, y - len / 2, z);
+    add(root, torus(0.055, 0.018, 5, 12), iron, x, y, z);
+    add(root, box(0.1, 0.045, 0.03), iron, x - 0.038, y - len, z);
+    add(root, box(0.1, 0.045, 0.03), iron, x + 0.038, y - len, z);
+  };
+  const pliers = (x: number, y: number, z: number): void => {
+    add(root, box(0.03, 0.19, 0.022), kit.hullRed, x - 0.035, y - 0.11, z, 0, 0, 0.16);
+    add(root, box(0.03, 0.19, 0.022), kit.hullRed, x + 0.035, y - 0.11, z, 0, 0, -0.16);
+    add(root, box(0.09, 0.05, 0.03), iron, x, y - 0.02, z);
+    add(root, cyl(0.022, 0.022, 0.035, 8), kit.steel, x, y - 0.02, z, Math.PI / 2);
+  };
+
+  // ---- bench frame: top, apron, legs, shelf ------------------------------
+  add(root, box(1.16, 0.08, 0.56), kit.woodDeck, 0, benchTop - 0.04, 0);
+  add(root, box(1.18, 0.035, 0.58), kit.woodTrim, 0, benchTop - 0.085, 0);
+  add(root, box(1.1, 0.1, 0.06), kit.woodTrim, 0, benchTop - 0.15, 0.26);
+  add(root, box(1.1, 0.1, 0.06), kit.woodTrim, 0, benchTop - 0.15, -0.26);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.11, legH, 0.11), kit.woodTrim, sx * 0.5, deckY + legH / 2, sz * 0.22);
+      add(root, box(0.13, 0.04, 0.13), kit.darkSteel, sx * 0.5, deckY + 0.02, sz * 0.22);
+    }
   }
-  add(root, box(1.16, 0.1, 0.56), kit.steel, 0, 0.86, 0);
-  add(root, box(0.1, 0.5, 0.1), kit.darkSteel, 0.52, 1.02, -0.2);
-  add(root, box(1.0, 0.08, 0.08), kit.steel, 0.02, 1.24, -0.2);
-  // spiked puffer balloon (breathes; eyes/spikes are children so they never sink into the body)
-  const puffer = add(root, sphere(0.4, 12, 10), kit.barrelYellow, -0.18, 1.06, 0, 0, 0, 0, {
+  add(root, box(1.02, 0.06, 0.44), kit.woodDeck, 0, 0.5, 0);
+  add(root, box(0.9, 0.05, 0.05), kit.woodTrim, 0, 0.38, 0);
+
+  // ---- anvil on the left of the bench ------------------------------------
+  add(root, box(0.22, 0.05, 0.15), iron, -0.44, benchTop + 0.025, 0);
+  add(root, box(0.17, 0.09, 0.11), iron, -0.44, benchTop + 0.095, 0);
+  add(root, box(0.24, 0.04, 0.12), iron, -0.44, benchTop + 0.16, 0);
+  add(root, cone(0.055, 0.17, 6), iron, -0.6, benchTop + 0.16, 0, 0, 0, Math.PI / 2);
+  add(root, box(0.09, 0.05, 0.08), iron, -0.3, benchTop + 0.16, 0);
+
+  // ---- bench vice on the front edge --------------------------------------
+  add(root, box(0.17, 0.05, 0.13), iron, 0.36, benchTop + 0.025, 0.2);
+  add(root, box(0.14, 0.13, 0.11), iron, 0.36, benchTop + 0.105, 0.2);
+  add(root, box(0.14, 0.05, 0.045), iron, 0.36, benchTop + 0.17, 0.13);
+  add(root, cyl(0.02, 0.02, 0.18, 8), kit.steel, 0.36, benchTop + 0.11, 0.28, Math.PI / 2);
+  add(root, box(0.03, 0.15, 0.03), kit.steel, 0.36, benchTop + 0.11, 0.38);
+  add(root, sphere(0.022, 6, 5), kit.steel, 0.36, benchTop + 0.185, 0.38, 0, 0, 0, { noOutline: true });
+
+  // ---- hand tools resting on the bench top ------------------------------
+  add(root, box(0.26, 0.035, 0.05), kit.steel, -0.16, benchTop + 0.02, -0.12, 0, 0.5, 0);
+  add(root, box(0.05, 0.05, 0.11), kit.woodTrim, -0.03, benchTop + 0.025, -0.19, 0, 0.5, 0);
+  add(root, box(0.03, 0.03, 0.16), kit.steel, -0.24, benchTop + 0.02, -0.02, 0, 0.5, 0);
+  add(root, box(0.09, 0.04, 0.04), kit.steel, -0.3, benchTop + 0.02, 0.03, 0, 0.5, 0);
+  add(root, cyl(0.045, 0.05, 0.07, 8), kit.steel, -0.02, benchTop + 0.035, 0.22);
+  add(root, torus(0.045, 0.012, 5, 10), kit.darkSteel, -0.02, benchTop + 0.07, 0.22, Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    add(root, torus(0.09 - i * 0.012, 0.016, 5, 12), kit.copper, 0.3, benchTop + 0.02 + i * 0.026, -0.16, Math.PI / 2);
+  }
+
+  // ---- pressure gauge on a brass stand (the particle anchor sits here) ----
+  add(root, cyl(0.028, 0.034, benchTop - 0.4, 8), brass, gaugeX, 0.42 + (benchTop - 0.4) / 2, gaugeZ);
+  add(root, cyl(0.07, 0.07, 0.05, 12), brass, gaugeX, gaugeY, gaugeZ, Math.PI / 2);
+  add(root, cyl(0.062, 0.062, 0.055, 12), kit.ceramicWhite, gaugeX, gaugeY, gaugeZ + 0.01, Math.PI / 2);
+  add(root, torus(0.068, 0.012, 5, 14), brass, gaugeX, gaugeY, gaugeZ + 0.04);
+  add(root, box(0.012, 0.05, 0.008), kit.hullRed, gaugeX + 0.012, gaugeY + 0.018, gaugeZ + 0.045);
+  add(root, box(0.07, 0.07, 0.05), brass, gaugeX, gaugeY - 0.11, gaugeZ);
+
+  // ---- coiled hose from the gauge down to a valve ------------------------
+  add(
+    root,
+    curvedPipe(
+      'gear-hose-' + level,
+      [
+        new THREE.Vector3(gaugeX, gaugeY - 0.14, gaugeZ),
+        new THREE.Vector3(gaugeX + 0.12, gaugeY - 0.26, gaugeZ + 0.02),
+        new THREE.Vector3(gaugeX + 0.16, gaugeY - 0.52, gaugeZ + 0.08),
+        new THREE.Vector3(gaugeX + 0.08, benchTop + 0.06, gaugeZ + 0.14),
+        new THREE.Vector3(gaugeX - 0.04, benchTop + 0.03, gaugeZ + 0.18)
+      ],
+      0.022
+    ),
+    hoseTeal
+  );
+  add(root, cyl(0.05, 0.05, 0.09, 8), brass, gaugeX - 0.04, benchTop + 0.05, gaugeZ + 0.18);
+  add(root, torus(0.05, 0.014, 5, 10), brass, gaugeX - 0.04, benchTop + 0.1, gaugeZ + 0.18, Math.PI / 2);
+
+  // ---- the puffer pressure tank -----------------------------------------
+  const puffer = add(root, sphere(pufferR, 14, 11), teal, pufferX, pufferY, 0, 0, 0, 0, {
     name: 'pulse'
   });
-  puffer.scale.set(1.04, 0.96, 1.04);
   const pup = (
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
@@ -1227,66 +2444,114 @@ function buildGearBench(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): 
     rx = 0,
     ry = 0,
     rz = 0,
-    opts: PartOpts = {}
-  ) => {
+    opts: { noOutline?: boolean } = {}
+  ): THREE.Mesh => {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y, z);
     mesh.rotation.set(rx, ry, rz);
-    if (opts.name) mesh.name = opts.name;
     if (opts.noOutline) mesh.userData.noOutline = true;
     puffer.add(mesh);
     return mesh;
   };
-  pup(sphere(0.31, 10, 8), teal, 0, -0.06, 0.12).scale.set(1, 0.82, 0.72);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    const b = Math.sin(i * 1.9) * 0.62;
-    const dir = new THREE.Vector3(Math.cos(a) * 0.9, b, Math.sin(a) * 0.9).normalize();
-    const spike = pup(cone(0.055, 0.18, 5), kit.steel, dir.x * 0.4, dir.y * 0.4, dir.z * 0.4);
-    spike.quaternion.setFromUnitVectors(UP, dir);
+  const belly = pup(sphere(pufferR * 0.995, 12, 9), kit.barrelYellow, 0, -pufferR * 0.3, 0);
+  belly.scale.set(1, 0.82, 1);
+  const spikes = level === 1 ? 9 : level === 2 ? 13 : 17;
+  for (let i = 0; i < spikes; i++) {
+    const a = (i / spikes) * Math.PI * 2;
+    const b = Math.sin(i * 1.7) * 0.55;
+    const dir = new THREE.Vector3(Math.cos(a) * 0.92, b, Math.sin(a) * 0.92).normalize();
+    const spike = pup(cone(0.05, 0.16, 5), kit.barrelYellow, dir.x * pufferR, dir.y * pufferR, dir.z * pufferR);
+    spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   }
-  pup(sphere(0.085, 8, 6), kit.ceramicWhite, 0.16, 0.13, 0.35);
-  pup(sphere(0.085, 8, 6), kit.ceramicWhite, -0.16, 0.13, 0.35);
-  pup(sphere(0.038, 6, 5), kit.darkSteel, 0.19, 0.14, 0.42, 0, 0, 0, { noOutline: true });
-  pup(sphere(0.038, 6, 5), kit.darkSteel, -0.19, 0.14, 0.42, 0, 0, 0, { noOutline: true });
-  pup(box(0.22, 0.1, 0.07), kit.darkSteel, 0, -0.12, 0.36);
-  pup(box(0.16, 0.03, 0.03), kit.ceramicWhite, 0, -0.1, 0.4);
-  pup(cone(0.1, 0.15, 5), finMat, 0, -0.35, -0.02, Math.PI, 0, 0);
-  pup(cone(0.07, 0.13, 5), finMat, -0.39, 0.02, 0, 0, 0, Math.PI / 2);
-  pup(cone(0.06, 0.12, 5), finMat, 0, 0.38, -0.02);
-  mergeChildMeshes(puffer);
-  // steel cradle ring under the balloon
-  add(root, cyl(0.3, 0.34, 0.08, 10), kit.steel, -0.18, 0.86, 0);
-  add(root, cyl(0.05, 0.05, 0.46, 6), kit.darkSteel, -0.18, 1.06, -0.2, 0, 0, 0.35);
-  // O2 cylinder + brass valve + hose
-  add(root, cyl(0.15, 0.15, 0.72, 12), kit.barrelYellow, 0.44, 1.02, -0.08);
-  add(root, cyl(0.06, 0.06, 0.12, 8), kit.brassGold, 0.44, 1.44, -0.08);
-  add(root, torus(0.09, 0.025, 5, 10), kit.brassGold, 0.44, 1.52, -0.08, Math.PI / 2);
-  for (const y of [0.86, 1.14]) {
-    add(root, torus(0.155, 0.022, 5, 12), kit.steel, 0.44, y, -0.08, Math.PI / 2);
-  }
-  add(root, cyl(0.045, 0.045, 0.34, 8), kit.steel, 0.38, 1.36, 0.02, 0, 0, 1.1);
-  add(root, torus(0.16, 0.035, 5, 10, Math.PI), kit.steel, 0.24, 1.32, 0.04, 0, 0, 0.4);
-  // gauges
-  const gauge = (gx: number, gy: number) => {
-    add(root, cyl(0.09, 0.09, 0.05, 12), kit.ceramicWhite, gx, gy, 0.16, Math.PI / 2);
-    add(root, torus(0.095, 0.016, 5, 12), kit.brassGold, gx, gy, 0.19);
-    add(root, box(0.016, 0.07, 0.012), kit.hullRed, gx, gy + 0.015, 0.22);
-  };
-  gauge(0.28, 1.5);
-  gauge(0.58, 1.42);
-  add(root, box(0.32, 0.26, 0.24), kit.hullRed, 0.3, 0.55, 0.42);
-  add(root, box(0.34, 0.04, 0.26), kit.darkSteel, 0.3, 0.69, 0.42);
-  if (level >= 2) {
-    add(root, cyl(0.12, 0.12, 0.5, 10), kit.glassCyan, -0.5, 0.95, -0.4);
-    add(root, cyl(0.05, 0.05, 0.2, 6), kit.brassGold, -0.5, 1.26, -0.4);
-    add(root, torus(0.135, 0.03, 5, 12), kit.steel, -0.5, 1.0, -0.4, Math.PI / 2);
-  }
+  const eyeR = pufferR * 0.24;
+  pup(sphere(eyeR, 10, 8), kit.barrelYellow, pufferR * 0.28, pufferR * 0.3, pufferR * 0.86);
+  pup(sphere(eyeR * 0.5, 8, 6), kit.darkSteel, pufferR * 0.34, pufferR * 0.3, pufferR * 0.98, 0, 0, 0, {
+    noOutline: true
+  });
+  pup(box(pufferR * 0.5, pufferR * 0.16, pufferR * 0.14), kit.darkSteel, 0, -pufferR * 0.34, pufferR * 0.94);
+  pup(cone(pufferR * 0.22, pufferR * 0.34, 5), tealDeep, 0, -pufferR * 0.92, 0, Math.PI, 0, 0);
+  pup(cone(pufferR * 0.16, pufferR * 0.3, 5), tealDeep, -pufferR * 0.95, pufferR * 0.1, 0, 0, 0, Math.PI / 2);
+  pup(cyl(pufferR * 0.2, pufferR * 0.24, pufferR * 0.34, 10), tealDeep, -pufferR * 0.92, pufferR * 0.12, 0, 0, 0, Math.PI / 2);
+  pup(torus(pufferR * 0.22, 0.02, 5, 12), brass, -pufferR * 1.02, pufferR * 0.12, 0, 0, 0, Math.PI / 2);
+  pup(sphere(pufferR * 0.14, 8, 6), kit.ceramicWhite, -pufferR * 1.1, pufferR * 0.12, 0, 0, 0, 0, {
+    noOutline: true
+  });
   if (level >= 3) {
-    pup(torus(0.43, 0.035, 6, 16), kit.brassGold, 0, 0, 0, 0, 0, 0, { noOutline: true });
-    pup(torus(0.43, 0.035, 6, 16), kit.brassGold, 0, 0, 0, Math.PI / 2, 0, 0, { noOutline: true });
-    add(root, cyl(0.1, 0.1, 0.36, 10), kit.brassGold, -0.48, 1.5, 0.1);
-    gauge(-0.16, 1.56);
+    pup(torus(pufferR * 1.03, 0.028, 6, 16), brass, 0, 0, 0, 0, 0, 0, { noOutline: true });
+    pup(torus(pufferR * 1.03, 0.028, 6, 16), brass, 0, 0, 0, Math.PI / 2, 0, 0, { noOutline: true });
+  }
+  mergeChildMeshes(puffer);
+
+  // ---- steel cradle holding the tank -------------------------------------
+  add(root, cyl(pufferR * 0.86, pufferR * 0.96, 0.07, 12), kit.steel, pufferX, benchTop + 0.035, 0);
+  add(root, torus(pufferR * 0.9, 0.022, 5, 14), kit.darkSteel, pufferX, benchTop + 0.07, 0, Math.PI / 2);
+  add(root, cyl(0.035, 0.035, pufferR * 1.1, 6), kit.darkSteel, pufferX, benchTop + 0.12, -pufferR * 0.8, 0, 0, 0.3);
+
+  if (level === 1) {
+    // ---- a bucket and a crate under the bench ------------------------------
+    add(root, cyl(0.11, 0.09, 0.16, 10), kit.steel, 0.38, deckY + 0.08, 0.18);
+    add(root, torus(0.108, 0.016, 5, 12), kit.darkSteel, 0.38, deckY + 0.16, 0.18, Math.PI / 2);
+    add(root, box(0.26, 0.24, 0.26), kit.woodDeck, -0.34, 0.46, 0);
+    add(root, box(0.28, 0.05, 0.28), kit.woodTrim, -0.34, 0.6, 0);
+    add(root, box(0.05, 0.05, 0.28), kit.woodTrim, -0.34, 0.46, 0, 0, 0, 0.7);
+  }
+
+  if (level >= 2) {
+    // ---- tool rack behind the bench --------------------------------------
+    const postH = frameTop - deckY;
+    for (const px of [-0.52, 0.06]) {
+      add(root, box(0.1, postH, 0.1), kit.woodTrim, px, deckY + postH / 2, -0.26);
+      add(root, box(0.05, 0.16, 0.05), kit.woodTrim, px + (px < 0 ? 0.08 : -0.08), frameTop - 0.14, -0.26, 0, 0, 0.7);
+    }
+    add(root, box(0.72, 0.1, 0.12), kit.woodTrim, -0.23, frameTop, -0.26);
+    add(root, box(0.74, 0.04, 0.14), kit.woodTrim, -0.23, frameTop - 0.06, -0.26);
+    wrench(-0.45, frameTop - 0.1, -0.18, 0.34);
+    wrench(-0.33, frameTop - 0.1, -0.18, 0.29);
+    wrench(-0.21, frameTop - 0.1, -0.18, 0.37);
+    pliers(-0.1, frameTop - 0.09, -0.19);
+    gearWheel(-0.5, frameTop + 0.17, -0.26, 0.075, gearTeeth);
+    gearWheel(-0.36, frameTop + 0.13, -0.26, 0.055, gearTeeth);
+    gearWheel(-0.21, frameTop + 0.19, -0.26, 0.062, gearTeeth);
+
+    // ---- oxygen bottle standing on the shelf ------------------------------
+    add(root, cyl(0.09, 0.09, 0.34, 12), kit.barrelYellow, 0.34, 0.5 + 0.17, -0.02);
+    add(root, cyl(0.035, 0.035, 0.07, 8), brass, 0.34, 0.5 + 0.37, -0.02);
+    add(root, torus(0.045, 0.012, 5, 10), brass, 0.34, 0.5 + 0.42, -0.02, Math.PI / 2);
+    for (const t of [0.18, 0.82]) {
+      add(root, torus(0.093, 0.016, 5, 12), kit.steel, 0.34, 0.5 + 0.34 * t, -0.02, Math.PI / 2);
+    }
+    add(root, cyl(0.02, 0.02, 0.22, 8), kit.steel, 0.24, 0.5 + 0.3, 0.06, 0, 0, 1.1);
+
+    // ---- loose gears and a bolt on the bench top --------------------------
+    gearWheel(-0.2, benchTop + 0.03, 0.14, 0.05, gearTeeth);
+    gearWheel(-0.08, benchTop + 0.03, 0.16, 0.038, gearTeeth);
+    add(root, cyl(0.03, 0.03, 0.1, 8), kit.steel, -0.02, benchTop + 0.03, 0.12, 0, 0, Math.PI / 2);
+    add(root, cyl(0.045, 0.045, 0.02, 6), kit.steel, -0.07, benchTop + 0.03, 0.12, 0, 0, Math.PI / 2);
+  }
+
+  if (level >= 3) {
+    // ---- upper shelf with spare parts --------------------------------------
+    add(root, box(0.8, 0.05, 0.3), kit.woodDeck, -0.23, frameTop + 0.28, -0.22);
+    for (const px of [-0.52, 0.06]) {
+      add(root, box(0.05, 0.24, 0.05), kit.woodTrim, px, frameTop + 0.16, -0.22);
+    }
+    add(root, box(0.14, 0.12, 0.14), kit.steel, -0.42, frameTop + 0.37, -0.22);
+    add(root, box(0.16, 0.03, 0.16), kit.darkSteel, -0.42, frameTop + 0.44, -0.22);
+    gearWheel(-0.24, frameTop + 0.37, -0.22, 0.07, gearTeeth);
+    gearWheel(-0.11, frameTop + 0.34, -0.22, 0.05, gearTeeth);
+    add(root, cyl(0.06, 0.06, 0.14, 8), brass, -0.02, frameTop + 0.37, -0.22);
+
+    // ---- toolbox and a crate under the bench --------------------------------
+    add(root, box(0.26, 0.14, 0.18), kit.hullRed, -0.3, benchTop + 0.07, -0.14);
+    add(root, box(0.28, 0.03, 0.2), kit.darkSteel, -0.3, benchTop + 0.155, -0.14);
+    add(root, box(0.06, 0.03, 0.03), kit.steel, -0.3, benchTop + 0.14, -0.03);
+    add(root, box(0.3, 0.26, 0.3), kit.woodDeck, -0.36, 0.63, 0);
+    add(root, box(0.32, 0.05, 0.32), kit.woodTrim, -0.36, 0.78, 0);
+    add(root, box(0.05, 0.05, 0.32), kit.woodTrim, -0.36, 0.63, 0, 0, 0, 0.7);
+    add(root, cyl(0.11, 0.12, 0.28, 10), kit.barrelBlue, 0.36, 0.48, 0);
+    for (const t of [0.24, 0.76]) {
+      add(root, torus(0.115, 0.018, 5, 12), kit.darkSteel, 0.36, 0.48 + 0.28 * t, 0, Math.PI / 2);
+    }
   }
 }
 
@@ -1294,58 +2559,237 @@ function buildGearBench(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): 
 /* 电弧归航信标                                                        */
 /* ------------------------------------------------------------------ */
 function buildRespawnBeacon(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  for (const x of [-0.42, 0.42]) {
-    for (const z of [-0.36, 0.36]) add(root, box(0.09, 0.5, 0.09), kit.darkSteel, x, 0.58, z);
-  }
-  add(root, box(1.0, 0.08, 0.82), kit.steel, 0, 0.84, 0);
-  // glass eel-cell tank with white/steel frame
-  add(root, box(0.92, 0.74, 0.78), kit.glassCyan, 0, 1.24, 0);
-  for (const x of [-0.46, 0.46]) {
-    for (const z of [-0.39, 0.39]) add(root, box(0.07, 0.76, 0.07), kit.ceramicWhite, x, 1.24, z);
-  }
-  add(root, box(0.98, 0.06, 0.84), kit.ceramicWhite, 0, 1.62, 0);
-  add(root, box(0.98, 0.06, 0.84), kit.ceramicWhite, 0, 0.86, 0);
-  for (const x of [-0.24, 0.24]) {
-    add(root, cyl(0.07, 0.07, 0.56, 8), kit.glowCyan, x, 1.22, 0, 0, 0, 0, { noOutline: true });
-    for (const y of [1.04, 1.24, 1.44]) {
-      add(root, torus(0.09, 0.02, 5, 10), kit.copper, x, y, 0, Math.PI / 2);
-    }
-  }
-  add(root, cyl(0.07, 0.07, 0.56, 8), kit.glowCyan, 0, 1.22, 0, 0, 0, 0, { name: 'pulse' });
-  for (const y of [1.04, 1.24, 1.44]) {
-    add(root, torus(0.09, 0.02, 5, 10), kit.copper, 0, y, 0, Math.PI / 2);
-  }
-  // cables + copper top cap + beacon lamp
-  add(root, cyl(0.035, 0.035, 0.6, 6), kit.darkSteel, -0.5, 1.05, 0.18, 0, 0, 0.3);
-  add(root, cyl(0.035, 0.035, 0.6, 6), kit.darkSteel, 0.5, 1.05, -0.18, 0, 0, -0.3);
-  add(root, cyl(0.22, 0.28, 0.3, 10), kit.copper, 0, 1.78, 0);
-  add(root, torus(0.2, 0.035, 5, 14), kit.brassGold, 0, 1.9, 0);
-  add(root, cyl(0.03, 0.03, 0.46, 6), kit.steel, 0, 2.1, 0);
-  add(root, sphere(0.11, 8, 6), kit.glowYellow, 0, 2.38, 0, 0, 0, 0, { noOutline: true });
-  add(root, torus(0.15, 0.025, 5, 12), kit.brassGold, 0, 2.38, 0, Math.PI / 2);
-  // cartoon electric arcs (flicker together)
-  const arc = new THREE.Group();
-  arc.name = 'arc';
-  for (const [ax, ay, az, ar] of [
-    [-0.3, 1.5, 0.24, 0.09],
-    [0.28, 1.36, 0.26, 0.08],
-    [0.04, 1.62, -0.3, 0.07]
-  ] as const) {
-    const arcMesh = new THREE.Mesh(octa(ar, 0), kit.glowCyan);
-    arcMesh.position.set(ax, ay, az);
-    arcMesh.userData.noOutline = true;
-    arc.add(arcMesh);
-  }
-  root.add(arc);
-  if (level >= 2) {
-    add(root, torus(0.34, 0.03, 5, 16), kit.copper, 0, 0.92, 0, Math.PI / 2);
-    add(root, box(0.3, 0.2, 0.3), kit.brassGold, -0.56, 0.72, 0.42);
-  }
-  if (level >= 3) {
-    add(root, torus(0.28, 0.03, 5, 14), kit.glowCyan, 0, 1.62, 0, Math.PI / 2, 0, 0, {
+  const brass = kit.brassGold;
+  const copper = kit.copper;
+  const eelBlue = toonColor(kit, 0x2f6fd0);
+  const eelBelly = toonColor(kit, 0x7fb8f0);
+  const tankBlue = toonColor(kit, 0x1b7f92);
+
+  const deckY = 0.4;
+  const lampY = level === 1 ? 1.95 : level === 2 ? 2.12 : 2.26;
+  const columnZ = -0.12;
+  const columnTop = lampY - 0.46;
+
+  const eel = (key: string, cx: number, cy: number, cz: number, r: number): void => {
+    add(
+      root,
+      curvedPipe(
+        key,
+        [
+          new THREE.Vector3(cx - r * 0.55, cy - r * 0.2, cz),
+          new THREE.Vector3(cx - r * 0.2, cy + r * 0.35, cz + r * 0.25),
+          new THREE.Vector3(cx + r * 0.35, cy + r * 0.15, cz - r * 0.2),
+          new THREE.Vector3(cx + r * 0.6, cy - r * 0.4, cz + r * 0.2)
+        ],
+        r * 0.13
+      ),
+      eelBlue
+    );
+    add(root, sphere(r * 0.2, 8, 6), eelBlue, cx - r * 0.55, cy - r * 0.2, cz);
+    add(root, sphere(r * 0.19, 8, 6), eelBelly, cx - r * 0.5, cy - r * 0.28, cz + r * 0.08);
+    add(root, sphere(r * 0.06, 6, 5), kit.darkSteel, cx - r * 0.58, cy - r * 0.14, cz + r * 0.16, 0, 0, 0, {
       noOutline: true
     });
-    add(root, octa(0.12, 0), kit.glowYellow, 0.34, 1.9, 0.1, 0, 0, 0, { noOutline: true });
+  };
+
+  const tank = (key: string, cx: number, cz: number, r: number, h: number, bottom: number, core: boolean): void => {
+    const cy = bottom + h / 2;
+    // glass shell with copper hoops and brass end caps
+    add(root, cyl(r, r, h, 16), kit.glassCyan, cx, cy, cz);
+    add(root, cyl(r * 0.72, r * 0.72, h * 0.92, 14), tankBlue, cx, cy, cz);
+    for (const t of [0.06, 0.94]) {
+      add(root, torus(r * 1.06, r * 0.12, 6, 16), copper, cx, bottom + h * t, cz, Math.PI / 2);
+      add(root, cyl(r * 1.12, r * 1.12, h * 0.1, 14), brass, cx, bottom + h * t, cz);
+    }
+    add(root, cyl(r * 1.1, r * 0.86, h * 0.16, 14), brass, cx, bottom + h + h * 0.08, cz);
+    add(root, cyl(r * 1.1, r * 1.1, h * 0.08, 14), brass, cx, bottom - h * 0.04, cz);
+    eel(key + '-eel', cx, cy, cz, r);
+    if (core) {
+      add(root, cyl(r * 0.36, r * 0.36, h * 0.8, 10), kit.glowCyan, cx, cy, cz, 0, 0, 0, {
+        name: 'pulse',
+        noOutline: true
+      });
+    } else {
+      add(root, cyl(r * 0.3, r * 0.3, h * 0.7, 10), kit.glowCyan, cx, cy, cz, 0, 0, 0, { noOutline: true });
+    }
+    // valve wheel on top
+    add(root, cyl(r * 0.12, r * 0.12, h * 0.12, 8), brass, cx, bottom + h * 1.22, cz);
+    add(root, torus(r * 0.26, r * 0.06, 5, 12), brass, cx, bottom + h * 1.3, cz, Math.PI / 2);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI;
+      add(root, box(r * 0.5, r * 0.06, r * 0.06), brass, cx, bottom + h * 1.3, cz, 0, 0, a);
+    }
+  };
+
+  // ---- central column with brass collars ---------------------------------
+  const colH = columnTop - deckY;
+  add(root, cyl(0.14, 0.15, colH, 14), kit.steel, 0, deckY + colH / 2, columnZ);
+  add(root, cyl(0.19, 0.19, 0.08, 14), brass, 0, deckY + 0.04, columnZ);
+  add(root, cyl(0.17, 0.17, 0.07, 14), brass, 0, deckY + colH * 0.45, columnZ);
+  add(root, cyl(0.215, 0.185, 0.24, 14), kit.steel, 0, columnTop - 0.05, columnZ);
+  add(root, cyl(0.235, 0.235, 0.05, 14), brass, 0, columnTop + 0.08, columnZ);
+  add(root, cyl(0.16, 0.16, 0.09, 14), brass, 0, columnTop - 0.04, columnZ);
+  add(root, cyl(0.03, 0.03, 0.1, 8), brass, 0, deckY + 0.16, columnZ + 0.16, Math.PI / 2);
+  add(root, cyl(0.03, 0.03, 0.1, 8), brass, 0, deckY + 0.16, columnZ - 0.16, Math.PI / 2);
+
+  // ---- beacon lamp on top of the column ----------------------------------
+  add(root, cyl(0.07, 0.08, 0.16, 10), brass, 0, columnTop + 0.08, columnZ);
+  add(root, cyl(0.14, 0.115, 0.2, 12), brass, 0, columnTop + 0.22, columnZ);
+  add(root, cyl(0.145, 0.125, 0.09, 12), brass, 0, lampY - 0.23, columnZ);
+  add(root, torus(0.135, 0.022, 5, 14), brass, 0, lampY - 0.13, columnZ, Math.PI / 2);
+  add(root, sphere(0.16, 12, 9), kit.glowYellow, 0, lampY, columnZ, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.045, 0.045, 0.12, 8), brass, 0, lampY + 0.18, columnZ);
+  add(root, cone(0.05, 0.09, 6), brass, 0, lampY + 0.28, columnZ);
+
+  // ---- tanks --------------------------------------------------------------
+  if (level === 1) {
+    tank('beacon-l1', 0, 0.34, 0.21, 0.56, deckY + 0.12, true);
+    add(root, cyl(0.06, 0.08, 0.36, 8), brass, 0, deckY + 0.18, 0.16, Math.PI / 2);
+  } else if (level === 2) {
+    tank('beacon-l2-front', 0, 0.36, 0.21, 0.54, deckY + 0.1, true);
+    tank('beacon-l2-left', -0.38, -0.3, 0.185, 0.58, deckY + 0.14, false);
+    tank('beacon-l2-right', 0.38, -0.3, 0.185, 0.58, deckY + 0.14, false);
+    add(root, cyl(0.06, 0.08, 0.3, 8), brass, 0, deckY + 0.2, 0.2, Math.PI / 2);
+  } else {
+    tank('beacon-l3-front', 0, 0.38, 0.22, 0.58, deckY + 0.1, true);
+    tank('beacon-l3-left', -0.4, -0.32, 0.2, 0.64, deckY + 0.16, false);
+    tank('beacon-l3-right', 0.4, -0.32, 0.2, 0.64, deckY + 0.16, false);
+    add(root, cyl(0.06, 0.08, 0.3, 8), brass, 0, deckY + 0.22, 0.2, Math.PI / 2);
+  }
+
+  // ---- brass feed pipes from the column out to the tanks -----------------
+  const feedY = deckY + (level === 1 ? 0.5 : 0.62);
+  if (level >= 2) {
+    for (const s of [-1, 1]) {
+      add(
+        root,
+        curvedPipe(
+          'beacon-feed-' + level + '-' + s,
+          [
+            new THREE.Vector3(s * 0.12, feedY + 0.16, columnZ),
+            new THREE.Vector3(s * 0.24, feedY + 0.22, columnZ - 0.04),
+            new THREE.Vector3(s * 0.38, feedY + 0.12, -0.3),
+            new THREE.Vector3(s * 0.38, feedY - 0.02, -0.3)
+          ],
+          0.028
+        ),
+        brass
+      );
+    }
+  }
+
+  // ---- electric arc cluster (renderer spins and flickers this group) -----
+  const arc = new THREE.Group();
+  arc.name = 'arc';
+  const arcY = level === 1 ? deckY + 0.62 : feedY + 0.2;
+  arc.position.set(0, arcY, columnZ + 0.1);
+  const shardCount = level === 1 ? 3 : level === 2 ? 5 : 7;
+  for (let i = 0; i < shardCount; i++) {
+    const a = (i / shardCount) * Math.PI * 2 + 0.4;
+    const r = 0.12 + (i % 3) * 0.05;
+    const shard = new THREE.Mesh(octa(0.075 + (i % 2) * 0.025, 0), kit.glowCyan);
+    shard.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.7, (i % 2) * 0.05);
+    shard.rotation.set(a, a * 0.7, a * 1.3);
+    shard.userData.noOutline = true;
+    arc.add(shard);
+  }
+  for (let i = 0; i < shardCount; i++) {
+    const a = (i / shardCount) * Math.PI * 2 + 1.1;
+    const bolt = new THREE.Mesh(box(0.02, 0.12, 0.02), kit.glowCyan);
+    bolt.position.set(Math.cos(a) * 0.17, Math.sin(a) * 0.1, 0.02);
+    bolt.rotation.z = a;
+    bolt.userData.noOutline = true;
+    arc.add(bolt);
+  }
+  mergeChildMeshes(arc);
+  root.add(arc);
+
+  // ---- valve manifold at the column base ---------------------------------
+  for (const s of [-1, 1]) {
+    add(root, cyl(0.05, 0.05, 0.26, 8), brass, s * 0.17, deckY + 0.16, columnZ, 0, 0, Math.PI / 2);
+    add(root, torus(0.075, 0.02, 5, 12), brass, s * 0.3, deckY + 0.16, columnZ, 0, 0, Math.PI / 2);
+    add(root, cyl(0.03, 0.03, 0.08, 8), brass, s * 0.3, deckY + 0.22, columnZ);
+  }
+  add(root, cyl(0.16, 0.16, 0.07, 12), brass, 0, deckY + 0.04, columnZ);
+
+  // ---- pressure gauge on a stem ------------------------------------------
+  if (level >= 2) {
+    add(root, cyl(0.025, 0.025, 0.2, 8), brass, -0.56, deckY + 0.1, -0.34);
+    add(root, cyl(0.075, 0.075, 0.05, 12), brass, -0.56, deckY + 0.24, -0.34, Math.PI / 2);
+    add(root, cyl(0.066, 0.066, 0.055, 12), kit.ceramicWhite, -0.56, deckY + 0.24, -0.32, Math.PI / 2);
+    add(root, torus(0.072, 0.012, 5, 14), brass, -0.56, deckY + 0.24, -0.29);
+    add(root, box(0.012, 0.05, 0.008), kit.hullRed, -0.552, deckY + 0.258, -0.285);
+    add(root, box(0.14, 0.1, 0.12), kit.steel, 0.56, deckY + 0.05, -0.34);
+    add(root, cyl(0.045, 0.045, 0.16, 8), kit.darkSteel, 0.56, deckY + 0.06, -0.24, Math.PI / 2);
+    // ---- matching gauge and feed block on the right flank ----------------
+    add(root, cyl(0.025, 0.025, 0.2, 8), brass, 0.56, deckY + 0.2, -0.14);
+    add(root, cyl(0.075, 0.075, 0.05, 12), brass, 0.56, deckY + 0.34, -0.14, Math.PI / 2);
+    add(root, cyl(0.066, 0.066, 0.055, 12), kit.ceramicWhite, 0.56, deckY + 0.34, -0.12, Math.PI / 2);
+    add(root, torus(0.072, 0.012, 5, 14), brass, 0.56, deckY + 0.34, -0.09);
+    add(root, box(0.012, 0.05, 0.008), kit.hullRed, 0.568, deckY + 0.358, -0.085);
+  }
+
+  // ---- service ladder bolted to the column -------------------------------
+  for (const lx of [-0.12, 0.12]) {
+    add(root, box(0.035, colH * 0.8, 0.035), brass, lx, deckY + colH * 0.4, columnZ - 0.17);
+  }
+  for (let i = 0; i < 4; i++) {
+    add(root, box(0.26, 0.028, 0.028), brass, 0, deckY + 0.24 + i * 0.24, columnZ - 0.17);
+  }
+  // ---- feed pipe dropping into the front tank ----------------------------
+  add(
+    root,
+    curvedPipe(
+      'beacon-front-feed-' + level,
+      [
+        new THREE.Vector3(0, deckY + 0.46, columnZ + 0.14),
+        new THREE.Vector3(0, deckY + 0.5, columnZ + 0.3),
+        new THREE.Vector3(0, deckY + 0.62, 0.3),
+        new THREE.Vector3(0, deckY + 0.66, 0.18)
+      ],
+      0.026
+    ),
+    brass
+  );
+  // ---- extra hoops and a nameplate on the base drum ----------------------
+  for (const t of [0.3, 0.7]) {
+    add(root, torus(0.155, 0.02, 5, 14), copper, 0, deckY + colH * t, columnZ, Math.PI / 2);
+  }
+  add(root, box(0.16, 0.08, 0.02), kit.steel, 0, deckY + 0.16, columnZ + 0.15);
+  add(root, box(0.11, 0.012, 0.008), kit.darkSteel, 0, deckY + 0.17, columnZ + 0.16, 0, 0, 0, { noOutline: true });
+  add(root, box(0.08, 0.012, 0.008), kit.darkSteel, -0.01, deckY + 0.14, columnZ + 0.16, 0, 0, 0, { noOutline: true });
+
+  // ---- cables snaking across the deck ------------------------------------
+  add(
+    root,
+    curvedPipe(
+      'beacon-cable-' + level,
+      [
+        new THREE.Vector3(-0.42, deckY + 0.02, 0.52),
+        new THREE.Vector3(-0.1, deckY + 0.02, 0.56),
+        new THREE.Vector3(0.24, deckY + 0.02, 0.5),
+        new THREE.Vector3(0.44, deckY + 0.02, 0.22)
+      ],
+      0.024
+    ),
+    kit.darkSteel
+  );
+  if (level >= 3) {
+    add(
+      root,
+      curvedPipe(
+        'beacon-cable-3b',
+        [
+          new THREE.Vector3(0.44, deckY + 0.02, -0.16),
+          new THREE.Vector3(0.2, deckY + 0.02, -0.5),
+          new THREE.Vector3(-0.16, deckY + 0.02, -0.54),
+          new THREE.Vector3(-0.44, deckY + 0.02, -0.3)
+        ],
+        0.024
+      ),
+      kit.darkSteel
+    );
+    add(root, torus(0.1, 0.02, 5, 14), brass, 0.02, deckY + 0.03, 0.52, Math.PI / 2);
   }
 }
 
@@ -1361,198 +2805,625 @@ function addThrowArm(
   root: THREE.Group,
   kit: MaterialKit,
   spec: {
+    pivotX: number;
     pivotY: number;
     pivotZ: number;
     length: number;
     beamWidth: number;
-    beamMat: THREE.Material;
-    cupTop: number;
-    cupBottom: number;
-    cupHeight: number;
-    cupMat: THREE.Material;
-    band?: THREE.BufferGeometry;
-    bandMat?: THREE.Material;
+    cupR: number;
+    cupH: number;
+    cocked: number;
   }
 ): void {
   const arm = new THREE.Group();
   arm.name = 'throwArm';
-  arm.position.set(0, spec.pivotY, spec.pivotZ);
-  arm.userData.cocked = TURRET_ARM_COCKED;
+  arm.position.set(spec.pivotX, spec.pivotY, spec.pivotZ);
+  arm.userData.cocked = spec.cocked;
   arm.userData.release = TURRET_ARM_RELEASE;
-  // The beam runs along local +Y and pokes a little past the pivot as a counterweight stub.
+
+  const L = spec.length;
+  const w = spec.beamWidth;
+
+  // Counterweight stub under the pivot.
+  add(arm, box(w * 0.8, 0.16, w * 0.8), kit.darkSteel, 0, -0.07, 0);
+  // Wooden trough: plank floor plus two raised sides, open toward local +Z.
+  add(arm, box(w, L * 0.92, 0.08), kit.woodDeck, 0, L * 0.46, -0.09);
+  add(arm, box(0.07, L * 0.92, 0.22), kit.woodDeck, -w * 0.5 + 0.035, L * 0.46, 0.03);
+  add(arm, box(0.07, L * 0.92, 0.22), kit.woodDeck, w * 0.5 - 0.035, L * 0.46, 0.03);
+  add(arm, box(w, 0.05, 0.2), kit.woodDeck, 0, 0.06, 0.01);
+  add(arm, box(w, 0.05, 0.12), kit.woodDeck, 0, L * 0.9, -0.04);
+  // Steel straps with rivets.
+  for (const sy of [L * 0.3, L * 0.68]) {
+    add(arm, box(w + 0.045, 0.06, 0.26), kit.rustIron, 0, sy, 0.01);
+    add(arm, sphere(0.022, 6, 5), kit.steel, -w * 0.5 - 0.012, sy, 0.05, 0, 0, 0, { noOutline: true });
+    add(arm, sphere(0.022, 6, 5), kit.steel, w * 0.5 + 0.012, sy, 0.05, 0, 0, 0, { noOutline: true });
+  }
+  // Rusty scoop at the far end, opening toward local +Z.
+  const cupZ = spec.cupH * 0.28;
+  add(arm, cyl(spec.cupR, spec.cupR * 0.76, spec.cupH, 12), kit.rustIron, 0, L, cupZ, Math.PI / 2);
+  add(arm, torus(spec.cupR * 0.9, 0.03, 5, 14), kit.darkSteel, 0, L, cupZ + spec.cupH * 0.48, Math.PI / 2);
+  add(arm, torus(spec.cupR * 0.82, 0.022, 5, 12), kit.ropeTan, 0, L, cupZ - spec.cupH * 0.42, Math.PI / 2);
+  // The stone waiting in the scoop.
   add(
     arm,
-    box(spec.beamWidth, spec.length, spec.beamWidth),
-    spec.beamMat,
+    dodeca(spec.cupR * 0.86, 0),
+    toonColor(kit, 0xbcc3c6),
     0,
-    spec.length * 0.5 - 0.07,
-    0
-  );
-  // The cup opens along local +Z: straight up while the arm is cocked, forward once it has
-  // swung over the crossbar.
-  const cupZ = spec.cupHeight * 0.3;
-  add(
-    arm,
-    cyl(spec.cupTop, spec.cupBottom, spec.cupHeight, 10),
-    spec.cupMat,
-    0,
-    spec.length,
-    cupZ,
-    Math.PI / 2
-  );
-  if (spec.band && spec.bandMat) add(arm, spec.band, spec.bandMat, 0, spec.length, cupZ);
-  // A dark hollow on the rim: the cup then reads as a ladle and the loaded stone pops on it.
-  add(
-    arm,
-    cyl(spec.cupTop * 0.9, spec.cupTop * 0.9, 0.02, 10),
-    kit.darkSteel,
-    0,
-    spec.length,
-    cupZ + spec.cupHeight * 0.5 + 0.004,
-    Math.PI / 2,
-    0,
-    0,
-    { noOutline: true }
-  );
-  const stoneRadius = Math.round(spec.cupTop * 72) / 100;
-  add(
-    arm,
-    dodeca(stoneRadius),
-    toonColor(kit, 0xa8a29e),
-    0,
-    spec.length,
-    cupZ + spec.cupHeight * 0.25,
+    L,
+    cupZ + spec.cupH * 0.34,
     0,
     0,
     0,
     { name: 'throwStone' }
   );
-  arm.rotation.x = TURRET_ARM_COCKED;
+  arm.rotation.x = spec.cocked;
   root.add(arm);
 }
 
 function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  // The shield turret now follows the reference sheet's EVOLUTION of the junk catapult:
-  // Lv1 tire-band catapult -> Lv2 winch/counterweight launcher -> Lv3 power-belt auto catapult.
-  const rubber = toonColor(kit, 0x2a2f36);
-  const steelPlate = kit.steel;
-  const addTire = (x: number, z: number, r = 0.26, lying = true) => {
-    add(root, torus(r, r * 0.38, 6, 12), rubber, x, 0.5, z, lying ? Math.PI / 2 : 0, 0, 0);
-    add(root, cyl(r * 0.62, r * 0.62, 0.1, 10), kit.darkSteel, x, 0.5, z, lying ? Math.PI / 2 : 0, 0, 0);
+  const rust = kit.rustIron;
+  const steel = kit.steel;
+  const dark = kit.darkSteel;
+  const rope = kit.ropeTan;
+  const brass = kit.brassGold;
+
+  const beam = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    w: number,
+    d: number,
+    mat: THREE.Material
+  ): void => {
+    const a = new THREE.Vector3(ax, ay, az);
+    const b = new THREE.Vector3(bx, by, bz);
+    addDirected(
+      root,
+      box(w, a.distanceTo(b), d),
+      mat,
+      a.clone().add(b).multiplyScalar(0.5),
+      b.clone().sub(a)
+    );
+  };
+  const rod = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    r: number,
+    mat: THREE.Material,
+    seg = 6
+  ): void => {
+    const a = new THREE.Vector3(ax, ay, az);
+    const b = new THREE.Vector3(bx, by, bz);
+    addDirected(
+      root,
+      cyl(r, r, a.distanceTo(b), seg),
+      mat,
+      a.clone().add(b).multiplyScalar(0.5),
+      b.clone().sub(a)
+    );
   };
 
   if (level === 1) {
-    // Lv1 "Tire-Band Catapult": raw driftwood branches, rubber band, rusty tin-can ladle.
-    for (const sx of [-1, 1]) {
-      add(root, box(0.11, 0.82, 0.11), kit.woodTrim, sx * 0.5, 1.0, 0.32, -0.34, 0, sx * 0.1);
-      add(root, box(0.11, 0.82, 0.11), kit.woodTrim, sx * 0.5, 1.0, -0.32, 0.34, 0, sx * 0.1);
-      add(root, box(0.16, 0.09, 0.86), kit.woodDeck, sx * 0.5, 1.36, 0);
-      add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, sx * 0.5, 1.16, 0.32, Math.PI / 2);
-      // Crossbar braces: one per side, so the throwing arm can swing between them.
-      add(root, cyl(0.03, 0.03, 0.86, 6), kit.steel, sx * 0.34, 1.36, 0.42, 0.85, 0, 0);
+    // ================= Lv1 垃圾投石机 =================
+    const ironDark = toonColor(kit, 0x8a4a2c);
+    const stoneMat = toonColor(kit, 0x9aa1a5);
+    const stoneDark = toonColor(kit, 0x6d767c);
+
+    // --- 锈铁机架：两条外撇主腿 + 中柱 + 顶部横梁 ---
+    const footL: [number, number, number] = [-0.58, 0.4, 0.26];
+    const pivotL: [number, number, number] = [-0.28, 1.42, 0.03];
+    const footR: [number, number, number] = [0.5, 0.4, 0.2];
+    const pivotR: [number, number, number] = [0.3, 1.4, 0.0];
+    beam(footL[0], footL[1], footL[2], pivotL[0], pivotL[1], pivotL[2], 0.17, 0.19, rust);
+    beam(footR[0], footR[1], footR[2], pivotR[0], pivotR[1], pivotR[2], 0.16, 0.18, rust);
+    beam(0.0, 0.4, -0.26, 0.0, 1.4, -0.22, 0.16, 0.16, ironDark);
+    beam(pivotL[0], pivotL[1], pivotL[2], pivotR[0], pivotR[1], pivotR[2], 0.15, 0.19, rust);
+    rod(0.0, 1.36, -0.22, 0.26, 0.52, 0.06, 0.022, ironDark);
+    rod(footL[0], 0.52, footL[2], 0.0, 1.1, -0.24, 0.02, ironDark);
+
+    // --- 枢轴方块 + 销轴 ---
+    add(root, box(0.28, 0.28, 0.28), rust, -0.29, 1.47, 0.03);
+    add(root, box(0.26, 0.26, 0.26), rust, 0.31, 1.44, 0.0);
+    add(root, cyl(0.058, 0.058, 0.32, 8), steel, -0.29, 1.47, 0.03, 0, 0, Math.PI / 2);
+    add(root, cyl(0.052, 0.052, 0.3, 8), steel, 0.31, 1.44, 0.0, 0, 0, Math.PI / 2);
+    add(root, sphere(0.06, 8, 6), steel, -0.47, 1.47, 0.03, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.055, 8, 6), steel, 0.48, 1.44, 0.0, 0, 0, 0, { noOutline: true });
+
+    // --- 脚板 + 铆钉 ---
+    const feet: Array<[number, number, number]> = [
+      footL,
+      footR,
+      [0.0, 0.4, -0.26]
+    ];
+    for (const f of feet) {
+      add(root, box(0.28, 0.05, 0.26), dark, f[0], 0.42, f[2]);
+      add(root, sphere(0.028, 6, 5), steel, f[0] - 0.1, 0.45, f[2] - 0.08, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.028, 6, 5), steel, f[0] + 0.1, 0.45, f[2] + 0.08, 0, 0, 0, { noOutline: true });
     }
-    add(root, cyl(0.055, 0.055, 1.2, 6), kit.woodDeck, 0, 1.42, 0, 0, 0, Math.PI / 2);
-    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, -0.09, 1.3, 0.4, 0.62, 0, 0);
-    add(root, cyl(0.026, 0.026, 0.8, 5), rubber, 0.09, 1.3, 0.4, -0.62, 0, 0);
-    add(root, box(0.34, 0.12, 0.24), kit.rustIron, 0.38, 0.42, -0.46);
-    add(root, box(0.24, 0.22, 0.24), kit.woodDeck, -0.44, 0.5, -0.44);
-    addTire(-0.52, 0.52);
-    addTire(0.52, 0.52);
+
+    // --- 绞盘：绳鼓 + 辐条轮 + 摇把 ---
+    add(root, box(0.16, 0.3, 0.3), dark, 0.46, 0.44, 0.12);
+    add(root, cyl(0.15, 0.15, 0.3, 12), rust, 0.52, 0.68, 0.12, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      add(root, torus(0.158, 0.024, 5, 12), rope, 0.42 + i * 0.04, 0.68, 0.12, 0, Math.PI / 2, 0);
+    }
+    add(root, cyl(0.035, 0.035, 0.34, 8), steel, 0.5, 0.66, 0.12, 0, 0, Math.PI / 2);
+    // Spoked wheel on the outboard face.
+    add(root, torus(0.2, 0.038, 6, 16), rust, 0.69, 0.68, 0.12, 0, Math.PI / 2, 0);
+    add(root, cyl(0.055, 0.055, 0.08, 8), steel, 0.69, 0.68, 0.12, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(
+        root,
+        box(0.024, 0.34, 0.04),
+        rust,
+        0.69,
+        0.68 + Math.cos(a) * 0.0,
+        0.12,
+        a,
+        0,
+        0
+      );
+    }
+    add(root, cyl(0.03, 0.03, 0.12, 6), steel, 0.75, 0.68, 0.12, 0, 0, Math.PI / 2);
+    // Crank handle pointing forward.
+    add(root, cyl(0.034, 0.034, 0.18, 8), kit.woodTrim, 0.75, 0.68, 0.24, Math.PI / 2);
+    add(root, cyl(0.042, 0.042, 0.045, 8), dark, 0.75, 0.68, 0.31, Math.PI / 2);
+
+    // --- 麻绳：从右枢轴垂下绕过绞盘 ---
+    add(
+      root,
+      curvedPipe(
+        'tr_lv1_rope',
+        [
+          new THREE.Vector3(0.38, 1.4, 0.06),
+          new THREE.Vector3(0.5, 1.16, 0.1),
+          new THREE.Vector3(0.58, 0.9, 0.12),
+          new THREE.Vector3(0.56, 0.72, 0.14)
+        ],
+        0.024
+      ),
+      rope
+    );
+    add(root, torus(0.05, 0.016, 5, 10), brass, 0.38, 1.42, 0.06, 0, Math.PI / 2, 0);
+
+    // --- 石堆 ---
+    const rocks: Array<[number, number, number, number]> = [
+      [0.1, 0.45, 0.5, 0.11],
+      [0.24, 0.43, 0.57, 0.085],
+      [-0.02, 0.43, 0.58, 0.095],
+      [0.16, 0.45, 0.67, 0.075],
+      [0.3, 0.42, 0.47, 0.065]
+    ];
+    for (let i = 0; i < rocks.length; i++) {
+      const r = rocks[i];
+      add(root, dodeca(r[3], 0), i % 2 === 0 ? stoneMat : stoneDark, r[0], r[1], r[2], 0, i * 0.7, 0).scale.set(
+        1.1,
+        0.85,
+        1.0
+      );
+    }
+
+    // --- 垃圾堆：铁皮罐 + 破管子 + 绳圈 ---
+    add(root, cyl(0.075, 0.08, 0.12, 10), rust, -0.42, 0.46, 0.5);
+    add(root, torus(0.078, 0.014, 5, 10), dark, -0.42, 0.51, 0.5, Math.PI / 2);
+    add(root, cyl(0.04, 0.04, 0.26, 8), steel, -0.56, 0.47, 0.44, 0, 0, Math.PI / 2);
+    add(root, cyl(0.05, 0.05, 0.06, 8), rust, -0.68, 0.47, 0.44, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 3; i++) {
+      add(root, torus(0.09 - i * 0.012, 0.018, 5, 12), rope, -0.5, 0.42 + i * 0.035, -0.46, Math.PI / 2);
+    }
+
+    // --- 抛臂（木船 + 抛斗石块） ---
     addThrowArm(root, kit, {
-      pivotY: 1.42,
-      pivotZ: 0,
-      length: 0.78,
-      beamWidth: 0.1,
-      beamMat: kit.woodDeck,
-      cupTop: 0.2,
-      cupBottom: 0.15,
-      cupHeight: 0.24,
-      cupMat: kit.rustIron,
-      band: torus(0.16, 0.03, 5, 10),
-      bandMat: kit.ropeTan
+      pivotX: -0.29,
+      pivotY: 1.46,
+      pivotZ: 0.03,
+      length: 0.66,
+      beamWidth: 0.26,
+      cupR: 0.18,
+      cupH: 0.2,
+      cocked: TURRET_ARM_COCKED
     });
-  } else if (level === 2) {
-    // Lv2 "Winch & Counterweight Launcher": bigger frame, crank winch, counterweights, shock tires.
-    for (const sx of [-1, 1]) {
-      add(root, box(0.13, 0.92, 0.13), kit.woodTrim, sx * 0.52, 1.02, 0.36, -0.3, 0, sx * 0.08);
-      add(root, box(0.13, 0.92, 0.13), kit.woodTrim, sx * 0.52, 1.02, -0.34, 0.3, 0, sx * 0.08);
-      add(root, box(0.18, 0.1, 0.96), kit.woodDeck, sx * 0.52, 1.44, 0);
-      add(root, box(0.08, 0.5, 0.08), kit.steel, sx * 0.62, 1.62, -0.1, 0, 0, sx * 0.24);
-      add(root, torus(0.11, 0.028, 5, 10), kit.ropeTan, sx * 0.52, 1.2, 0.36, Math.PI / 2);
-      add(root, cyl(0.035, 0.035, 1.0, 6), kit.steel, sx * 0.36, 1.44, 0.46, 0.82, 0, 0);
-    }
-    add(root, cyl(0.06, 0.06, 1.3, 6), kit.steel, 0, 1.5, 0, 0, 0, Math.PI / 2);
-    // winch drum + crank (spins)
-    const winch = add(root, cyl(0.16, 0.16, 0.4, 10), kit.rustIron, 0.58, 1.2, -0.2, 0, 0, Math.PI / 2, {
-      name: 'spinner'
-    });
-    void winch;
-    add(root, cyl(0.03, 0.03, 0.5, 5), kit.steel, 0.58, 1.42, -0.2, 0, 0, 0.5);
-    add(root, box(0.32, 0.14, 0.42), kit.darkSteel, -0.55, 0.62, -0.3);
-    add(root, box(0.38, 0.12, 0.34), kit.steel, -0.55, 0.76, -0.3);
-    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, 0.11, 1.34, 0.4, 0.62, 0, 0);
-    add(root, cyl(0.03, 0.03, 0.9, 5), kit.darkSteel, -0.11, 1.34, 0.4, -0.62, 0, 0);
-    add(root, box(0.5, 0.06, 0.16), kit.hazard, 0.28, 1.1, -0.48, 0, 0.4, 0);
-    addTire(-0.58, 0.44);
-    addTire(0.58, 0.44);
-    addTire(0.58, -0.42);
-    add(root, box(0.4, 0.09, 0.3), kit.rustIron, 0.3, 0.44, 0.4);
-    addThrowArm(root, kit, {
-      pivotY: 1.5,
-      pivotZ: 0,
-      length: 0.86,
-      beamWidth: 0.12,
-      beamMat: kit.steel,
-      cupTop: 0.24,
-      cupBottom: 0.17,
-      cupHeight: 0.28,
-      cupMat: kit.rustIron
-    });
-  } else {
-    // Lv3 "Power-Belt Automatic Catapult": steel frame, loader belt, motor, springs,
-    // hazard-striped armor and yellow power terminals.
-    for (const sx of [-1, 1]) {
-      add(root, box(0.12, 0.95, 0.12), kit.steel, sx * 0.54, 1.02, 0.34, -0.22, 0, sx * 0.06);
-      add(root, box(0.12, 0.95, 0.12), kit.steel, sx * 0.54, 1.02, -0.32, 0.22, 0, sx * 0.06);
-      add(root, box(0.18, 0.1, 1.0), kit.steel, sx * 0.54, 1.5, 0);
-      add(root, cyl(0.04, 0.04, 1.2, 6), kit.steel, sx * 0.38, 1.52, 0.5, 0.78, 0, 0);
-    }
-    add(root, box(0.94, 0.16, 0.5), kit.hazard, 0, 1.02, -0.28, 0.1, 0, 0);
-    add(root, box(0.9, 0.08, 0.42), kit.darkSteel, 0, 1.16, -0.28, 0.1, 0, 0);
-    // loader belt + rollers
-    for (let i = 0; i < 5; i++) {
-      add(root, box(0.82, 0.05, 0.1), kit.darkSteel, 0, 0.92 + i * 0.04, -0.36 - i * 0.12, 0, 0, 0);
-    }
-    const roller = add(root, cyl(0.13, 0.13, 0.86, 10), kit.brassGold, 0, 1.2, -0.36, 0, 0, Math.PI / 2, {
-      name: 'spinner'
-    });
-    void roller;
-    add(root, cyl(0.3, 0.3, 0.34, 12), kit.rustIron, 0, 1.3, 0.3);
-    for (let i = 0; i < 4; i++) {
-      add(root, torus(0.08, 0.02, 5, 10), kit.copper, -0.44, 1.35 + i * 0.04, 0.28, Math.PI / 2);
-    }
-    add(root, cyl(0.05, 0.05, 1.1, 6), kit.steel, 0, 1.5, 0.1, 0, 0, Math.PI / 2);
-    add(root, box(0.98, 0.18, 0.12), kit.hazard, 0, 1.02, 0.52);
-    add(root, box(0.2, 0.26, 0.2), kit.portYellow, 0.62, 0.56, 0.5, 0, 0, 0, { noOutline: true });
-    add(root, cyl(0.025, 0.025, 0.6, 6), kit.darkSteel, 0.5, 0.72, 0.42, 0.3, 0, 0.4);
-    add(root, box(0.24, 0.1, 0.18), kit.portBlue, -0.6, 0.54, 0.5, 0, 0, 0, { noOutline: true });
-    add(root, box(0.36, 0.16, 0.2), kit.steel, -0.58, 0.72, -0.38);
-    add(root, torus(0.14, 0.035, 5, 10), kit.copper, 0.3, 1.44, 0.0, Math.PI / 2);
-    addTire(-0.6, 0.54);
-    addTire(0.6, 0.54);
-    add(root, sphere(0.07, 8, 6), kit.glowYellow, 0.62, 0.72, 0.5, 0, 0, 0, { noOutline: true });
-    addThrowArm(root, kit, {
-      pivotY: 1.5,
-      pivotZ: 0.1,
-      length: 0.92,
-      beamWidth: 0.13,
-      beamMat: kit.steel,
-      cupTop: 0.33,
-      cupBottom: 0.22,
-      cupHeight: 0.34,
-      cupMat: kit.rustIron
-    });
+    return;
   }
+
+  if (level === 2) {
+    // ================= Lv2 彩虹暴风吹风炮 =================
+    const slateMid = toonColor(kit, 0x475569);
+    const slateLight = toonColor(kit, 0x64748b);
+    const cyanPipe = toonColor(kit, 0x22d3ee);
+    const rubber = toonColor(kit, 0x18181b);
+    const red = toonColor(kit, 0xef4444);
+    const rainbow: THREE.Material[] = [
+      toonColor(kit, 0xa855f7),
+      toonColor(kit, 0x3b82f6),
+      toonColor(kit, 0x22c55e),
+      toonColor(kit, 0xfacc15),
+      toonColor(kit, 0xf97316),
+      toonColor(kit, 0xef4444)
+    ];
+
+    // --- 机座楔台 ---
+    add(root, box(0.9, 0.24, 0.76), slateMid, 0.0, 0.52, -0.04);
+    add(root, box(0.8, 0.2, 0.68), slateLight, 0.0, 0.7, -0.04);
+    add(root, box(0.74, 0.32, 0.05), slateLight, 0.0, 0.56, 0.33, -0.42, 0, 0);
+    add(root, box(0.66, 0.06, 0.56), kit.darkSteel, 0.0, 0.82, -0.04);
+    add(root, box(0.24, 0.05, 0.2), steel, 0.12, 0.41, 0.42);
+    add(root, sphere(0.03, 6, 5), steel, 0.02, 0.44, 0.42, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.03, 6, 5), steel, 0.22, 0.44, 0.42, 0, 0, 0, { noOutline: true });
+
+    // --- 喇叭筒（整体略微朝左前方） ---
+    const horn = new THREE.Group();
+    horn.position.set(0.02, 1.28, 0.02);
+    horn.rotation.y = -0.34;
+    root.add(horn);
+
+    // 后部钢制机筒
+    add(horn, cyl(0.33, 0.33, 0.26, 16), steel, 0, 0, -0.34, Math.PI / 2);
+    add(horn, cyl(0.34, 0.29, 0.12, 16), slateMid, 0, 0, -0.5, Math.PI / 2);
+    add(horn, torus(0.34, 0.03, 6, 20), dark, 0, 0, -0.22);
+    add(horn, torus(0.34, 0.03, 6, 20), dark, 0, 0, -0.47);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      add(
+        horn,
+        cyl(0.022, 0.022, 0.05, 6),
+        steel,
+        Math.cos(a) * 0.305,
+        Math.sin(a) * 0.305,
+        -0.225,
+        Math.PI / 2
+      );
+    }
+    // 彩虹条纹筒身
+    for (let i = 0; i < 6; i++) {
+      add(
+        horn,
+        cyl(0.325, 0.325, 0.108, 16),
+        rainbow[i],
+        0,
+        0,
+        -0.235 + i * 0.108,
+        Math.PI / 2
+      );
+    }
+    // 喇叭口
+    add(horn, torus(0.335, 0.055, 6, 26), red, 0, 0, 0.4);
+    add(horn, cyl(0.315, 0.315, 0.05, 16), toonColor(kit, 0x1e293b), 0, 0, 0.0, Math.PI / 2);
+    add(horn, cyl(0.315, 0.315, 0.05, 16), toonColor(kit, 0x1e293b), 0, 0, 0.1, Math.PI / 2);
+
+    // 叶轮（绕筒轴旋转）
+    const turbine = new THREE.Group();
+    turbine.name = 'turbine';
+    turbine.position.set(0, 0, 0.28);
+    horn.add(turbine);
+    add(turbine, cyl(0.09, 0.09, 0.18, 12), steel, 0, 0, 0, Math.PI / 2);
+    add(turbine, sphere(0.085, 10, 8), steel, 0, 0, 0.09);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      add(
+        turbine,
+        box(0.28, 0.03, 0.14),
+        steel,
+        Math.cos(a) * 0.17,
+        Math.sin(a) * 0.17,
+        0,
+        0,
+        0,
+        a + 0.55
+      );
+    }
+
+    // 筒身铭牌
+    add(horn, box(0.16, 0.08, 0.02), brass, 0.0, 0.24, -0.16, 0, 0, 0);
+    add(horn, box(0.11, 0.045, 0.01), dark, 0.0, 0.24, -0.145, 0, 0, 0);
+
+    // --- 风速表盘（朝向相机斜前方） ---
+    const gauge = new THREE.Group();
+    gauge.position.set(0.44, 1.58, -0.08);
+    gauge.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(0.68, 0.2, 0.7).normalize()
+    );
+    root.add(gauge);
+    add(gauge, cyl(0.135, 0.135, 0.03, 18), kit.ceramicWhite, 0, 0, 0);
+    add(gauge, torus(0.142, 0.028, 6, 20), brass, 0, 0.012, 0, Math.PI / 2);
+    add(gauge, cyl(0.034, 0.034, 0.07, 10), brass, 0, -0.05, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      add(gauge, box(0.016, 0.012, 0.04), dark, Math.cos(a) * 0.105, 0.022, Math.sin(a) * 0.105, 0, -a, 0);
+    }
+    add(gauge, box(0.016, 0.014, 0.085), kit.hullRed, 0.012, 0.028, 0.035, 0, 0.7, 0);
+    add(gauge, box(0.013, 0.014, 0.055), dark, -0.025, 0.028, -0.028, 0, -1.9, 0);
+    add(gauge, sphere(0.022, 6, 5), dark, 0, 0.03, 0, 0, 0, 0, { noOutline: true });
+    mergeChildMeshes(gauge);
+
+    // --- 风速计（旋转） ---
+    add(root, cyl(0.03, 0.03, 0.98, 8), steel, 0.13, 2.08, -0.3);
+    add(root, cyl(0.065, 0.07, 0.1, 10), brass, 0.13, 1.62, -0.3);
+    add(root, torus(0.046, 0.016, 5, 10), brass, 0.13, 2.54, -0.3, Math.PI / 2);
+    const spinner = new THREE.Group();
+    spinner.name = 'spinner';
+    spinner.position.set(0.13, 2.64, -0.3);
+    root.add(spinner);
+    add(spinner, sphere(0.052, 8, 6), steel, 0, 0, 0);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      add(spinner, box(0.03, 0.03, 0.22), steel, Math.cos(a) * 0.11, 0, Math.sin(a) * 0.11, 0, -a, 0);
+      add(
+        spinner,
+        cone(0.145, 0.21, 10),
+        steel,
+        Math.cos(a) * 0.24,
+        0,
+        Math.sin(a) * 0.21,
+        0,
+        0,
+        a + Math.PI / 2
+      );
+    }
+
+    // --- 青色管路 + 黄铜阀门 ---
+    add(
+      root,
+      curvedPipe(
+        'tr_lv2_pipe_a',
+        [
+          new THREE.Vector3(0.13, 1.56, -0.3),
+          new THREE.Vector3(0.24, 1.72, -0.26),
+          new THREE.Vector3(0.42, 1.66, -0.1),
+          new THREE.Vector3(0.47, 1.28, 0.02),
+          new THREE.Vector3(0.45, 0.98, 0.06)
+        ],
+        0.052
+      ),
+      cyanPipe
+    );
+    add(
+      root,
+      curvedPipe(
+        'tr_lv2_pipe_b',
+        [
+          new THREE.Vector3(0.32, 1.32, -0.36),
+          new THREE.Vector3(0.56, 1.36, -0.36),
+          new THREE.Vector3(0.64, 1.14, -0.32),
+          new THREE.Vector3(0.54, 0.99, -0.28),
+          new THREE.Vector3(0.4, 1.04, -0.26)
+        ],
+        0.05
+      ),
+      cyanPipe
+    );
+    add(root, cyl(0.055, 0.055, 0.12, 10), brass, 0.31, 1.33, -0.36, 0, 0, Math.PI / 2);
+    add(root, cyl(0.05, 0.05, 0.14, 10), brass, 0.42, 1.0, -0.26, 0, 0, Math.PI / 2);
+    // 阀门主体
+    add(root, cyl(0.055, 0.055, 0.2, 10), brass, 0.45, 0.82, 0.06);
+    add(root, cyl(0.062, 0.062, 0.05, 10), brass, 0.45, 0.93, 0.06);
+    add(root, cyl(0.03, 0.03, 0.12, 8), brass, 0.45, 0.78, 0.0, Math.PI / 2);
+    add(root, torus(0.075, 0.018, 5, 12), kit.hullRed, 0.45, 0.99, 0.06, Math.PI / 2);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      add(root, box(0.012, 0.012, 0.14), kit.hullRed, 0.45, 0.99, 0.06, a, 0, 0, { noOutline: true });
+    }
+
+    // --- 控制箱 ---
+    add(root, box(0.3, 0.44, 0.24), slateMid, 0.64, 0.68, -0.02);
+    add(root, box(0.32, 0.05, 0.26), dark, 0.64, 0.92, -0.02);
+    add(root, box(0.21, 0.16, 0.02), brass, 0.64, 0.77, 0.105);
+    add(root, cyl(0.038, 0.038, 0.03, 10), kit.portBlue, 0.59, 0.78, 0.12, Math.PI / 2);
+    add(root, cyl(0.038, 0.038, 0.03, 10), kit.portYellow, 0.69, 0.78, 0.12, Math.PI / 2);
+    add(root, box(0.06, 0.03, 0.02), dark, 0.59, 0.66, 0.105);
+    add(root, box(0.06, 0.03, 0.02), dark, 0.7, 0.66, 0.105);
+    add(root, box(0.13, 0.17, 0.02), toonColor(kit, 0x1e293b), 0.64, 0.52, 0.1);
+    add(root, cyl(0.05, 0.05, 0.03, 10), brass, 0.64, 0.92, -0.02);
+
+    // --- 地面黑色软管 ---
+    add(
+      root,
+      curvedPipe(
+        'tr_lv2_hose_a',
+        [
+          new THREE.Vector3(0.4, 0.72, 0.1),
+          new THREE.Vector3(0.24, 0.45, 0.2),
+          new THREE.Vector3(0.06, 0.42, 0.36),
+          new THREE.Vector3(0.18, 0.44, 0.52),
+          new THREE.Vector3(0.44, 0.5, 0.44)
+        ],
+        0.03
+      ),
+      rubber
+    );
+    add(
+      root,
+      curvedPipe(
+        'tr_lv2_hose_b',
+        [
+          new THREE.Vector3(0.54, 0.78, -0.16),
+          new THREE.Vector3(0.66, 0.52, -0.02),
+          new THREE.Vector3(0.56, 0.44, 0.2),
+          new THREE.Vector3(0.36, 0.46, 0.28)
+        ],
+        0.028
+      ),
+      rubber
+    );
+    add(root, cyl(0.04, 0.04, 0.06, 8), steel, 0.3, 0.47, 0.56, Math.PI / 2);
+
+    // --- 侧置投石勺：三级炮台都会抛石，这里挂在机座左侧 ---
+    add(root, box(0.28, 0.04, 0.2), dark, -0.62, 0.36, -0.05);
+    for (const sx of [-1, 1]) {
+      add(root, box(0.05, 0.64, 0.1), rust, -0.62 + sx * 0.08, 0.68, -0.05);
+      add(root, sphere(0.026, 6, 5), steel, -0.62 + sx * 0.08, 0.4, 0.0, 0, 0, 0, { noOutline: true });
+    }
+    add(root, cyl(0.028, 0.028, 0.24, 8), steel, -0.62, 0.95, -0.05, 0, 0, Math.PI / 2);
+    addThrowArm(root, kit, {
+      pivotX: -0.62,
+      pivotY: 0.95,
+      pivotZ: -0.05,
+      length: 0.5,
+      beamWidth: 0.12,
+      cupR: 0.11,
+      cupH: 0.13,
+      cocked: TURRET_ARM_COCKED
+    });
+    mergeChildMeshes(horn);
+    return;
+  }
+
+  // ================= Lv3 电鳗特斯拉塔 =================
+  const yellow = kit.barrelYellow;
+  const copper = kit.copper;
+  const white = kit.ceramicWhite;
+  const glass = kit.glassCyan;
+  const eelTeal = toonColor(kit, 0x0ea5a5);
+  const eelBelly = toonColor(kit, 0xfde047);
+
+  // --- 黄黑警示底座（收分棱台） ---
+  const tilt = 0.25;
+  const slopeH = 0.66;
+  add(root, box(0.84, slopeH, 0.05), kit.hazard, 0, 0.72, 0.38, -tilt, 0, 0);
+  add(root, box(0.84, slopeH, 0.05), kit.hazard, 0, 0.72, -0.38, tilt, 0, 0);
+  add(root, box(0.7, slopeH, 0.05), kit.hazard, 0.38, 0.72, 0, 0, 0, tilt);
+  add(root, box(0.7, slopeH, 0.05), kit.hazard, -0.38, 0.72, 0, 0, 0, -tilt);
+  add(root, box(0.68, 0.08, 0.68), steel, 0, 1.06, 0);
+  add(root, box(0.9, 0.06, 0.9), dark, 0, 0.42, 0);
+  // 四角支架 + 螺栓
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.06, 0.56, 0.22), yellow, sx * 0.44, 0.72, sz * 0.38, 0, 0, sx * -0.22);
+      add(root, sphere(0.03, 6, 5), steel, sx * 0.44, 0.56, sz * 0.38 + 0.04, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.03, 6, 5), steel, sx * 0.44, 0.9, sz * 0.38 + 0.02, 0, 0, 0, { noOutline: true });
+    }
+  }
+  addBoltRow(root, kit, 'x', 0.43, 0.5);
+  addBoltRow(root, kit, 'x', -0.43, 0.5);
+
+  // --- 核心柱 + 下方铜线圈 ---
+  add(root, cyl(0.2, 0.22, 0.24, 14), dark, 0, 1.2, 0);
+  for (const y of [1.2, 1.32, 1.44]) {
+    add(root, torus(0.3, 0.055, 6, 18), copper, 0, y, 0, Math.PI / 2);
+  }
+
+  // --- 玻璃电鳗舱 ---
+  add(root, cyl(0.3, 0.3, 0.07, 16), brass, 0, 1.5, 0);
+  add(root, cyl(0.27, 0.27, 0.56, 16), glass, 0, 1.78, 0);
+  add(root, cyl(0.3, 0.3, 0.07, 16), brass, 0, 2.06, 0);
+  add(root, torus(0.31, 0.028, 6, 18), copper, 0, 1.5, 0, Math.PI / 2);
+  add(root, torus(0.31, 0.028, 6, 18), copper, 0, 2.06, 0, Math.PI / 2);
+
+  // 发光电鳗（呼吸动画）
+  const eel = new THREE.Group();
+  eel.name = 'pulse';
+  eel.position.set(0, 1.78, 0);
+  root.add(eel);
+  const coilPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const ang = t * Math.PI * 2.4 - 0.6;
+    const rad = 0.17 - t * 0.05;
+    coilPts.push(new THREE.Vector3(Math.cos(ang) * rad, -0.2 + t * 0.42, Math.sin(ang) * rad));
+  }
+  add(eel, curvedPipe('tr_lv3_eel', coilPts, 0.075), eelTeal, 0, 0, 0);
+  add(eel, curvedPipe('tr_lv3_eel_glow', coilPts, 0.03), kit.glowCyan, 0, 0, 0, 0, 0, 0, {
+    noOutline: true
+  });
+  add(eel, torus(0.17, 0.028, 5, 12, Math.PI * 1.3), eelBelly, 0.02, -0.03, 0, Math.PI / 2);
+  add(eel, sphere(0.085, 9, 7), eelTeal, 0.12, 0.2, 0.05).scale.set(1.35, 0.9, 1.0);
+  add(eel, sphere(0.02, 6, 5), kit.glowYellow, 0.16, 0.21, 0.09, 0, 0, 0, { noOutline: true });
+  add(eel, sphere(0.02, 6, 5), kit.glowYellow, 0.16, 0.21, 0.01, 0, 0, 0, { noOutline: true });
+  mergeChildMeshes(eel);
+
+  // --- 上方铜线圈 ---
+  for (const y of [2.2, 2.32, 2.44, 2.56]) {
+    add(root, torus(0.3, 0.055, 6, 18), copper, 0, y, 0, Math.PI / 2);
+  }
+  add(root, cyl(0.14, 0.14, 0.2, 12), dark, 0, 2.66, 0);
+
+  // --- 顶部黄铜环形电极 ---
+  add(root, torus(0.36, 0.085, 8, 22), brass, 0, 2.76, 0, Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    add(root, box(0.05, 0.03, 0.3), dark, Math.cos(a) * 0.16, 2.68, Math.sin(a) * 0.16, 0, -a, 0);
+  }
+  add(root, cyl(0.075, 0.09, 0.2, 12), steel, 0, 2.86, 0);
+  add(root, sphere(0.07, 8, 6), steel, 0, 2.98, 0);
+
+  // --- 电弧（旋转 + 闪烁） ---
+  const arc = new THREE.Group();
+  arc.name = 'arc';
+  arc.position.set(0, 2.76, 0);
+  root.add(arc);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const spark = new THREE.Mesh(octa(0.075, 0), kit.glowCyan);
+    spark.position.set(Math.cos(a) * 0.4, Math.sin(a * 3) * 0.06, Math.sin(a) * 0.4);
+    spark.scale.set(0.7, 1.5, 0.7);
+    spark.userData.noOutline = true;
+    arc.add(spark);
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const spark = new THREE.Mesh(octa(0.05, 0), kit.glowYellow);
+    spark.position.set(Math.cos(a) * 0.2, 0.24 + i * 0.03, Math.sin(a) * 0.2);
+    spark.userData.noOutline = true;
+    arc.add(spark);
+  }
+
+  // --- 两侧陶瓷绝缘子立柱 ---
+  for (const sx of [-1, 1]) {
+    const rx = sx * 0.43;
+    add(root, cyl(0.024, 0.024, 1.1, 8), copper, rx, 1.7, 0);
+    add(root, cyl(0.06, 0.07, 0.1, 10), dark, rx, 1.16, 0);
+    for (const iy of [1.52, 2.02]) {
+      for (const dy of [-0.075, 0, 0.075]) {
+        add(root, cyl(0.08, 0.08, 0.05, 10), white, rx, iy + dy, 0);
+      }
+      add(root, cyl(0.045, 0.045, 0.06, 8), dark, rx, iy - 0.12, 0);
+      add(root, cyl(0.045, 0.045, 0.06, 8), dark, rx, iy + 0.12, 0);
+    }
+    rod(rx, 1.52, 0, sx * 0.3, 1.38, 0, 0.022, copper);
+    rod(rx, 2.02, 0, sx * 0.3, 2.16, 0, 0.022, copper);
+  }
+
+  // --- 接地铜带 ---
+  add(
+    root,
+    curvedPipe(
+      'tr_lv3_ground',
+      [
+        new THREE.Vector3(0.28, 1.1, 0.28),
+        new THREE.Vector3(0.4, 0.72, 0.4),
+        new THREE.Vector3(0.52, 0.46, 0.46)
+      ],
+      0.024
+    ),
+    copper
+  );
+  add(root, box(0.14, 0.03, 0.12), brass, 0.56, 0.42, 0.5);
+  // --- 侧置投石勺：三级炮台都会抛石，这里挂在机座左侧 ---
+  add(root, box(0.28, 0.04, 0.2), dark, -0.62, 0.36, -0.08);
+  for (const sx of [-1, 1]) {
+    add(root, box(0.05, 0.64, 0.1), rust, -0.62 + sx * 0.08, 0.68, -0.08);
+    add(root, sphere(0.026, 6, 5), steel, -0.62 + sx * 0.08, 0.4, -0.03, 0, 0, 0, { noOutline: true });
+  }
+  add(root, cyl(0.028, 0.028, 0.24, 8), steel, -0.62, 0.95, -0.08, 0, 0, Math.PI / 2);
+  addThrowArm(root, kit, {
+    pivotX: -0.62,
+    pivotY: 0.95,
+    pivotZ: -0.08,
+    length: 0.5,
+    beamWidth: 0.12,
+    cupR: 0.11,
+    cupH: 0.13,
+    cocked: TURRET_ARM_COCKED
+  });
 }
 
 
@@ -1560,39 +3431,171 @@ function buildDefenseTurret(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 
 /* 黄金马桶（有机肥力）                                                */
 /* ------------------------------------------------------------------ */
 function buildGoldenToilet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const gold = toonColor(kit, 0xf2c14e);
+  const gold = kit.brassGold;
   const goldHi = toonColor(kit, 0xffe08a);
   const goldDark = toonColor(kit, 0xc08a1e);
+  const rust = kit.rustIron;
+  const steel = kit.steel;
+  const dark = kit.darkSteel;
+  const wood = kit.woodTrim;
 
-  // Flange + pedestal + bowl: the bowl faces +X and the cistern sits behind it.
-  add(root, box(0.66, 0.08, 0.5), goldDark, 0.1, 0.38, 0);
-  add(root, cyl(0.2, 0.26, 0.34, 12), gold, 0.14, 0.57, 0);
-  add(root, sphere(0.34, 14, 10), gold, 0.16, 0.84, 0).scale.set(1.05, 0.62, 0.92);
-  add(root, cyl(0.31, 0.31, 0.05, 16), goldDark, 0.16, 0.99, 0);
-  add(root, torus(0.3, 0.06, 6, 18), gold, 0.16, 1.03, 0, Math.PI / 2);
-  add(root, cyl(0.25, 0.25, 0.03, 16), goldHi, 0.16, 1.04, 0, 0, 0, 0, { noOutline: true });
+  const tankW = level === 3 ? 0.74 : 0.66;
+  const tankH = level === 3 ? 0.52 : 0.46;
+  const tankZ = -0.4;
+  const tankBase = 1.0;
+  const tankTop = tankBase + tankH;
 
-  // Cistern + lid + flush lever on the camera side.
-  add(root, box(0.3, 0.56, 0.62), gold, -0.3, 1.0, 0);
-  add(root, box(0.34, 0.09, 0.66), goldHi, -0.3, 1.32, 0);
-  add(root, box(0.08, 0.07, 0.16), goldDark, -0.3, 1.14, 0.34);
-  add(root, cyl(0.03, 0.03, 0.14, 6), goldDark, -0.3, 1.12, 0.44, 0, 0, Math.PI / 2);
-  add(root, sphere(0.045, 8, 6), goldHi, -0.3, 1.12, 0.5);
+  // ---- 地脚法兰 + 一圈螺栓 ----
+  add(root, cyl(0.33, 0.36, 0.05, 18), goldDark, 0, 0.425, 0.06);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.26;
+    add(root, sphere(0.024, 6, 5), steel, Math.cos(a) * 0.29, 0.455, 0.06 + Math.sin(a) * 0.29, 0, 0, 0, {
+      noOutline: true
+    });
+  }
 
-  // Tall standpipe with a ball finial behind the cistern (sparkle FX anchor).
-  add(root, cyl(0.09, 0.1, 0.08, 8), goldDark, 0.06, 0.4, -0.32);
-  add(root, cyl(0.05, 0.06, 1.1, 8), gold, 0.06, 0.9, -0.32);
-  add(root, sphere(0.085, 10, 8), goldHi, 0.06, 1.5, -0.32);
+  // ---- 底座立柱 + 两道装饰箍 ----
+  add(root, cyl(0.17, 0.24, 0.26, 16), gold, 0, 0.58, 0.05);
+  add(root, torus(0.215, 0.026, 6, 18), goldDark, 0, 0.49, 0.05, Math.PI / 2);
+  add(root, torus(0.185, 0.022, 6, 18), goldHi, 0, 0.7, 0.05, Math.PI / 2);
+
+  // ---- 椭圆盆体：收腰 + 鼓腹 + 盆沿 + 座圈 + 微拱盖板 ----
+  add(root, cyl(0.27, 0.18, 0.16, 16), gold, 0, 0.79, 0.07).scale.set(0.94, 1, 1.2);
+  add(root, sphere(0.3, 18, 12), gold, 0, 0.88, 0.12).scale.set(0.94, 0.6, 1.2);
+  add(root, torus(0.3, 0.046, 6, 24), goldHi, 0, 0.99, 0.12, Math.PI / 2).scale.set(0.94, 1.2, 1);
+  add(root, cyl(0.275, 0.275, 0.035, 20), goldDark, 0, 0.985, 0.12).scale.set(0.94, 1, 1.2);
+  add(root, sphere(0.27, 18, 10), goldHi, 0, 1.0, 0.12).scale.set(0.94, 0.34, 1.2);
+  add(root, box(0.22, 0.05, 0.08), goldDark, 0, 1.0, -0.2);
+  add(root, cyl(0.028, 0.028, 0.27, 8), steel, 0, 1.0, -0.2, 0, 0, Math.PI / 2);
+
+  // ---- 后立柱托住水箱 ----
+  add(root, box(0.26, 0.56, 0.16), goldDark, 0, 0.68, -0.3);
+  add(root, box(0.36, 0.05, 0.22), goldDark, 0, 0.96, -0.32);
+
+  // ---- 水箱：箱体 + 上下浮雕腰线 + 正面嵌板 + 徽章 + 双层箱盖 ----
+  add(root, box(tankW, tankH, 0.3), gold, 0, tankBase + tankH / 2, tankZ);
+  add(root, box(tankW + 0.03, 0.055, 0.33), goldDark, 0, tankBase + 0.1, tankZ);
+  add(root, box(tankW + 0.03, 0.055, 0.33), goldDark, 0, tankTop - 0.1, tankZ);
+  add(root, box(tankW * 0.62, tankH - 0.3, 0.02), goldHi, 0, tankBase + tankH / 2, tankZ + 0.155);
+  add(root, cyl(0.06, 0.06, 0.02, 12), goldDark, 0, tankBase + tankH / 2, tankZ + 0.168, Math.PI / 2);
+  add(root, box(tankW + 0.08, 0.06, 0.36), goldHi, 0, tankTop + 0.03, tankZ);
+  add(root, box(tankW * 0.78, 0.045, 0.26), gold, 0, tankTop + 0.08, tankZ);
+  add(root, cyl(0.035, 0.05, 0.06, 8), goldDark, 0.12, tankTop + 0.13, tankZ + 0.04);
+  add(root, sphere(0.06, 10, 8), goldHi, 0.12, tankTop + 0.19, tankZ + 0.04);
+
+  // ---- 冲水拉杆 + 垂链（各级都有） ----
+  const leverX = tankW / 2 - 0.08;
+  add(root, box(0.07, 0.07, 0.05), goldDark, leverX, tankTop - 0.16, tankZ + 0.17);
+  add(root, cyl(0.02, 0.02, 0.14, 6), steel, leverX + 0.06, tankTop - 0.16, tankZ + 0.18, 0, 0, Math.PI / 2);
+  add(root, sphere(0.03, 8, 6), goldHi, leverX + 0.13, tankTop - 0.16, tankZ + 0.18);
+  for (let i = 0; i < 5; i++) {
+    add(
+      root,
+      torus(0.026, 0.008, 4, 8),
+      steel,
+      leverX - 0.02,
+      tankTop - 0.24 - i * 0.05,
+      tankZ + 0.17,
+      i % 2 === 0 ? 0 : Math.PI / 2,
+      0,
+      0
+    );
+  }
 
   if (level >= 2) {
-    add(root, torus(0.2, 0.035, 5, 12), goldHi, 0.06, 0.9, -0.32, Math.PI / 2);
-    add(root, cyl(0.07, 0.08, 0.24, 8), goldDark, -0.5, 0.5, 0.3);
-    add(root, cyl(0.015, 0.015, 0.3, 5), kit.woodTrim, -0.5, 0.72, 0.3, 0.2, 0, 0.2);
+    // ---- 右侧锈铁供水管：弯头 + 落地法兰 + 阀门手轮 ----
+    const px = tankW / 2 + 0.2;
+    const vz = tankZ + 0.06;
+    add(root, cyl(0.075, 0.075, 0.04, 10), goldDark, tankW / 2 + 0.02, 1.26, tankZ, 0, 0, Math.PI / 2);
+    add(root, cyl(0.055, 0.055, 0.14, 8), rust, tankW / 2 + 0.09, 1.26, tankZ, 0, 0, Math.PI / 2);
+    add(
+      root,
+      curvedPipe(
+        'toilet_feed',
+        [
+          new THREE.Vector3(px - 0.05, 1.26, tankZ),
+          new THREE.Vector3(px + 0.01, 1.22, tankZ + 0.01),
+          new THREE.Vector3(px + 0.03, 1.02, vz),
+          new THREE.Vector3(px + 0.02, 0.48, vz)
+        ],
+        0.055
+      ),
+      rust
+    );
+    add(root, cyl(0.1, 0.11, 0.05, 10), goldDark, px + 0.02, 0.425, vz);
+    const vy = 0.92;
+    add(root, sphere(0.085, 10, 8), rust, px + 0.03, vy, vz);
+    add(root, cyl(0.03, 0.03, 0.12, 8), dark, px + 0.03, vy, vz + 0.1, Math.PI / 2);
+    const wheel = new THREE.Group();
+    wheel.position.set(px + 0.03, vy, vz + 0.17);
+    root.add(wheel);
+    add(wheel, torus(0.16, 0.028, 6, 18), rust, 0, 0, 0);
+    for (const s of [0, 1]) {
+      add(wheel, box(0.3, 0.026, 0.026), rust, 0, 0, 0, 0, 0, (s * Math.PI) / 2);
+    }
+    add(wheel, cyl(0.045, 0.045, 0.05, 8), dark, 0, 0, 0, Math.PI / 2);
+    mergeChildMeshes(wheel);
+
+    // ---- 金色皮搋子 ----
+    const qx = 0.5;
+    const qz = 0.36;
+    add(root, sphere(0.15, 12, 8), goldDark, qx, 0.47, qz).scale.set(1, 0.5, 1);
+    add(root, cyl(0.07, 0.14, 0.08, 12), gold, qx, 0.55, qz);
+    add(root, cyl(0.024, 0.024, 0.52, 6), wood, qx, 0.83, qz);
+    add(root, sphere(0.038, 8, 6), goldHi, qx, 1.1, qz);
   }
+
   if (level >= 3) {
-    add(root, torus(0.11, 0.03, 5, 12), goldHi, 0.06, 1.38, -0.32, Math.PI / 2);
-    add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.06, 1.66, -0.32, 0, 0, 0, { noOutline: true });
-    add(root, box(0.5, 0.05, 0.56), goldDark, 0.1, 0.44, 0);
+    // ---- 肥料桶：木桶 + 金箍 + 肥料堆 + 铜管接到盆底 ----
+    const bx = -0.5;
+    const bz = 0.3;
+    add(root, cyl(0.19, 0.17, 0.46, 14), wood, bx, 0.63, bz);
+    add(root, torus(0.185, 0.022, 5, 16), goldHi, bx, 0.52, bz, Math.PI / 2);
+    add(root, torus(0.195, 0.022, 5, 16), goldHi, bx, 0.76, bz, Math.PI / 2);
+    add(root, cyl(0.17, 0.17, 0.02, 14), toonColor(kit, 0x7c4a21), bx, 0.86, bz);
+    add(root, sphere(0.14, 10, 6), toonColor(kit, 0x5d3a1a), bx, 0.86, bz).scale.set(1, 0.35, 1);
+    add(
+      root,
+      curvedPipe(
+        'toilet_barrel_pipe',
+        [
+          new THREE.Vector3(bx + 0.15, 0.52, bz - 0.04),
+          new THREE.Vector3(-0.28, 0.46, 0.22),
+          new THREE.Vector3(-0.18, 0.5, 0.1)
+        ],
+        0.035
+      ),
+      kit.copper
+    );
+
+    // ---- 水箱左侧第二个阀门 ----
+    const vx = -tankW / 2 - 0.1;
+    add(root, cyl(0.045, 0.045, 0.1, 8), rust, -tankW / 2 - 0.04, 1.22, tankZ, 0, 0, Math.PI / 2);
+    add(root, sphere(0.07, 10, 8), rust, vx, 1.22, tankZ);
+    add(root, cyl(0.03, 0.03, 0.12, 8), dark, vx, 1.22, tankZ + 0.09, Math.PI / 2);
+    const wheel2 = new THREE.Group();
+    wheel2.position.set(vx, 1.22, tankZ + 0.15);
+    root.add(wheel2);
+    add(wheel2, torus(0.11, 0.022, 5, 16), rust, 0, 0, 0);
+    for (const s of [0, 1]) {
+      add(wheel2, box(0.21, 0.022, 0.022), rust, 0, 0, 0, 0, 0, (s * Math.PI) / 2);
+    }
+    add(wheel2, cyl(0.035, 0.035, 0.04, 8), dark, 0, 0, 0, Math.PI / 2);
+    mergeChildMeshes(wheel2);
+
+    // ---- 箱盖一圈螺栓 + 金色马桶刷 ----
+    for (let b = 0; b < 8; b++) {
+      const a = (b / 8) * Math.PI * 2;
+      add(root, sphere(0.024, 6, 5), goldDark, Math.cos(a) * (tankW * 0.42), tankTop + 0.065, tankZ + Math.sin(a) * 0.15, 0, 0, 0, {
+        noOutline: true
+      });
+    }
+    const brX = 0.64;
+    const brZ = 0.06;
+    add(root, cyl(0.075, 0.065, 0.2, 10), goldDark, brX, 0.5, brZ);
+    add(root, torus(0.075, 0.014, 5, 12), goldHi, brX, 0.6, brZ, Math.PI / 2);
+    add(root, cyl(0.016, 0.016, 0.34, 6), steel, brX, 0.76, brZ);
+    add(root, sphere(0.03, 8, 6), goldHi, brX, 0.94, brZ);
   }
 }
 
@@ -1600,113 +3603,266 @@ function buildGoldenToilet(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3
 /* 河豚造氧机（变异富氧）                                              */
 /* ------------------------------------------------------------------ */
 function buildPufferOxygen(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const puffer = toonColor(kit, 0xf6c445);
-  const belly = toonColor(kit, 0xfff0b8);
-  const spike = toonColor(kit, 0xe09a1e);
-  const fin = toonColor(kit, 0xf2a52c);
-  const tank = toonColor(kit, 0x5fb8c4);
-  const tankRust = toonColor(kit, 0xb4532a);
-  const pupil = toonColor(kit, 0x111827);
+  const frameSteel = toonColor(kit, 0x8794a3);
+  const rustDeep = toonColor(kit, 0x9a4f2c);
+  const pipeCyan = toonColor(kit, 0x16b6da);
 
-  // Big spiky puffer lying on the deck, mouth toward the camera-left.
-  const bx = -0.2;
-  const by = 0.8;
-  const bz = 0.02;
-  add(root, sphere(0.42, 16, 12), puffer, bx, by, bz).scale.set(1.08, 0.94, 1.0);
-  add(root, sphere(0.36, 14, 10), belly, bx - 0.04, by - 0.08, bz + 0.08).scale.set(1.0, 0.72, 0.85);
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2 + 0.2;
-    const elev = 0.2 + ((i * 5) % 4) * 0.17;
-    const dir = new THREE.Vector3(Math.cos(a) * Math.cos(elev), Math.sin(elev), Math.sin(a) * Math.cos(elev));
-    if (dir.x < -0.5) continue;
-    addDirected(
-      root,
-      cone(0.055, 0.18, 5),
-      spike,
-      new THREE.Vector3(
-        bx + dir.x * 0.52,
-        by + dir.y * 0.46,
-        bz + dir.z * 0.49
-      ),
-      dir
-    );
+  if (level === 1) {
+    // ---------- 钢制底架与拱箍 ----------
+    add(root, box(1.12, 0.07, 1.02), kit.darkSteel, 0, 0.42, -0.01);
+    for (const az of [0.46, -0.48]) {
+      add(root, box(1.04, 0.08, 0.1), kit.darkSteel, 0, 0.47, az);
+      add(root, box(0.09, 0.34, 0.09), kit.darkSteel, -0.5, 0.68, az);
+      add(root, box(0.09, 0.34, 0.09), kit.darkSteel, 0.5, 0.68, az);
+      add(root, torus(0.5, 0.048, 8, 20, Math.PI), frameSteel, 0, 0.86, az);
+      add(root, sphere(0.05, 8, 6), kit.steel, -0.5, 0.86, az, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.05, 8, 6), kit.steel, 0.5, 0.86, az, 0, 0, 0, { noOutline: true });
+      add(root, box(0.16, 0.05, 0.16), kit.rustIron, -0.5, 0.5, az);
+      add(root, box(0.16, 0.05, 0.16), kit.rustIron, 0.5, 0.5, az);
+    }
+    add(root, box(0.16, 0.08, 0.08), kit.darkSteel, 0, 1.36, -0.01);
+    // ---------- 两只河豚气囊 ----------
+    poPuffer(root, kit, 0.24, 0.84, -0.26, 0.29, 34);
+    poPufferPulse(root, kit, -0.2, 0.88, 0.16, 0.29, 36);
+    // ---------- 旧压缩机 ----------
+    add(root, box(0.28, 0.09, 0.28), kit.darkSteel, -0.58, 0.5, 0.62);
+    add(root, cyl(0.1, 0.1, 0.22, 12), rustDeep, -0.58, 0.62, 0.62, Math.PI / 2);
+    add(root, cyl(0.11, 0.11, 0.05, 12), kit.darkSteel, -0.58, 0.62, 0.52, Math.PI / 2);
+    add(root, cyl(0.11, 0.11, 0.05, 12), kit.darkSteel, -0.58, 0.62, 0.72, Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      add(root, box(0.18, 0.16, 0.016), kit.darkSteel, -0.58, 0.62, 0.56 + i * 0.024);
+    }
+    add(root, box(0.1, 0.09, 0.11), rustDeep, -0.47, 0.74, 0.6);
+    add(root, cyl(0.038, 0.038, 0.08, 10), kit.darkSteel, -0.58, 0.76, 0.62);
+    // ---------- 大压力表 ----------
+    add(root, box(0.09, 0.3, 0.09), frameSteel, 0.5, 0.66, 0.58);
+    poGauge(root, kit, 0.5, 0.96, 0.6, 0.16);
+    // ---------- 黄色氧气瓶 ----------
+    add(root, cyl(0.12, 0.12, 0.5, 14), kit.barrelYellow, 0.62, 0.7, 0.0);
+    add(root, sphere(0.12, 12, 9), kit.barrelYellow, 0.62, 0.95, 0.0).scale.set(1, 0.6, 1);
+    add(root, cyl(0.06, 0.06, 0.12, 10), kit.brassGold, 0.62, 1.05, 0.0);
+    add(root, torus(0.075, 0.016, 5, 10), kit.brassGold, 0.62, 1.0, 0.0, Math.PI / 2);
+    add(root, torus(0.122, 0.018, 5, 14), kit.darkSteel, 0.62, 0.8, 0.0, Math.PI / 2);
+    add(root, torus(0.122, 0.018, 5, 14), kit.darkSteel, 0.62, 0.56, 0.0, Math.PI / 2);
+    add(root, cyl(0.12, 0.12, 0.06, 14), kit.darkSteel, 0.62, 0.46, 0.0);
+    // ---------- 青色管路 ----------
+    add(root, curvedPipe('pow4_l1_a', [
+      new THREE.Vector3(-0.58, 0.8, 0.62),
+      new THREE.Vector3(-0.62, 1.0, 0.5),
+      new THREE.Vector3(-0.52, 1.1, 0.32),
+      new THREE.Vector3(-0.36, 1.04, 0.22)
+    ], 0.036), pipeCyan);
+    add(root, curvedPipe('pow4_l1_b', [
+      new THREE.Vector3(0.62, 0.48, 0.0),
+      new THREE.Vector3(0.56, 0.44, -0.14),
+      new THREE.Vector3(0.44, 0.46, -0.26),
+      new THREE.Vector3(0.32, 0.5, -0.32)
+    ], 0.034), pipeCyan);
+    add(root, curvedPipe('pow4_l1_c', [
+      new THREE.Vector3(0.0, 0.46, 0.24),
+      new THREE.Vector3(0.1, 0.44, 0.14),
+      new THREE.Vector3(0.26, 0.5, 0.04),
+      new THREE.Vector3(0.3, 0.6, -0.04)
+    ], 0.03), pipeCyan);
+    add(root, curvedPipe('pow4_l1_d', [
+      new THREE.Vector3(0.34, 0.9, 0.3),
+      new THREE.Vector3(0.36, 0.62, 0.28),
+      new THREE.Vector3(0.3, 0.5, 0.24)
+    ], 0.026), pipeCyan);
+    // 出气嘴
+    add(root, cyl(0.035, 0.035, 0.26, 10), kit.brassGold, 0.34, 1.03, 0.3);
+    add(root, cyl(0.055, 0.045, 0.08, 10), kit.brassGold, 0.34, 1.19, 0.3);
+    add(root, torus(0.05, 0.014, 5, 10), kit.brassGold, 0.34, 1.23, 0.3, Math.PI / 2);
+    return;
   }
-  for (const [ex, ey, ez] of [
-    [-0.5, 0.9, 0.24],
-    [-0.3, 0.95, 0.36]
-  ] as const) {
-    add(root, sphere(0.1, 10, 8), kit.ceramicWhite, ex, ey, ez);
-    add(root, sphere(0.05, 8, 6), pupil, ex - 0.04, ey - 0.01, ez + 0.07, 0, 0, 0, { noOutline: true });
-  }
-  add(root, torus(0.07, 0.028, 5, 10), spike, -0.6, 0.68, 0.16, 0, -1.12, 0);
-  add(root, box(0.1, 0.05, 0.1), toonColor(kit, 0x7c2d12), -0.56, 0.67, 0.14, 0, -1.12, 0, {
-    noOutline: true
-  });
-  add(root, cone(0.2, 0.4, 4), fin, 0.2, 1.12, -0.12, 0, 0.4, -0.9).scale.set(1, 1, 0.3);
-  add(root, cone(0.14, 0.3, 4), fin, -0.12, 0.66, 0.42, -0.5, 0, 2.2).scale.set(1, 1, 0.3);
 
-  // Horizontal teal gas cylinder with a bolted end cap, feet and twin gauges.
-  const tx = 0.42;
-  const tz = 0.18;
-  add(root, cyl(0.2, 0.2, 0.6, 14), tank, tx, 0.68, tz, 0, 0, Math.PI / 2);
-  add(root, sphere(0.2, 12, 8), tank, tx + 0.3, 0.68, tz).scale.set(0.5, 1, 1);
-  add(root, cyl(0.21, 0.21, 0.08, 14), kit.steel, tx - 0.32, 0.68, tz, 0, 0, Math.PI / 2);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    add(root, sphere(0.022, 6, 5), kit.darkSteel, tx - 0.37, 0.68 + Math.cos(a) * 0.15, tz + Math.sin(a) * 0.15, 0, 0, 0, {
-      noOutline: true
-    });
+  if (level === 2) {
+    // ---------- 加高的钢制底架与拱箍 ----------
+    add(root, box(1.14, 0.07, 1.06), kit.darkSteel, 0, 0.42, -0.01);
+    for (const az of [0.46, -0.48]) {
+      add(root, box(1.06, 0.08, 0.1), kit.darkSteel, 0, 0.47, az);
+      add(root, box(0.09, 0.4, 0.09), kit.darkSteel, -0.5, 0.7, az);
+      add(root, box(0.09, 0.4, 0.09), kit.darkSteel, 0.5, 0.7, az);
+      add(root, torus(0.5, 0.05, 8, 20, Math.PI), frameSteel, 0, 0.9, az);
+      add(root, sphere(0.05, 8, 6), kit.steel, -0.5, 0.9, az, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.05, 8, 6), kit.steel, 0.5, 0.9, az, 0, 0, 0, { noOutline: true });
+      add(root, box(0.16, 0.05, 0.16), kit.rustIron, -0.5, 0.5, az);
+      add(root, box(0.16, 0.05, 0.16), kit.rustIron, 0.5, 0.5, az);
+    }
+    add(root, box(0.16, 0.08, 0.08), kit.darkSteel, 0, 1.4, -0.01);
+    // ---------- 河豚气囊 ----------
+    poPuffer(root, kit, 0.24, 0.86, -0.26, 0.3, 36);
+    poPufferPulse(root, kit, -0.2, 0.9, 0.16, 0.3, 38);
+    // ---------- 拱顶储气囊 ----------
+    add(root, cyl(0.055, 0.055, 0.18, 8), kit.darkSteel, -0.16, 1.44, 0.46);
+    add(root, cyl(0.16, 0.16, 0.34, 14), kit.barrelYellow, -0.16, 1.68, 0.46);
+    add(root, sphere(0.16, 12, 9), kit.barrelYellow, -0.16, 1.85, 0.46).scale.set(1, 0.55, 1);
+    add(root, torus(0.165, 0.02, 6, 14), kit.darkSteel, -0.16, 1.56, 0.46, Math.PI / 2);
+    add(root, torus(0.165, 0.02, 6, 14), kit.darkSteel, -0.16, 1.8, 0.46, Math.PI / 2);
+    add(root, cyl(0.05, 0.05, 0.12, 10), kit.brassGold, -0.16, 1.97, 0.46);
+    add(root, torus(0.065, 0.016, 5, 10), kit.brassGold, -0.16, 1.91, 0.46, Math.PI / 2);
+    // ---------- 旧压缩机 ----------
+    add(root, box(0.3, 0.09, 0.3), kit.darkSteel, -0.58, 0.5, 0.64);
+    add(root, cyl(0.105, 0.105, 0.24, 12), rustDeep, -0.58, 0.62, 0.64, Math.PI / 2);
+    add(root, cyl(0.115, 0.115, 0.05, 12), kit.darkSteel, -0.58, 0.62, 0.53, Math.PI / 2);
+    add(root, cyl(0.115, 0.115, 0.05, 12), kit.darkSteel, -0.58, 0.62, 0.75, Math.PI / 2);
+    for (let i = 0; i < 7; i++) {
+      add(root, box(0.19, 0.17, 0.016), kit.darkSteel, -0.58, 0.62, 0.57 + i * 0.024);
+    }
+    add(root, box(0.11, 0.1, 0.12), rustDeep, -0.47, 0.75, 0.62);
+    add(root, cyl(0.038, 0.038, 0.09, 10), kit.darkSteel, -0.58, 0.78, 0.64);
+    // ---------- 压力表 ----------
+    add(root, box(0.09, 0.34, 0.09), frameSteel, 0.5, 0.64, 0.58);
+    poGauge(root, kit, 0.5, 0.98, 0.6, 0.17);
+    // ---------- 氧气瓶 ----------
+    add(root, cyl(0.125, 0.125, 0.54, 14), kit.barrelYellow, 0.62, 0.72, -0.04);
+    add(root, sphere(0.125, 12, 9), kit.barrelYellow, 0.62, 0.99, -0.04).scale.set(1, 0.6, 1);
+    add(root, cyl(0.06, 0.06, 0.13, 10), kit.brassGold, 0.62, 1.1, -0.04);
+    add(root, torus(0.078, 0.016, 5, 10), kit.brassGold, 0.62, 1.05, -0.04, Math.PI / 2);
+    add(root, torus(0.127, 0.018, 5, 14), kit.darkSteel, 0.62, 0.84, -0.04, Math.PI / 2);
+    add(root, torus(0.127, 0.018, 5, 14), kit.darkSteel, 0.62, 0.58, -0.04, Math.PI / 2);
+    add(root, cyl(0.125, 0.125, 0.06, 14), kit.darkSteel, 0.62, 0.48, -0.04);
+    add(root, cyl(0.08, 0.08, 0.36, 12), kit.barrelYellow, 0.26, 0.62, 0.54);
+    add(root, sphere(0.08, 10, 8), kit.barrelYellow, 0.26, 0.8, 0.54).scale.set(1, 0.6, 1);
+    add(root, cyl(0.04, 0.04, 0.1, 8), kit.brassGold, 0.26, 0.86, 0.54);
+    // ---------- 管路 ----------
+    add(root, curvedPipe('pow4_l2_a', [
+      new THREE.Vector3(-0.58, 0.82, 0.64),
+      new THREE.Vector3(-0.64, 1.06, 0.5),
+      new THREE.Vector3(-0.54, 1.18, 0.32),
+      new THREE.Vector3(-0.36, 1.08, 0.22)
+    ], 0.036), pipeCyan);
+    add(root, curvedPipe('pow4_l2_b', [
+      new THREE.Vector3(0.62, 0.5, -0.04),
+      new THREE.Vector3(0.56, 0.44, -0.18),
+      new THREE.Vector3(0.42, 0.46, -0.3),
+      new THREE.Vector3(0.28, 0.52, -0.36)
+    ], 0.034), pipeCyan);
+    add(root, curvedPipe('pow4_l2_c', [
+      new THREE.Vector3(-0.16, 1.52, 0.46),
+      new THREE.Vector3(-0.5, 1.24, 0.44),
+      new THREE.Vector3(-0.64, 0.84, 0.46),
+      new THREE.Vector3(-0.58, 0.54, 0.58)
+    ], 0.03), pipeCyan);
+    add(root, curvedPipe('pow4_l2_d', [
+      new THREE.Vector3(0.26, 0.9, 0.54),
+      new THREE.Vector3(0.3, 0.86, 0.4),
+      new THREE.Vector3(0.33, 0.78, 0.28),
+      new THREE.Vector3(0.34, 0.82, 0.3)
+    ], 0.026), pipeCyan);
+    add(root, curvedPipe('pow4_l2_e', [
+      new THREE.Vector3(0.34, 0.9, 0.3),
+      new THREE.Vector3(0.36, 0.64, 0.28),
+      new THREE.Vector3(0.3, 0.52, 0.24)
+    ], 0.026), pipeCyan);
+    // 出气嘴
+    add(root, cyl(0.035, 0.035, 0.3, 10), kit.brassGold, 0.34, 1.05, 0.3);
+    add(root, cyl(0.055, 0.045, 0.08, 10), kit.brassGold, 0.34, 1.23, 0.3);
+    add(root, torus(0.05, 0.014, 5, 10), kit.brassGold, 0.34, 1.27, 0.3, Math.PI / 2);
+    return;
   }
-  add(root, cyl(0.08, 0.08, 0.1, 8), kit.steel, tx - 0.42, 0.68, tz, 0, 0, Math.PI / 2);
-  for (const dx of [-0.18, 0.2]) add(root, box(0.08, 0.12, 0.3), kit.darkSteel, tx + dx, 0.42, tz);
-  add(root, cyl(0.205, 0.205, 0.12, 14), tankRust, tx + 0.1, 0.68, tz, 0, 0, Math.PI / 2, {
-    noOutline: true
-  });
-  const gauge = (gx: number, gy: number) => {
-    add(root, cyl(0.02, 0.02, 0.2, 5), kit.steel, gx, gy - 0.12, tz);
-    add(root, cyl(0.085, 0.085, 0.05, 12), kit.ceramicWhite, gx, gy, tz, Math.PI / 2);
-    add(root, torus(0.09, 0.016, 5, 12), kit.steel, gx, gy, tz + 0.03);
-    add(root, box(0.014, 0.06, 0.012), kit.hullRed, gx, gy + 0.01, tz + 0.05);
-  };
-  gauge(0.3, 1.06);
-  gauge(0.52, 1.02);
-  add(
-    root,
-    curvedPipe(
-      'puffer_hose',
-      [
-        new THREE.Vector3(0.0, 0.68, tz),
-        new THREE.Vector3(0.02, 0.5, 0.3),
-        new THREE.Vector3(-0.1, 0.46, 0.42),
-        new THREE.Vector3(-0.2, 0.62, 0.4)
-      ],
-      0.035
-    ),
-    kit.steel
-  );
-  add(
-    root,
-    curvedPipe(
-      'puffer_hose2',
-      [
-        new THREE.Vector3(0.3, 0.98, tz),
-        new THREE.Vector3(0.2, 1.1, 0.1),
-        new THREE.Vector3(0.06, 1.06, 0.0)
-      ],
-      0.03
-    ),
-    kit.steel
-  );
 
-  if (level >= 2) {
-    add(root, torus(0.09, 0.025, 5, 10), kit.brassGold, 0.0, 0.68, 0.3, 0, Math.PI / 2, 0);
-    add(root, cyl(0.09, 0.09, 0.3, 8), tank, -0.52, 0.5, -0.42, 0, 0, Math.PI / 2);
-    add(root, cyl(0.06, 0.06, 0.06, 8), kit.steel, -0.52, 0.5, -0.24, 0, 0, Math.PI / 2);
+  // ---------- Lv.3 造氧总站 ----------
+  add(root, box(1.16, 0.07, 1.08), kit.darkSteel, 0, 0.42, -0.01);
+  for (const az of [0.46, -0.48]) {
+    add(root, box(1.08, 0.08, 0.1), kit.darkSteel, 0, 0.47, az);
+    add(root, box(0.09, 0.44, 0.09), kit.darkSteel, -0.5, 0.72, az);
+    add(root, box(0.09, 0.44, 0.09), kit.darkSteel, 0.5, 0.72, az);
+    add(root, torus(0.5, 0.052, 8, 20, Math.PI), frameSteel, 0, 0.94, az);
+    add(root, sphere(0.05, 8, 6), kit.steel, -0.5, 0.94, az, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.05, 8, 6), kit.steel, 0.5, 0.94, az, 0, 0, 0, { noOutline: true });
+    add(root, box(0.16, 0.05, 0.16), kit.rustIron, -0.5, 0.5, az);
+    add(root, box(0.16, 0.05, 0.16), kit.rustIron, 0.5, 0.5, az);
   }
-  if (level >= 3) {
-    add(root, sphere(0.08, 8, 6), kit.glowCyan, 0.3, 1.2, tz, 0, 0, 0, { noOutline: true });
-    add(root, sphere(0.06, 8, 6), kit.glowCyan, 0.52, 1.14, tz, 0, 0, 0, { noOutline: true });
+  add(root, box(0.16, 0.08, 0.08), kit.darkSteel, 0, 1.44, -0.01);
+  for (const az of [0.46, -0.48]) {
+    add(root, torus(0.42, 0.04, 7, 18, Math.PI), frameSteel, 0, 1.52, az);
   }
+  // 河豚气囊
+  poPuffer(root, kit, 0.24, 0.88, -0.26, 0.3, 38);
+  poPufferPulse(root, kit, -0.2, 0.92, 0.16, 0.31, 40);
+  // 顶部集气囊
+  add(root, cyl(0.23, 0.23, 0.4, 16), kit.barrelYellow, -0.2, 1.78, -0.06);
+  add(root, sphere(0.23, 14, 10), kit.barrelYellow, -0.2, 1.98, -0.06).scale.set(1, 0.55, 1);
+  add(root, torus(0.235, 0.024, 6, 16), kit.darkSteel, -0.2, 1.65, -0.06, Math.PI / 2);
+  add(root, torus(0.235, 0.024, 6, 16), kit.darkSteel, -0.2, 1.9, -0.06, Math.PI / 2);
+  add(root, cyl(0.07, 0.07, 0.2, 10), kit.brassGold, -0.2, 2.15, -0.06);
+  add(root, torus(0.09, 0.018, 5, 10), kit.brassGold, -0.2, 2.09, -0.06, Math.PI / 2);
+  // 排气立管 + 警示灯
+  add(root, cyl(0.055, 0.055, 0.6, 10), kit.darkSteel, 0.32, 1.9, -0.2);
+  add(root, torus(0.07, 0.016, 5, 10), kit.darkSteel, 0.32, 1.66, -0.2, Math.PI / 2);
+  add(root, torus(0.07, 0.016, 5, 10), kit.darkSteel, 0.32, 2.1, -0.2, Math.PI / 2);
+  add(root, sphere(0.075, 8, 6), kit.glowYellow, 0.32, 2.26, -0.2, 0, 0, 0, { noOutline: true });
+  // 立式储气囊
+  add(root, cyl(0.16, 0.16, 0.54, 14), kit.barrelYellow, -0.6, 0.76, -0.26);
+  add(root, sphere(0.16, 12, 9), kit.barrelYellow, -0.6, 1.03, -0.26).scale.set(1, 0.55, 1);
+  add(root, torus(0.165, 0.022, 6, 14), kit.darkSteel, -0.6, 0.66, -0.26, Math.PI / 2);
+  add(root, torus(0.165, 0.022, 6, 14), kit.darkSteel, -0.6, 0.9, -0.26, Math.PI / 2);
+  add(root, cyl(0.05, 0.05, 0.16, 10), kit.brassGold, -0.6, 1.16, -0.26);
+  // 旧压缩机
+  add(root, box(0.32, 0.09, 0.32), kit.darkSteel, -0.58, 0.5, 0.66);
+  add(root, cyl(0.11, 0.11, 0.26, 12), rustDeep, -0.58, 0.62, 0.66, Math.PI / 2);
+  add(root, cyl(0.12, 0.12, 0.05, 12), kit.darkSteel, -0.58, 0.62, 0.54, Math.PI / 2);
+  add(root, cyl(0.12, 0.12, 0.05, 12), kit.darkSteel, -0.58, 0.62, 0.78, Math.PI / 2);
+  for (let i = 0; i < 8; i++) {
+    add(root, box(0.2, 0.18, 0.016), kit.darkSteel, -0.58, 0.62, 0.58 + i * 0.024);
+  }
+  add(root, box(0.11, 0.1, 0.13), rustDeep, -0.47, 0.75, 0.64);
+  add(root, cyl(0.038, 0.038, 0.09, 10), kit.darkSteel, -0.58, 0.77, 0.66);
+  // 压力表
+  add(root, box(0.09, 0.36, 0.09), frameSteel, 0.5, 0.62, 0.58);
+  poGauge(root, kit, 0.5, 1.0, 0.6, 0.175);
+  // 氧气瓶
+  add(root, cyl(0.13, 0.13, 0.58, 14), kit.barrelYellow, 0.62, 0.74, -0.04);
+  add(root, sphere(0.13, 12, 9), kit.barrelYellow, 0.62, 1.03, -0.04).scale.set(1, 0.6, 1);
+  add(root, cyl(0.06, 0.06, 0.14, 10), kit.brassGold, 0.62, 1.14, -0.04);
+  add(root, torus(0.08, 0.016, 5, 10), kit.brassGold, 0.62, 1.08, -0.04, Math.PI / 2);
+  add(root, torus(0.132, 0.018, 5, 14), kit.darkSteel, 0.62, 0.86, -0.04, Math.PI / 2);
+  add(root, torus(0.132, 0.018, 5, 14), kit.darkSteel, 0.62, 0.6, -0.04, Math.PI / 2);
+  add(root, cyl(0.13, 0.13, 0.06, 14), kit.darkSteel, 0.62, 0.49, -0.04);
+  add(root, cyl(0.085, 0.085, 0.4, 12), kit.barrelYellow, 0.26, 0.64, 0.56);
+  add(root, sphere(0.085, 10, 8), kit.barrelYellow, 0.26, 0.84, 0.56).scale.set(1, 0.6, 1);
+  add(root, cyl(0.04, 0.04, 0.11, 8), kit.brassGold, 0.26, 0.91, 0.56);
+  // 管路
+  add(root, curvedPipe('pow4_l3_a', [
+    new THREE.Vector3(-0.58, 0.84, 0.66),
+    new THREE.Vector3(-0.66, 1.14, 0.5),
+    new THREE.Vector3(-0.56, 1.28, 0.32),
+    new THREE.Vector3(-0.36, 1.1, 0.22)
+  ], 0.036), pipeCyan);
+  add(root, curvedPipe('pow4_l3_b', [
+    new THREE.Vector3(0.62, 0.52, -0.04),
+    new THREE.Vector3(0.56, 0.44, -0.2),
+    new THREE.Vector3(0.42, 0.46, -0.32),
+    new THREE.Vector3(0.28, 0.54, -0.38)
+  ], 0.034), pipeCyan);
+  add(root, curvedPipe('pow4_l3_c', [
+    new THREE.Vector3(-0.6, 0.52, -0.26),
+    new THREE.Vector3(-0.7, 0.44, 0.02),
+    new THREE.Vector3(-0.62, 0.44, 0.3),
+    new THREE.Vector3(-0.58, 0.5, 0.6)
+  ], 0.03), pipeCyan);
+  add(root, curvedPipe('pow4_l3_d', [
+    new THREE.Vector3(0.26, 0.94, 0.56),
+    new THREE.Vector3(0.32, 0.9, 0.42),
+    new THREE.Vector3(0.33, 0.82, 0.28),
+    new THREE.Vector3(0.34, 0.86, 0.3)
+  ], 0.026), pipeCyan);
+  add(root, curvedPipe('pow4_l3_e', [
+    new THREE.Vector3(-0.2, 1.58, -0.06),
+    new THREE.Vector3(-0.14, 1.38, 0.04),
+    new THREE.Vector3(0.12, 1.18, 0.18),
+    new THREE.Vector3(0.32, 1.2, 0.26)
+  ], 0.03), pipeCyan);
+  add(root, curvedPipe('pow4_l3_f', [
+    new THREE.Vector3(0.34, 0.92, 0.3),
+    new THREE.Vector3(0.36, 0.66, 0.28),
+    new THREE.Vector3(0.3, 0.54, 0.24)
+  ], 0.026), pipeCyan);
+  // 出气嘴
+  add(root, cyl(0.035, 0.035, 0.34, 10), kit.brassGold, 0.34, 1.08, 0.3);
+  add(root, cyl(0.055, 0.045, 0.08, 10), kit.brassGold, 0.34, 1.28, 0.3);
+  add(root, torus(0.05, 0.014, 5, 10), kit.brassGold, 0.34, 1.32, 0.3, Math.PI / 2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1720,66 +3876,134 @@ function buildFishFarm(
 ): void {
   const fishColor = new THREE.Color(FISH_CATALOG[species]?.color ?? '#7dd3fc').getHex();
   const fishBody = toonColor(kit, fishColor);
-  const fishTail = toonColor(kit, fishColor);
-  const water = toonColor(kit, 0x3aa8e8);
-  const waterHi = toonColor(kit, 0x9bdcf8);
-  const frameInner = toonColor(kit, 0xc98a4b);
+  const fishFin = toonColor(kit, fishColor);
+  const fishCream = toonColor(kit, 0xf6efdd);
+  const water = toonColor(kit, 0x2ba8cf);
+  const waterHi = toonColor(kit, 0x86d9f0);
+  const meshWire = toonColor(kit, 0x9fb0c2);
+  const floatOrange = toonColor(kit, 0xf97316);
+  const floatOrangeDark = toonColor(kit, 0xd4520a);
 
-  // Two-stepped timber frame around an open pool of water, like the icon's double rim.
-  for (const z of [-0.65, 0.65]) add(root, box(1.44, 0.26, 0.14), kit.woodTrim, 0, 0.49, z);
-  for (const x of [-0.65, 0.65]) add(root, box(0.14, 0.26, 1.16), kit.woodTrim, x, 0.49, 0);
-  for (const z of [-0.54, 0.54]) add(root, box(1.16, 0.22, 0.08), frameInner, 0, 0.73, z);
-  for (const x of [-0.54, 0.54]) add(root, box(0.08, 0.22, 1.0), frameInner, x, 0.73, 0);
-  add(root, box(1.04, 0.06, 1.04), water, 0, 0.7, 0);
-  add(root, torus(0.2, 0.012, 4, 16), waterHi, -0.2, 0.735, -0.16, Math.PI / 2, 0, 0, {
-    noOutline: true
-  });
-  add(root, torus(0.16, 0.012, 4, 16), waterHi, 0.22, 0.735, 0.18, Math.PI / 2, 0, 0, {
-    noOutline: true
-  });
+  const deckTop = 0.46;
+  const postTop = 1.355;
+  const waterTop = 1.02;
 
+  // ---------- 池底铺板 ----------
+  add(root, box(1.3, 0.06, 1.3), kit.woodDeck, 0, 0.43, 0);
+  add(root, box(1.32, 0.035, 0.05), kit.woodTrim, 0, 0.445, 0.625);
+  add(root, box(1.32, 0.035, 0.05), kit.woodTrim, 0, 0.445, -0.625);
+  add(root, box(0.05, 0.035, 1.2), kit.woodTrim, 0.625, 0.445, 0);
+  add(root, box(0.05, 0.035, 1.2), kit.woodTrim, -0.625, 0.445, 0);
+  for (const nx of [-0.48, 0, 0.48]) {
+    for (const nz of [-0.48, 0.48]) {
+      add(root, sphere(0.017, 6, 5), kit.darkSteel, nx, deckTop, nz, 0, 0, 0, { noOutline: true });
+    }
+  }
+
+  // ---------- 四角立柱 ----------
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const px = sx * 0.575;
+      const pz = sz * 0.575;
+      add(root, box(0.14, postTop - deckTop, 0.14), kit.woodDeck, px, (postTop + deckTop) / 2, pz);
+      add(root, box(0.17, 0.04, 0.17), kit.woodTrim, px, postTop + 0.02, pz);
+      add(root, box(0.19, 0.045, 0.19), kit.darkSteel, px, deckTop + 0.022, pz);
+      for (const bx of [-1, 1]) {
+        for (const bz of [-1, 1]) {
+          add(root, sphere(0.018, 6, 5), kit.steel, px + bx * 0.065, deckTop + 0.048, pz + bz * 0.065, 0, 0, 0, {
+            noOutline: true
+          });
+        }
+      }
+    }
+  }
+
+  // ---------- 上下围栏 ----------
+  for (const sz of [-1, 1]) {
+    add(root, box(1.3, 0.11, 0.11), kit.woodDeck, 0, 1.2, sz * 0.575);
+    add(root, box(1.16, 0.08, 0.08), kit.woodTrim, 0, 0.7, sz * 0.575);
+  }
+  for (const sx of [-1, 1]) {
+    add(root, box(0.11, 0.11, 1.08), kit.woodDeck, sx * 0.575, 1.2, 0);
+    add(root, box(0.08, 0.08, 1.16), kit.woodTrim, sx * 0.575, 0.7, 0);
+  }
+
+  // ---------- 四面铁丝网 ----------
+  const panelBot = 0.74;
+  const panelTop = 1.145;
+  const panelH = panelTop - panelBot;
+  const panelY = (panelTop + panelBot) / 2;
+  for (let i = 0; i < 11; i++) {
+    const t = -0.5 + i * 0.1;
+    add(root, cyl(0.009, 0.009, panelH, 4), meshWire, t, panelY, -0.575, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.009, 0.009, panelH, 4), meshWire, t, panelY, 0.575, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.009, 0.009, panelH, 4), meshWire, -0.575, panelY, t, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.009, 0.009, panelH, 4), meshWire, 0.575, panelY, t, 0, 0, 0, { noOutline: true });
+  }
+  for (let j = 0; j < 5; j++) {
+    const y = panelBot + 0.03 + j * 0.093;
+    add(root, cyl(0.009, 0.009, 1.06, 4), meshWire, 0, y, -0.575, 0, 0, Math.PI / 2, { noOutline: true });
+    add(root, cyl(0.009, 0.009, 1.06, 4), meshWire, 0, y, 0.575, 0, 0, Math.PI / 2, { noOutline: true });
+    add(root, cyl(0.009, 0.009, 1.06, 4), meshWire, -0.575, y, 0, Math.PI / 2, 0, 0, { noOutline: true });
+    add(root, cyl(0.009, 0.009, 1.06, 4), meshWire, 0.575, y, 0, Math.PI / 2, 0, 0, { noOutline: true });
+  }
+
+  // ---------- 池水 ----------
+  add(root, box(1.1, waterTop - deckTop, 1.1), water, 0, (waterTop + deckTop) / 2, 0);
+  add(root, box(1.09, 0.012, 1.09), waterHi, 0, waterTop + 0.006, 0, 0, 0, 0, { noOutline: true });
+  add(root, torus(0.14, 0.013, 4, 14), waterHi, -0.22, waterTop + 0.013, -0.14, Math.PI / 2, 0, 0, { noOutline: true });
+  add(root, torus(0.11, 0.011, 4, 12), waterHi, 0.24, waterTop + 0.013, 0.2, Math.PI / 2, 0, 0, { noOutline: true });
+  add(root, torus(0.08, 0.009, 4, 10), waterHi, 0.02, waterTop + 0.013, -0.3, Math.PI / 2, 0, 0, { noOutline: true });
+
+  // ---------- 立柱顶端的橙色浮标 ----------
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, sphere(0.125, 10, 8), floatOrange, sx * 0.575, 1.5, sz * 0.575).scale.set(0.82, 1.25, 0.82);
+      add(root, torus(0.115, 0.015, 4, 12), floatOrangeDark, sx * 0.575, 1.37, sz * 0.575, Math.PI / 2);
+      add(root, torus(0.082, 0.02, 4, 10), kit.ropeTan, sx * 0.575, 1.31, sz * 0.575, Math.PI / 2);
+    }
+  }
+
+  // ---------- 池中锦鲤（swim 动画组） ----------
   const fishCount = level === 1 ? 2 : level === 2 ? 3 : 4;
+  const spots: Array<[number, number]> = [
+    [-0.22, -0.12],
+    [0.18, 0.12],
+    [-0.04, 0.26],
+    [0.24, -0.22]
+  ];
   for (let i = 0; i < fishCount; i++) {
-    const fx = -0.2 + (i % 2) * 0.4;
-    const fz = -0.18 + Math.floor(i / 2) * 0.36;
+    const [fx, fz] = spots[i];
     const fish = new THREE.Group();
     fish.name = 'swim';
-    fish.position.set(fx, 0.78, fz);
+    fish.position.set(fx, waterTop + 0.07, fz);
     fish.userData.phase = i * 1.7;
     const puffer = species === 'bottle_cap_puffer';
     const eel = species === 'volt_eel';
     const koi = species === 'golden_koi_king';
-    const body = new THREE.Mesh(sphere(puffer ? 0.18 : 0.15, 9, 7), fishBody);
+    const body = new THREE.Mesh(sphere(puffer ? 0.16 : 0.15, 10, 8), fishBody);
     if (puffer) body.scale.set(1, 0.95, 0.95);
     else if (eel) body.scale.set(2.2, 0.5, 0.48);
     else if (koi) body.scale.set(1.5, 0.8, 0.7);
     else body.scale.set(1.35, 0.72, 0.62);
     fish.add(body);
-    const tail = new THREE.Mesh(cone(puffer ? 0.09 : 0.11, puffer ? 0.13 : 0.18, 5), fishTail);
-    tail.rotation.z = -Math.PI / 2;
-    tail.position.x = eel ? -0.38 : -0.2;
-    tail.scale.set(1, 1, 0.35);
-    fish.add(tail);
-    // Dorsal + pectoral fins give the icon's koi silhouette.
-    add(fish, cone(0.05, 0.09, 4), fishTail, -0.02, 0.085, 0, 0, 0, 0.5).scale.set(1, 1, 0.35);
-    add(fish, cone(0.04, 0.08, 4), fishTail, 0.04, -0.03, 0.09, 1.0, 0, 0.7).scale.set(1, 1, 0.4);
-    add(fish, cone(0.04, 0.08, 4), fishTail, 0.04, -0.03, -0.09, -1.0, 0, 0.7).scale.set(1, 1, 0.4);
+    add(fish, cone(puffer ? 0.09 : 0.12, puffer ? 0.13 : 0.2, 5), fishFin, eel ? -0.42 : -0.235, 0, 0, 0, 0, -Math.PI / 2).scale.set(1, 1, 0.35);
+    add(fish, cone(0.055, 0.1, 4), fishFin, -0.02, 0.095, 0, 0, 0, 0.5).scale.set(1, 1, 0.35);
+    add(fish, cone(0.045, 0.09, 4), fishFin, 0.05, -0.035, 0.095, 1.0, 0, 0.7).scale.set(1, 1, 0.4);
+    add(fish, cone(0.045, 0.09, 4), fishFin, 0.05, -0.035, -0.095, -1.0, 0, 0.7).scale.set(1, 1, 0.4);
+    add(fish, sphere(0.085, 8, 6), fishCream, -0.06, 0.02, 0.075).scale.set(1.1, 0.75, 0.42);
+    add(fish, sphere(0.065, 8, 6), fishCream, 0.08, -0.025, 0.065).scale.set(1, 0.8, 0.4);
     if (puffer) {
       for (let s = 0; s < 6; s++) {
         const a = (s / 6) * Math.PI * 2;
-        const spike = new THREE.Mesh(cone(0.035, 0.1, 4), fishTail);
-        spike.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.14, 0);
-        spike.rotation.z = -a;
-        fish.add(spike);
+        add(fish, cone(0.035, 0.1, 4), fishFin, Math.cos(a) * 0.16, Math.sin(a) * 0.14, 0, 0, 0, -a);
       }
       add(fish, cyl(0.06, 0.06, 0.03, 8), kit.portBlue, 0.05, 0.18, 0);
     }
     if (species === 'striped_bream') {
       for (const sx of [-0.08, 0.03, 0.13]) {
         const k = Math.sqrt(Math.max(0, 1 - (sx / 0.2025) ** 2));
-        add(fish, box(0.025, 0.229 * k, 0.197 * k), toonColor(kit, 0xe0f2fe), sx, 0, 0, 0, 0, 0, {
-          noOutline: true
-        });
+        add(fish, box(0.018, 0.229 * k, 0.197 * k), fishCream, sx, 0, 0, 0, 0, 0, { noOutline: true });
       }
     }
     if (species === 'kelp_oil_belly' || species === 'scrap_shark') {
@@ -1788,8 +4012,8 @@ function buildFishFarm(
       }
     }
     if (koi) {
-      add(fish, cone(0.12, 0.2, 5), fishTail, -0.22, 0, 0, 0, 0, Math.PI);
-      add(fish, cone(0.07, 0.16, 4), fishTail, 0, 0.11, 0, 0, 0, 0);
+      add(fish, cone(0.13, 0.22, 5), fishFin, -0.255, 0, 0, 0, 0, Math.PI);
+      add(fish, sphere(0.06, 6, 5), toonColor(kit, 0xef4444), 0.02, 0.02, 0.07, 0, 0, 0, { noOutline: true });
     }
     if (species === 'tin_can_tuna') {
       add(fish, torus(0.13, 0.032, 5, 10), kit.rustIron, 0, 0, 0, 0, 0, Math.PI / 2);
@@ -1798,18 +4022,57 @@ function buildFishFarm(
       add(fish, cyl(0.012, 0.012, 0.26, 4), kit.darkSteel, 0.08, 0.18, 0.02, 0, 0, 0.5);
       add(fish, sphere(0.05, 8, 6), kit.glowCyan, 0.17, 0.31, 0.02, 0, 0, 0, { noOutline: true });
     }
-    if (koi) {
-      add(fish, sphere(0.06, 6, 5), toonColor(kit, 0xef4444), 0.02, 0.02, 0.07, 0, 0, 0, {
-        noOutline: true
-      });
-    }
     const eye = new THREE.Mesh(sphere(0.03, 6, 5), kit.darkSteel);
-    eye.position.set(0.12, 0.05, 0.07);
+    eye.position.set(0.135, 0.055, 0.075);
     fish.add(eye);
+    mergeChildMeshes(fish);
     root.add(fish);
   }
   if (species === 'golden_koi_king' || species === 'bulb_angler' || species === 'volt_eel') {
-    add(root, torus(0.46, 0.022, 5, 20), toonColor(kit, fishColor), 0, 0.76, 0, Math.PI / 2);
+    add(root, torus(0.46, 0.022, 5, 20), toonColor(kit, fishColor), 0, waterTop + 0.02, 0, Math.PI / 2);
+  }
+
+  // ---------- 挂在围栏上的金属桶 ----------
+  add(root, cyl(0.095, 0.082, 0.15, 12), kit.steel, 0.36, 1.02, 0.63);
+  add(root, cyl(0.082, 0.082, 0.02, 12), kit.darkSteel, 0.36, 0.945, 0.63);
+  add(root, torus(0.098, 0.013, 4, 12), kit.darkSteel, 0.36, 1.095, 0.63, Math.PI / 2);
+  add(root, torus(0.1, 0.014, 4, 10, Math.PI), kit.steel, 0.36, 1.1, 0.63, 0, Math.PI / 2, 0);
+  add(root, box(0.05, 0.06, 0.02), kit.rustIron, 0.36, 1.2, 0.64);
+
+  // ---------- Lv2：曝气铜管 + 气泡 ----------
+  if (level >= 2) {
+    add(root, cyl(0.03, 0.03, 0.45, 8), kit.copper, 0.62, 0.68, -0.62);
+    add(
+      root,
+      curvedPipe('fffarm_aer', [
+        new THREE.Vector3(0.62, 0.88, -0.62),
+        new THREE.Vector3(0.62, 1.28, -0.6),
+        new THREE.Vector3(0.5, 1.36, -0.45),
+        new THREE.Vector3(0.36, 1.24, -0.34),
+        new THREE.Vector3(0.36, 1.02, -0.3)
+      ], 0.03),
+      kit.copper
+    );
+    add(root, cyl(0.05, 0.045, 0.05, 10), kit.steel, 0.36, 0.97, -0.3);
+    add(root, sphere(0.02, 6, 5), kit.glowCyan, 0.36, 1.03, -0.3, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.016, 6, 5), kit.glowCyan, 0.33, 1.11, -0.28, 0, 0, 0, { noOutline: true });
+    add(root, sphere(0.013, 6, 5), kit.glowCyan, 0.39, 1.18, -0.32, 0, 0, 0, { noOutline: true });
+  }
+
+  // ---------- Lv3：滑轮 + 挂灯 + 挂网 ----------
+  if (level >= 3) {
+    add(root, cyl(0.06, 0.06, 0.05, 12), kit.rustIron, -0.575, 1.3, -0.575, 0, 0, Math.PI / 2);
+    add(root, torus(0.062, 0.012, 4, 12), kit.darkSteel, -0.575, 1.3, -0.575, 0, Math.PI / 2, 0);
+    add(root, box(0.03, 0.09, 0.03), kit.steel, -0.575, 1.34, -0.62, 0.7, 0, 0);
+    add(root, cyl(0.045, 0.05, 0.06, 8), kit.darkSteel, 0.575, 1.1, 0.62);
+    add(root, sphere(0.04, 8, 6), kit.glowYellow, 0.575, 1.1, 0.62, 0, 0, 0, { noOutline: true });
+    add(root, torus(0.044, 0.01, 4, 10), kit.darkSteel, 0.575, 1.065, 0.62, Math.PI / 2);
+    for (let i = 0; i < 5; i++) {
+      add(root, cyl(0.008, 0.008, 0.26, 4), meshWire, -0.32 + i * 0.07, 1.02, 0.62, 0, 0, 0, { noOutline: true });
+    }
+    add(root, torus(0.11, 0.012, 4, 12), kit.ropeTan, -0.18, 1.15, 0.63, Math.PI / 2);
+    add(root, torus(0.075, 0.012, 4, 10), kit.ropeTan, -0.18, 0.9, 0.63, Math.PI / 2);
+    add(root, sphere(0.07, 8, 6), kit.woodTrim, -0.18, 0.84, 0.63).scale.set(1, 0.85, 0.9);
   }
 }
 
@@ -1817,187 +4080,248 @@ function buildFishFarm(
 /* 广场舞声波大喇叭                                                   */
 /* ------------------------------------------------------------------ */
 function buildMegaphone(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const hornYellow = toonColor(kit, 0xf2b21c);
-  const hornHi = toonColor(kit, 0xffd75a);
-  const metal = toonColor(kit, 0x7f8a99);
-  const metalHi = toonColor(kit, 0xc3ccd8);
-  const tvBody = toonColor(kit, 0xb8b2a6);
-  const tvDark = toonColor(kit, 0x23272e);
+  const steel = toonColor(kit, 0x8d99a8);
+  const steelHi = toonColor(kit, 0xc3ccd8);
+  const steelDark = toonColor(kit, 0x5c6672);
+  const innerDark = toonColor(kit, 0x3d4550);
+  const rust = kit.rustIron;
+  const dark = toonColor(kit, 0x23272e);
+  const tvBody = toonColor(kit, 0xbdb5a6);
+  const tvShade = toonColor(kit, 0x9c958a);
   const screen = toonColor(kit, 0x3b5560);
   const glint = toonColor(kit, 0x7fa6b3);
-  const pole = toonColor(kit, 0x6f7a89);
+  const pink = toonColor(kit, 0xf472b6);
+  const wood = kit.woodTrim;
+  const cable = toonColor(kit, 0x1b1d21);
 
-  // Retro CRT TV on the camera-right corner of the deck: dark screen, two knobs, speaker slots.
-  const tvX = 0.34;
-  const tvY = 0.69;
-  const tvZ = 0.3;
-  add(root, box(0.84, 0.7, 0.56), tvBody, tvX, tvY, tvZ);
-  add(root, box(0.56, 0.5, 0.03), tvDark, tvX - 0.1, tvY + 0.02, tvZ + 0.285);
-  add(root, box(0.48, 0.42, 0.02), screen, tvX - 0.1, tvY + 0.02, tvZ + 0.3);
-  add(root, box(0.08, 0.34, 0.012), glint, tvX - 0.2, tvY + 0.06, tvZ + 0.313, 0, 0, 0.5, {
-    noOutline: true
-  });
-  for (const ky of [0.16, 0.03]) {
-    add(root, cyl(0.055, 0.055, 0.05, 10), metalHi, tvX + 0.3, tvY + ky, tvZ + 0.295, Math.PI / 2);
-    add(root, box(0.016, 0.065, 0.012), tvDark, tvX + 0.3, tvY + ky + 0.01, tvZ + 0.325, 0, 0, 0.6, {
+  const rodBetween = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    r: number,
+    mat: THREE.Material,
+    seg = 6
+  ): void => {
+    const a = new THREE.Vector3(ax, ay, az);
+    const b = new THREE.Vector3(bx, by, bz);
+    addDirected(root, cyl(r, r, a.distanceTo(b), seg), mat, a.clone().add(b).multiplyScalar(0.5), b.clone().sub(a));
+  };
+
+  const mouthR = level === 1 ? 0.3 : level === 2 ? 0.34 : 0.38;
+  const hornLen = level === 1 ? 0.46 : level === 2 ? 0.52 : 0.58;
+  const throatR = 0.14;
+  const poleX = -0.46;
+  const poleZ = -0.2;
+  const poleTop = 1.52;
+
+  // ================= 木杆：法兰 + 螺栓 + 钢箍 + 麻绳缠绕 =================
+  add(root, cyl(0.15, 0.17, 0.06, 12), steelHi, poleX, 0.43, poleZ);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    add(root, sphere(0.024, 6, 5), kit.darkSteel, poleX + Math.cos(a) * 0.12, 0.465, poleZ + Math.sin(a) * 0.12, 0, 0, 0, {
       noOutline: true
     });
   }
-  for (const gy of [-0.1, -0.145, -0.19]) {
-    add(root, box(0.12, 0.016, 0.012), tvDark, tvX + 0.3, tvY + gy, tvZ + 0.285, 0, 0, 0, {
-      noOutline: true
-    });
+  add(root, cyl(0.058, 0.075, poleTop - 0.46, 10), wood, poleX, (poleTop + 0.46) / 2, poleZ);
+  add(root, torus(0.076, 0.018, 5, 12), steel, poleX, 0.6, poleZ, Math.PI / 2);
+  add(root, torus(0.066, 0.018, 5, 12), steel, poleX, 1.34, poleZ, Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    add(root, torus(0.064, 0.016, 5, 12), kit.ropeTan, poleX, 1.4 + i * 0.035, poleZ, Math.PI / 2);
   }
-  add(root, sphere(0.024, 6, 5), kit.portRed, tvX + 0.3, tvY - 0.27, tvZ + 0.29, 0, 0, 0, {
-    noOutline: true
-  });
-  // Antenna base with a pair of rabbit ears.
-  add(root, cyl(0.1, 0.12, 0.06, 12), metalHi, tvX, tvY + 0.38, tvZ - 0.02);
-  const earL = new THREE.Vector3(-0.55, 1, 0).normalize();
-  const earR = new THREE.Vector3(0.5, 1, 0).normalize();
-  const earBase = new THREE.Vector3(tvX, tvY + 0.39, tvZ - 0.02);
-  addDirected(root, cyl(0.014, 0.014, 0.42, 5), metalHi, earBase.clone().addScaledVector(earL, 0.21), earL);
-  addDirected(root, cyl(0.014, 0.014, 0.52, 5), metalHi, earBase.clone().addScaledVector(earR, 0.26), earR);
-  add(root, sphere(0.024, 6, 5), metalHi, earBase.x + earL.x * 0.42, earBase.y + earL.y * 0.42, earBase.z);
-  add(root, sphere(0.024, 6, 5), metalHi, earBase.x + earR.x * 0.52, earBase.y + earR.y * 0.52, earBase.z);
+  add(root, box(0.13, 0.12, 0.13), steel, poleX, poleTop, poleZ);
+  add(root, sphere(0.04, 8, 6), steelHi, poleX, poleTop + 0.08, poleZ);
 
-  // Megaphone on a steel pole: yellow cone with metal bands, mouth toward the camera-left.
-  const hornCenter = new THREE.Vector3(-0.36, 1.36, -0.06);
-  const hornDir = new THREE.Vector3(-0.62, 0.12, 0.77).normalize();
-  const at = (t: number) => hornCenter.clone().addScaledVector(hornDir, t);
-  const side = new THREE.Vector3().crossVectors(hornDir, UP).normalize();
-  const up2 = new THREE.Vector3().crossVectors(hornDir, side);
-  add(root, cyl(0.14, 0.16, 0.06, 12), metal, -0.34, 0.37, -0.08);
-  add(root, cyl(0.045, 0.055, 0.98, 8), pole, -0.34, 0.86, -0.08);
-  add(root, box(0.15, 0.13, 0.15), metalHi, -0.34, 1.19, -0.08);
-  addDirected(root, cyl(0.3, 0.17, 0.5, 16), hornYellow, at(0.11), hornDir);
-  addDirected(root, cyl(0.33, 0.33, 0.06, 16), metalHi, at(0.37), hornDir);
-  addDirected(root, cyl(0.29, 0.29, 0.02, 16), tvDark, at(0.395), hornDir);
-  addDirected(root, cyl(0.25, 0.25, 0.02, 16), hornHi, at(0.405), hornDir);
-  addDirected(root, cyl(0.085, 0.1, 0.22, 10), metalHi, at(0.36), hornDir);
-  addDirected(root, cyl(0.06, 0.06, 0.03, 10), metal, at(0.48), hornDir);
-  addDirected(root, cyl(0.175, 0.165, 0.12, 14), metal, at(-0.2), hornDir);
-  addDirected(root, cyl(0.155, 0.135, 0.14, 14), hornYellow, at(-0.33), hornDir);
-  addDirected(root, cyl(0.14, 0.12, 0.1, 12), metalHi, at(-0.45), hornDir);
+  // ================= 锈铁喇叭：锥体 + 锈箍 + 喇叭口 + 喉部驱动 =================
+  const hornDir = new THREE.Vector3(0.8, 0.32, 0.5).normalize();
+  const hornAt = new THREE.Vector3(poleX + 0.3, 1.74, poleZ + 0.12);
+  const horn = new THREE.Group();
+  horn.position.copy(hornAt);
+  horn.quaternion.setFromUnitVectors(UP, hornDir);
+  root.add(horn);
+  const rAt = (t: number): number => throatR + t * (mouthR - throatR);
+  add(horn, cyl(mouthR, throatR, hornLen, 20), steel, 0, 0, 0);
+  add(horn, torus(mouthR, 0.036, 6, 22), steelHi, 0, hornLen / 2, 0, Math.PI / 2);
+  add(horn, cyl(mouthR * 0.93, mouthR * 0.93, 0.012, 20), steelDark, 0, hornLen / 2 + 0.004, 0);
+  add(horn, cyl(mouthR * 0.6, mouthR * 0.6, 0.012, 18), innerDark, 0, hornLen / 2 + 0.009, 0);
+  add(horn, cyl(0.05, 0.09, 0.13, 12), steelHi, 0, hornLen / 2 + 0.06, 0);
+  add(horn, sphere(0.05, 8, 6), steelHi, 0, hornLen / 2 + 0.125, 0);
+  for (const t of [0.3, 0.62]) {
+    add(horn, torus(rAt(t) + 0.006, 0.02, 5, 18), rust, 0, -hornLen / 2 + t * hornLen, 0, Math.PI / 2);
+  }
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.3;
-    const p = at(0.2)
-      .addScaledVector(side, Math.cos(a) * 0.262)
-      .addScaledVector(up2, Math.sin(a) * 0.262);
-    add(root, sphere(0.028, 6, 5), metalHi, p.x, p.y, p.z, 0, 0, 0, { noOutline: true });
+    add(horn, sphere(0.022, 6, 5), steelHi, Math.cos(a) * (rAt(0.3) + 0.02), -hornLen / 2 + 0.3 * hornLen, Math.sin(a) * (rAt(0.3) + 0.02), 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  add(horn, cyl(0.16, 0.17, 0.14, 14), steel, 0, -hornLen / 2 - 0.07, 0);
+  add(horn, cyl(0.175, 0.175, 0.03, 14), rust, 0, -hornLen / 2 - 0.15, 0);
+  add(horn, sphere(0.12, 10, 8), steelDark, 0, -hornLen / 2 - 0.16, 0).scale.set(1, 0.55, 1);
+  if (level >= 3) {
+    // 警示带
+    add(horn, cyl(rAt(0.84) + 0.005, rAt(0.66) + 0.005, hornLen * 0.18, 20), kit.hazard, 0, -hornLen / 2 + 0.75 * hornLen, 0);
+  }
+  if (level >= 2) {
+    // 粉色声波弧（朝上）
+    const arcs = level === 3 ? 3 : 2;
+    const span = Math.PI * 0.62;
+    for (let i = 0; i < arcs; i++) {
+      const r = mouthR + 0.08 + i * 0.11;
+      add(
+        horn,
+        torus(r, 0.03, 5, 18, span),
+        pink,
+        0,
+        hornLen / 2 + 0.12 + i * 0.1,
+        0,
+        Math.PI / 2,
+        0,
+        Math.PI * 1.5 - span / 2
+      );
+    }
+  }
+  mergeChildMeshes(horn);
+
+  // ---- 支架：两根斜撑把喇叭架在杆顶 ----
+  const pivot = hornAt.clone().addScaledVector(hornDir, -hornLen * 0.35);
+  rodBetween(poleX, poleTop, poleZ, pivot.x, pivot.y, pivot.z, 0.035, steel, 8);
+  rodBetween(poleX, poleTop - 0.32, poleZ, pivot.x, pivot.y, pivot.z, 0.026, steel, 6);
+  add(root, sphere(0.05, 8, 6), steelHi, pivot.x, pivot.y, pivot.z);
+
+  // ---- 喇叭线：绕到电视机背后 ----
+  const rear = hornAt.clone().addScaledVector(hornDir, -(hornLen / 2 + 0.18));
+  add(
+    root,
+    curvedPipe(
+      'mega_cable_a',
+      [
+        rear,
+        new THREE.Vector3(rear.x - 0.04, rear.y - 0.26, rear.z - 0.04),
+        new THREE.Vector3(-0.22, 0.5, -0.4),
+        new THREE.Vector3(0.04, 0.45, -0.42)
+      ],
+      0.022
+    ),
+    cable
+  );
+
+  // ================= 老电视：机身 + 显像管后包 + 边框 + 屏幕 + 旋钮 + 格栅 =================
+  const tvW = level === 1 ? 0.62 : level === 2 ? 0.72 : 0.78;
+  const tvH = level === 1 ? 0.5 : level === 2 ? 0.58 : 0.62;
+  const tvX = 0.24;
+  const tvZ = -0.14;
+  const tvY = 0.44 + tvH / 2;
+  add(root, box(tvW, tvH, 0.42), tvBody, tvX, tvY, tvZ);
+  add(root, box(tvW * 0.72, tvH * 0.72, 0.16), tvShade, tvX, tvY + 0.01, tvZ - 0.27);
+  add(root, box(tvW * 0.66, tvH * 0.78, 0.03), dark, tvX - tvW * 0.13, tvY + 0.01, tvZ + 0.215);
+  add(root, box(tvW * 0.58, tvH * 0.68, 0.02), screen, tvX - tvW * 0.13, tvY + 0.01, tvZ + 0.232);
+  add(root, box(0.05, tvH * 0.44, 0.012), glint, tvX - tvW * 0.24, tvY + 0.04, tvZ + 0.245, 0, 0, 0.5, {
+    noOutline: true
+  });
+  add(root, box(0.02, tvH * 0.3, 0.012), glint, tvX - tvW * 0.17, tvY + 0.06, tvZ + 0.245, 0, 0, 0.5, {
+    noOutline: true
+  });
+  const kx = tvX + tvW * 0.34;
+  for (const ky of [0.16, 0.04]) {
+    add(root, cyl(0.052, 0.052, 0.04, 12), steelHi, kx, tvY + ky, tvZ + 0.225, Math.PI / 2);
+    add(root, cyl(0.03, 0.03, 0.03, 10), steel, kx, tvY + ky, tvZ + 0.245, Math.PI / 2);
+    add(root, box(0.016, 0.06, 0.012), dark, kx, tvY + ky + 0.012, tvZ + 0.262, 0, 0, 0.6, {
+      noOutline: true
+    });
+  }
+  for (const gy of [-0.06, -0.1, -0.14]) {
+    add(root, box(0.11, 0.016, 0.012), dark, kx, tvY + gy, tvZ + 0.215, 0, 0, 0, {
+      noOutline: true
+    });
+  }
+  add(root, sphere(0.022, 6, 5), kit.portRed, kx, tvY - tvH * 0.4, tvZ + 0.22, 0, 0, 0, {
+    noOutline: true
+  });
+  for (const fx of [-1, 1]) {
+    add(root, box(0.1, 0.05, 0.34), dark, tvX + fx * tvW * 0.32, 0.42, tvZ);
   }
 
   if (level >= 2) {
-    // Hazard booster band, a tweeter on the pole and a level lamp on the TV.
-    addDirected(root, cyl(0.215, 0.2, 0.06, 16), kit.hazard, at(-0.02), hornDir);
-    const tweeter = new THREE.Vector3(-0.34, 1.0, 0.14);
-    addDirected(root, cyl(0.11, 0.05, 0.26, 10), hornYellow, tweeter, hornDir);
-    addDirected(
+    // ---- 弯折兔耳天线 ----
+    const base = new THREE.Vector3(tvX, tvY + tvH / 2 + 0.02, tvZ - 0.04);
+    add(root, cyl(0.08, 0.1, 0.05, 12), steelHi, base.x, base.y, base.z);
+    for (const side of [-1, 1]) {
+      const p0 = base.clone();
+      const p1 = base.clone().add(new THREE.Vector3(side * 0.17, 0.26, 0));
+      const p2 = p1.clone().add(new THREE.Vector3(side * 0.1, 0.15, 0.04));
+      const p3 = p2.clone().add(new THREE.Vector3(-side * 0.05, 0.12, 0));
+      for (const [a, b] of [
+        [p0, p1],
+        [p1, p2],
+        [p2, p3]
+      ]) {
+        const dir = b.clone().sub(a);
+        addDirected(root, cyl(0.013, 0.013, dir.length(), 5), steelHi, a.clone().addScaledVector(dir, 0.5), dir);
+      }
+      add(root, sphere(0.024, 6, 5), steelHi, p3.x, p3.y, p3.z);
+    }
+
+    // ---- 卡带机：机身 + 顶盖 + 双卷轴 + 按键 + 连线 ----
+    const cx = 0.36;
+    const cz = 0.44;
+    add(root, box(0.46, 0.15, 0.26), tvBody, cx, 0.475, cz);
+    add(root, box(0.48, 0.03, 0.28), steelHi, cx, 0.555, cz);
+    add(root, box(0.3, 0.09, 0.02), dark, cx - 0.02, 0.475, cz + 0.135);
+    for (const rx of [-0.12, 0.06]) {
+      add(root, cyl(0.06, 0.06, 0.02, 12), steelHi, cx + rx, 0.575, cz);
+      add(root, cyl(0.026, 0.026, 0.03, 8), dark, cx + rx, 0.58, cz);
+    }
+    for (let b = 0; b < 3; b++) {
+      add(root, box(0.05, 0.03, 0.04), b === 0 ? kit.portRed : steel, cx + 0.12 + b * 0.055, 0.575, cz + 0.07);
+    }
+    add(
       root,
-      cyl(0.12, 0.12, 0.03, 10),
-      metalHi,
-      tweeter.clone().addScaledVector(hornDir, 0.14),
-      hornDir
+      curvedPipe(
+        'mega_cable_b',
+        [
+          new THREE.Vector3(cx - 0.2, 0.47, cz - 0.1),
+          new THREE.Vector3(0.1, 0.44, 0.22),
+          new THREE.Vector3(tvX - 0.12, 0.45, tvZ + 0.22)
+        ],
+        0.02
+      ),
+      cable
     );
-    add(root, box(0.07, 0.07, 0.2), metal, -0.34, 1.0, 0.03);
-    add(root, sphere(0.05, 8, 6), kit.glowYellow, tvX + 0.3, tvY + 0.4, tvZ - 0.14, 0, 0, 0, {
-      noOutline: true
-    });
+
+    // ---- 电视喇叭的声波弧 ----
+    const n = level === 3 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      add(
+        root,
+        torus(0.08 + i * 0.07, 0.022, 5, 14, Math.PI * 0.7),
+        pink,
+        kx + 0.02,
+        tvY - 0.1,
+        tvZ + 0.3 + i * 0.05,
+        0,
+        0,
+        Math.PI * 0.15
+      );
+    }
   }
+
   if (level >= 3) {
-    // Subwoofer cabinet on the camera-left front of the deck.
-    add(root, box(0.36, 0.32, 0.3), tvDark, -0.46, 0.5, 0.42);
-    add(root, cyl(0.12, 0.12, 0.04, 14), metalHi, -0.46, 0.52, 0.575, Math.PI / 2);
-    add(root, cyl(0.06, 0.06, 0.05, 10), tvDark, -0.46, 0.52, 0.585, Math.PI / 2);
-    add(root, torus(0.13, 0.02, 5, 14), hornYellow, -0.46, 0.52, 0.57);
-    add(root, sphere(0.06, 8, 6), kit.glowCyan, -0.46, 0.69, 0.42, 0, 0, 0, { noOutline: true });
+    // ---- 杆上高音喇叭 ----
+    const tw = new THREE.Vector3(poleX + 0.02, 1.02, poleZ + 0.16);
+    const twDir = new THREE.Vector3(0.75, 0.1, 0.65).normalize();
+    add(root, box(0.1, 0.09, 0.2), steel, poleX, 1.02, poleZ + 0.08);
+    addDirected(root, cyl(0.14, 0.06, 0.26, 14), steel, tw, twDir);
+    addDirected(root, cyl(0.145, 0.145, 0.03, 14), steelHi, tw.clone().addScaledVector(twDir, 0.13), twDir);
+    addDirected(root, cyl(0.12, 0.12, 0.012, 14), steelDark, tw.clone().addScaledVector(twDir, 0.146), twDir);
+    add(root, torus(0.075, 0.016, 5, 12), rust, poleX, 0.82, poleZ, Math.PI / 2);
   }
 }
 
 /* ------------------------------------------------------------------ */
 /* 脚踏发电机（俘虏工位 / 动感单车）                                  */
-/* ------------------------------------------------------------------ */
-function addPirateRider(root: THREE.Group, kit: MaterialKit): void {
-  const shirt = toonColor(kit, 0xf8fafc);
-  const stripe = toonColor(kit, 0x1e3a8a);
-  const skin = toonColor(kit, 0xf1b27a);
-  const bandana = toonColor(kit, 0x1f2937);
-  const pants = toonColor(kit, 0x334155);
-  const shoe = toonColor(kit, 0x1f2937);
-  const rider = new THREE.Group();
-  rider.name = 'rider';
-  const bz = 0.06;
-  // Seated on the saddle, leaning toward the handlebar (-X).
-  add(rider, sphere(0.17, 9, 7), pants, 0.16, 1.33, bz).scale.set(1.05, 0.8, 0.95);
-  add(rider, sphere(0.2, 10, 8), shirt, 0.05, 1.5, bz, 0, 0, 0.62).scale.set(0.82, 1.2, 0.78);
-  for (const t of [-0.11, 0, 0.11]) {
-    add(
-      rider,
-      box(0.33, 0.045, 0.3),
-      stripe,
-      0.05 - Math.sin(0.62) * t,
-      1.5 + Math.cos(0.62) * t,
-      bz,
-      0,
-      0,
-      0.62
-    );
-  }
-  // Head with a bandana, eyes toward the handlebar.
-  add(rider, sphere(0.135, 9, 7), skin, -0.13, 1.76, bz);
-  add(rider, box(0.25, 0.07, 0.24), bandana, -0.13, 1.85, bz, 0, 0, 0.25);
-  add(rider, box(0.06, 0.13, 0.03), bandana, 0.0, 1.8, bz, 0, 0, -0.6);
-  for (const s of [-1, 1]) {
-    add(rider, sphere(0.022, 6, 5), kit.darkSteel, -0.25, 1.78, bz + s * 0.055, 0, 0, 0, {
-      noOutline: true
-    });
-  }
-  // Arms reaching the grips.
-  for (const s of [-1, 1]) {
-    const shoulder = new THREE.Vector3(-0.03, 1.6, bz + s * 0.15);
-    const hand = new THREE.Vector3(-0.36, 1.29, bz + s * 0.22);
-    addDirected(
-      rider,
-      cyl(0.035, 0.045, shoulder.distanceTo(hand), 6),
-      skin,
-      shoulder.clone().add(hand).multiplyScalar(0.5),
-      hand.clone().sub(shoulder)
-    );
-    add(rider, sphere(0.05, 7, 5), skin, hand.x, hand.y, hand.z);
-  }
-  // Legs pumping the pedals: the camera-side leg is on the down stroke.
-  const legs: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [
-    [
-      new THREE.Vector3(0.15, 1.3, 0.15),
-      new THREE.Vector3(0.1, 0.86, 0.19),
-      new THREE.Vector3(-0.012, 0.47, 0.2)
-    ],
-    [
-      new THREE.Vector3(0.15, 1.3, -0.03),
-      new THREE.Vector3(-0.262, 1.146, -0.06),
-      new THREE.Vector3(-0.068, 0.79, -0.08)
-    ]
-  ];
-  for (const [hip, knee, foot] of legs) {
-    addDirected(
-      rider,
-      cyl(0.05, 0.055, hip.distanceTo(knee), 6),
-      pants,
-      hip.clone().add(knee).multiplyScalar(0.5),
-      knee.clone().sub(hip)
-    );
-    addDirected(
-      rider,
-      cyl(0.04, 0.048, knee.distanceTo(foot), 6),
-      pants,
-      knee.clone().add(foot).multiplyScalar(0.5),
-      foot.clone().sub(knee)
-    );
-    add(rider, box(0.16, 0.06, 0.09), shoe, foot.x - 0.02, foot.y, foot.z);
-  }
-  mergeChildMeshes(rider);
-  root.add(rider);
-}
 
 function buildPedalGenerator(
   root: THREE.Group,
@@ -2005,505 +4329,806 @@ function buildPedalGenerator(
   level: 1 | 2 | 3,
   worker: boolean
 ): void {
-  const frame = toonColor(kit, 0x9c4a32);
-  const tire = toonColor(kit, 0x2b3138);
+  // 配色取自立绘：锈铁车架 / 焦胶轮胎 / 皮革鞍座 / 银蓝发电机 / 黄灯泡
+  const frameRust = toonColor(kit, 0x9c4a32);
+  const frameDark = toonColor(kit, 0x6d3423);
+  const rubber = toonColor(kit, 0x25292f);
   const leather = toonColor(kit, 0x8b4a2b);
-  const drum = toonColor(kit, 0x8d97a4);
-  const battery = toonColor(kit, 0x4b5563);
-  const batteryTop = toonColor(kit, 0x9ca3af);
-  const cable = toonColor(kit, 0xf97316);
-  const reflector = toonColor(kit, 0xf59e0b);
+  const alloy = toonColor(kit, 0xa9b2bc);
+  const boxPaint = toonColor(kit, 0x8d97a4);
+  const cableBlack = toonColor(kit, 0x1c2024);
+  const skin = toonColor(kit, 0xf1b27a);
+  const shirt = toonColor(kit, 0xf8fafc);
+  const stripe = toonColor(kit, 0x1e3a8a);
+  const trouser = toonColor(kit, 0x334155);
+  const bandana = toonColor(kit, 0xb03a2e);
+  const bootCol = toonColor(kit, 0x1f2937);
 
-  const bz = 0.06;
-  const wheelY = 0.7;
-  // Wheels lie in the XY plane (axle along Z) so the bike reads from the side, facing camera-left.
-  for (const x of [-0.44, 0.44]) {
-    const wheel = new THREE.Group();
-    wheel.position.set(x, wheelY, bz);
-    wheel.name = x < 0 ? 'pedalWheel' : 'pedalWheelR';
-    add(wheel, torus(0.265, 0.04, 6, 20), tire, 0, 0, 0);
-    add(wheel, torus(0.215, 0.014, 4, 18), kit.steel, 0, 0, 0);
-    for (let s = 0; s < 8; s++) {
-      add(wheel, box(0.014, 0.44, 0.014), kit.steel, 0, 0, 0, 0, 0, (s / 8) * Math.PI);
-    }
-    add(wheel, cyl(0.045, 0.045, 0.12, 8), kit.darkSteel, 0, 0, 0, Math.PI / 2);
-    mergeChildMeshes(wheel);
-    root.add(wheel);
-  }
+  const bz = -0.02;                                      // 车架平面（车轮沿 X 排开，轮轴平行 Z）
+  const rearX = -0.38, rearY = 0.765, rearR = 0.37;     // 大后轮（立绘里的巨轮）
+  const frontX = 0.4, frontY = 0.665, frontR = 0.27;     // 小前轮
+  const bbX = -0.38, bbY = 0.765;                       // 曲柄在巨轮轮毂上
+  const chainZ = 0.19;                                  // 链盘 / 皮带轮所在平面
+  const drumX = 0.06, drumY = 0.86;
 
-  const tube = (
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bzz: number,
-    r: number,
-    mat: THREE.Material
-  ) => {
+  // 两点之间的管件
+  const rod = (ax: number, ay: number, az: number, bx: number, by: number, bz2: number, r: number, mat: THREE.Material, seg = 6): void => {
     const a = new THREE.Vector3(ax, ay, az);
-    const b = new THREE.Vector3(bx, by, bzz);
-    addDirected(
-      root,
-      cyl(r, r, a.distanceTo(b), 6),
-      mat,
-      a.clone().add(b).multiplyScalar(0.5),
-      b.clone().sub(a)
-    );
+    const b = new THREE.Vector3(bx, by, bz2);
+    addDirected(root, cyl(r, r, a.distanceTo(b), seg), mat, a.clone().add(b).multiplyScalar(0.5), b.clone().sub(a));
   };
 
-  // Rust-red frame: main triangle, head tube, fork and stays straddling the wheels.
-  const bbX = -0.04;
-  const bbY = 0.6;
-  tube(bbX, bbY, bz, 0.14, 1.16, bz, 0.03, frame);
-  tube(-0.34, 1.1, bz, 0.13, 1.13, bz, 0.028, frame);
-  tube(-0.385, 0.96, bz, bbX, bbY, bz, 0.03, frame);
-  tube(-0.395, 0.94, bz, -0.33, 1.16, bz, 0.036, frame);
+  // ==================== 辐条轮 ====================
+  const makeWheel = (name: string, wx: number, wy: number, r: number, tube: number, spokes: number): void => {
+    const w = new THREE.Group();
+    w.position.set(wx, wy, bz);
+    w.name = name;
+    const hub = r * 0.15;
+    add(w, torus(r - tube, tube, 7, 26), rubber, 0, 0, 0);
+    add(w, torus(r - tube * 2.2, 0.016, 5, 24), frameDark, 0, 0, 0);
+    const inner = r - tube * 2.2 - 0.024;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2;
+      const skew = (i % 2 === 0 ? 1 : -1) * 0.09;
+      add(w, box(0.013, inner, 0.013), frameDark, Math.cos(a + skew) * inner * 0.5, Math.sin(a + skew) * inner * 0.5, 0, 0, 0, a + skew);
+    }
+    add(w, cyl(hub, hub, 0.11, 10), kit.steel, 0, 0, 0, Math.PI / 2);
+    for (const s of [-1, 1]) {
+      add(w, cyl(hub * 1.45, hub * 1.45, 0.02, 10), kit.steel, 0, 0, s * 0.036, Math.PI / 2);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + s * 0.3;
+        add(w, sphere(0.012, 5, 4), kit.brassGold, Math.cos(a) * hub * 1.05, Math.sin(a) * hub * 1.05, s * 0.047, 0, 0, 0, { noOutline: true });
+      }
+    }
+    add(w, cyl(hub * 0.5, hub * 0.5, 0.21, 6), kit.darkSteel, 0, 0, 0, Math.PI / 2);
+    add(w, cyl(hub * 0.8, hub * 0.8, 0.03, 6), kit.darkSteel, 0, 0, 0.11, Math.PI / 2);
+    mergeChildMeshes(w);
+    root.add(w);
+  };
+  makeWheel('pedalWheel', rearX, rearY, rearR, 0.045, 18);
+  makeWheel('pedalWheelR', frontX, frontY, frontR, 0.036, 12);
+
+  // ==================== 锈铁车架 ====================
+  rod(-0.38, 0.8, bz, -0.3, 1.13, bz, 0.03, frameRust);                          // 座管
+  rod(-0.3, 1.06, bz, 0.245, 1.1, bz, 0.026, frameRust);                         // 上管
+  rod(0.23, 1.0, bz, 0.27, 1.16, bz, 0.038, frameRust, 8);                       // 头管
   for (const s of [-1, 1]) {
-    const oz = bz + s * 0.075;
-    tube(-0.385, 0.96, bz + s * 0.03, -0.44, wheelY, oz, 0.024, frame);
-    tube(bbX, bbY, bz + s * 0.04, 0.44, wheelY, oz, 0.022, frame);
-    tube(0.14, 1.14, bz + s * 0.03, 0.44, wheelY, oz, 0.022, frame);
+    rod(-0.37, 0.8, bz + s * 0.018, 0.24, 1.02, bz + s * 0.04, 0.026, frameRust);  // 下斜梁
+    rod(-0.35, 1.03, bz + s * 0.028, rearX, rearY, bz + s * 0.06, 0.018, frameRust); // 后上叉
+    rod(0.265, 1.04, bz + s * 0.03, frontX, frontY, bz + s * 0.075, 0.021, frameRust); // 前叉
   }
+  add(root, torus(0.043, 0.011, 5, 12), frameDark, 0.242, 1.035, bz, Math.PI / 2);   // 头管箍
+  add(root, torus(0.043, 0.011, 5, 12), frameDark, 0.262, 1.135, bz, Math.PI / 2);
+  add(root, torus(0.038, 0.01, 5, 12), frameDark, -0.335, 0.94, bz, Math.PI / 2);   // 座管箍
+  for (const s of [-1, 1]) add(root, cyl(0.062, 0.062, 0.024, 8), kit.steel, rearX, rearY, bz + s * 0.06, Math.PI / 2);
 
-  // Stem, handlebar with grips, seat post and leather saddle.
-  tube(-0.33, 1.16, bz, -0.36, 1.28, bz, 0.024, kit.steel);
-  add(root, cyl(0.026, 0.026, 0.52, 8), kit.steel, -0.36, 1.28, bz, Math.PI / 2);
+  // 鞍座：皮革 + 铜箍 + 座弓
+  rod(-0.3, 1.13, bz, -0.295, 1.16, bz, 0.024, kit.steel);
+  add(root, sphere(0.16, 10, 8), leather, -0.3, 1.19, bz).scale.set(1.45, 0.45, 0.85);
+  add(root, cone(0.085, 0.13, 7), leather, -0.42, 1.187, bz, 0, 0, Math.PI / 2);
+  add(root, torus(0.03, 0.009, 4, 10), kit.brassGold, -0.3, 1.167, bz, Math.PI / 2);
+  for (const s of [-1, 1]) add(root, box(0.2, 0.014, 0.018), kit.steel, -0.3, 1.16, bz + s * 0.045);
+
+  // 车把：弯把 + 皮革握把
+  rod(0.27, 1.16, bz, 0.28, 1.26, bz, 0.026, kit.steel);
+  add(root, curvedPipe('pedal_handlebar', [
+    new THREE.Vector3(0.19, 1.22, -0.215), new THREE.Vector3(0.24, 1.27, -0.155),
+    new THREE.Vector3(0.275, 1.285, -0.06), new THREE.Vector3(0.28, 1.28, 0.0),
+    new THREE.Vector3(0.275, 1.285, 0.06), new THREE.Vector3(0.24, 1.27, 0.155),
+    new THREE.Vector3(0.19, 1.22, 0.215)
+  ], 0.022), kit.steel);
   for (const s of [-1, 1]) {
-    add(root, cyl(0.036, 0.036, 0.12, 8), tire, -0.36, 1.28, bz + s * 0.22, Math.PI / 2);
+    const gA = new THREE.Vector3(0.19, 1.22, s * 0.215);
+    const gB = new THREE.Vector3(0.235, 1.268, s * 0.163);
+    addDirected(root, cyl(0.032, 0.034, gA.distanceTo(gB) + 0.04, 8), leather, gA.clone().add(gB).multiplyScalar(0.5), gB.clone().sub(gA));
   }
-  tube(0.14, 1.16, bz, 0.165, 1.25, bz, 0.022, kit.steel);
-  add(root, sphere(0.15, 10, 8), leather, 0.18, 1.28, bz).scale.set(1.5, 0.5, 0.85);
+  add(root, cyl(0.04, 0.04, 0.05, 8), kit.darkSteel, 0.28, 1.28, bz, Math.PI / 2);
 
-  // Chainring, cranks, pedals and chain.
-  const ringZ = bz + 0.08;
-  add(root, cyl(0.115, 0.115, 0.022, 16), kit.darkSteel, bbX, bbY, ringZ, Math.PI / 2);
-  add(root, cyl(0.07, 0.07, 0.03, 12), kit.steel, bbX, bbY, ringZ + 0.012, Math.PI / 2);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    add(
-      root,
-      box(0.03, 0.03, 0.022),
-      kit.darkSteel,
-      bbX + Math.cos(a) * 0.125,
-      bbY + Math.sin(a) * 0.125,
-      ringZ,
-      0,
-      0,
-      a,
-      { noOutline: true }
-    );
+  // ==================== 传动：链盘 / 曲柄 / 链条 / 滚筒发电机 ====================
+  add(root, cyl(0.115, 0.115, 0.024, 18), kit.darkSteel, bbX, bbY, chainZ, Math.PI / 2);
+  add(root, cyl(0.072, 0.072, 0.03, 12), kit.steel, bbX, bbY, chainZ + 0.018, Math.PI / 2);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    add(root, box(0.026, 0.026, 0.02), kit.darkSteel, bbX + Math.cos(a) * 0.124, bbY + Math.sin(a) * 0.124, chainZ, 0, 0, a, { noOutline: true });
   }
-  for (const [ang, sideSign] of [
-    [-1.4, 1],
-    [1.742, -1]
-  ] as Array<[number, number]>) {
-    const cx = bbX + Math.cos(ang) * 0.16;
-    const cy = bbY + Math.sin(ang) * 0.16;
-    const cz = bz + sideSign * 0.11;
-    tube(bbX, bbY, cz, cx, cy, cz, 0.02, kit.steel);
-    add(root, box(0.15, 0.03, 0.1), kit.darkSteel, cx, cy, cz + sideSign * 0.05);
-    add(root, box(0.05, 0.02, 0.012), reflector, cx, cy, cz + sideSign * 0.102, 0, 0, 0, {
-      noOutline: true
-    });
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.3;
+    add(root, box(0.022, 0.1, 0.016), kit.steel, bbX + Math.cos(a) * 0.05, bbY + Math.sin(a) * 0.05, chainZ + 0.015, 0, 0, a);
   }
-  tube(bbX, bbY + 0.115, ringZ, 0.44, wheelY + 0.06, ringZ, 0.012, kit.darkSteel);
-  tube(bbX, bbY - 0.115, ringZ, 0.44, wheelY - 0.06, ringZ, 0.012, kit.darkSteel);
-
-  // Generator drum on the rear hub with a protruding shaft.
-  add(root, cyl(0.185, 0.185, 0.22, 16), drum, 0.44, wheelY, bz + 0.08, Math.PI / 2);
-  add(root, cyl(0.2, 0.2, 0.04, 16), kit.steel, 0.44, wheelY, bz + 0.2, Math.PI / 2);
-  add(root, cyl(0.09, 0.09, 0.08, 12), kit.darkSteel, 0.44, wheelY, bz + 0.24, Math.PI / 2);
-  add(root, cyl(0.04, 0.04, 0.06, 8), kit.copper, 0.44, wheelY, bz + 0.3, Math.PI / 2);
-
-  // Battery with a red and a black terminal, wired to the generator.
-  const batX = 0.3;
-  const batZ = 0.52;
-  add(root, box(0.44, 0.28, 0.28), battery, batX, 0.535, batZ);
-  add(root, box(0.46, 0.04, 0.3), batteryTop, batX, 0.695, batZ);
-  for (const ribX of [-0.1, 0, 0.1]) {
-    add(root, box(0.02, 0.22, 0.012), toonColor(kit, 0x374151), batX + ribX, 0.535, batZ + 0.142, 0, 0, 0, {
-      noOutline: true
-    });
+  add(root, cyl(0.035, 0.035, 0.25, 8), kit.steel, bbX, bbY, 0.085, Math.PI / 2);   // 曲柄轴
+  const cranks: Array<[number, number]> = [[210 * (Math.PI / 180), 0.235], [30 * (Math.PI / 180), 0.145]];
+  for (const [ang, cz] of cranks) {
+    const px = bbX + Math.cos(ang) * 0.155;
+    const py = bbY + Math.sin(ang) * 0.155;
+    rod(bbX, bbY, cz, px, py, cz, 0.019, kit.steel, 6);
+    add(root, cyl(0.032, 0.032, 0.04, 8), kit.darkSteel, px, py, cz, Math.PI / 2);
+    add(root, box(0.13, 0.032, 0.08), kit.darkSteel, px, py, cz + (cz > 0.2 ? 0.04 : -0.04));
+    add(root, box(0.045, 0.016, 0.01), kit.brassGold, px, py + 0.014, cz + (cz > 0.2 ? 0.082 : -0.082), 0, 0, 0, { noOutline: true });
   }
-  add(root, cyl(0.045, 0.045, 0.06, 10), kit.hullRed, batX - 0.1, 0.745, batZ);
-  add(root, cyl(0.045, 0.045, 0.06, 10), tire, batX + 0.1, 0.745, batZ);
-  add(root, sphere(0.045, 8, 6), kit.glowYellow, batX + 0.18, 0.74, batZ - 0.08, 0, 0, 0, {
-    noOutline: true
-  });
-  add(
-    root,
-    curvedPipe(
-      'pedal_cable_a',
-      [
-        new THREE.Vector3(0.44, wheelY, bz + 0.32),
-        new THREE.Vector3(0.42, 0.86, 0.42),
-        new THREE.Vector3(0.26, 0.9, 0.5),
-        new THREE.Vector3(batX - 0.1, 0.79, batZ)
-      ],
-      0.022
-    ),
-    cable
-  );
-  add(
-    root,
-    curvedPipe(
-      'pedal_cable_b',
-      [
-        new THREE.Vector3(0.44, wheelY, bz + 0.32),
-        new THREE.Vector3(0.52, 0.84, 0.44),
-        new THREE.Vector3(0.46, 0.88, 0.52),
-        new THREE.Vector3(batX + 0.1, 0.79, batZ)
-      ],
-      0.022
-    ),
-    cable
-  );
-
-  if (level >= 2) {
-    // Flywheel flange on the generator and a finned cooling block behind the rear wheel.
-    add(root, cyl(0.215, 0.215, 0.05, 16), kit.steel, 0.44, wheelY, bz + 0.17, Math.PI / 2);
-    add(root, box(0.3, 0.2, 0.24), kit.rustIron, 0.42, 0.5, -0.18);
-    for (const finX of [-0.09, 0, 0.09]) {
-      add(root, box(0.03, 0.26, 0.26), kit.darkSteel, 0.42 + finX, 0.52, -0.18);
+  // 滚筒发电机（立绘中车架前方的大金属筒 + 皮带轮）
+  add(root, cyl(0.125, 0.125, 0.09, 16), alloy, drumX, drumY, 0.13, Math.PI / 2);
+  add(root, cyl(0.142, 0.142, 0.02, 16), kit.rustIron, drumX, drumY, 0.09, Math.PI / 2);
+  for (const dz of [0.1, 0.13, 0.16]) add(root, torus(0.126, 0.009, 4, 14), frameDark, drumX, drumY, dz);
+  add(root, cyl(0.028, 0.028, 0.18, 8), kit.steel, drumX, drumY, 0.14, Math.PI / 2);
+  add(root, cyl(0.04, 0.04, 0.04, 8), kit.copper, drumX, drumY, 0.225, Math.PI / 2);
+  add(root, cyl(0.075, 0.075, 0.03, 14), kit.darkSteel, drumX, drumY, chainZ, Math.PI / 2);
+  add(root, cyl(0.03, 0.03, 0.05, 8), kit.steel, drumX, drumY, chainZ, Math.PI / 2);
+  const chainRuns: Array<[number, number, number, number]> = [
+    [-0.3458, 0.6552, 0.0823, 0.7884],
+    [-0.3943, 0.8791, 0.0507, 0.9344]
+  ];
+  for (const [ax, ay, bx, by] of chainRuns) {
+    rod(ax, ay, chainZ, bx, by, chainZ, 0.009, kit.darkSteel, 5);
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      add(root, box(0.022, 0.012, 0.026), kit.steel, ax + (bx - ax) * t, ay + (by - ay) * t, chainZ + (i % 2 === 0 ? 0.011 : -0.011), 0, 0, Math.atan2(by - ay, bx - ax));
     }
   }
-  if (level >= 3) {
-    // Cooling stack with a red beacon on the generator housing.
-    add(root, cyl(0.05, 0.06, 0.46, 8), kit.steel, 0.62, 0.98, 0.2);
-    add(root, torus(0.065, 0.02, 5, 10), kit.darkSteel, 0.62, 1.1, 0.2, Math.PI / 2);
-    add(root, sphere(0.07, 8, 6), kit.portRed, 0.62, 1.26, 0.2, 0, 0, 0, { noOutline: true });
-    add(root, box(0.5, 0.08, 0.1), kit.hazard, 0, 0.62, 0.3);
-  }
+  add(root, box(0.22, 0.03, 0.16), kit.rustIron, drumX, 0.7, 0.1);      // 滚筒托架
+  rod(0.0, 0.86, bz + 0.04, drumX, 0.86, 0.09, 0.02, frameRust);        // 托架撑杆
 
-  if (worker) addPirateRider(root, kit);
-}
-
-/** Shared level dressing: every facility visibly gains scrap/armor/ports as it levels up. */
-function addLevelDressing(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  if (level === 1) return;
+  // ==================== 配电箱 + 黄灯泡 ====================
+  const boxCx = 0.3, boxCz = 0.3;
+  add(root, box(0.32, 0.3, 0.26), boxPaint, boxCx, 0.545, boxCz);
+  add(root, box(0.34, 0.035, 0.28), kit.steel, boxCx, 0.712, boxCz);
   for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      add(root, box(0.16, 0.12, 0.16), kit.steel, sx * 0.68, 0.46, sz * 0.68);
-      add(root, sphere(0.028, 6, 5), kit.brassGold, sx * 0.68, 0.54, sz * 0.68, 0, 0, 0, {
-        noOutline: true
-      });
-    }
+    for (const sz of [-1, 1]) add(root, sphere(0.016, 6, 5), kit.darkSteel, boxCx + sx * 0.14, 0.732, boxCz + sz * 0.11, 0, 0, 0, { noOutline: true });
   }
-  // Patchwork armor strip across the base edge.
-  add(root, box(1.1, 0.08, 0.1), kit.rustIron, 0, 0.44, -0.7);
-  add(root, box(0.5, 0.07, 0.1), kit.hazard, 0.38, 0.44, 0.7);
-  // Lv2 standards: exposed yellow power socket + blue water port + a short cable run.
-  add(root, box(0.18, 0.16, 0.1), kit.darkSteel, 0.5, 0.52, -0.7);
-  add(root, box(0.12, 0.1, 0.04), kit.portYellow, 0.5, 0.53, -0.64, 0, 0, 0, {
-    noOutline: true
-  });
-  add(root, cyl(0.055, 0.055, 0.2, 6), kit.portBlue, -0.48, 0.55, -0.68);
-  add(root, torus(0.09, 0.025, 5, 10), kit.portBlue, -0.48, 0.55, -0.63, Math.PI / 2);
-  add(root, cyl(0.018, 0.018, 0.38, 5), kit.copper, 0.36, 0.52, -0.66, 0, 0, 0.65);
-  // A visibly larger side tank + exposed plumbing makes Lv2 read from the gameplay camera.
-  add(root, cyl(0.2, 0.22, 0.62, 9), kit.rustIron, 0.62, 0.74, -0.52);
-  add(root, torus(0.21, 0.026, 5, 12), kit.copper, 0.62, 0.88, -0.52, Math.PI / 2);
-  add(root, sphere(0.2, 9, 7), kit.steel, 0.62, 1.06, -0.52);
-  add(root, cyl(0.07, 0.07, 0.62, 8), kit.steel, -0.62, 0.76, -0.48);
-  add(root, torus(0.1, 0.025, 5, 10), kit.portBlue, -0.62, 1.02, -0.48, Math.PI / 2);
-  add(root, box(0.42, 0.2, 0.12), kit.darkSteel, 0.5, 0.58, -0.72);
-  if (level >= 3) {
-    // Heavy reinforced rim, junction box, cable and a small warning lamp.
-    add(root, box(1.5, 0.06, 0.1), kit.steel, 0, 0.3, 0.72);
-    add(root, box(1.5, 0.06, 0.1), kit.steel, 0, 0.3, -0.72);
-    add(root, box(0.1, 0.06, 1.5), kit.steel, 0.72, 0.3, 0);
-    add(root, box(0.1, 0.06, 1.5), kit.steel, -0.72, 0.3, 0);
-    add(root, box(0.28, 0.22, 0.16), kit.darkSteel, -0.5, 0.52, -0.62);
-    add(root, box(0.16, 0.12, 0.14), kit.portYellow, -0.5, 0.54, -0.54, 0, 0, 0, {
-      noOutline: true
-    });
-    add(root, cyl(0.022, 0.022, 0.5, 5), kit.darkSteel, -0.35, 0.55, -0.6, 0, 0, 0.5);
-    add(root, sphere(0.06, 8, 6), kit.glowYellow, 0.62, 0.6, -0.6, 0, 0, 0, { noOutline: true });
-    add(root, torus(0.1, 0.025, 5, 10), kit.copper, 0.5, 0.52, 0.6, Math.PI / 2);
-    // Lv3 industrial core + hazard strip.
-    for (let i = 0; i < 5; i++) {
-      add(root, box(0.14, 0.12, 0.04), i % 2 === 0 ? kit.hazard : kit.darkSteel, -0.56 + i * 0.14, 0.6, 0.7);
+  for (const rx of [0.2, 0.3, 0.4]) add(root, box(0.032, 0.22, 0.018), kit.darkSteel, rx, 0.545, 0.434, 0, 0, 0, { noOutline: true });
+  for (const rz of [0.2, 0.4]) add(root, box(0.28, 0.016, 0.016), kit.steel, boxCx, 0.7, rz, 0, 0, 0, { noOutline: true });
+  for (const tz of [0.24, 0.36]) {                                    // 侧面接线柱
+    add(root, cyl(0.024, 0.026, 0.07, 8), kit.copper, 0.115, 0.5, tz, 0, 0, Math.PI / 2);
+    add(root, cyl(0.032, 0.032, 0.02, 6), kit.darkSteel, 0.085, 0.5, tz, 0, 0, Math.PI / 2);
+  }
+  add(root, cyl(0.05, 0.056, 0.09, 10), kit.brassGold, 0.32, 0.765, 0.26);       // 灯座
+  add(root, torus(0.048, 0.009, 4, 12), kit.copper, 0.32, 0.8, 0.26, Math.PI / 2);
+  add(root, sphere(0.072, 10, 8), kit.glowYellow, 0.32, 0.86, 0.26).scale.set(1, 1.26, 1);
+  add(root, torus(0.026, 0.006, 4, 10), kit.brassGold, 0.32, 0.835, 0.26);       // 灯丝
+  add(root, curvedPipe('pedal_box_conduit', [
+    new THREE.Vector3(0.18, 0.73, 0.22), new THREE.Vector3(0.185, 0.79, 0.26),
+    new THREE.Vector3(0.23, 0.8, 0.3), new THREE.Vector3(0.28, 0.79, 0.31)
+  ], 0.016), kit.rustIron);
+  add(root, cyl(0.02, 0.026, 0.075, 8), kit.copper, 0.24, 0.76, 0.35);            // 顶部接线柱
+  add(root, box(0.09, 0.018, 0.026), kit.copper, 0.24, 0.8, 0.35);
+  add(root, cyl(0.055, 0.055, 0.026, 12), kit.brassGold, 0.2, 0.63, 0.442, Math.PI / 2);  // 电压表
+  add(root, cyl(0.042, 0.042, 0.028, 12), kit.ceramicWhite, 0.2, 0.63, 0.445, Math.PI / 2);
+  add(root, box(0.008, 0.05, 0.012), kit.hullRed, 0.205, 0.638, 0.458, 0, 0, 0.3, { noOutline: true });
+
+  // ==================== 黑色电缆 ====================
+  add(root, curvedPipe('pedal_cable_a', [
+    new THREE.Vector3(0.06, 0.86, 0.24), new THREE.Vector3(0.02, 0.7, 0.24),
+    new THREE.Vector3(-0.02, 0.56, 0.26), new THREE.Vector3(0.04, 0.47, 0.24),
+    new THREE.Vector3(0.1, 0.5, 0.24)
+  ], 0.019), cableBlack);
+  add(root, curvedPipe('pedal_cable_b', [
+    new THREE.Vector3(0.06, 0.855, 0.235), new THREE.Vector3(0.13, 0.7, 0.31),
+    new THREE.Vector3(0.09, 0.56, 0.4), new THREE.Vector3(0.07, 0.47, 0.38),
+    new THREE.Vector3(0.1, 0.5, 0.36)
+  ], 0.019), cableBlack);
+  add(root, curvedPipe('pedal_cable_c', [
+    new THREE.Vector3(0.16, 0.46, 0.42), new THREE.Vector3(0.04, 0.418, 0.44),
+    new THREE.Vector3(-0.08, 0.416, 0.4), new THREE.Vector3(-0.12, 0.42, 0.31),
+    new THREE.Vector3(-0.04, 0.418, 0.27), new THREE.Vector3(0.06, 0.45, 0.29)
+  ], 0.018), cableBlack);
+  add(root, curvedPipe('pedal_copper_link', [
+    new THREE.Vector3(0.19, 0.73, 0.26), new THREE.Vector3(0.15, 0.8, 0.22),
+    new THREE.Vector3(0.1, 0.85, 0.2)
+  ], 0.013), kit.copper);
+
+  // ==================== 甲板散件 ====================
+  const gearAt = (gx: number, gz: number, gr: number, teeth: number, mat: THREE.Material): void => {
+    add(root, cyl(gr, gr, 0.022, 16), mat, gx, 0.407, gz, Math.PI / 2);
+    add(root, cyl(gr * 0.34, gr * 0.34, 0.03, 10), kit.darkSteel, gx, 0.409, gz, Math.PI / 2);
+    for (let i = 0; i < teeth; i++) {
+      const a = (i / teeth) * Math.PI * 2;
+      add(root, box(0.022, 0.024, 0.02), mat, gx + Math.cos(a) * gr, 0.407, gz + Math.sin(a) * gr, 0, -a, 0, { noOutline: true });
     }
-    add(root, cyl(0.12, 0.14, 0.22, 8), kit.darkSteel, 0.55, 0.62, 0.58);
-    add(root, torus(0.11, 0.03, 5, 12), kit.glowCyan, 0.55, 0.73, 0.58, Math.PI / 2, 0, 0, {
-      noOutline: true
-    });
-    add(root, box(0.4, 0.04, 0.22), kit.steel, -0.2, 0.3, 0.7);
-    // Lv3 industrial core stack: tall silhouette, glowing rings and a hazard chimney.
-    add(root, cyl(0.16, 0.18, 1.0, 10), kit.darkSteel, -0.58, 1.18, -0.52);
-    add(root, torus(0.19, 0.035, 5, 12), kit.glowCyan, -0.58, 1.3, -0.52, Math.PI / 2, 0, 0, {
-      noOutline: true
-    });
-    add(root, torus(0.19, 0.035, 5, 12), kit.glowCyan, -0.58, 1.58, -0.52, Math.PI / 2, 0, 0, {
-      noOutline: true
-    });
-    add(root, sphere(0.12, 8, 6), kit.glowCyan, -0.58, 1.76, -0.52, 0, 0, 0, { noOutline: true });
-    add(root, cyl(0.09, 0.12, 0.72, 8), kit.rustIron, 0.2, 1.25, -0.6);
-    add(root, cyl(0.13, 0.13, 0.08, 8), kit.hazard, 0.2, 1.64, -0.6);
-    add(root, box(1.28, 0.08, 0.1), kit.hazard, 0, 0.8, -0.72);
-    add(root, torus(0.7, 0.025, 5, 20), kit.steel, 0, 0.37, 0, Math.PI / 2);
+  };
+  gearAt(-0.34, 0.18, 0.09, 14, kit.steel);
+  gearAt(-0.22, 0.33, 0.055, 10, kit.darkSteel);
+  add(root, cyl(0.022, 0.022, 0.02, 6), kit.darkSteel, -0.4, 0.405, 0.33, Math.PI / 2);
+  add(root, box(0.05, 0.018, 0.19), kit.steel, -0.2, 0.404, 0.37, 0, 0.4, 0);     // 扳手
+  add(root, torus(0.042, 0.013, 4, 12), kit.steel, -0.113, 0.404, 0.41, Math.PI / 2);
+  add(root, box(0.05, 0.018, 0.05), kit.steel, -0.287, 0.404, 0.33, 0, 0.4, 0);
+  add(root, box(0.05, 0.018, 0.026), kit.steel, -0.252, 0.404, 0.36, 0, 0.4, 0.2);
+
+  // ==================== Lv2：散热组 + 大飞轮 ====================
+  if (level >= 2) {
+    add(root, box(0.26, 0.18, 0.12), kit.rustIron, 0.0, 0.6, -0.24);
+    for (const fx of [-0.09, -0.03, 0.03, 0.09]) add(root, box(0.022, 0.22, 0.15), kit.darkSteel, fx, 0.62, -0.24);
+    for (const lx of [-0.1, 0.08]) rod(lx, 0.395, -0.24, lx, 0.55, -0.24, 0.018, frameRust);
+    add(root, cyl(0.03, 0.03, 0.3, 8), kit.copper, 0.04, 0.62, -0.24);
+    for (const cy of [0.55, 0.6, 0.65, 0.7]) add(root, torus(0.045, 0.011, 4, 10), kit.copper, 0.04, cy, -0.24, Math.PI / 2);
+    add(root, torus(0.055, 0.013, 4, 10), kit.ropeTan, -0.1, 0.45, -0.24, Math.PI / 2);
+    add(root, torus(0.16, 0.019, 5, 22), kit.darkSteel, drumX, drumY, 0.225);      // 大飞轮
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(root, box(0.014, 0.3, 0.012), kit.steel, drumX + Math.cos(a) * 0.078, drumY + Math.sin(a) * 0.078, 0.225, 0, 0, a);
+    }
+    add(root, cyl(0.042, 0.042, 0.05, 8), kit.steel, drumX, drumY, 0.225, Math.PI / 2);
+    gearAt(-0.1, 0.4, 0.048, 12, kit.darkSteel);
+    add(root, box(0.03, 0.03, 0.12), kit.rustIron, drumX - 0.15, 0.74, 0.12, 0, 0, 0.5);
+  }
+
+  // ==================== Lv3：信标烟囱 + 工具箱 + 警示件 ====================
+  if (level >= 3) {
+    add(root, cyl(0.042, 0.05, 0.44, 8), kit.steel, 0.44, 0.94, 0.26);
+    add(root, torus(0.052, 0.011, 4, 12), kit.copper, 0.44, 1.1, 0.26, Math.PI / 2);
+    add(root, cyl(0.062, 0.062, 0.05, 10), kit.darkSteel, 0.44, 1.18, 0.26);
+    add(root, sphere(0.062, 9, 7), kit.portRed, 0.44, 1.24, 0.26, 0, 0, 0, { noOutline: true });
+    add(root, box(0.22, 0.21, 0.2), kit.rustIron, -0.3, 0.5, -0.28);
+    add(root, box(0.24, 0.035, 0.22), kit.hazard, -0.3, 0.62, -0.28);
+    add(root, torus(0.05, 0.012, 4, 10), kit.steel, -0.3, 0.63, -0.28, Math.PI / 2);
+    add(root, box(0.06, 0.05, 0.02), kit.darkSteel, -0.3, 0.55, -0.175);
+    add(root, box(0.14, 0.05, 0.012), kit.glowCyan, 0.34, 0.46, 0.434, 0, 0, 0, { noOutline: true });
+    add(root, box(0.2, 0.06, 0.03), kit.hazard, drumX - 0.02, 0.69, 0.185);
+    for (const gx of [0.26, 0.38]) add(root, sphere(0.018, 6, 5), kit.brassGold, gx, 0.73, 0.19, 0, 0, 0, { noOutline: true });
+  }
+
+  // ==================== 骑手（有人踩踏变体） ====================
+  if (worker) {
+    const rider = new THREE.Group();
+    rider.name = 'rider';
+    add(rider, sphere(0.17, 9, 7), trouser, -0.29, 1.24, 0.05).scale.set(1.05, 0.8, 0.95);
+    add(rider, sphere(0.2, 10, 8), shirt, -0.12, 1.46, 0.02, 0, 0, -0.4).scale.set(0.82, 1.2, 0.78);
+    for (const t of [-0.11, 0, 0.11]) {
+      add(rider, box(0.3, 0.045, 0.3), stripe, -0.12 + Math.sin(0.4) * t, 1.46 + Math.cos(0.4) * t, 0.02, 0, 0, -0.4);
+    }
+    add(rider, torus(0.14, 0.022, 4, 12), leather, -0.25, 1.27, 0.05, Math.PI / 2);
+    add(rider, sphere(0.135, 9, 7), skin, 0.02, 1.73, 0.0);
+    add(rider, box(0.25, 0.07, 0.24), bandana, 0.01, 1.81, 0, 0, 0, -0.4);
+    add(rider, box(0.05, 0.14, 0.03), bandana, 0.11, 1.76, 0.03, 0, 0, -0.6);
+    add(rider, cone(0.035, 0.06, 6), skin, 0.155, 1.72, 0, 0, 0, -1.35);
+    for (const s of [-1, 1]) add(rider, sphere(0.021, 6, 5), kit.darkSteel, 0.14, 1.75, s * 0.055, 0, 0, 0, { noOutline: true });
+    for (const s of [-1, 1]) {                                   // 双臂抓握车把
+      const shoulder = new THREE.Vector3(-0.05, 1.54, s * 0.13);
+      const hand = new THREE.Vector3(0.21, 1.245, s * 0.19);
+      addDirected(rider, cyl(0.036, 0.046, shoulder.distanceTo(hand), 6), shirt, shoulder.clone().add(hand).multiplyScalar(0.5), hand.clone().sub(shoulder));
+      add(rider, sphere(0.05, 7, 5), skin, hand.x, hand.y, hand.z);
+    }
+    const legs: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [
+      [new THREE.Vector3(-0.3, 1.24, 0.1), new THREE.Vector3(-0.42, 0.95, 0.2), new THREE.Vector3(-0.514, 0.712, 0.27)],
+      [new THREE.Vector3(-0.29, 1.24, -0.02), new THREE.Vector3(-0.27, 1.05, 0.05), new THREE.Vector3(-0.246, 0.867, 0.145)]
+    ];
+    for (const [hip, knee, foot] of legs) {
+      addDirected(rider, cyl(0.05, 0.056, hip.distanceTo(knee), 6), trouser, hip.clone().add(knee).multiplyScalar(0.5), knee.clone().sub(hip));
+      addDirected(rider, cyl(0.04, 0.05, knee.distanceTo(foot), 6), trouser, knee.clone().add(foot).multiplyScalar(0.5), foot.clone().sub(knee));
+      add(rider, box(0.16, 0.06, 0.09), bootCol, foot.x - 0.02, foot.y, foot.z);
+    }
+    mergeChildMeshes(rider);
+    root.add(rider);
   }
 }
+
 
 function buildLightningRod(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const red = toonColor(kit, 0xb8432e);
-  const redDark = toonColor(kit, 0x8a2f20);
-  const bolt = toonColor(kit, 0xfacc15);
-  const grey = toonColor(kit, 0x8d97a4);
+  const copper = kit.copper;
+  const copperDark = toonColor(kit, 0xb45309);
+  const white = kit.ceramicWhite;
+  const steel = kit.steel;
+  const dark = kit.darkSteel;
+  const cableMat = toonColor(kit, 0x1b1d21);
+  const yellow = kit.barrelYellow;
+  const ink = toonColor(kit, 0x1f2937);
+  const wood = kit.woodTrim;
 
-  // Open timber tray: plank floor inside a raised rim.
-  for (const z of [-0.6, 0.6]) add(root, box(1.32, 0.2, 0.12), kit.woodTrim, 0, 0.44, z);
-  for (const x of [-0.6, 0.6]) add(root, box(0.12, 0.2, 1.08), kit.woodTrim, x, 0.44, 0);
-  add(root, box(1.08, 0.06, 1.08), kit.woodDeck, 0, 0.37, 0);
-
-  // Red lattice mast: four legs converging upward, square rings and cross bracing.
-  const y0 = 0.4;
-  const y1 = 2.1;
-  const w0 = 0.36;
-  const w1 = 0.06;
-  const half = (y: number) => w0 + ((w1 - w0) * (y - y0)) / (y1 - y0);
-  const strut = (
+  const rodBetween = (
     ax: number,
     ay: number,
     az: number,
     bx: number,
     by: number,
-    bzz: number,
+    bz: number,
     r: number,
-    mat: THREE.Material
-  ) => {
+    mat: THREE.Material,
+    seg = 6
+  ): void => {
     const a = new THREE.Vector3(ax, ay, az);
-    const b = new THREE.Vector3(bx, by, bzz);
+    const b = new THREE.Vector3(bx, by, bz);
     addDirected(
       root,
-      cyl(r, r, a.distanceTo(b), 6),
+      cyl(r, r, a.distanceTo(b), seg),
       mat,
       a.clone().add(b).multiplyScalar(0.5),
       b.clone().sub(a)
     );
   };
+
+  // --- 塔身几何 ---
+  const y0 = 0.4;
+  const y1 = 2.26;
+  const w0 = 0.36;
+  const w1 = 0.12;
+  const halfAt = (y: number): number => w0 + ((w1 - w0) * (y - y0)) / (y1 - y0);
+
+  // 四根外撇铜腿
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      strut(sx * w0, y0, sz * w0, sx * w1, y1, sz * w1, 0.032, red);
-      add(root, cyl(0.075, 0.085, 0.05, 8), redDark, sx * w0, y0 + 0.02, sz * w0);
-    }
-  }
-  const rings = [0.66, 1.0, 1.34, 1.7];
-  for (const y of rings) {
-    const w = half(y);
-    for (const s of [-1, 1]) {
-      add(root, box(w * 2, 0.036, 0.036), red, 0, y, s * w);
-      add(root, box(0.036, 0.036, w * 2), red, s * w, y, 0);
-    }
-  }
-  const bays = [y0 + 0.04, ...rings];
-  for (let i = 0; i < bays.length - 1; i++) {
-    const ya = bays[i];
-    const yb = bays[i + 1];
-    const wa = half(ya);
-    const wb = half(yb);
-    const flip = i % 2 === 0 ? 1 : -1;
-    for (const s of [-1, 1]) {
-      strut(-flip * wa, ya, s * wa, flip * wb, yb, s * wb, 0.02, redDark);
-      strut(s * wa, ya, -flip * wa, s * wb, yb, flip * wb, 0.02, redDark);
-      if (i === 0) {
-        strut(flip * wa, ya, s * wa, -flip * wb, yb, s * wb, 0.02, redDark);
-        strut(s * wa, ya, flip * wa, s * wb, yb, -flip * wb, 0.02, redDark);
-      }
+      rodBetween(sx * w0, y0, sz * w0, sx * w1, y1, sz * w1, 0.038, copper, 8);
+      add(root, box(0.19, 0.045, 0.19), steel, sx * w0, 0.41, sz * w0);
+      add(root, sphere(0.022, 6, 5), steel, sx * w0 + 0.04, 0.43, sz * w0, 0, 0, 0, { noOutline: true });
     }
   }
 
-  // Two tiers of white ceramic insulator stacks clamped on the legs.
-  for (const ty of [1.17, 1.87]) {
-    const w = half(ty);
+  // 方框横撑 + 交叉斜撑
+  const ringYs = level >= 2 ? [0.58, 0.98, 1.38, 1.78, 2.08] : [0.58, 0.98, 1.38, 1.78];
+  for (const y of ringYs) {
+    const w = halfAt(y);
+    rodBetween(-w, y, -w, w, y, -w, 0.027, copperDark);
+    rodBetween(-w, y, w, w, y, w, 0.027, copperDark);
+    rodBetween(-w, y, -w, -w, y, w, 0.027, copperDark);
+    rodBetween(w, y, -w, w, y, w, 0.027, copperDark);
+  }
+  for (let i = 0; i < ringYs.length - 1; i++) {
+    const ya = ringYs[i];
+    const yb = ringYs[i + 1];
+    const wa = halfAt(ya);
+    const wb = halfAt(yb);
+    const flip = i % 2 === 0 ? 1 : -1;
+    rodBetween(-flip * wa, ya, -wa, flip * wb, yb, -wb, 0.019, copperDark);
+    rodBetween(-flip * wa, ya, wa, flip * wb, yb, wb, 0.019, copperDark);
+    rodBetween(-wa, ya, -flip * wa, -wb, yb, flip * wb, 0.019, copperDark);
+    rodBetween(wa, ya, -flip * wa, wb, yb, flip * wb, 0.019, copperDark);
+  }
+
+  // 中央避雷铜针
+  rodBetween(0, 0.4, 0, 0, 2.34, 0, 0.036, copper, 8);
+  add(root, cone(0.05, 0.18, 8), copper, 0, 2.42, 0);
+  add(root, cyl(0.06, 0.06, 0.07, 10), copperDark, 0, 2.3, 0);
+
+  // --- 陶瓷绝缘子 ---
+  const insulatorLevels = level >= 2 ? [1.16, 1.62] : [1.32];
+  for (const iy of insulatorLevels) {
+    const w = halfAt(iy);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        for (const dy of [-0.075, 0, 0.075]) {
-          add(root, cyl(0.078, 0.078, 0.05, 10), kit.ceramicWhite, sx * w, ty + dy, sz * w);
+        for (const dy of [-0.07, 0, 0.07]) {
+          add(root, cyl(0.075, 0.075, 0.05, 10), white, sx * w, iy + dy, sz * w);
         }
+        add(root, cyl(0.04, 0.04, 0.08, 8), dark, sx * w, iy - 0.13, sz * w);
       }
     }
   }
-
-  // Cross-arm head with end rods and a small dish, copper coil and the lightning bolt finial.
-  add(root, box(0.17, 0.17, 0.17), grey, 0, 2.06, 0);
-  add(root, cyl(0.026, 0.026, 0.92, 6), grey, 0, 2.1, 0, 0, 0, Math.PI / 2);
-  add(root, cyl(0.026, 0.026, 0.8, 6), grey, 0, 2.02, 0, Math.PI / 2);
-  for (const s of [-1, 1]) {
-    add(root, cyl(0.022, 0.022, 0.36, 6), grey, s * 0.46, 2.1, 0);
-    add(root, sphere(0.035, 6, 5), grey, s * 0.46, 2.29, 0);
-    strut(s * 0.46, 2.1, 0, s * 0.08, 1.84, 0, 0.014, grey);
+  for (const dy of [-0.09, 0, 0.09]) {
+    add(root, cyl(0.085, 0.085, 0.055, 12), white, 0, 0.92 + dy, 0);
   }
-  add(root, cyl(0.022, 0.022, 0.3, 6), grey, 0, 2.02, -0.4);
-  addDirected(
+  add(root, cyl(0.05, 0.05, 0.1, 8), dark, 0, 0.78, 0);
+
+  // --- 顶部旧天线十字 ---
+  const ay = 2.56;
+  add(root, cyl(0.05, 0.05, 0.12, 8), dark, 0, 2.44, 0);
+  rodBetween(-0.4, ay, 0, 0.4, ay, 0, 0.024, steel);
+  rodBetween(0, ay, -0.34, 0, ay, 0.34, 0.024, steel);
+  for (const dx of [-0.26, -0.13, 0.13, 0.26]) {
+    rodBetween(dx, ay, -0.085, dx, ay, 0.085, 0.015, steel, 5);
+  }
+  for (const dz of [-0.22, -0.11, 0.11, 0.22]) {
+    rodBetween(-0.085, ay, dz, 0.085, ay, dz, 0.015, steel, 5);
+  }
+  // 三角环形天线
+  const tri: Array<[number, number, number]> = [
+    [0.36, ay - 0.03, 0],
+    [0.55, ay + 0.15, 0],
+    [0.36, ay + 0.33, 0]
+  ];
+  for (let i = 0; i < 3; i++) {
+    const a = tri[i];
+    const b = tri[(i + 1) % 3];
+    rodBetween(a[0], a[1], a[2], b[0], b[1], b[2], 0.018, steel, 6);
+  }
+
+  if (level >= 3) {
+    // 顶端铜环 + 三根分叉针
+    add(root, torus(0.12, 0.026, 5, 16), copper, 0, 2.58, 0, Math.PI / 2);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      rodBetween(
+        Math.cos(a) * 0.11,
+        2.58,
+        Math.sin(a) * 0.11,
+        Math.cos(a) * 0.16,
+        2.82,
+        Math.sin(a) * 0.16,
+        0.014,
+        copper,
+        5
+      );
+      add(root, sphere(0.026, 6, 5), kit.brassGold, Math.cos(a) * 0.16, 2.84, Math.sin(a) * 0.16);
+    }
+  }
+
+  // --- 警示牌 ---
+  add(root, cyl(0.032, 0.038, 0.44, 6), wood, -0.5, 0.6, 0.4);
+  const sign = new THREE.Group();
+  sign.position.set(-0.5, 0.98, 0.4);
+  sign.rotation.y = 0.46;
+  root.add(sign);
+  add(sign, box(0.36, 0.42, 0.035), yellow, 0, 0, 0);
+  add(sign, cone(0.13, 0.19, 3), ink, 0, 0.05, 0.026, Math.PI / 2, 0, 0).scale.set(1, 1, 0.2);
+  add(sign, box(0.075, 0.028, 0.014), yellow, -0.018, 0.01, 0.03);
+  add(sign, box(0.075, 0.028, 0.014), yellow, 0.022, -0.05, 0.03);
+  add(sign, box(0.28, 0.07, 0.014), ink, 0, -0.15, 0.02);
+  add(sign, box(0.09, 0.026, 0.014), yellow, 0, -0.15, 0.02);
+  mergeChildMeshes(sign);
+
+  // --- 接地线：从塔身垂下并在甲板上盘绕 ---
+  add(
     root,
-    cyl(0.12, 0.05, 0.06, 12),
-    grey,
-    new THREE.Vector3(0, 2.02, 0.43),
-    new THREE.Vector3(0, 0, 1)
+    curvedPipe(
+      'rod_ground_a',
+      [
+        new THREE.Vector3(0.16, 1.5, 0.16),
+        new THREE.Vector3(0.26, 1.0, 0.24),
+        new THREE.Vector3(0.32, 0.5, 0.3),
+        new THREE.Vector3(0.46, 0.43, 0.38),
+        new THREE.Vector3(0.58, 0.46, 0.26)
+      ],
+      0.021
+    ),
+    cableMat
   );
-  add(root, cyl(0.035, 0.035, 0.1, 8), kit.darkSteel, 0, 2.02, 0.47, Math.PI / 2);
-  add(root, cyl(0.05, 0.05, 0.26, 8), kit.copper, 0, 2.28, 0);
-  for (let i = 0; i < 4; i++) {
-    add(root, torus(0.075, 0.024, 5, 12), kit.copper, 0, 2.2 + i * 0.055, 0, Math.PI / 2);
-  }
-  add(root, box(0.13, 0.36, 0.06), bolt, 0.04, 2.94, 0, 0, 0, -0.3);
-  add(root, box(0.27, 0.11, 0.06), bolt, 0, 2.75, 0, 0, 0, 0.12);
-  add(root, cone(0.11, 0.48, 4), bolt, -0.03, 2.53, 0, Math.PI, 0, 0).scale.set(1, 1, 0.5);
-
+  add(
+    root,
+    curvedPipe(
+      'rod_ground_b',
+      [
+        new THREE.Vector3(0.58, 0.46, 0.26),
+        new THREE.Vector3(0.46, 0.43, 0.12),
+        new THREE.Vector3(0.28, 0.43, 0.1),
+        new THREE.Vector3(0.34, 0.44, 0.3)
+      ],
+      0.021
+    ),
+    cableMat
+  );
   if (level >= 2) {
-    // Grounding box on the tray, a copper strap to the mast foot and a lower cross-arm.
-    add(root, box(0.26, 0.2, 0.16), kit.darkSteel, 0, 0.5, 0.44);
-    add(root, sphere(0.05, 8, 6), kit.portRed, 0, 0.63, 0.44, 0, 0, 0, { noOutline: true });
     add(
       root,
       curvedPipe(
-        'rod_ground',
+        'rod_ground_c',
         [
-          new THREE.Vector3(0.12, 0.5, 0.42),
-          new THREE.Vector3(0.24, 0.46, 0.42),
-          new THREE.Vector3(0.33, 0.52, 0.35)
+          new THREE.Vector3(0.34, 0.44, 0.3),
+          new THREE.Vector3(0.48, 0.44, 0.44),
+          new THREE.Vector3(0.62, 0.47, 0.38)
         ],
-        0.024
+        0.021
       ),
-      kit.copper
+      cableMat
     );
-    add(root, cyl(0.022, 0.022, 0.6, 6), grey, 0, 1.52, 0, 0, 0, Math.PI / 2);
-    add(root, cyl(0.022, 0.022, 0.6, 6), grey, 0, 1.52, 0, Math.PI / 2);
-    for (const s of [-1, 1]) {
-      add(root, sphere(0.05, 8, 6), kit.glowCyan, s * 0.3, 1.52, 0, 0, 0, 0, { noOutline: true });
-      add(root, sphere(0.05, 8, 6), kit.glowCyan, 0, 1.52, s * 0.3, 0, 0, 0, { noOutline: true });
-    }
   }
   if (level >= 3) {
-    // Charged ring around the mast, a beacon under the bolt and four tray corner posts.
-    add(root, torus(0.3, 0.024, 5, 20), kit.glowCyan, 0, 1.86, 0, Math.PI / 2, 0, 0, {
-      noOutline: true
-    });
-    add(root, sphere(0.08, 8, 6), kit.glowCyan, 0, 2.16, 0, 0, 0, 0, { noOutline: true });
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        add(root, cyl(0.06, 0.07, 0.16, 8), kit.darkSteel, sx * 0.47, 0.48, sz * 0.47);
-        add(root, sphere(0.055, 8, 6), kit.glowCyan, sx * 0.47, 0.6, sz * 0.47, 0, 0, 0, {
-          noOutline: true
-        });
-      }
-    }
+    add(
+      root,
+      curvedPipe(
+        'rod_ground_d',
+        [
+          new THREE.Vector3(0.6, 0.48, 0.36),
+          new THREE.Vector3(0.5, 0.42, 0.52),
+          new THREE.Vector3(0.32, 0.43, 0.5),
+          new THREE.Vector3(0.28, 0.45, 0.34)
+        ],
+        0.021
+      ),
+      cableMat
+    );
+  }
+
+  if (level >= 2) {
+    // 接地铜排 + 接地极
+    add(root, box(0.1, 0.03, 0.16), copper, 0.34, 0.42, -0.36);
+    rodBetween(0.34, 0.42, -0.36, 0.18, 0.66, -0.26, 0.02, copper);
+    rodBetween(0.34, 0.42, -0.36, 0.34, 0.62, -0.5, 0.024, copperDark);
+    add(root, box(0.1, 0.03, 0.1), copperDark, 0.34, 0.4, -0.5);
+    // 第二组小天线
+    const ay2 = 2.22;
+    rodBetween(-0.2, ay2, 0, 0.2, ay2, 0, 0.013, steel, 5);
+    rodBetween(0, ay2, -0.18, 0, ay2, 0.18, 0.013, steel, 5);
+    rodBetween(-0.2, ay2 - 0.06, 0, 0, ay2 + 0.06, 0, 0.011, steel, 5);
+  }
+
+  // --- 电弧（旋转 + 闪烁） ---
+  const arc = new THREE.Group();
+  arc.name = 'arc';
+  arc.position.set(0, 2.46, 0);
+  root.add(arc);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const spark = new THREE.Mesh(octa(0.06, 0), kit.glowCyan);
+    spark.position.set(Math.cos(a) * 0.1, Math.sin(a * 2) * 0.05, Math.sin(a) * 0.1);
+    spark.scale.set(0.6, 1.8, 0.6);
+    spark.userData.noOutline = true;
+    arc.add(spark);
   }
 }
 
 function buildWokRadar(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   const bamboo = toonColor(kit, 0x76b02a);
-  const nodeGreen = toonColor(kit, 0x557d1c);
-  const rim = toonColor(kit, 0xf2c230);
-  const dishMat = toonColor(kit, 0xd5dbe3);
-  const boxGrey = toonColor(kit, 0xaab3bf);
-  const coilCopper = toonColor(kit, 0xc8762c);
-  const cableBrown = toonColor(kit, 0x8a5a2b);
-  const lampGreen = toonColor(kit, 0x4ade80);
+  const bambooDark = toonColor(kit, 0x4e7a1c);
+  const dishMat = toonColor(kit, 0x93a3a8);
+  const rustMat = kit.rustIron;
+  const gold = kit.brassGold;
+  const boxWood = kit.woodDeck;
+  const boxTrim = kit.woodTrim;
+  const cableMat = toonColor(kit, 0x22252a);
+  const white = kit.ceramicWhite;
 
-  // Thick green bamboo mast with node rings and a rope wrap under the bracket.
-  const px = -0.12;
-  const pz = -0.12;
-  add(root, cyl(0.115, 0.125, 0.42, 12), bamboo, px, 0.55, pz);
-  add(root, cyl(0.105, 0.115, 0.4, 12), bamboo, px, 0.96, pz);
-  add(root, cyl(0.095, 0.105, 0.34, 12), bamboo, px, 1.33, pz);
-  for (const [ny, nr] of [
-    [0.76, 0.122],
-    [1.16, 0.112],
-    [1.5, 0.1]
-  ] as Array<[number, number]>) {
-    add(root, torus(nr, 0.022, 5, 14), nodeGreen, px, ny, pz, Math.PI / 2);
+  const rodBetween = (
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    r: number,
+    mat: THREE.Material,
+    seg = 6
+  ): void => {
+    const a = new THREE.Vector3(ax, ay, az);
+    const b = new THREE.Vector3(bx, by, bz);
+    addDirected(
+      root,
+      cyl(r, r, a.distanceTo(b), seg),
+      mat,
+      a.clone().add(b).multiplyScalar(0.5),
+      b.clone().sub(a)
+    );
+  };
+
+  // ================= 竹竿与锅盖天线 =================
+  const poleX = 0.26;
+  const poleZ = 0.0;
+  add(root, cyl(0.105, 0.115, 0.52, 12), bamboo, poleX, 0.66, poleZ);
+  add(root, cyl(0.095, 0.105, 0.5, 12), bamboo, poleX, 1.15, poleZ);
+  add(root, cyl(0.085, 0.095, 0.44, 12), bamboo, poleX, 1.6, poleZ);
+  for (const ny of [0.92, 1.38, 1.8]) {
+    add(root, torus(0.112, 0.02, 5, 14), bambooDark, poleX, ny, poleZ, Math.PI / 2);
   }
   for (let i = 0; i < 4; i++) {
-    add(root, torus(0.125, 0.028, 5, 14), kit.ropeTan, px, 0.99 + i * 0.06, pz, Math.PI / 2);
+    add(root, torus(0.115, 0.026, 5, 14), kit.ropeTan, poleX, 1.02 + i * 0.055, poleZ, Math.PI / 2);
   }
-  add(root, cyl(0.1, 0.12, 0.16, 10), kit.steel, px, 1.57, pz);
-  add(root, box(0.22, 0.08, 0.22), kit.darkSteel, px, 1.66, pz);
-  add(root, cyl(0.07, 0.08, 0.16, 8), kit.steel, px, 1.76, pz);
+  add(root, cyl(0.085, 0.095, 0.12, 10), kit.steel, poleX, 1.85, poleZ);
+  add(root, box(0.18, 0.06, 0.18), kit.darkSteel, poleX, 1.79, poleZ);
 
-  // Wok-lid dish tilted toward the camera-right, yellow rim, copper feed rods and a feed horn.
-  const dish = new THREE.Group();
-  dish.position.set(-0.1, 1.84, -0.1);
-  dish.quaternion.setFromUnitVectors(UP, new THREE.Vector3(0.38, 0.76, 0.53).normalize());
-  add(dish, wokDish(0.6), dishMat, 0, 0, 0);
-  add(dish, torus(0.486, 0.045, 6, 22), rim, 0, 0.246, 0, Math.PI / 2);
+  // 锅盖雷达（绕 Y 扫描）
+  const radar = new THREE.Group();
+  radar.name = 'radar';
+  radar.position.set(poleX, 1.9, poleZ);
+  root.add(radar);
+  const tilt = new THREE.Group();
+  tilt.position.set(0, 0.16, 0);
+  tilt.rotation.set(0.62, 0, 0.3);
+  radar.add(tilt);
+  add(tilt, wokDish(0.62), dishMat, 0, 0, 0);
+  add(tilt, torus(0.505, 0.042, 6, 26), rustMat, 0, 0.26, 0, Math.PI / 2);
+  add(tilt, torus(0.49, 0.02, 5, 26), kit.darkSteel, 0, 0.238, 0, Math.PI / 2);
+  // Rust patina patches on the dish face.
+  const patina: Array<[number, number, number, number, number, number]> = [
+    [0.31, 0.15, -0.16, 0.1, 2.1, 0.6],
+    [-0.24, 0.2, 0.15, 0.075, 1.6, 0.8],
+    [0.1, 0.235, 0.23, 0.06, 2.4, 0.5]
+  ];
+  const patinaMat = toonColor(kit, 0x9c4a26);
+  for (let i = 0; i < patina.length; i++) {
+    const p = patina[i];
+    add(tilt, cyl(p[3], p[3] * 0.8, 0.01, 8), patinaMat, p[0], p[1], p[2]).scale.set(p[4], 0.3, p[5]);
+  }
   for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + 0.5;
-    const from = new THREE.Vector3(Math.cos(a) * 0.45, 0.25, Math.sin(a) * 0.45);
-    const to = new THREE.Vector3(Math.cos(a) * 0.06, 0.62, Math.sin(a) * 0.06);
-    addDirected(
-      dish,
-      cyl(0.016, 0.016, from.distanceTo(to), 5),
+    const a = (i / 3) * Math.PI * 2 + 0.6;
+    rodBetween(
+      Math.cos(a) * 0.46,
+      0.22,
+      Math.sin(a) * 0.46,
+      0,
+      0.44,
+      0,
+      0.026,
       kit.copper,
-      from.clone().add(to).multiplyScalar(0.5),
-      to.clone().sub(from)
+      6
     );
   }
-  add(dish, cyl(0.075, 0.055, 0.13, 10), kit.steel, 0, 0.66, 0);
-  add(dish, cyl(0.095, 0.095, 0.035, 10), kit.steel, 0, 0.74, 0);
-  if (level >= 3) {
-    add(dish, sphere(0.06, 8, 6), kit.glowCyan, 0, 0.8, 0, 0, 0, 0, { noOutline: true });
-  }
-  mergeChildMeshes(dish);
-  root.add(dish);
+  add(tilt, cyl(0.085, 0.115, 0.22, 12), kit.steel, 0, 0.52, 0);
+  add(tilt, cyl(0.14, 0.14, 0.05, 12), kit.steel, 0, 0.64, 0);
+  add(tilt, sphere(0.085, 8, 6), kit.steel, 0, 0.69, 0);
+  add(tilt, sphere(0.045, 6, 5), kit.glowCyan, 0, 0.68, 0, 0, 0, 0, { noOutline: true });
+  mergeChildMeshes(tilt);
+  mergeChildMeshes(radar);
 
-  // Brown cable looping from the dish back down to the radio.
+  // ================= 收音机线圈木箱 =================
+  const cx = -0.28;
+  const cz = 0.2;
+  const baseY = 0.4;
+  const boxH = 0.56;
+  // 角柱
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(root, box(0.07, boxH, 0.07), boxTrim, cx + sx * 0.24, baseY + boxH / 2, cz + sz * 0.21);
+    }
+  }
+  // 顶板
+  add(root, box(0.56, 0.05, 0.5), boxWood, cx, baseY + boxH + 0.02, cz);
+  // 面板条（后面板 / 左面板 / 前面板）
+  for (let i = 0; i < 3; i++) {
+    add(root, box(0.5, 0.1, 0.03), boxWood, cx, baseY + 0.12 + i * 0.16, cz - 0.21);
+    add(root, box(0.03, 0.1, 0.4), boxWood, cx - 0.24, baseY + 0.12 + i * 0.16, cz);
+    add(root, box(0.5, 0.1, 0.03), boxWood, cx, baseY + 0.12 + i * 0.16, cz + 0.21);
+  }
+  // 底板
+  add(root, box(0.56, 0.04, 0.5), boxTrim, cx, baseY + 0.02, cz);
+
+  // 顶部大金线盘
+  for (let i = 0; i < 5; i++) {
+    add(root, torus(0.21 - i * 0.03, 0.026, 6, 20), gold, cx - 0.02, baseY + boxH + 0.07, cz + 0.02, Math.PI / 2);
+  }
+  add(root, cyl(0.03, 0.03, 0.05, 8), kit.darkSteel, cx - 0.02, baseY + boxH + 0.07, cz + 0.02);
+  // 金管 + 陶瓷衬套
   add(
     root,
     curvedPipe(
-      'wok_cable',
+      'wok_gold_pipe_a',
       [
-        new THREE.Vector3(-0.3, 1.76, -0.22),
-        new THREE.Vector3(-0.44, 1.36, -0.14),
-        new THREE.Vector3(-0.36, 0.92, 0.06),
-        new THREE.Vector3(-0.06, 0.66, 0.26),
-        new THREE.Vector3(0.14, 0.6, 0.34)
+        new THREE.Vector3(cx - 0.2, baseY + boxH + 0.07, cz - 0.14),
+        new THREE.Vector3(cx - 0.26, baseY + boxH + 0.1, cz - 0.14),
+        new THREE.Vector3(cx - 0.26, baseY + boxH + 0.02, cz - 0.14)
       ],
-      0.03
+      0.022
     ),
-    cableBrown
+    gold
+  );
+  add(
+    root,
+    curvedPipe(
+      'wok_gold_pipe_b',
+      [
+        new THREE.Vector3(cx + 0.16, baseY + boxH + 0.07, cz - 0.02),
+        new THREE.Vector3(cx + 0.22, baseY + boxH + 0.12, cz - 0.02),
+        new THREE.Vector3(cx + 0.22, baseY + boxH + 0.02, cz - 0.02)
+      ],
+      0.022
+    ),
+    gold
+  );
+  add(root, cyl(0.045, 0.05, 0.04, 8), white, cx - 0.26, baseY + boxH + 0.04, cz - 0.14);
+  add(root, cyl(0.045, 0.05, 0.04, 8), white, cx + 0.22, baseY + boxH + 0.04, cz - 0.02);
+
+  // 正面刻度盘
+  const dial = new THREE.Group();
+  dial.position.set(cx - 0.02, baseY + 0.3, cz + 0.225);
+  dial.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(0.22, 0.14, 0.96).normalize()
+  );
+  root.add(dial);
+  add(dial, cyl(0.105, 0.105, 0.03, 16), white, 0, 0, 0);
+  add(dial, torus(0.112, 0.024, 6, 18), gold, 0, 0.012, 0, Math.PI / 2);
+  add(dial, cyl(0.03, 0.03, 0.06, 8), gold, 0, -0.04, 0);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    add(dial, box(0.01, 0.01, 0.026), kit.darkSteel, Math.cos(a) * 0.082, 0.02, Math.sin(a) * 0.082, 0, -a, 0);
+  }
+  add(dial, box(0.012, 0.012, 0.07), kit.hullRed, 0.008, 0.026, 0.028, 0, 0.6, 0);
+  add(dial, sphere(0.016, 6, 5), kit.darkSteel, 0, 0.03, 0, 0, 0, 0, { noOutline: true });
+  mergeChildMeshes(dial);
+  add(root, torus(0.038, 0.014, 5, 12), gold, cx + 0.14, baseY + 0.16, cz + 0.225, Math.PI / 2);
+
+  // 箱内竖向线圈
+  for (let i = 0; i < 5; i++) {
+    add(root, torus(0.075 - i * 0.008, 0.017, 5, 14), gold, cx + 0.16, baseY + 0.14 + i * 0.055, cz, Math.PI / 2);
+  }
+  add(root, cyl(0.014, 0.014, 0.3, 6), kit.copper, cx + 0.16, baseY + 0.2, cz);
+
+  // ================= 小天线杆 =================
+  const ax = 0.66;
+  const az = -0.3;
+  add(root, cyl(0.026, 0.03, 0.16, 8), kit.darkSteel, ax, 0.47, az);
+  add(root, cyl(0.018, 0.022, 0.78, 8), kit.steel, ax, 0.94, az);
+  add(root, box(0.24, 0.022, 0.022), kit.steel, ax, 1.16, az);
+  add(root, box(0.17, 0.02, 0.02), kit.steel, ax, 1.02, az);
+  add(root, box(0.12, 0.02, 0.02), kit.steel, ax, 0.9, az);
+  add(root, sphere(0.028, 6, 5), kit.steel, ax, 1.34, az);
+  add(root, cyl(0.03, 0.03, 0.07, 8), kit.darkSteel, ax, 1.3, az);
+
+  // 导线：箱子 -> 天线杆 -> 竹竿
+  add(
+    root,
+    curvedPipe(
+      'wok_cable_a',
+      [
+        new THREE.Vector3(cx + 0.2, baseY + 0.12, cz - 0.02),
+        new THREE.Vector3(0.02, 0.44, 0.16),
+        new THREE.Vector3(0.34, 0.43, 0.06),
+        new THREE.Vector3(0.52, 0.44, -0.16),
+        new THREE.Vector3(ax - 0.02, 0.46, az + 0.02)
+      ],
+      0.026
+    ),
+    cableMat
+  );
+  add(
+    root,
+    curvedPipe(
+      'wok_cable_b',
+      [
+        new THREE.Vector3(ax - 0.02, 0.46, az + 0.02),
+        new THREE.Vector3(ax - 0.03, 0.8, az),
+        new THREE.Vector3(ax - 0.02, 1.12, az),
+        new THREE.Vector3(ax - 0.02, 1.3, az)
+      ],
+      0.024
+    ),
+    cableMat
+  );
+  add(
+    root,
+    curvedPipe(
+      'wok_cable_c',
+      [
+        new THREE.Vector3(poleX - 0.02, 0.5, poleZ + 0.06),
+        new THREE.Vector3(poleX - 0.06, 0.42, poleZ + 0.16),
+        new THREE.Vector3(0.44, 0.42, 0.14),
+        new THREE.Vector3(0.52, 0.44, 0.04)
+      ],
+      0.022
+    ),
+    cableMat
   );
 
-  // Radio box: copper coil on the camera face, green lamp on the right face, whip antenna.
-  const rx = 0.36;
-  const ry = 0.62;
-  const rz = 0.34;
-  add(root, box(0.44, 0.52, 0.36), boxGrey, rx, ry, rz);
-  add(root, box(0.46, 0.05, 0.38), kit.darkSteel, rx, ry + 0.26, rz);
-  add(root, box(0.26, 0.26, 0.02), toonColor(kit, 0x23272e), rx, ry - 0.02, rz + 0.185);
-  for (let i = 0; i < 4; i++) {
-    add(root, torus(0.1, 0.028, 6, 14), coilCopper, rx, ry - 0.02, rz + 0.2 + i * 0.035);
+  // ================= 罗盘 =================
+  const compass = new THREE.Group();
+  compass.position.set(0.02, 0.43, 0.56);
+  root.add(compass);
+  add(compass, cyl(0.16, 0.166, 0.065, 18), gold, 0, 0, 0);
+  add(compass, torus(0.162, 0.026, 6, 20), gold, 0, 0.035, 0, Math.PI / 2);
+  add(compass, cyl(0.14, 0.14, 0.022, 18), white, 0, 0.035, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    add(compass, box(0.01, 0.01, 0.024), kit.darkSteel, Math.cos(a) * 0.11, 0.05, Math.sin(a) * 0.11, 0, -a, 0);
   }
-  add(root, cyl(0.03, 0.03, 0.16, 6), coilCopper, rx, ry - 0.02, rz + 0.25, Math.PI / 2);
-  add(root, torus(0.065, 0.016, 5, 12), kit.darkSteel, rx + 0.225, ry, rz, 0, Math.PI / 2, 0);
-  add(root, sphere(0.05, 8, 6), lampGreen, rx + 0.225, ry, rz, 0, 0, 0, { noOutline: true });
-  add(root, cyl(0.035, 0.04, 0.05, 8), kit.darkSteel, rx + 0.12, ry + 0.3, rz - 0.04);
-  add(root, cyl(0.015, 0.02, 0.42, 6), kit.steel, rx + 0.12, ry + 0.52, rz - 0.04);
+  add(compass, box(0.016, 0.014, 0.125), kit.hullRed, 0, 0.058, 0.038, 0, 0.5, 0);
+  add(compass, box(0.014, 0.014, 0.095), toonColor(kit, 0x22c55e), 0, 0.058, -0.038, 0, -0.9, 0);
+  add(compass, sphere(0.02, 6, 5), kit.darkSteel, 0, 0.06, 0, 0, 0, 0, { noOutline: true });
+  add(compass, cyl(0.036, 0.036, 0.05, 8), gold, 0.16, 0.012, 0, 0, 0, Math.PI / 2);
+  mergeChildMeshes(compass);
 
   if (level >= 2) {
-    // Mini dish on a side arm plus a signal lamp on the radio.
-    add(root, box(0.3, 0.05, 0.05), kit.steel, px - 0.2, 1.36, pz + 0.1);
+    // 副天线：竹竿侧臂上的小锅盖
+    add(root, box(0.22, 0.05, 0.05), kit.steel, poleX - 0.2, 1.34, poleZ + 0.04);
     const mini = new THREE.Group();
-    mini.position.set(px - 0.36, 1.46, pz + 0.14);
-    mini.quaternion.setFromUnitVectors(UP, new THREE.Vector3(-0.3, 0.8, 0.5).normalize());
-    add(mini, wokDish(0.3), dishMat, 0, 0, 0);
-    add(mini, torus(0.243, 0.024, 5, 16), rim, 0, 0.123, 0, Math.PI / 2);
-    add(mini, cyl(0.012, 0.012, 0.26, 5), kit.copper, 0, 0.16, 0);
-    mergeChildMeshes(mini);
+    mini.position.set(poleX - 0.34, 1.44, poleZ + 0.04);
+    mini.rotation.set(0.5, 0, -0.3);
     root.add(mini);
-    add(root, sphere(0.045, 8, 6), kit.glowYellow, rx - 0.12, ry + 0.3, rz + 0.08, 0, 0, 0, {
+    add(mini, wokDish(0.26), dishMat, 0, 0, 0);
+    add(mini, torus(0.212, 0.022, 5, 16), rustMat, 0, 0.108, 0, Math.PI / 2);
+    add(mini, cyl(0.012, 0.012, 0.2, 5), kit.copper, 0, 0.13, 0);
+    add(mini, sphere(0.032, 6, 5), kit.steel, 0, 0.24, 0);
+    mergeChildMeshes(mini);
+    // 箱子信号灯
+    add(root, sphere(0.04, 8, 6), kit.glowYellow, cx + 0.2, baseY + boxH + 0.09, cz + 0.16, 0, 0, 0, {
       noOutline: true
     });
+    add(root, cyl(0.045, 0.05, 0.05, 8), kit.darkSteel, cx + 0.2, baseY + boxH + 0.06, cz + 0.16);
   }
   if (level >= 3) {
-    // Second whip antenna with a beacon and a hazard plate under the radio.
-    add(root, cyl(0.012, 0.016, 0.3, 6), kit.steel, rx - 0.14, ry + 0.44, rz - 0.1);
-    add(root, sphere(0.05, 8, 6), kit.glowCyan, rx - 0.14, ry + 0.61, rz - 0.1, 0, 0, 0, {
+    // 顶部信标 + 铜带 + 加长天线
+    add(root, cyl(0.03, 0.035, 0.2, 8), kit.darkSteel, poleX, 1.96, poleZ);
+    add(root, sphere(0.055, 8, 6), kit.glowCyan, poleX, 2.1, poleZ, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.016, 0.02, 0.34, 6), kit.steel, ax - 0.12, 1.5, az - 0.06);
+    add(root, sphere(0.035, 6, 5), kit.glowCyan, ax - 0.12, 1.68, az - 0.06, 0, 0, 0, {
       noOutline: true
     });
-    add(root, box(0.36, 0.04, 0.3), kit.hazard, rx, ry - 0.28, rz);
+    add(
+      root,
+      curvedPipe(
+        'wok_copper_strap',
+        [
+          new THREE.Vector3(poleX - 0.08, 0.62, poleZ + 0.08),
+          new THREE.Vector3(poleX - 0.16, 0.45, poleZ + 0.16),
+          new THREE.Vector3(poleX - 0.02, 0.42, poleZ + 0.24)
+        ],
+        0.018
+      ),
+      kit.copper
+    );
+    add(root, box(0.16, 0.03, 0.16), kit.hazard, cx, baseY + 0.02, cz + 0.34);
   }
 }
 
@@ -2511,122 +5136,276 @@ function buildWokRadar(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): v
 /* 电鳗发电机（玻璃电鳗生物蓄电仓 + 铜线圈变压器 + 电压表 + 黄色电缆）     */
 /* ------------------------------------------------------------------ */
 function buildEelGenerator(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
-  const slate = toonColor(kit, 0x475569);
-  const orangeSkirt = toonColor(kit, 0xf97316);
-  const eelTeal = toonColor(kit, 0x0ea5a5);
-  const eelBelly = toonColor(kit, 0xfde047);
-  const coilIron = toonColor(kit, 0x334155);
+  const eelBody = toonColor(kit, 0x37587a);
+  const eelBelly = toonColor(kit, 0x9dc0dd);
+  const slate = toonColor(kit, 0x3f4d5e);
+  const coilCopper = toonColor(kit, 0xb5611f);
 
-  // Heavy insulated slate-and-orange generator skid
-  add(root, box(1.42, 0.14, 1.18), orangeSkirt, 0, 0.42, 0);
-  add(root, box(1.46, 0.12, 1.22), slate, 0, 0.54, 0);
-  for (const sx of [-0.64, 0.64]) {
-    for (const sz of [-0.52, 0.52]) {
-      add(root, cyl(0.055, 0.06, 0.06, 8), kit.darkSteel, sx, 0.62, sz);
+  if (level === 1) {
+    // ---------- 底座 ----------
+    add(root, box(1.3, 0.1, 1.04), slate, 0, 0.42, -0.02);
+    add(root, box(1.34, 0.05, 1.08), kit.darkSteel, 0, 0.49, -0.02);
+    // ---------- 玻璃蓄电舱 ----------
+    add(root, cyl(0.39, 0.39, 0.07, 16), kit.darkSteel, -0.26, 0.55, -0.04);
+    add(root, cyl(0.35, 0.32, 0.2, 16), kit.brassGold, -0.26, 0.66, -0.04);
+    add(root, cyl(0.33, 0.33, 0.88, 18), kit.glassCyan, -0.26, 1.18, -0.04);
+    add(root, cyl(0.25, 0.25, 0.74, 16), kit.glowCyan, -0.26, 1.16, -0.04, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.25, 0.25, 0.012, 16), kit.glowCyan, -0.26, 1.53, -0.04, 0, 0, 0, { noOutline: true });
+    // 铜线圈环
+    for (const cy of [0.86, 1.18, 1.5]) {
+      add(root, torus(0.348, 0.028, 8, 22), coilCopper, -0.26, cy, -0.04, Math.PI / 2);
+      add(root, box(0.07, 0.09, 0.06), coilCopper, -0.26 + 0.34, cy, -0.04);
     }
+    // 黄铜顶盖 + 排气立管
+    add(root, cyl(0.38, 0.38, 0.12, 16), kit.brassGold, -0.26, 1.7, -0.04);
+    add(root, cyl(0.29, 0.38, 0.1, 16), kit.brassGold, -0.26, 1.8, -0.04);
+    add(root, cyl(0.1, 0.1, 0.22, 10), kit.brassGold, -0.26, 2.0, -0.04);
+    add(root, torus(0.115, 0.022, 5, 12), coilCopper, -0.26, 2.1, -0.04, Math.PI / 2);
+    add(root, cyl(0.07, 0.07, 0.05, 10), kit.brassGold, -0.26, 2.12, -0.04);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      add(root, sphere(0.024, 6, 5), kit.darkSteel, -0.26 + Math.cos(a) * 0.35, 1.76, -0.04 + Math.sin(a) * 0.35, 0, 0, 0, { noOutline: true });
+    }
+    // 顶部铜弯管
+    add(root, curvedPipe('egw4_l1_a', [
+      new THREE.Vector3(-0.48, 1.62, -0.14),
+      new THREE.Vector3(-0.56, 1.9, -0.1),
+      new THREE.Vector3(-0.44, 2.06, -0.06),
+      new THREE.Vector3(-0.24, 2.0, -0.04),
+      new THREE.Vector3(-0.18, 1.72, -0.04)
+    ], 0.042), coilCopper);
+    add(root, curvedPipe('egw4_l1_b', [
+      new THREE.Vector3(-0.04, 1.62, 0.06),
+      new THREE.Vector3(0.04, 1.92, 0.1),
+      new THREE.Vector3(-0.12, 2.08, 0.04),
+      new THREE.Vector3(-0.34, 2.0, 0.0),
+      new THREE.Vector3(-0.38, 1.72, 0.0)
+    ], 0.042), coilCopper);
+    // 仪表立柱
+    add(root, cyl(0.03, 0.03, 0.44, 8), kit.brassGold, -0.66, 0.74, 0.1);
+    egGauge(root, kit, -0.66, 1.02, 0.1, 0.1);
+    add(root, cyl(0.05, 0.05, 0.06, 10), kit.brassGold, -0.66, 0.54, 0.1);
+    add(root, cyl(0.028, 0.028, 0.5, 8), kit.brassGold, 0.2, 0.87, 0.3);
+    egGauge(root, kit, 0.2, 1.18, 0.3, 0.088);
+    add(root, sphere(0.07, 10, 8), kit.glassCyan, 0.2, 0.66, 0.3);
+    add(root, sphere(0.045, 8, 6), kit.glowCyan, 0.2, 0.66, 0.3, 0, 0, 0, { noOutline: true });
+    // ---------- 小发电机 ----------
+    add(root, box(0.6, 0.07, 0.44), kit.darkSteel, 0.52, 0.56, 0.02);
+    add(root, box(0.56, 0.06, 0.4), slate, 0.52, 0.61, 0.02);
+    add(root, cyl(0.2, 0.2, 0.42, 16), kit.brassGold, 0.54, 0.8, 0.0, Math.PI / 2);
+    for (const wz of [-0.15, -0.075, 0, 0.075, 0.15]) {
+      add(root, torus(0.203, 0.026, 6, 16), coilCopper, 0.54, 0.8, wz);
+    }
+    add(root, cyl(0.21, 0.21, 0.05, 16), kit.brassGold, 0.54, 0.8, -0.23, Math.PI / 2);
+    add(root, cyl(0.21, 0.21, 0.05, 16), kit.brassGold, 0.54, 0.8, 0.23, Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(root, sphere(0.024, 6, 5), kit.darkSteel, 0.54 + Math.cos(a) * 0.15, 0.8 + Math.sin(a) * 0.15, 0.26, 0, 0, 0, { noOutline: true });
+    }
+    add(root, cyl(0.05, 0.05, 0.22, 10), kit.steel, 0.54, 0.8, 0.36, Math.PI / 2);
+    add(root, cyl(0.12, 0.12, 0.22, 12), kit.brassGold, 0.36, 0.8, 0.46, Math.PI / 2);
+    add(root, box(0.18, 0.24, 0.1), kit.darkSteel, 0.36, 0.68, 0.46);
+    add(root, box(0.2, 0.11, 0.26), kit.steel, 0.5, 0.99, -0.06);
+    add(root, box(0.22, 0.03, 0.28), kit.darkSteel, 0.5, 1.05, -0.06);
+    // 黄黑警示线缆
+    add(root, curvedPipe('egw4_l1_c', [
+      new THREE.Vector3(-0.58, 0.6, 0.16),
+      new THREE.Vector3(-0.52, 0.53, 0.44),
+      new THREE.Vector3(-0.18, 0.52, 0.58),
+      new THREE.Vector3(0.22, 0.52, 0.52),
+      new THREE.Vector3(0.44, 0.62, 0.3),
+      new THREE.Vector3(0.48, 0.92, 0.04)
+    ], 0.032), kit.hazard);
+    // 甲板小零件
+    add(root, box(0.24, 0.02, 0.05), kit.steel, -0.42, 0.55, 0.36, 0, 0.5, 0);
+    add(root, box(0.08, 0.02, 0.11), kit.steel, -0.26, 0.55, 0.4, 0, 0.5, 0);
+    for (const [bx, bz] of [[-0.5, 0.28], [-0.34, 0.44], [0.1, 0.56]] as const) {
+      add(root, cyl(0.03, 0.03, 0.04, 8), kit.darkSteel, bx, 0.56, bz, 0, 0, 0, { noOutline: true });
+      add(root, cyl(0.018, 0.018, 0.06, 6), kit.steel, bx, 0.59, bz, 0, 0, 0, { noOutline: true });
+    }
+    add(root, box(0.16, 0.13, 0.15), kit.brassGold, -0.52, 0.61, -0.34);
+    add(root, cyl(0.05, 0.05, 0.03, 12), kit.glowCyan, -0.52, 0.61, -0.26, Math.PI / 2, 0, 0, { noOutline: true });
+    // ---------- 电鳗（pulse） ----------
+    egEels(root, kit, -0.26, 1.16, -0.04, eelBody, eelBelly);
+    // ---------- 电弧火花（arc） ----------
+    egArcs(root, kit, -0.25, 1.2, -0.02);
+    return;
   }
 
-  // Left: Tall glowing cyan cylindrical aquatic eel-chamber with bolted brass flanges
-  const tx = -0.24;
-  const tz = -0.02;
-  add(root, cyl(0.45, 0.48, 0.1, 16), kit.brassGold, tx, 0.65, tz);
-  add(root, cyl(0.39, 0.39, 0.88, 16), kit.glassCyan, tx, 1.13, tz);
-  add(root, cyl(0.34, 0.34, 0.78, 14), kit.glowCyan, tx, 1.12, tz, 0, 0, 0, { noOutline: true });
-  add(root, cyl(0.47, 0.45, 0.1, 16), kit.brassGold, tx, 1.6, tz);
-  add(root, torus(0.42, 0.032, 6, 18), kit.brassGold, tx, 1.65, tz, Math.PI / 2);
-  add(root, cyl(0.36, 0.36, 0.03, 14), kit.glassCyan, tx, 1.66, tz, 0, 0, 0, { noOutline: true });
+  if (level === 2) {
+    // ---------- 底座 ----------
+    add(root, box(1.36, 0.1, 1.08), slate, 0, 0.42, -0.02);
+    add(root, box(1.4, 0.05, 1.12), kit.darkSteel, 0, 0.49, -0.02);
+    // ---------- 玻璃蓄电舱（更高） ----------
+    add(root, cyl(0.4, 0.4, 0.08, 16), kit.darkSteel, -0.28, 0.55, -0.04);
+    add(root, cyl(0.36, 0.33, 0.22, 16), kit.brassGold, -0.28, 0.68, -0.04);
+    add(root, cyl(0.34, 0.34, 1.06, 18), kit.glassCyan, -0.28, 1.32, -0.04);
+    add(root, cyl(0.26, 0.26, 0.92, 16), kit.glowCyan, -0.28, 1.3, -0.04, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.26, 0.26, 0.012, 16), kit.glowCyan, -0.28, 1.76, -0.04, 0, 0, 0, { noOutline: true });
+    for (const cy of [0.9, 1.22, 1.54, 1.84]) {
+      add(root, torus(0.358, 0.028, 8, 22), coilCopper, -0.28, cy, -0.04, Math.PI / 2);
+      add(root, box(0.07, 0.09, 0.06), coilCopper, -0.28 + 0.35, cy, -0.04);
+    }
+    add(root, cyl(0.39, 0.39, 0.13, 16), kit.brassGold, -0.28, 1.94, -0.04);
+    add(root, cyl(0.3, 0.39, 0.12, 16), kit.brassGold, -0.28, 2.05, -0.04);
+    add(root, cyl(0.09, 0.09, 0.34, 10), kit.brassGold, -0.28, 2.26, -0.04);
+    add(root, torus(0.105, 0.022, 5, 12), coilCopper, -0.28, 2.42, -0.04, Math.PI / 2);
+    add(root, cyl(0.065, 0.065, 0.06, 10), kit.brassGold, -0.28, 2.44, -0.04);
+    // 顶部铜弯管
+    add(root, curvedPipe('egw4_l2_a', [
+      new THREE.Vector3(-0.52, 1.84, -0.14),
+      new THREE.Vector3(-0.6, 2.16, -0.1),
+      new THREE.Vector3(-0.46, 2.34, -0.06),
+      new THREE.Vector3(-0.26, 2.26, -0.04),
+      new THREE.Vector3(-0.2, 1.96, -0.04)
+    ], 0.044), coilCopper);
+    add(root, curvedPipe('egw4_l2_b', [
+      new THREE.Vector3(-0.04, 1.84, 0.06),
+      new THREE.Vector3(0.06, 2.18, 0.1),
+      new THREE.Vector3(-0.12, 2.36, 0.04),
+      new THREE.Vector3(-0.36, 2.26, 0.0),
+      new THREE.Vector3(-0.4, 1.96, 0.0)
+    ], 0.044), coilCopper);
+    // 仪表立柱
+    add(root, cyl(0.03, 0.03, 0.5, 8), kit.brassGold, -0.7, 0.77, 0.1);
+    egGauge(root, kit, -0.7, 1.08, 0.1, 0.1);
+    add(root, cyl(0.05, 0.05, 0.06, 10), kit.brassGold, -0.7, 0.54, 0.1);
+    add(root, cyl(0.028, 0.028, 0.62, 8), kit.brassGold, 0.24, 0.93, 0.32);
+    egGauge(root, kit, 0.24, 1.3, 0.32, 0.092);
+    add(root, sphere(0.075, 10, 8), kit.glassCyan, 0.24, 0.66, 0.32);
+    add(root, sphere(0.05, 8, 6), kit.glowCyan, 0.24, 0.66, 0.32, 0, 0, 0, { noOutline: true });
+    // ---------- 发电机（加大 + 散热鳍） ----------
+    add(root, box(0.66, 0.08, 0.48), kit.darkSteel, 0.54, 0.55, 0.02);
+    add(root, box(0.62, 0.06, 0.44), slate, 0.54, 0.61, 0.02);
+    add(root, cyl(0.2, 0.2, 0.4, 16), kit.brassGold, 0.56, 0.82, 0.0, Math.PI / 2);
+    for (const wz of [-0.14, -0.07, 0, 0.07, 0.14]) {
+      add(root, torus(0.204, 0.03, 6, 16), coilCopper, 0.56, 0.82, wz);
+    }
+    add(root, cyl(0.21, 0.21, 0.05, 16), kit.brassGold, 0.56, 0.82, -0.22, Math.PI / 2);
+    add(root, cyl(0.21, 0.21, 0.05, 16), kit.brassGold, 0.56, 0.82, 0.22, Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      add(root, sphere(0.024, 6, 5), kit.darkSteel, 0.56 + Math.cos(a) * 0.15, 0.82 + Math.sin(a) * 0.15, 0.25, 0, 0, 0, { noOutline: true });
+    }
+    add(root, cyl(0.05, 0.05, 0.22, 10), kit.steel, 0.56, 0.82, 0.34, Math.PI / 2);
+    add(root, cyl(0.12, 0.12, 0.22, 12), kit.brassGold, 0.36, 0.82, 0.44, Math.PI / 2);
+    add(root, box(0.18, 0.26, 0.1), kit.darkSteel, 0.36, 0.7, 0.44);
+    for (let i = 0; i < 6; i++) {
+      add(root, box(0.03, 0.28, 0.3), kit.darkSteel, 0.7 + i * 0.03, 0.8, -0.24);
+    }
+    add(root, box(0.22, 0.12, 0.28), kit.steel, 0.5, 1.05, -0.08);
+    add(root, box(0.24, 0.03, 0.3), kit.darkSteel, 0.5, 1.12, -0.08);
+    // 黄黑警示线缆
+    add(root, curvedPipe('egw4_l2_c', [
+      new THREE.Vector3(-0.6, 0.6, 0.16),
+      new THREE.Vector3(-0.54, 0.53, 0.46),
+      new THREE.Vector3(-0.18, 0.52, 0.6),
+      new THREE.Vector3(0.24, 0.52, 0.54),
+      new THREE.Vector3(0.48, 0.64, 0.3),
+      new THREE.Vector3(0.52, 0.98, 0.04)
+    ], 0.032), kit.hazard);
+    // 小零件
+    add(root, box(0.26, 0.02, 0.05), kit.steel, -0.44, 0.55, 0.38, 0, 0.5, 0);
+    add(root, box(0.09, 0.02, 0.12), kit.steel, -0.27, 0.55, 0.42, 0, 0.5, 0);
+    for (const [bx, bz] of [[-0.52, 0.28], [-0.36, 0.46], [0.12, 0.58]] as const) {
+      add(root, cyl(0.03, 0.03, 0.04, 8), kit.darkSteel, bx, 0.56, bz, 0, 0, 0, { noOutline: true });
+      add(root, cyl(0.018, 0.018, 0.06, 6), kit.steel, bx, 0.59, bz, 0, 0, 0, { noOutline: true });
+    }
+    add(root, box(0.16, 0.13, 0.15), kit.brassGold, -0.54, 0.61, -0.34);
+    add(root, cyl(0.05, 0.05, 0.03, 12), kit.glowCyan, -0.54, 0.61, -0.26, Math.PI / 2, 0, 0, { noOutline: true });
+    // 电鳗 + 电弧
+    egEels(root, kit, -0.28, 1.3, -0.04, eelBody, eelBelly);
+    egArcs(root, kit, -0.27, 1.34, -0.02);
+    return;
+  }
+
+  // ---------- Lv.3 高压生物电容塔 ----------
+  add(root, box(1.42, 0.1, 1.12), slate, 0, 0.42, -0.02);
+  add(root, box(1.46, 0.05, 1.16), kit.darkSteel, 0, 0.49, -0.02);
+  // 主舱
+  add(root, cyl(0.42, 0.42, 0.08, 16), kit.darkSteel, -0.28, 0.55, -0.04);
+  add(root, cyl(0.38, 0.35, 0.24, 16), kit.brassGold, -0.28, 0.69, -0.04);
+  add(root, cyl(0.36, 0.36, 1.28, 18), kit.glassCyan, -0.28, 1.44, -0.04);
+  add(root, cyl(0.27, 0.27, 1.12, 16), kit.glowCyan, -0.28, 1.42, -0.04, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.27, 0.27, 0.012, 16), kit.glowCyan, -0.28, 1.98, -0.04, 0, 0, 0, { noOutline: true });
+  for (const cy of [0.9, 1.18, 1.46, 1.74, 2.02]) {
+    add(root, torus(0.378, 0.028, 8, 22), coilCopper, -0.28, cy, -0.04, Math.PI / 2);
+    add(root, box(0.07, 0.09, 0.06), coilCopper, -0.28 + 0.37, cy, -0.04);
+  }
+  add(root, cyl(0.41, 0.41, 0.14, 16), kit.brassGold, -0.28, 2.16, -0.04);
+  add(root, cyl(0.31, 0.41, 0.13, 16), kit.brassGold, -0.28, 2.29, -0.04);
+  // 顶部集电罩 + 天线
+  add(root, cyl(0.22, 0.22, 0.24, 14), kit.brassGold, -0.28, 2.48, -0.04);
+  add(root, torus(0.235, 0.024, 6, 16), coilCopper, -0.28, 2.38, -0.04, Math.PI / 2);
+  add(root, cyl(0.05, 0.05, 0.44, 8), kit.steel, -0.28, 2.8, -0.04);
+  add(root, torus(0.07, 0.016, 5, 10), kit.brassGold, -0.28, 2.6, -0.04, Math.PI / 2);
+  add(root, sphere(0.085, 10, 8), kit.glowYellow, -0.28, 3.06, -0.04, 0, 0, 0, { noOutline: true });
+  add(root, torus(0.3, 0.03, 6, 18), kit.glowCyan, -0.28, 2.42, -0.04, Math.PI / 2, 0, 0, { noOutline: true });
+  // 顶部铜弯管
+  add(root, curvedPipe('egw4_l3_a', [
+    new THREE.Vector3(-0.54, 2.06, -0.14),
+    new THREE.Vector3(-0.64, 2.42, -0.1),
+    new THREE.Vector3(-0.48, 2.62, -0.06),
+    new THREE.Vector3(-0.26, 2.52, -0.04),
+    new THREE.Vector3(-0.2, 2.2, -0.04)
+  ], 0.046), coilCopper);
+  add(root, curvedPipe('egw4_l3_b', [
+    new THREE.Vector3(-0.02, 2.06, 0.06),
+    new THREE.Vector3(0.1, 2.44, 0.1),
+    new THREE.Vector3(-0.1, 2.64, 0.04),
+    new THREE.Vector3(-0.36, 2.52, 0.0),
+    new THREE.Vector3(-0.4, 2.2, 0.0)
+    ], 0.046), coilCopper);
+  // 仪表立柱
+  add(root, cyl(0.03, 0.03, 0.56, 8), kit.brassGold, -0.72, 0.8, 0.12);
+  egGauge(root, kit, -0.72, 1.14, 0.12, 0.102);
+  add(root, cyl(0.05, 0.05, 0.06, 10), kit.brassGold, -0.72, 0.54, 0.12);
+  add(root, cyl(0.028, 0.028, 0.74, 8), kit.brassGold, 0.28, 0.99, 0.34);
+  egGauge(root, kit, 0.28, 1.42, 0.34, 0.095);
+  add(root, sphere(0.08, 10, 8), kit.glassCyan, 0.28, 0.66, 0.34);
+  add(root, sphere(0.055, 8, 6), kit.glowCyan, 0.28, 0.66, 0.34, 0, 0, 0, { noOutline: true });
+  // 发电机
+  add(root, box(0.7, 0.08, 0.5), kit.darkSteel, 0.54, 0.55, 0.02);
+  add(root, box(0.66, 0.06, 0.46), slate, 0.54, 0.61, 0.02);
+  add(root, cyl(0.21, 0.21, 0.44, 16), kit.brassGold, 0.56, 0.84, 0.0, Math.PI / 2);
+  for (const wz of [-0.16, -0.08, 0, 0.08, 0.16]) {
+    add(root, torus(0.214, 0.032, 6, 16), coilCopper, 0.56, 0.84, wz);
+  }
+  add(root, cyl(0.22, 0.22, 0.05, 16), kit.brassGold, 0.56, 0.84, -0.24, Math.PI / 2);
+  add(root, cyl(0.22, 0.22, 0.05, 16), kit.brassGold, 0.56, 0.84, 0.24, Math.PI / 2);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    add(root, cyl(0.028, 0.028, 0.04, 6), kit.steel, tx + Math.cos(a) * 0.41, 1.67, tz + Math.sin(a) * 0.41, 0, 0, 0, {
-      noOutline: true
-    });
-    add(root, cyl(0.028, 0.028, 0.04, 6), kit.steel, tx + Math.cos(a) * 0.42, 0.71, tz + Math.sin(a) * 0.42, 0, 0, 0, {
-      noOutline: true
-    });
+    add(root, sphere(0.024, 6, 5), kit.darkSteel, 0.56 + Math.cos(a) * 0.16, 0.84 + Math.sin(a) * 0.16, 0.27, 0, 0, 0, { noOutline: true });
   }
-  for (const a of [0.6, 2.5, 4.4]) {
-    add(root, cyl(0.022, 0.022, 0.92, 6), kit.darkSteel, tx + Math.cos(a) * 0.42, 1.13, tz + Math.sin(a) * 0.42);
+  add(root, cyl(0.05, 0.05, 0.24, 10), kit.steel, 0.56, 0.84, 0.36, Math.PI / 2);
+  add(root, cyl(0.13, 0.13, 0.24, 12), kit.brassGold, 0.34, 0.84, 0.46, Math.PI / 2);
+  add(root, box(0.2, 0.3, 0.1), kit.darkSteel, 0.34, 0.7, 0.46);
+  for (let i = 0; i < 7; i++) {
+    add(root, box(0.03, 0.3, 0.32), kit.darkSteel, 0.72 + i * 0.03, 0.82, -0.26);
   }
-
-  // Animated coiled electric eel floating inside the glass chamber
-  const eelGroup = new THREE.Group();
-  eelGroup.name = 'pulse';
-  eelGroup.position.set(tx, 1.12, tz);
-  const coilPts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 14; i++) {
-    const t = i / 14;
-    const ang = t * Math.PI * 2.6;
-    const rad = 0.19 - t * 0.04;
-    coilPts.push(new THREE.Vector3(Math.cos(ang) * rad, -0.22 + t * 0.44, Math.sin(ang) * rad));
+  add(root, box(0.24, 0.13, 0.3), kit.steel, 0.5, 1.08, -0.08);
+  add(root, box(0.26, 0.03, 0.32), kit.darkSteel, 0.5, 1.15, -0.08);
+  add(root, sphere(0.05, 8, 6), kit.glowCyan, 0.5, 1.2, -0.08, 0, 0, 0, { noOutline: true });
+  // 警示线缆
+  add(root, curvedPipe('egw4_l3_c', [
+    new THREE.Vector3(-0.62, 0.6, 0.18),
+    new THREE.Vector3(-0.56, 0.53, 0.48),
+    new THREE.Vector3(-0.18, 0.52, 0.62),
+    new THREE.Vector3(0.26, 0.52, 0.56),
+    new THREE.Vector3(0.5, 0.66, 0.3),
+    new THREE.Vector3(0.54, 1.0, 0.04)
+  ], 0.032), kit.hazard);
+  // 小零件
+  add(root, box(0.28, 0.02, 0.05), kit.steel, -0.46, 0.55, 0.4, 0, 0.5, 0);
+  add(root, box(0.1, 0.02, 0.13), kit.steel, -0.28, 0.55, 0.44, 0, 0.5, 0);
+  for (const [bx, bz] of [[-0.54, 0.28], [-0.36, 0.48], [0.14, 0.6]] as const) {
+    add(root, cyl(0.03, 0.03, 0.04, 8), kit.darkSteel, bx, 0.56, bz, 0, 0, 0, { noOutline: true });
+    add(root, cyl(0.018, 0.018, 0.06, 6), kit.steel, bx, 0.59, bz, 0, 0, 0, { noOutline: true });
   }
-  add(eelGroup, curvedPipe('eel_coil', coilPts, 0.068), eelTeal, 0, 0, 0);
-  add(eelGroup, torus(0.18, 0.028, 5, 12, Math.PI * 1.4), eelBelly, 0, -0.05, 0, Math.PI / 2);
-  // Sculpted eel head + glowing electric eyes
-  add(eelGroup, sphere(0.082, 9, 7), eelTeal, 0.14, 0.23, 0.06).scale.set(1.3, 0.9, 1.0);
-  add(eelGroup, sphere(0.022, 6, 5), kit.glowYellow, 0.21, 0.25, 0.1, 0, 0, 0, { noOutline: true });
-  add(eelGroup, sphere(0.022, 6, 5), kit.glowYellow, 0.21, 0.25, 0.02, 0, 0, 0, { noOutline: true });
-  mergeChildMeshes(eelGroup);
-  root.add(eelGroup);
-
-  // Crackling golden bio-electric arcs orbiting the eel tank
-  const arc = new THREE.Group();
-  arc.name = 'arc';
-  arc.position.set(tx, 1.14, tz);
-  for (const [ax, ay, az, ar] of [
-    [0.24, 0.26, 0.2, 0.075],
-    [-0.25, -0.1, 0.22, 0.07],
-    [0.05, 0.34, -0.24, 0.065]
-  ] as const) {
-    const spark = new THREE.Mesh(octa(ar, 0), kit.glowYellow);
-    spark.position.set(ax, ay, az);
-    spark.userData.noOutline = true;
-    arc.add(spark);
-  }
-  root.add(arc);
-
-  // Right: Laminated copper transformer coils + voltage dial + yellow power cable plug
-  add(root, box(0.38, 0.12, 0.46), kit.darkSteel, 0.4, 0.66, -0.06);
-  add(root, box(0.32, 0.44, 0.38), coilIron, 0.4, 0.94, -0.06);
-  for (const cz of [-0.15, 0.04]) {
-    add(root, cyl(0.11, 0.11, 0.34, 12), kit.copper, 0.42, 0.94, cz);
-    for (const cy of [0.83, 0.94, 1.05]) {
-      add(root, torus(0.118, 0.018, 5, 12), kit.brassGold, 0.42, cy, cz, Math.PI / 2);
-    }
-  }
-  // Analog voltage gauge on corner post
-  add(root, cyl(0.032, 0.036, 0.36, 6), kit.steel, 0.56, 0.78, 0.34);
-  add(root, cyl(0.11, 0.11, 0.06, 12), kit.ceramicWhite, 0.56, 1.0, 0.34, Math.PI / 2, 0, -0.3);
-  add(root, torus(0.115, 0.018, 5, 12), kit.steel, 0.56, 1.0, 0.37, 0, 0, 0);
-  add(root, box(0.018, 0.08, 0.014), kit.hullRed, 0.58, 1.02, 0.39, 0, 0, -0.45);
-  // Thick yellow conduit cables feeding the side junction plug
-  add(
-    root,
-    curvedPipe(
-      'eel_pwr_wire',
-      [
-        new THREE.Vector3(0.38, 0.76, 0.14),
-        new THREE.Vector3(0.46, 0.64, 0.36),
-        new THREE.Vector3(0.36, 0.58, 0.56),
-        new THREE.Vector3(0.44, 0.42, 0.68)
-      ],
-      0.036
-    ),
-    kit.portYellow
-  );
-  add(root, box(0.22, 0.14, 0.16), kit.portYellow, 0.42, 0.44, 0.68);
-
-  if (level >= 2) {
-    add(root, cyl(0.12, 0.12, 0.5, 10), kit.portYellow, 0.48, 0.85, -0.4);
-    add(root, torus(0.13, 0.025, 5, 10), kit.darkSteel, 0.48, 0.96, -0.4, Math.PI / 2);
-    add(root, torus(0.44, 0.026, 5, 16), kit.copper, tx, 1.44, tz, Math.PI / 2);
-  }
-  if (level >= 3) {
-    add(root, torus(0.32, 0.032, 6, 16), kit.glowYellow, tx, 1.76, tz, Math.PI / 2, 0, 0, {
-      noOutline: true
-    });
-    add(root, cyl(0.04, 0.04, 0.34, 6), kit.brassGold, tx, 1.84, tz);
-    add(root, sphere(0.1, 8, 6), kit.glowCyan, tx, 2.04, tz, 0, 0, 0, { noOutline: true });
-  }
+  add(root, box(0.16, 0.13, 0.15), kit.brassGold, -0.56, 0.61, -0.36);
+  add(root, cyl(0.05, 0.05, 0.03, 12), kit.glowCyan, -0.56, 0.61, -0.28, Math.PI / 2, 0, 0, { noOutline: true });
+  egEels(root, kit, -0.28, 1.42, -0.04, eelBody, eelBelly);
+  egArcs(root, kit, -0.27, 1.46, -0.02);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2634,134 +5413,250 @@ function buildEelGenerator(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3
 /* ------------------------------------------------------------------ */
 function buildSeaPurifier(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   const navy = toonColor(kit, 0x1e40af);
-  const steelBlue = toonColor(kit, 0x2563eb);
+  const steelBlue = toonColor(kit, 0x2f7fd0);
   const cream = toonColor(kit, 0xf3ebd8);
+  const pipeCyan = toonColor(kit, 0x16b6da);
+  const pipeDeep = toonColor(kit, 0x0d7ea0);
+  const orange = toonColor(kit, 0xf07d18);
+  const orangeDark = toonColor(kit, 0xb8520c);
 
-  // Navy-blue & cream riveted industrial skid platform
-  add(root, box(1.44, 0.14, 1.18), cream, 0, 0.42, 0);
-  add(root, box(1.48, 0.1, 1.22), navy, 0, 0.54, 0);
-  for (const sx of [-0.66, 0.66]) {
-    for (const sz of [-0.52, 0.52]) {
-      add(root, box(0.1, 0.12, 0.1), kit.darkSteel, sx, 0.6, sz);
-    }
-  }
-
-  // Dual vertical glass reverse-osmosis filter columns
-  const colPositions: Array<[number, number]> = [
-    [-0.36, 0.14],
-    [-0.02, -0.22]
-  ];
-  for (const [cx, cz] of colPositions) {
-    add(root, box(0.38, 0.14, 0.38), steelBlue, cx, 0.67, cz);
-    add(root, cyl(0.16, 0.16, 0.88, 14), kit.glassCyan, cx, 1.18, cz);
-    add(root, cyl(0.12, 0.12, 0.72, 12), kit.glowCyan, cx, 1.13, cz, 0, 0, 0, { noOutline: true });
-    // Vertical steel membrane rod inside column
-    add(root, cyl(0.028, 0.028, 0.86, 6), kit.steel, cx, 1.18, cz);
-    // Four corner frame tie-rods & riveted steel top cap
-    for (const dx of [-0.17, 0.17]) {
-      for (const dz of [-0.17, 0.17]) {
-        add(root, cyl(0.022, 0.022, 0.92, 5), kit.darkSteel, cx + dx, 1.18, cz + dz);
+  if (level === 1) {
+    // ---------- 蓝白机座 ----------
+    add(root, box(1.3, 0.12, 1.0), cream, 0, 0.42, -0.04);
+    add(root, box(1.36, 0.09, 1.06), navy, 0, 0.51, -0.04);
+    for (const sx of [-0.6, 0.6]) {
+      for (const sz of [-0.48, 0.4]) {
+        add(root, box(0.1, 0.12, 0.1), kit.darkSteel, sx, 0.6, sz - 0.04);
       }
     }
-    add(root, box(0.4, 0.09, 0.4), kit.steel, cx, 1.66, cz);
+    // ---------- 双柱反渗透压力容器 ----------
+    spColumn(root, kit, -0.44, 0.1, 0.56, 0.66, 0.185);
+    spColumn(root, kit, -0.06, -0.22, 0.56, 0.94, 0.185);
+    // 高柱顶盖接口
+    add(root, cyl(0.06, 0.06, 0.12, 12), kit.steel, -0.06, 1.66, -0.22);
+    add(root, torus(0.075, 0.02, 5, 12), kit.steel, -0.06, 1.7, -0.22, Math.PI / 2);
+    // 高柱到矮柱的青色跨顶管
+    add(root, curvedPipe('spw4_l1_a', [
+      new THREE.Vector3(-0.06, 1.72, -0.22),
+      new THREE.Vector3(-0.1, 1.86, -0.16),
+      new THREE.Vector3(-0.34, 1.86, -0.02),
+      new THREE.Vector3(-0.44, 1.68, 0.1)
+    ], 0.048), pipeCyan);
+    add(root, curvedPipe('spw4_l1_b', [
+      new THREE.Vector3(-0.44, 1.06, 0.24),
+      new THREE.Vector3(-0.42, 0.98, 0.34),
+      new THREE.Vector3(-0.24, 0.92, 0.34),
+      new THREE.Vector3(-0.06, 0.94, 0.3)
+    ], 0.042), pipeCyan);
+    add(root, curvedPipe('spw4_l1_c', [
+      new THREE.Vector3(-0.44, 0.58, 0.1),
+      new THREE.Vector3(-0.44, 0.5, -0.04),
+      new THREE.Vector3(-0.24, 0.5, -0.16),
+      new THREE.Vector3(-0.08, 0.56, -0.22)
+    ], 0.036), pipeDeep);
+    // ---------- 橙色泵体 / 控制箱 ----------
+    add(root, box(0.44, 0.52, 0.36), orange, 0.26, 0.78, 0.3);
+    add(root, box(0.48, 0.05, 0.4), orangeDark, 0.26, 1.06, 0.3);
+    add(root, box(0.46, 0.06, 0.38), kit.darkSteel, 0.26, 0.55, 0.3);
+    spControlPanel(root, kit, 0.26, 0.82, 0.485);
+    // 侧面散热格栅
+    for (let i = 0; i < 5; i++) {
+      add(root, box(0.02, 0.03, 0.26), orangeDark, 0.035, 0.68 + i * 0.07, 0.3, 0, 0, 0, { noOutline: true });
+    }
+    // 箱顶进水口
+    add(root, cyl(0.075, 0.075, 0.08, 12), kit.steel, 0.16, 1.12, 0.3);
+    add(root, torus(0.085, 0.018, 5, 12), kit.steel, 0.16, 1.16, 0.3, Math.PI / 2);
+    // ---------- 净水方箱（透明） ----------
+    add(root, box(0.42, 0.42, 0.42), kit.glassCyan, 0.62, 0.74, -0.12);
+    add(root, box(0.36, 0.34, 0.36), kit.glowCyan, 0.62, 0.72, -0.12, 0, 0, 0, { noOutline: true });
+    add(root, box(0.38, 0.02, 0.38), kit.glowCyan, 0.62, 0.87, -0.12, 0, 0, 0, { noOutline: true });
+    add(root, box(0.46, 0.05, 0.46), kit.darkSteel, 0.62, 0.52, -0.12);
+    for (const ex of [-0.21, 0.21]) {
+      add(root, box(0.04, 0.44, 0.04), kit.darkSteel, 0.62 + ex, 0.74, -0.33);
+      add(root, box(0.04, 0.44, 0.04), kit.darkSteel, 0.62 + ex, 0.74, 0.09);
+    }
+    for (const ez of [-0.21, 0.21]) {
+      add(root, box(0.44, 0.04, 0.04), kit.darkSteel, 0.62, 0.95, -0.12 + ez);
+    }
+    spBubbles(root, kit, 0.62, 0.74, -0.12);
+    // ---------- 离心泵 + 叶轮（spinner） ----------
+    spPump(root, kit, -0.12, 0.54, 0.5);
+    // ---------- 铜阀 + 手轮 ----------
+    spValve(root, kit, 0.26, 0.46, 0.52);
+    // 甲板管路
+    add(root, curvedPipe('spw4_l1_d', [
+      new THREE.Vector3(-0.08, 0.56, 0.42),
+      new THREE.Vector3(0.02, 0.5, 0.5),
+      new THREE.Vector3(0.18, 0.5, 0.5),
+      new THREE.Vector3(0.24, 0.48, 0.5)
+    ], 0.034), pipeDeep);
+    add(root, curvedPipe('spw4_l1_e', [
+      new THREE.Vector3(0.46, 0.6, 0.26),
+      new THREE.Vector3(0.5, 0.54, 0.08),
+      new THREE.Vector3(0.54, 0.56, -0.08)
+    ], 0.03), pipeCyan);
+    return;
   }
 
-  // Rising bubble cluster animated gently via `pulse`
-  const bubbleGroup = new THREE.Group();
-  bubbleGroup.name = 'pulse';
-  bubbleGroup.position.set(-0.36, 1.24, 0.14);
-  add(bubbleGroup, sphere(0.045, 6, 5), kit.ceramicWhite, 0.04, 0.12, 0.06, 0, 0, 0, { noOutline: true });
-  add(bubbleGroup, sphere(0.035, 6, 5), kit.ceramicWhite, -0.05, -0.08, 0.04, 0, 0, 0, { noOutline: true });
-  root.add(bubbleGroup);
-
-  // Curved overhead copper U-pipe + spiral condenser rings bridging both columns
-  add(
-    root,
-    curvedPipe(
-      'sea_ro_bridge',
-      [
-        new THREE.Vector3(-0.36, 1.7, 0.14),
-        new THREE.Vector3(-0.36, 1.98, 0.1),
-        new THREE.Vector3(-0.19, 2.04, -0.04),
-        new THREE.Vector3(-0.02, 1.98, -0.18),
-        new THREE.Vector3(-0.02, 1.7, -0.22)
-      ],
-      0.042
-    ),
-    kit.copper
-  );
-  for (let c = -2; c <= 2; c++) {
-    add(
-      root,
-      torus(0.085, 0.022, 5, 12),
-      kit.copper,
-      -0.19 + c * 0.045,
-      2.03,
-      -0.04 - c * 0.045,
-      0,
-      Math.PI / 4,
-      Math.PI / 2
-    );
+  if (level === 2) {
+    // ---------- 机座 ----------
+    add(root, box(1.36, 0.12, 1.04), cream, 0, 0.42, -0.06);
+    add(root, box(1.42, 0.09, 1.1), navy, 0, 0.51, -0.06);
+    for (const sx of [-0.62, 0.62]) {
+      for (const sz of [-0.5, 0.38]) {
+        add(root, box(0.1, 0.12, 0.1), kit.darkSteel, sx, 0.6, sz - 0.06);
+      }
+    }
+    // ---------- 三柱压力容器 ----------
+    spColumn(root, kit, -0.46, -0.34, 0.56, 0.6, 0.165);
+    spColumn(root, kit, -0.44, 0.14, 0.56, 0.84, 0.185);
+    spColumn(root, kit, -0.04, -0.24, 0.56, 1.18, 0.185);
+    add(root, cyl(0.06, 0.06, 0.12, 12), kit.steel, -0.04, 1.9, -0.24);
+    add(root, torus(0.075, 0.02, 5, 12), kit.steel, -0.04, 1.94, -0.24, Math.PI / 2);
+    // 跨顶管路
+    add(root, curvedPipe('spw4_l2_a', [
+      new THREE.Vector3(-0.04, 1.96, -0.24),
+      new THREE.Vector3(-0.12, 2.12, -0.18),
+      new THREE.Vector3(-0.38, 2.12, -0.02),
+      new THREE.Vector3(-0.44, 1.9, 0.14)
+    ], 0.048), pipeCyan);
+    add(root, curvedPipe('spw4_l2_b', [
+      new THREE.Vector3(-0.44, 1.02, 0.3),
+      new THREE.Vector3(-0.42, 0.98, 0.4),
+      new THREE.Vector3(-0.24, 0.96, 0.4),
+      new THREE.Vector3(-0.04, 0.98, 0.34)
+    ], 0.042), pipeCyan);
+    add(root, curvedPipe('spw4_l2_c', [
+      new THREE.Vector3(-0.46, 0.84, -0.24),
+      new THREE.Vector3(-0.44, 0.76, -0.16),
+      new THREE.Vector3(-0.26, 0.72, -0.14),
+      new THREE.Vector3(-0.12, 0.76, -0.2)
+    ], 0.034), pipeDeep);
+    add(root, curvedPipe('spw4_l2_d', [
+      new THREE.Vector3(-0.04, 0.58, -0.24),
+      new THREE.Vector3(-0.02, 0.54, -0.1),
+      new THREE.Vector3(-0.02, 0.54, 0.04),
+      new THREE.Vector3(0.04, 0.62, 0.06)
+    ], 0.03), pipeDeep);
+    // ---------- 泵体 / 控制箱 ----------
+    add(root, box(0.46, 0.62, 0.38), orange, 0.28, 0.83, 0.3);
+    add(root, box(0.5, 0.05, 0.42), orangeDark, 0.28, 1.16, 0.3);
+    add(root, box(0.48, 0.06, 0.4), kit.darkSteel, 0.28, 0.55, 0.3);
+    add(root, box(0.34, 0.26, 0.03), kit.steel, 0.28, 0.9, 0.495);
+    spControlPanel(root, kit, 0.28, 0.9, 0.52);
+    for (let i = 0; i < 6; i++) {
+      add(root, box(0.02, 0.03, 0.28), orangeDark, 0.045, 0.66 + i * 0.08, 0.3, 0, 0, 0, { noOutline: true });
+    }
+    add(root, cyl(0.075, 0.075, 0.08, 12), kit.steel, 0.16, 1.22, 0.3);
+    add(root, torus(0.085, 0.018, 5, 12), kit.steel, 0.16, 1.26, 0.3, Math.PI / 2);
+    // ---------- 净水方箱 ----------
+    add(root, box(0.42, 0.42, 0.42), kit.glassCyan, 0.62, 0.74, -0.12);
+    add(root, box(0.36, 0.34, 0.36), kit.glowCyan, 0.62, 0.72, -0.12, 0, 0, 0, { noOutline: true });
+    add(root, box(0.38, 0.02, 0.38), kit.glowCyan, 0.62, 0.87, -0.12, 0, 0, 0, { noOutline: true });
+    add(root, box(0.46, 0.05, 0.46), kit.darkSteel, 0.62, 0.52, -0.12);
+    for (const ex of [-0.21, 0.21]) {
+      add(root, box(0.04, 0.44, 0.04), kit.darkSteel, 0.62 + ex, 0.74, -0.33);
+      add(root, box(0.04, 0.44, 0.04), kit.darkSteel, 0.62 + ex, 0.74, 0.09);
+    }
+    for (const ez of [-0.21, 0.21]) {
+      add(root, box(0.44, 0.04, 0.04), kit.darkSteel, 0.62, 0.95, -0.12 + ez);
+    }
+    spBubbles(root, kit, 0.62, 0.74, -0.12);
+    // ---------- 泵 + 叶轮 ----------
+    spPump(root, kit, -0.1, 0.56, 0.52);
+    // ---------- 铜阀 ----------
+    spValve(root, kit, 0.28, 0.48, 0.54);
+    // 扶手
+    for (const px of [0.1, 0.46]) {
+      add(root, cyl(0.024, 0.024, 0.34, 8), kit.darkSteel, px, 1.33, -0.3);
+    }
+    add(root, box(0.42, 0.03, 0.03), kit.darkSteel, 0.28, 1.5, -0.3);
+    return;
   }
 
-  // Front blue seawater intake pipe + red brass handwheel valve + pressure gauge
-  add(
-    root,
-    curvedPipe(
-      'sea_intake_pipe',
-      [
-        new THREE.Vector3(-0.48, 0.25, 0.56),
-        new THREE.Vector3(-0.48, 0.68, 0.56),
-        new THREE.Vector3(-0.38, 0.68, 0.26)
-      ],
-      0.055
-    ),
-    kit.portBlue
-  );
-  add(root, cyl(0.028, 0.028, 0.14, 6), kit.brassGold, -0.48, 0.78, 0.44);
-  add(root, torus(0.095, 0.022, 5, 12), kit.hullRed, -0.48, 0.87, 0.44, Math.PI / 2);
-  add(root, cyl(0.095, 0.095, 0.05, 12), kit.ceramicWhite, -0.18, 0.86, 0.34, Math.PI / 2);
-  add(root, torus(0.1, 0.016, 5, 12), kit.brassGold, -0.18, 0.86, 0.37);
-
-  // Clean cream-and-blue freshwater storage drum on the right + spinning pump rotor
-  const dx = 0.44;
-  const dz = -0.06;
-  add(root, cyl(0.24, 0.24, 0.68, 14), cream, dx, 0.92, dz);
-  add(root, cyl(0.245, 0.245, 0.22, 14), steelBlue, dx, 0.92, dz);
-  for (const y of [0.64, 1.2]) {
-    add(root, torus(0.245, 0.02, 5, 14), kit.darkSteel, dx, y, dz, Math.PI / 2);
+  // ---------- Lv.3 三柱高压阵列 + 顶部集水塔 ----------
+  add(root, box(1.44, 0.12, 1.08), cream, 0, 0.42, -0.06);
+  add(root, box(1.5, 0.09, 1.14), navy, 0, 0.51, -0.06);
+  for (const sx of [-0.66, 0.66]) {
+    for (const sz of [-0.52, 0.4]) {
+      add(root, box(0.1, 0.12, 0.1), kit.darkSteel, sx, 0.6, sz - 0.06);
+    }
   }
-  // Copper feed pipe from 2nd column into clean tank
-  add(
-    root,
-    curvedPipe(
-      'sea_clean_feed',
-      [
-        new THREE.Vector3(0.08, 0.72, -0.22),
-        new THREE.Vector3(0.26, 0.72, -0.16),
-        new THREE.Vector3(dx, 0.82, dz)
-      ],
-      0.036
-    ),
-    kit.copper
-  );
-  // Spinning pump rotor on deck front-right
-  const spin = new THREE.Group();
-  spin.name = 'spinner';
-  spin.position.set(0.38, 0.7, 0.4);
-  add(spin, cyl(0.11, 0.11, 0.06, 10), kit.brassGold, 0, 0, 0);
-  add(spin, box(0.26, 0.03, 0.045), kit.steel, 0, 0.04, 0);
-  add(spin, box(0.045, 0.03, 0.26), kit.steel, 0, 0.04, 0);
-  root.add(spin);
-
-  if (level >= 2) {
-    add(root, cyl(0.14, 0.14, 0.78, 12), kit.glassCyan, 0.28, 1.1, -0.42);
-    add(root, box(0.32, 0.08, 0.32), kit.steel, 0.28, 1.52, -0.42);
+  spColumn(root, kit, -0.48, -0.32, 0.56, 0.66, 0.165);
+  spColumn(root, kit, -0.46, 0.16, 0.56, 1.02, 0.185);
+  spColumn(root, kit, -0.02, -0.24, 0.56, 1.46, 0.185);
+  add(root, cyl(0.06, 0.06, 0.12, 12), kit.steel, -0.02, 2.18, -0.24);
+  add(root, torus(0.075, 0.02, 5, 12), kit.steel, -0.02, 2.22, -0.24, Math.PI / 2);
+  // 顶部集水罐
+  add(root, cyl(0.24, 0.24, 0.3, 16), kit.barrelBlue, -0.02, 2.44, -0.24);
+  add(root, torus(0.245, 0.022, 6, 18), kit.steel, -0.02, 2.32, -0.24, Math.PI / 2);
+  add(root, torus(0.245, 0.022, 6, 18), kit.steel, -0.02, 2.56, -0.24, Math.PI / 2);
+  add(root, cyl(0.2, 0.2, 0.02, 16), kit.glowCyan, -0.02, 2.6, -0.24, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.075, 0.075, 0.22, 10), kit.steel, -0.02, 2.68, -0.24);
+  add(root, sphere(0.07, 8, 6), kit.glowYellow, -0.02, 2.82, -0.24, 0, 0, 0, { noOutline: true });
+  // 跨顶管路
+  add(root, curvedPipe('spw4_l3_a', [
+    new THREE.Vector3(-0.02, 2.24, -0.24),
+    new THREE.Vector3(-0.1, 2.4, -0.2),
+    new THREE.Vector3(-0.4, 2.4, -0.02),
+    new THREE.Vector3(-0.46, 2.1, 0.16)
+  ], 0.05), pipeCyan);
+  add(root, curvedPipe('spw4_l3_b', [
+    new THREE.Vector3(-0.46, 1.2, 0.32),
+    new THREE.Vector3(-0.44, 1.16, 0.42),
+    new THREE.Vector3(-0.24, 1.14, 0.42),
+    new THREE.Vector3(-0.02, 1.16, 0.36)
+    ], 0.042), pipeCyan);
+  add(root, curvedPipe('spw4_l3_c', [
+    new THREE.Vector3(-0.48, 0.9, -0.22),
+    new THREE.Vector3(-0.46, 0.82, -0.14),
+    new THREE.Vector3(-0.26, 0.78, -0.12),
+    new THREE.Vector3(-0.1, 0.82, -0.18)
+  ], 0.034), pipeDeep);
+  add(root, curvedPipe('spw4_l3_d', [
+    new THREE.Vector3(-0.02, 0.58, -0.24),
+    new THREE.Vector3(0.0, 0.54, -0.08),
+    new THREE.Vector3(0.02, 0.54, 0.08),
+    new THREE.Vector3(0.06, 0.64, 0.1)
+  ], 0.03), pipeDeep);
+  // ---------- 泵体 / 控制箱 ----------
+  add(root, box(0.46, 0.72, 0.38), orange, 0.3, 0.88, 0.3);
+  add(root, box(0.5, 0.05, 0.42), orangeDark, 0.3, 1.26, 0.3);
+  add(root, box(0.48, 0.06, 0.4), kit.darkSteel, 0.3, 0.55, 0.3);
+  add(root, box(0.34, 0.26, 0.03), kit.steel, 0.3, 0.96, 0.495);
+  spControlPanel(root, kit, 0.3, 0.96, 0.52);
+  for (let i = 0; i < 7; i++) {
+    add(root, box(0.02, 0.03, 0.28), orangeDark, 0.065, 0.64 + i * 0.09, 0.3, 0, 0, 0, { noOutline: true });
   }
-  if (level >= 3) {
-    add(root, cyl(0.16, 0.2, 0.2, 12), kit.brassGold, -0.19, 2.16, -0.04);
-    add(root, sphere(0.09, 8, 6), kit.glowCyan, dx, 1.38, dz, 0, 0, 0, { noOutline: true });
+  add(root, cyl(0.075, 0.075, 0.08, 12), kit.steel, 0.18, 1.32, 0.3);
+  add(root, torus(0.085, 0.018, 5, 12), kit.steel, 0.18, 1.36, 0.3, Math.PI / 2);
+  // 顶部三色指示灯
+  add(root, box(0.3, 0.06, 0.1), kit.darkSteel, 0.3, 1.32, -0.34);
+  add(root, sphere(0.038, 8, 6), kit.portRed, 0.22, 1.37, -0.34, 0, 0, 0, { noOutline: true });
+  add(root, sphere(0.038, 8, 6), kit.glowCyan, 0.3, 1.37, -0.34, 0, 0, 0, { noOutline: true });
+  add(root, sphere(0.038, 8, 6), kit.portYellow, 0.38, 1.37, -0.34, 0, 0, 0, { noOutline: true });
+  // ---------- 净水方箱 ----------
+  add(root, box(0.42, 0.42, 0.42), kit.glassCyan, 0.64, 0.74, -0.14);
+  add(root, box(0.36, 0.34, 0.36), kit.glowCyan, 0.64, 0.72, -0.14, 0, 0, 0, { noOutline: true });
+  add(root, box(0.38, 0.02, 0.38), kit.glowCyan, 0.64, 0.87, -0.14, 0, 0, 0, { noOutline: true });
+  add(root, box(0.46, 0.05, 0.46), kit.darkSteel, 0.64, 0.52, -0.14);
+  for (const ex of [-0.21, 0.21]) {
+    add(root, box(0.04, 0.44, 0.04), kit.darkSteel, 0.64 + ex, 0.74, -0.35);
+    add(root, box(0.04, 0.44, 0.04), kit.darkSteel, 0.64 + ex, 0.74, 0.07);
   }
+  for (const ez of [-0.21, 0.21]) {
+    add(root, box(0.44, 0.04, 0.04), kit.darkSteel, 0.64, 0.95, -0.14 + ez);
+  }
+  spBubbles(root, kit, 0.64, 0.74, -0.14);
+  // ---------- 泵 + 叶轮 ----------
+  spPump(root, kit, -0.08, 0.58, 0.54);
+  // ---------- 铜阀 ----------
+  spValve(root, kit, 0.3, 0.5, 0.56);
+  // 扶手
+  for (const px of [0.12, 0.48]) {
+    add(root, cyl(0.024, 0.024, 0.4, 8), kit.darkSteel, px, 1.46, -0.3);
+  }
+  add(root, box(0.42, 0.03, 0.03), kit.darkSteel, 0.3, 1.66, -0.3);
 }
 
 function buildShelterBuildingModel(
@@ -2836,16 +5731,7 @@ function buildShelterBuildingModel(
       buildStorageChest(root, kit, level);
       break;
   }
-  if (
-    kind !== 'defense_turret' &&
-    kind !== 'camp_core' &&
-    kind !== 'dormitory' &&
-    kind !== 'storage_chest' &&
-    kind !== 'water_purifier'
-  ) {
-    addLevelDressing(root, kit, level);
-  }
-  finalize(root, kit, kind === 'camp_core' ? 0.025 : OUTLINE_THICKNESS);
+ finalize(root, kit, kind === 'camp_core' ? 0.025 : OUTLINE_THICKNESS);
   return root;
 }
 
@@ -2889,4 +5775,316 @@ export function disposeShelterBuildingPrototypes(kit: MaterialKit): void {
   }
   byKey.clear();
   buildingPrototypes.delete(kit);
+}
+
+
+function egGauge(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number, r: number): void {
+  add(parent, cyl(r, r, 0.05, 14), kit.ceramicWhite, x, y, z, Math.PI / 2);
+  add(parent, torus(r, 0.018, 5, 14), kit.brassGold, x, y, z + 0.03);
+  for (let i = 0; i < 10; i++) {
+    const a = -1.1 + (i / 9) * 2.2;
+    add(parent, box(0.01, r * 0.16, 0.008), kit.darkSteel, x + Math.sin(a) * r * 0.72, y + Math.cos(a) * r * 0.72, z + 0.034, 0, 0, -a, { noOutline: true });
+  }
+  add(parent, box(0.012, r * 0.8, 0.01), kit.hullRed, x + r * 0.18, y + r * 0.26, z + 0.038, 0, 0, -0.55);
+  add(parent, sphere(r * 0.12, 6, 5), kit.darkSteel, x, y, z + 0.04, 0, 0, 0, { noOutline: true });
+}
+
+
+function egEels(parent: THREE.Group, kit: MaterialKit, cx: number, cy: number, cz: number, body: THREE.Material, belly: THREE.Material): void {
+  const group = new THREE.Group();
+  group.name = 'pulse';
+  group.position.set(cx, cy, cz);
+  const a: THREE.Vector3[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const ang = -0.6 + t * 4.0;
+    const rad = 0.23 - t * 0.03;
+    a.push(new THREE.Vector3(Math.cos(ang) * rad, -0.3 + t * 0.54, Math.sin(ang) * rad));
+  }
+  const b: THREE.Vector3[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    const ang = 2.9 + t * 3.6;
+    const rad = 0.2;
+    b.push(new THREE.Vector3(Math.cos(ang) * rad, -0.3 + t * 0.34, Math.sin(ang) * rad));
+  }
+  add(group, curvedPipe('egw4_eel_a', a, 0.05), body, 0, 0, 0);
+  add(group, curvedPipe('egw4_eel_b', b, 0.042), body, 0, 0, 0);
+  // 鱼头与眼睛
+  const headA = a[a.length - 1];
+  const headB = b[b.length - 1];
+  add(group, sphere(0.078, 10, 8), body, headA.x, headA.y, headA.z).scale.set(1.3, 0.92, 1);
+  add(group, sphere(0.02, 6, 5), kit.glowYellow, headA.x + 0.05, headA.y + 0.02, headA.z + 0.04, 0, 0, 0, { noOutline: true });
+  add(group, sphere(0.02, 6, 5), kit.glowYellow, headA.x + 0.05, headA.y + 0.02, headA.z - 0.04, 0, 0, 0, { noOutline: true });
+  add(group, sphere(0.06, 8, 6), body, headB.x, headB.y, headB.z).scale.set(1.25, 0.9, 1);
+  add(group, sphere(0.017, 6, 5), kit.glowYellow, headB.x + 0.04, headB.y + 0.015, headB.z + 0.03, 0, 0, 0, { noOutline: true });
+  add(group, sphere(0.017, 6, 5), kit.glowYellow, headB.x + 0.04, headB.y + 0.015, headB.z - 0.03, 0, 0, 0, { noOutline: true });
+  // 背鳍
+  add(group, cone(0.05, 0.14, 4), belly, headA.x - 0.08, headA.y + 0.03, headA.z, 0, 0, 2.2).scale.set(1, 1, 0.3);
+  add(group, cone(0.04, 0.11, 4), belly, headB.x - 0.07, headB.y + 0.02, headB.z, 0, 0, 2.4).scale.set(1, 1, 0.3);
+  // 腹鳍
+  add(group, box(0.1, 0.02, 0.05), belly, headA.x - 0.12, headA.y - 0.05, headA.z, 0, 0.6, 0);
+  add(group, box(0.08, 0.02, 0.04), belly, headB.x - 0.1, headB.y - 0.04, headB.z, 0, 0.9, 0);
+  mergeChildMeshes(group);
+  parent.add(group);
+}
+
+
+function egArcs(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number): void {
+  const arc = new THREE.Group();
+  arc.name = 'arc';
+  arc.position.set(x, y, z);
+  const spots: Array<[number, number, number, number]> = [
+    [0.34, 0.18, 0.16, 0.075],
+    [-0.36, -0.08, 0.2, 0.068],
+    [0.06, 0.3, -0.3, 0.062],
+    [-0.12, 0.22, 0.34, 0.055],
+    [0.3, -0.2, -0.2, 0.05]
+  ];
+  for (const [dx, dy, dz, rr] of spots) {
+    const spark = new THREE.Mesh(octa(rr, 0), kit.glowYellow);
+    spark.position.set(dx, dy, dz);
+    spark.userData.noOutline = true;
+    arc.add(spark);
+  }
+  mergeChildMeshes(arc);
+  parent.add(arc);
+}
+
+
+function poSpikes(parent: THREE.Group, kit: MaterialKit, cx: number, cy: number, cz: number, r: number, count: number): void {
+  const spike = toonColor(kit, 0xe08a12);
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 * 2.7;
+    const t = (i % 11) / 10;
+    const elev = -1.05 + t * 2.9;
+    const dir = new THREE.Vector3(Math.cos(a) * Math.cos(elev), Math.sin(elev), Math.sin(a) * Math.cos(elev)).normalize();
+    addDirected(
+      parent,
+      cone(0.05, 0.18, 5),
+      spike,
+      new THREE.Vector3(cx + dir.x * r * 0.93, cy + dir.y * r * 0.87, cz + dir.z * r * 0.93),
+      dir
+    );
+  }
+}
+
+
+function poPuffer(parent: THREE.Group, kit: MaterialKit, cx: number, cy: number, cz: number, r: number, spikeCount: number): void {
+  const puffer = toonColor(kit, 0xf6c445);
+  const belly = toonColor(kit, 0xfff0b8);
+  const fin = toonColor(kit, 0xf2a52c);
+  add(parent, sphere(r, 18, 14), puffer, cx, cy, cz).scale.set(1.06, 0.94, 1.0);
+  add(parent, sphere(r * 0.86, 16, 12), belly, cx - 0.03, cy - 0.1, cz + 0.05).scale.set(1.0, 0.7, 0.88);
+  poSpikes(parent, kit, cx, cy, cz, r, spikeCount);
+  add(parent, cone(0.075, 0.18, 4), fin, cx + 0.02, cy + r * 0.92, cz - 0.04, 0, 0.4, -0.7).scale.set(1, 1, 0.3);
+  add(parent, cone(0.065, 0.16, 4), fin, cx - r * 0.7, cy - r * 0.3, cz + r * 0.52, -0.6, 0.2, 2.3).scale.set(1, 1, 0.3);
+}
+
+
+function poPufferPulse(parent: THREE.Group, kit: MaterialKit, cx: number, cy: number, cz: number, r: number, spikeCount: number): void {
+  const puffer = toonColor(kit, 0xf6c445);
+  const belly = toonColor(kit, 0xfff0b8);
+  const fin = toonColor(kit, 0xf2a52c);
+  const pupil = toonColor(kit, 0x111827);
+  const group = new THREE.Group();
+  group.name = 'pulse';
+  group.position.set(cx, cy, cz);
+  add(group, sphere(r, 18, 14), puffer, 0, 0, 0).scale.set(1.06, 0.94, 1.0);
+  add(group, sphere(r * 0.86, 16, 12), belly, -0.03, -0.1, 0.05).scale.set(1.0, 0.7, 0.88);
+  poSpikes(group, kit, 0, 0, 0, r, spikeCount);
+  add(group, cone(0.075, 0.18, 4), fin, 0.02, r * 0.92, -0.04, 0, 0.4, -0.7).scale.set(1, 1, 0.3);
+  add(group, cone(0.065, 0.16, 4), fin, -r * 0.7, -r * 0.3, r * 0.52, -0.6, 0.2, 2.3).scale.set(1, 1, 0.3);
+  for (const [ex, ey, ez] of [[-0.13, 0.13, r * 0.8], [0.11, 0.13, r * 0.8]] as const) {
+    add(group, sphere(r * 0.15, 10, 8), kit.ceramicWhite, ex, ey, ez);
+    add(group, sphere(r * 0.08, 8, 6), pupil, ex, ey - 0.01, ez + r * 0.12, 0, 0, 0, { noOutline: true });
+  }
+  add(group, torus(r * 0.24, 0.028, 5, 12), toonColor(kit, 0x9a5b12), 0, -r * 0.5, r * 0.76, 0, 0, 0);
+  mergeChildMeshes(group);
+  parent.add(group);
+}
+
+
+function poGauge(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number, r: number): void {
+  const frameSteel = toonColor(kit, 0x8794a3);
+  const pupil = toonColor(kit, 0x111827);
+  add(parent, cyl(r, r, 0.06, 16), kit.ceramicWhite, x, y, z, Math.PI / 2);
+  add(parent, torus(r, 0.026, 6, 16), frameSteel, x, y, z + 0.035);
+  for (let i = 0; i < 12; i++) {
+    const a = -1.2 + (i / 11) * 2.4;
+    add(parent, box(0.012, r * 0.16, 0.01), kit.darkSteel, x + Math.sin(a) * r * 0.76, y + Math.cos(a) * r * 0.76, z + 0.04, 0, 0, -a, { noOutline: true });
+  }
+  add(parent, box(0.018, r * 0.72, 0.014), pupil, x + r * 0.2, y + r * 0.24, z + 0.046, 0, 0, -0.5, { noOutline: true });
+  add(parent, box(0.016, r * 0.5, 0.014), pupil, x - r * 0.22, y - r * 0.1, z + 0.046, 0, 0, 1.1, { noOutline: true });
+  add(parent, sphere(r * 0.1, 8, 6), kit.brassGold, x, y, z + 0.05, 0, 0, 0, { noOutline: true });
+}
+
+
+function spColumn(parent: THREE.Group, kit: MaterialKit, x: number, z: number, bottom: number, height: number, r: number): void {
+  add(parent, box(r * 2.4, 0.1, r * 2.4), kit.darkSteel, x, bottom + 0.05, z);
+  add(parent, cyl(r, r, height, 16), kit.barrelBlue, x, bottom + height * 0.5, z);
+  for (const t of [0.16, 0.54, 0.86]) {
+    add(parent, torus(r + 0.012, 0.022, 6, 18), kit.steel, x, bottom + height * t, z, Math.PI / 2);
+  }
+  add(parent, cyl(r * 1.08, r * 1.08, 0.06, 16), kit.steel, x, bottom + 0.05, z);
+  add(parent, sphere(r, 16, 12), kit.barrelBlue, x, bottom + height, z).scale.set(1, 0.62, 1);
+  add(parent, torus(r * 0.6, 0.018, 6, 16), kit.steel, x, bottom + height + r * 0.48, z, Math.PI / 2);
+  add(parent, cyl(r * 0.26, r * 0.26, 0.08, 12), kit.steel, x, bottom + height + r * 0.62, z);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    add(parent, sphere(0.022, 6, 5), kit.darkSteel, x + Math.cos(a) * r * 1.02, bottom + 0.05, z + Math.sin(a) * r * 1.02, 0, 0, 0, { noOutline: true });
+  }
+}
+
+
+function spControlPanel(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number): void {
+  for (const dx of [-0.07, 0.07]) {
+    add(parent, cyl(0.055, 0.055, 0.045, 14), kit.ceramicWhite, x + dx, y + 0.04, z, Math.PI / 2);
+    add(parent, torus(0.058, 0.014, 5, 14), kit.darkSteel, x + dx, y + 0.04, z + 0.025);
+    add(parent, box(0.01, 0.045, 0.008), kit.hullRed, x + dx + 0.014, y + 0.055, z + 0.03, 0, 0, -0.5, { noOutline: true });
+  }
+  add(parent, box(0.042, 0.042, 0.02), kit.portRed, x - 0.08, y - 0.08, z + 0.01, 0, 0, 0, { noOutline: true });
+  add(parent, box(0.042, 0.042, 0.02), kit.glowCyan, x, y - 0.08, z + 0.01, 0, 0, 0, { noOutline: true });
+  add(parent, box(0.042, 0.042, 0.02), kit.portYellow, x + 0.08, y - 0.08, z + 0.01, 0, 0, 0, { noOutline: true });
+}
+
+
+function spValve(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number): void {
+  add(parent, cyl(0.08, 0.09, 0.18, 12), kit.copper, x, y, z);
+  add(parent, torus(0.095, 0.02, 5, 14), kit.copper, x, y + 0.09, z, Math.PI / 2);
+  add(parent, cyl(0.05, 0.05, 0.16, 10), kit.brassGold, x, y, z + 0.12, Math.PI / 2);
+  add(parent, torus(0.11, 0.026, 6, 16), kit.copper, x, y, z + 0.2);
+  add(parent, cyl(0.042, 0.042, 0.06, 10), kit.brassGold, x, y, z + 0.2, Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    add(parent, box(0.19, 0.032, 0.028), kit.copper, x, y, z + 0.2, 0, 0, (i / 4) * Math.PI);
+  }
+}
+
+
+function spPump(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number): void {
+  add(parent, box(0.34, 0.1, 0.24), kit.darkSteel, x, y - 0.2, z + 0.04);
+  add(parent, cyl(0.175, 0.175, 0.04, 16), kit.brassGold, x, y, z + 0.15, Math.PI / 2);
+  add(parent, torus(0.175, 0.03, 6, 18), kit.darkSteel, x, y, z + 0.03);
+  add(parent, torus(0.175, 0.03, 6, 18), kit.darkSteel, x, y, z - 0.12);
+  const spin = new THREE.Group();
+  spin.name = 'spinner';
+  spin.position.set(x, y, z);
+  spin.rotation.x = Math.PI / 2;
+  add(spin, cyl(0.145, 0.145, 0.025, 16), kit.darkSteel, 0, -0.055, 0);
+  add(spin, cyl(0.05, 0.05, 0.11, 10), kit.brassGold, 0, 0.02, 0);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    add(spin, box(0.045, 0.1, 0.075), kit.brassGold, Math.cos(a) * 0.088, 0, Math.sin(a) * 0.088, 0, Math.PI / 2 - a, 0);
+  }
+  mergeChildMeshes(spin);
+  parent.add(spin);
+}
+
+
+function spBubbles(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number): void {
+  const pulse = new THREE.Group();
+  pulse.name = 'pulse';
+  pulse.position.set(x, y, z);
+  const spots: Array<[number, number, number, number]> = [
+    [-0.07, 0.1, 0.06, 0.045],
+    [0.05, 0.04, -0.05, 0.032],
+    [0.02, 0.14, 0.08, 0.026],
+    [-0.04, -0.06, -0.02, 0.038],
+    [0.09, -0.04, 0.04, 0.024],
+    [-0.01, -0.12, 0.07, 0.03]
+  ];
+  for (const [dx, dy, dz, rr] of spots) {
+    add(pulse, sphere(rr, 8, 6), kit.ceramicWhite, dx, dy, dz, 0, 0, 0, { noOutline: true });
+  }
+  mergeChildMeshes(pulse);
+  parent.add(pulse);
+}
+
+
+function wpBoltRing(parent: THREE.Group, x: number, y: number, z: number, radius: number, count: number, mat: THREE.Material): void {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    add(parent, sphere(0.026, 6, 5), mat, x + Math.cos(a) * radius, y, z + Math.sin(a) * radius, 0, 0, 0, { noOutline: true });
+  }
+}
+
+
+function wpGauge(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number, r: number): void {
+  add(parent, cyl(r, r, 0.05, 14), kit.ceramicWhite, x, y, z, Math.PI / 2);
+  add(parent, torus(r, 0.016, 5, 14), kit.brassGold, x, y, z + 0.03);
+  for (let i = 0; i < 8; i++) {
+    const a = -1.0 + (i / 7) * 2.0;
+    add(parent, box(0.01, r * 0.18, 0.008), kit.darkSteel, x + Math.sin(a) * r * 0.7, y + Math.cos(a) * r * 0.7, z + 0.034, 0, 0, -a, { noOutline: true });
+  }
+  add(parent, box(0.012, r * 0.8, 0.01), kit.hullRed, x + r * 0.16, y + r * 0.24, z + 0.038, 0, 0, -0.5);
+  add(parent, sphere(r * 0.12, 6, 5), kit.darkSteel, x, y, z + 0.04, 0, 0, 0, { noOutline: true });
+}
+
+
+function wpValve(parent: THREE.Group, kit: MaterialKit, x: number, y: number, z: number, wheelMat: THREE.Material): void {
+  add(parent, cyl(0.075, 0.085, 0.16, 12), kit.copper, x, y, z);
+  add(parent, cyl(0.05, 0.05, 0.2, 10), kit.darkSteel, x, y, z + 0.12, Math.PI / 2);
+  add(parent, torus(0.115, 0.028, 6, 16), wheelMat, x, y, z + 0.22);
+  add(parent, cyl(0.045, 0.045, 0.06, 10), kit.brassGold, x, y, z + 0.22, Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    add(parent, box(0.2, 0.035, 0.03), wheelMat, x, y, z + 0.22, 0, 0, (i / 4) * Math.PI);
+  }
+  add(parent, cyl(0.09, 0.09, 0.05, 12), kit.brassGold, x, y, z - 0.06, Math.PI / 2);
+}
+
+
+function wpDripPan(parent: THREE.Group, kit: MaterialKit, x: number, z: number): void {
+  add(parent, box(0.3, 0.05, 0.26), kit.darkSteel, x, 0.42, z);
+  add(parent, box(0.26, 0.02, 0.22), kit.steel, x, 0.455, z);
+  for (const sx of [-1, 1]) {
+    add(parent, box(0.04, 0.12, 0.26), kit.darkSteel, x + sx * 0.15, 0.49, z);
+  }
+  const pulse = new THREE.Group();
+  pulse.name = 'pulse';
+  pulse.position.set(x, 0.49, z);
+  add(pulse, cyl(0.11, 0.11, 0.012, 12), kit.glowCyan, 0, 0, 0, 0, 0, 0, { noOutline: true });
+  add(pulse, sphere(0.045, 8, 6), kit.glowCyan, 0.02, 0.03, 0, 0, 0, 0, { noOutline: true });
+  add(pulse, sphere(0.03, 6, 5), kit.glowCyan, -0.05, 0.02, 0.03, 0, 0, 0, { noOutline: true });
+  mergeChildMeshes(pulse);
+  parent.add(pulse);
+}
+
+
+function wpDrum(parent: THREE.Group, kit: MaterialKit, cx: number, cy: number, cz: number, radius: number, halfLen: number): void {
+  const spin = new THREE.Group();
+  spin.name = 'spinner';
+  spin.position.set(cx, cy, cz);
+  spin.rotation.x = Math.PI / 2;
+  add(spin, cyl(radius, radius, halfLen * 2, 18), kit.glassCyan, 0, 0, 0);
+  add(spin, cyl(radius * 0.74, radius * 0.74, halfLen * 1.9, 14), kit.glowCyan, 0, 0, 0, 0, 0, 0, { noOutline: true });
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    add(spin, sphere(radius * 0.13, 6, 5), kit.ceramicWhite, Math.cos(a) * radius * 0.6, -halfLen * 0.7 + (i % 3) * halfLen * 0.6, Math.sin(a) * radius * 0.6, 0, 0, 0, { noOutline: true });
+  }
+  for (const ry of [-halfLen * 0.52, 0, halfLen * 0.52]) {
+    add(spin, torus(radius * 0.82, 0.016, 5, 14), kit.steel, 0, ry, 0, Math.PI / 2);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    add(spin, box(0.024, halfLen * 1.92, 0.045), kit.steel, Math.cos(a) * radius * 0.99, 0, Math.sin(a) * radius * 0.99, 0, -a, 0);
+  }
+  for (const s of [-1, 1]) {
+    add(spin, torus(radius * 1.04, 0.03, 6, 18), kit.steel, 0, s * halfLen, 0, Math.PI / 2);
+    add(spin, cyl(radius * 0.42, radius * 0.42, 0.05, 14), kit.darkSteel, 0, s * (halfLen + 0.015), 0);
+    add(spin, cyl(radius * 0.13, radius * 0.13, 0.11, 10), kit.darkSteel, 0, s * (halfLen + 0.06), 0);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(spin, sphere(0.021, 6, 5), kit.darkSteel, Math.cos(a) * radius * 0.4, s * (halfLen + 0.04), Math.sin(a) * radius * 0.4, 0, 0, 0, { noOutline: true });
+    }
+  }
+  mergeChildMeshes(spin);
+  parent.add(spin);
+  // 静止的滚筒托架
+  for (const sz of [-0.17, 0.17]) {
+    for (const sx of [-1, 1]) {
+      add(parent, box(0.08, 0.2, 0.09), kit.darkSteel, cx + sx * (radius * 0.82), cy - radius - 0.03, cz + sz);
+    }
+    add(parent, box(radius * 1.8, 0.05, 0.1), kit.darkSteel, cx, cy - radius - 0.12, cz + sz);
+  }
+  add(parent, torus(radius + 0.03, 0.035, 6, 16, Math.PI), kit.darkSteel, cx, cy, cz, Math.PI);
 }

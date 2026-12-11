@@ -513,57 +513,67 @@ export function syncShelterScene(
     if (self.animTime >= fxNext) {
       const bx = entry.mesh.position.x;
       const bz = entry.mesh.position.z;
-      if (b.kind === 'water_purifier' || b.kind === 'sea_purifier') {
-        self.pools.spawnBurst(bx + 0.32, 0.82, bz + 0.36, 0x38bdf8, 3);
+      // 锚点按模型局部坐标书写；spawnBurst 收世界坐标，所以要加上网格自身的 y。
+      const by = entry.mesh.position.y;
+      if (b.kind === 'water_purifier') {
+        self.pools.spawnBurst(bx + 0.32, by + 0.82, bz + 0.36, 0x38bdf8, 3);
+        fxNext = self.animTime + 0.85;
+      } else if (b.kind === 'sea_purifier') {
+        self.pools.spawnBurst(bx + 0.08, by + 0.56, bz + 0.52, 0x38bdf8, 3);
         fxNext = self.animTime + 0.85;
       } else if (b.kind === 'eel_generator') {
-        self.pools.spawnBurst(bx - 0.24, 1.35, bz, 0xfde047, 2);
+        self.pools.spawnBurst(bx - 0.24, by + 1.35, bz, 0xfde047, 2);
         fxNext = self.animTime + 0.9;
       } else if (b.kind === 'gear_bench') {
-        self.pools.spawnBurst(bx + 0.42, 1.52, bz - 0.06, 0xbae6fd, 2);
+        self.pools.spawnBurst(bx + 0.42, by + 1.52, bz - 0.06, 0xbae6fd, 2);
         fxNext = self.animTime + 1.5;
       } else if (b.kind === 'respawn_beacon') {
-        self.pools.spawnBurst(bx, 2.12, bz, 0x22d3ee, 2);
+        self.pools.spawnBurst(bx, by + 2.12, bz, 0x22d3ee, 2);
         fxNext = self.animTime + 1.25;
       } else if (b.kind === 'defense_turret') {
         // The idle spark belongs to the front of the frame, so follow the turret yaw.
         const yaw = entry.mesh.rotation.y;
         self.pools.spawnBurst(
           bx + Math.sin(yaw) * 0.42,
-          1.36,
+          by + 1.36,
           bz + Math.cos(yaw) * 0.42,
           0xf59e0b,
           1
         );
         fxNext = self.animTime + 2.1;
       } else if (b.kind === 'puffer_oxygen') {
-        self.pools.spawnBurst(bx + 0.34, 1.22, bz + 0.3, 0x67e8f9, 2);
+        self.pools.spawnBurst(bx + 0.34, by + 1.22, bz + 0.3, 0x67e8f9, 2);
         fxNext = self.animTime + 1.4;
       } else if (b.kind === 'fish_farm') {
-        self.pools.spawnBurst(bx, 1.0, bz, 0x38bdf8, 2);
+        // Lv2 起模型自带铜曝气管，气泡接在曝气柱上；Lv1 落在池心水面上。
+        if (b.level >= 2) {
+          self.pools.spawnBurst(bx + 0.36, by + 1.04, bz - 0.3, 0x38bdf8, 2);
+        } else {
+          self.pools.spawnBurst(bx, by + 1.06, bz - 0.1, 0x38bdf8, 2);
+        }
         fxNext = self.animTime + 2.2;
       } else if (b.kind === 'golden_toilet') {
-        self.pools.spawnBurst(bx + 0.1, 1.5, bz - 0.2, 0xfde047, 1);
+        self.pools.spawnBurst(bx + 0.1, by + 1.5, bz - 0.2, 0xfde047, 1);
         fxNext = self.animTime + 2.8;
       } else if (b.kind === 'megaphone') {
-        self.pools.spawnBurst(bx + 0.44, 1.7, bz + 0.5, 0xf472b6, 2);
+        self.pools.spawnBurst(bx + 0.3, by + 1.92, bz + 0.2, 0xf472b6, 2);
         fxNext = self.animTime + 1.9;
       } else if (b.kind === 'pedal_generator') {
-        self.pools.spawnBurst(bx + 0.5, 0.8, bz - 0.3, 0xfde047, 1);
+        self.pools.spawnBurst(bx + 0.32, by + 0.85, bz + 0.26, 0xfde047, 1);
         fxNext = self.animTime + 1.6;
       } else if (b.kind === 'camp_core') {
         const coreLv = Math.max(1, Math.min(5, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1)));
         if (coreLv === 1) {
-          self.pools.spawnBurst(bx + 0.85, 2.5, bz - 0.65, 0xfde047, 2);
+          self.pools.spawnBurst(bx + 0.82, by + 2.48, bz - 0.7, 0xfde047, 2);
         } else if (coreLv === 2) {
-          self.pools.spawnBurst(bx + 0.72, 3.9, bz - 0.6, 0xe2e8f0, 2);
+          self.pools.spawnBurst(bx + 0.82, by + 3.92, bz - 0.7, 0xe2e8f0, 2);
         } else if (coreLv === 3) {
-          self.pools.spawnBurst(bx + 0.35, 5.2, bz + 0.5, 0xfde047, 2);
+          self.pools.spawnBurst(bx + 0.35, by + 5.2, bz + 0.5, 0xfde047, 2);
         } else if (coreLv === 4) {
-          self.pools.spawnBurst(bx + 1.55, 1.65, bz + 1.2, 0x22d3ee, 2);
+          self.pools.spawnBurst(bx + 1.55, by + 1.65, bz + 1.2, 0x22d3ee, 2);
         } else {
-          self.pools.spawnBurst(bx, 4.1, bz, 0x22d3ee, 2);
-          self.pools.spawnBurst(bx, 7.2, bz, 0xfde047, 1);
+          self.pools.spawnBurst(bx, by + 4.1, bz, 0x22d3ee, 2);
+          self.pools.spawnBurst(bx, by + 7.2, bz, 0xfde047, 1);
         }
         fxNext = self.animTime + 1.5;
       } else {
