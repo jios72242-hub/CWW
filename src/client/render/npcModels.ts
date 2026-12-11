@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { NpcId } from '../../shared/types.ts';
+import type { NpcId, PirateTier } from '../../shared/types.ts';
 import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
 import { add, box, cone, cyl, sphere, toonColor, torus } from './buildingModels.ts';
 
@@ -107,5 +107,37 @@ export function createNpcModel(kit: MaterialKit, npcId: NpcId): THREE.Group {
   }
   addComicOutline(root, kit.outlineMat, 1.05);
   root.scale.setScalar(1.08);
+  return root;
+}
+
+const CAPTIVE_LOOKS: Record<PirateTier, NpcLook> = {
+  1: { shirt: 0xea580c, pants: 0x7c2d12, accent: 0x1e293b, hair: 0x292524 },
+  2: { shirt: 0xb45309, pants: 0x1f2937, accent: 0x0f172a, hair: 0x44403c },
+  3: { shirt: 0x6d28d9, pants: 0x111827, accent: 0xfacc15, hair: 0x0f172a }
+};
+
+/**
+ * A captured pirate put to work on the deck: jumpsuit, stripes, bandana by tier and a
+ * ball-and-chain, so it reads as a prisoner at a glance.
+ */
+export function createCaptiveModel(kit: MaterialKit, tier: PirateTier): THREE.Group {
+  const root = new THREE.Group();
+  baseActor(root, kit, CAPTIVE_LOOKS[tier]);
+  const dark = kit.darkSteel;
+  add(root, box(0.46, 0.06, 0.28), dark, 0, 0.78, 0, 0, 0, 0, { noOutline: true });
+  add(root, box(0.46, 0.06, 0.28), dark, 0, 0.62, 0, 0, 0, 0, { noOutline: true });
+  add(
+    root,
+    torus(0.21, 0.05, 6, 14),
+    toonColor(kit, tier === 3 ? 0xfacc15 : 0x1e293b),
+    0,
+    1.34,
+    0,
+    Math.PI / 2
+  );
+  add(root, sphere(0.11, 8, 6), dark, 0.3, 0.11, 0.22);
+  add(root, cyl(0.012, 0.012, 0.22, 4), dark, 0.22, 0.2, 0.14, 0, 0, 0.6);
+  addComicOutline(root, kit.outlineMat, 1.05);
+  root.scale.setScalar(0.98);
   return root;
 }

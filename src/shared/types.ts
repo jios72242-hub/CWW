@@ -243,6 +243,8 @@ export interface ShelterState {
   power: ShelterPowerState;
   /** Captured pirates put to work on the raft. */
   captives: CaptiveState[];
+  /** World time at which the next 喊话安抚 shout is allowed again. */
+  sootheReadyAtSec?: number;
   /** Rotating NPC encounters: one active offer at a time. */
   npcEvents: ShelterNpcState;
   /** Lifetime fish-farm harvest counts for the fish codex. */

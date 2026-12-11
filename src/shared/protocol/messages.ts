@@ -111,7 +111,8 @@ export type ClientMessage =
         | 'ASSIGN_SALVAGE'
         | 'ASSIGN_AUTO_HARVEST'
         | 'ASSIGN_MAINTENANCE'
-        | 'FEED_ALL';
+        | 'FEED_ALL'
+        | 'SOOTHE_ALL';
       /** Required for every action except FEED_ALL, which targets all hungry captives. */
       captiveUid?: string;
       buildingUid?: string;
@@ -412,12 +413,13 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         raw.action !== 'ASSIGN_SALVAGE' &&
         raw.action !== 'ASSIGN_AUTO_HARVEST' &&
         raw.action !== 'ASSIGN_MAINTENANCE' &&
-        raw.action !== 'FEED_ALL'
+        raw.action !== 'FEED_ALL' &&
+        raw.action !== 'SOOTHE_ALL'
       ) {
         return { ok: false, reason: 'Invalid CAPTIVE_ACTION action' };
       }
-      const isFeedAll = raw.action === 'FEED_ALL';
-      if (!isFeedAll && (typeof raw.captiveUid !== 'string' || raw.captiveUid.length === 0)) {
+      const isBatch = raw.action === 'FEED_ALL' || raw.action === 'SOOTHE_ALL';
+      if (!isBatch && (typeof raw.captiveUid !== 'string' || raw.captiveUid.length === 0)) {
         return { ok: false, reason: 'Missing captiveUid' };
       }
       return {
@@ -426,7 +428,7 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           type: 'CAPTIVE_ACTION',
           protocolVersion: PROTOCOL_VERSION,
           action: raw.action,
-          captiveUid: isFeedAll
+          captiveUid: isBatch
             ? undefined
             : (raw.captiveUid as string).slice(0, 48),
           buildingUid:

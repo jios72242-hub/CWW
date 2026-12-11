@@ -88,7 +88,11 @@ import {
   upgradeGearAtBench
 } from '../shared/sim/shelterSim.ts';
 import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
-import { feedAllCaptives, repairAllShelter } from '../shared/sim/shelterOps.ts';
+import {
+  feedAllCaptives,
+  repairAllShelter,
+  sootheCaptives
+} from '../shared/sim/shelterOps.ts';
 import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
 import {
   setShelterFocusFish,
@@ -1049,6 +1053,12 @@ export class AuthoritativeServerCore {
                 r.skipped > 0 ? `；食物不足，剩余 ${r.skipped} 人未喂` : ''
               }`
             : (r.reason ?? '一键投喂失败');
+        } else if (msg.action === 'SOOTHE_ALL') {
+          const r = sootheCaptives(sh);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? `📢 喊话安抚：${r.soothed} 名俘虏士气回升，${r.cooldownSec} 秒后可再喊`
+            : (r.reason ?? '喊话安抚失败');
         } else if (msg.action === 'FEED') {
           const r = feedCaptive(sh, captiveUid);
           ok = r.ok;

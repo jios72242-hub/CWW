@@ -20,6 +20,8 @@ import { createMooredBoatModel, createShelterWorkshopModel } from './sceneryMode
 import { InstancedPools } from './instancedPools.ts';
 import { ContactShadows } from './contactShadows.ts';
 import { AdjacencyPreview } from './adjacencyPreview.ts';
+import type { AdjacencyFxActor } from './adjacencyFx.ts';
+import type { CaptiveActor } from './captiveActors.ts';
 import { createDayCycleSample, sampleDayCycle, type DayCycleSample } from './dayCycle.ts';
 import { DamageNumberPool } from './damageNumbers.ts';
 import {
@@ -88,6 +90,10 @@ export class SceneRenderer {
   public prevSharkState = new Map<string, string>();
   public prevSharkHp = new Map<string, number>();
   public npcActors = new Map<NpcId, THREE.Group>();
+  /** Live performances of the absurd-adjacency combos. */
+  public adjacencyFx = new Map<string, AdjacencyFxActor>();
+  /** On-deck captive figures with their mood bubbles. */
+  public captiveActors = new Map<string, CaptiveActor>();
   public npcWander = new Map<NpcId, { x: number; z: number; tx: number; tz: number; timer: number }>();
   public hostileFishActors = new Map<string, { group: THREE.Group; kind: string }>();
   public hostileFishFxAt = new Map<string, number>();
@@ -1327,6 +1333,18 @@ export class SceneRenderer {
     }
     this.buildingMeshes.clear();
     this.turretThrow.clear();
+    for (const actor of this.adjacencyFx.values()) {
+      this.shelterGroup.remove(actor.group);
+      this.disposeObject3D(actor.group);
+    }
+    this.adjacencyFx.clear();
+    for (const actor of this.captiveActors.values()) {
+      this.shelterGroup.remove(actor.group);
+      actor.texture?.dispose();
+      (actor.bubble.material as THREE.SpriteMaterial).dispose();
+      this.disposeObject3D(actor.group);
+    }
+    this.captiveActors.clear();
     if (this.focusMarker) {
       this.shelterGroup.remove(this.focusMarker);
       this.disposeObject3D(this.focusMarker);

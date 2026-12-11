@@ -1101,6 +1101,13 @@ export class ClientHud {
           protocolVersion: PROTOCOL_VERSION,
           action: 'FEED_ALL'
         });
+      } else if (act === 'soothe-all') {
+        this.audio.playPingAlert();
+        this.cb.onSend({
+          type: 'CAPTIVE_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'SOOTHE_ALL'
+        });
       } else if (act === 'feed-selected') {
         for (const uid of this.selectedCaptives) {
           this.cb.onSend({

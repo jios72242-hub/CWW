@@ -43,6 +43,8 @@ import { createRaftWallModel } from './wallModels.ts';
 import { createMooredBoatModel } from './sceneryModels.ts';
 import type { AdjacencyCandidate } from './adjacencyPreview.ts';
 import { createNpcModel } from './npcModels.ts';
+import { animateAdjacencyFx, syncAdjacencyFx } from './adjacencyFx.ts';
+import { syncCaptiveActors } from './captiveActors.ts';
 import { createHostileFishModel } from './fishModels.ts';
 import { disposeObject3D as disposeModelTree } from './geometryOwnership.ts';
 import { NPC_POS, WALL_SIDE_YAW } from './sceneConsts.ts';
@@ -50,6 +52,7 @@ import type { SceneRenderer } from './sceneRenderer.ts';
 
 export type ShelterRendererHost = Pick<
   SceneRenderer,
+  | 'adjacencyFx'
   | 'adjacencyHitsByCell'
   | 'adjacencyHover'
   | 'adjacencyPreview'
@@ -60,6 +63,7 @@ export type ShelterRendererHost = Pick<
   | 'attackRangeGroup'
   | 'buildingFxNext'
   | 'buildingMeshes'
+  | 'captiveActors'
   | 'focusMarker'
   | 'clearAdjacencyPreview'
   | 'clearBuildingAttackRange'
@@ -627,6 +631,11 @@ export function syncShelterScene(
     if (!seenPlayers.has(pid)) actor.root.visible = false;
     else if (pid !== snap.youPlayerId) actor.root.visible = true;
   }
+  // Absurd-adjacency combos and captive mood bubbles are visible performances, not numbers.
+  syncAdjacencyFx(self, buildingAdjacency.bonuses, snap.shelter.buildings);
+  animateAdjacencyFx(self);
+  syncCaptiveActors(self, snap.shelter, dt);
+
   syncFocusMarker(self, snap.shelter.defense);
 }
 

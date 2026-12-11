@@ -84,10 +84,17 @@ export function renderCaptivesDrawer(snap: AuthoritativeWorldSnapshot, ctx: Draw
     feedPlan.uids.length === 0
       ? '没有饥饿或低士气的俘虏'
       : `投喂 ${feedPlan.uids.length} 名饥饿/低士气俘虏 · 仓库可喂食物 ${feedPlan.foodAvailable} 份`;
+  const sootheWait = Math.max(
+    0,
+    Math.ceil((snap.shelter.sootheReadyAtSec ?? 0) - snap.shelter.worldTimeSec)
+  );
+  const sootheLabel = sootheWait > 0 ? `📢 喊话冷却 ${sootheWait}s` : '📢 喊话安抚';
+  const sootheDisabled = sootheWait > 0 || captives.length === 0;
   return `
     <div class="drawer-head">
       <b>⛓ 俘虏宿舍 ${captives.length}/${capacity}</b>
       <button type="button" class="btn btn-sm btn-ok" data-act="feed-all" data-testid="btn-feed-all" title="${feedAllTitle}" ${feedPlan.feedable > 0 ? '' : 'disabled'}>${feedAllLabel}</button>
+      <button type="button" class="btn btn-sm btn-warm" data-act="soothe-all" data-testid="btn-soothe-all" title="对全体俘虏喊话：士气回升，有冷却" ${sootheDisabled ? 'disabled' : ''}>${sootheLabel}</button>
       <button type="button" class="btn btn-sm" data-act="close-drawer">✕</button>
     </div>
     <div class="drawer-sec"><b>批量管理（已选 ${selectedCount}）</b>

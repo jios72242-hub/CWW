@@ -1,4 +1,5 @@
 import { RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import { computeAdjacency } from '../config/adjacency.ts';
 import { CAPTIVE_FEED_ITEMS } from '../config/power.ts';
 import { WALL_DEFS } from '../config/walls.ts';
 import type { ItemId, ItemStack, RaftTile, RaftWallState, ShelterState } from '../types.ts';
@@ -189,4 +190,48 @@ export function feedAllCaptives(shelter: ShelterState): {
     if (r.foodId) spent.set(r.foodId, (spent.get(r.foodId) ?? 0) + 1);
   }
   return { ok: fed > 0, fed, skipped: plan.uids.length - fed, cost: toStacks(spent) };
+}
+
+/** One shout raises every captive by this much morale… */
+export const SOOTHE_MORALE_GAIN = 12;
+/** …and this much when a megaphone is on the raft. */
+export const SOOTHE_MEGAPHONE_MORALE_GAIN = 18;
+export const SOOTHE_COOLDOWN_SEC = 45;
+export const SOOTHE_MEGAPHONE_COOLDOWN_SEC = 30;
+
+/**
+ * 喊话安抚: one shout that lifts the morale of every captive on the raft. It is on a
+ * cooldown (shorter and stronger with a megaphone) so it is a management tool, not a
+ * way to keep everyone at 100 morale forever.
+ */
+export function sootheCaptives(shelter: ShelterState): {
+  ok: boolean;
+  soothed: number;
+  cooldownSec: number;
+  reason?: string;
+} {
+  const captives = shelter.captives ?? [];
+  if (captives.length === 0) {
+    return { ok: false, soothed: 0, cooldownSec: 0, reason: '甲板上没有俘虏' };
+  }
+  const wait = (shelter.sootheReadyAtSec ?? 0) - shelter.worldTimeSec;
+  if (wait > 0) {
+    return {
+      ok: false,
+      soothed: 0,
+      cooldownSec: Math.ceil(wait),
+      reason: `嗓子冒烟：还需 ${Math.ceil(wait)} 秒才能再次喊话`
+    };
+  }
+  const megaphone = computeAdjacency(shelter.buildings).hasMegaphone;
+  const gain = megaphone ? SOOTHE_MEGAPHONE_MORALE_GAIN : SOOTHE_MORALE_GAIN;
+  let soothed = 0;
+  for (const c of captives) {
+    const before = c.morale;
+    c.morale = Math.min(100, c.morale + gain);
+    if (c.morale > before) soothed++;
+  }
+  const cooldownSec = megaphone ? SOOTHE_MEGAPHONE_COOLDOWN_SEC : SOOTHE_COOLDOWN_SEC;
+  shelter.sootheReadyAtSec = shelter.worldTimeSec + cooldownSec;
+  return { ok: true, soothed, cooldownSec };
 }
