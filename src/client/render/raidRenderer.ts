@@ -35,9 +35,6 @@ export type RaidRendererHost = Pick<
   | 'disposeObject3D'
   | 'ensurePlayerActor'
   | 'ensureSharkActor'
-  | 'hookCastClaw'
-  | 'hookCastLine'
-  | 'hookCastState'
   | 'hookSmoothPos'
   | 'kit'
   | 'lastRenderDt'
@@ -638,73 +635,6 @@ export function classifyRaidHit(
     }
   }
   return 'hit';
-}
-
-/** Local fishing-hook flight + line animation when the player casts a salvage hook. */
-export function playSalvageHookCast(
-  self: RaidRendererHost,
-  fromX: number,
-  fromY: number,
-  fromZ: number,
-  toX: number,
-  toY: number,
-  toZ: number
-): void {
-  self.hookCastState.active = true;
-  self.hookCastState.t = 0;
-  self.hookCastState.hit = false;
-  self.hookCastState.from.set(fromX, fromY + 1.0, fromZ);
-  self.hookCastState.to.set(toX, Math.max(toY, -0.4), toZ);
-  self.hookCastClaw.visible = true;
-  self.hookCastClaw.position.copy(self.hookCastState.from);
-  self.hookCastLine.visible = true;
-}
-
-export function updateSalvageHookCast(self: RaidRendererHost, dt: number): void {
-  const state = self.hookCastState;
-  if (!state.active) {
-    self.hookCastClaw.visible = false;
-    self.hookCastLine.visible = false;
-    return;
-  }
-  const outDur = 0.46;
-  const backDur = 0.36;
-  state.t += dt;
-  const hookPos = self.tmpHookPos;
-  if (state.t <= outDur) {
-    const p = Math.min(1, state.t / outDur);
-    hookPos.lerpVectors(state.from, state.to, p);
-    hookPos.y += Math.sin(p * Math.PI) * 1.35;
-    if (!state.hit && p >= 0.98) {
-      state.hit = true;
-      self.pools.spawnBurst(state.to.x, state.to.y + 0.18, state.to.z, 0x7dd3fc, 9);
-      self.pools.spawnRing(state.to.x, Math.max(0.16, state.to.y), state.to.z, 0x7dd3fc, 2.2, 0.5);
-    }
-  } else if (state.t <= outDur + backDur) {
-    const p = (state.t - outDur) / backDur;
-    hookPos.lerpVectors(state.to, state.from, p);
-    hookPos.y += Math.sin(p * Math.PI) * 0.7;
-  } else {
-    state.active = false;
-    self.hookCastClaw.visible = false;
-    self.hookCastLine.visible = false;
-    return;
-  }
-  self.hookCastClaw.position.copy(hookPos);
-  self.hookCastClaw.rotation.set(0.3, self.animTime * 5.5, 0.2);
-  const posAttr = self.hookCastLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-  if (posAttr && posAttr.count >= 14) {
-    for (let i = 0; i < 14; i++) {
-      const u = i / 13;
-      posAttr.setXYZ(
-        i,
-        state.from.x + (hookPos.x - state.from.x) * u,
-        state.from.y + (hookPos.y - state.from.y) * u - Math.sin(u * Math.PI) * 0.32,
-        state.from.z + (hookPos.z - state.from.z) * u
-      );
-    }
-    posAttr.needsUpdate = true;
-  }
 }
 
 /** Shows/updates the point-targeted salvage circle (radius in world meters). */

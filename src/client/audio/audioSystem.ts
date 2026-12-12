@@ -55,14 +55,6 @@ export class AudioSystem {
     return this.muted;
   }
 
-  public isMuted(): boolean {
-    return this.muted;
-  }
-
-  public isBgmPlaying(): boolean {
-    return Boolean(this.bgmPlayer?.isPlaying());
-  }
-
   public setSuspended(hidden: boolean): void {
     if (!this.ctx) return;
     try {
@@ -171,10 +163,6 @@ export class AudioSystem {
     this.tone(1320, 1560, 0.14, 'sine', 0.09, 0.09);
   }
 
-  public playHitMarker(): void {
-    this.tone(980, 520, 0.07, 'triangle', 0.11, 0);
-  }
-
   public playCollect(): void {
     this.tone(523, 784, 0.13, 'sine', 0.12);
     this.tone(784, 1046, 0.15, 'triangle', 0.1, 0.07);
@@ -192,11 +180,6 @@ export class AudioSystem {
 
   public playAlert(): void {
     this.tone(860, 620, 0.16, 'square', 0.11);
-  }
-
-  public playStormThunder(): void {
-    this.tone(115, 38, 0.55, 'sawtooth', 0.15);
-    this.noiseBurst(280, 'lowpass', 0.6, 0.14, 0.02);
   }
 
   private noiseBurst(

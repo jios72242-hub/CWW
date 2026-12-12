@@ -145,7 +145,6 @@
 .wood-chip {
   background: linear-gradient(180deg, var(--g-wood-hi) 0%, var(--g-wood) 62%, var(--g-wood-dark) 100%);
   border: 3px solid var(--g-ink);
-  border-radius: 10px;
   color: #2a1908;
   font-weight: 900;
   box-shadow:
@@ -190,11 +189,7 @@
 .tutorial-pill {
   background: linear-gradient(180deg, #f6dfae 0%, #dfb877 62%, #c1924f 100%);
   border: 3px solid var(--g-ink);
-  border-radius: 12px;
   color: #2f1c08;
-  box-shadow:
-    inset 0 0 0 2px rgba(255, 255, 255, 0.35),
-    0 4px 0 var(--g-ink);
 }
 
 .tutorial-pill .dim { color: #5a3d18; }
@@ -223,7 +218,6 @@
   position: fixed !important;
   left: 50% !important;
   transform: translateX(-50%) !important;
-  bottom: 248px !important;
   width: min(95vw, 520px);
   max-height: 38vh;
   overflow-y: auto;
@@ -246,12 +240,9 @@
 
 .drawer-panel .row-btns { justify-content: flex-end; }
 /* ---- HUD action buttons from the shared reference sheet (image 1) ---- */
-.action-cluster { grid-template-columns: repeat(2, 72px); justify-content: end; }
+.action-cluster { justify-content: end; }
 
-#raid-actions,
-#shelter-actions { grid-template-columns: repeat(3, 72px); }
-
-.porthole-btn { width: 72px; height: 72px; min-width: 72px; min-height: 72px; padding: 0; }
+.porthole-btn { padding: 0; }
 
 .porthole-btn > span { font-size: 10px; line-height: 1.1; }
 
@@ -274,15 +265,12 @@
 .art-btn > span {
   position: absolute;
   left: 50%;
-  bottom: 4%;
   transform: translateX(-50%);
   margin: 0;
-  padding: 1px 6px;
   border-radius: 999px;
   background: rgba(9, 26, 38, 0.86);
   border: 1.5px solid rgba(255, 240, 200, 0.55);
   color: #fff8e1;
-  font-size: 9px;
   line-height: 1.15;
   font-weight: 900;
   white-space: nowrap;
@@ -298,10 +286,6 @@
 }
 
 #btn-sprint.art-accel {
-  width: 58px;
-  height: 58px;
-  min-width: 58px;
-  min-height: 58px;
   border-radius: 50%;
 }
 
@@ -310,10 +294,6 @@
 #btn-return-hold.art-emergency {
   grid-column: span 2;
   justify-self: end;
-  width: 148px;
-  min-width: 148px;
-  height: 68px;
-  min-height: 68px;
   border-radius: 12px;
   border: 0;
   box-shadow: none;
@@ -325,7 +305,6 @@
 
 #btn-return-hold.art-emergency > span,
 #btn-return-hold.art-emergency > svg { display: none; }
-
 
 @media (max-height: 700px) {
   .action-cluster { grid-template-columns: repeat(2, 64px); }
@@ -374,11 +353,6 @@ body.hook-aiming .controls-bottom .porthole-btn {
   opacity: 1;
 }
 
-body.hook-aiming .notice-stack { opacity: 0.3; transition: opacity 0.16s ease; }
-
-body.hook-aiming .toast { opacity: 0.35; }
-
-
 .hook-aim-bar {
   display: none;
   align-items: center;
@@ -387,12 +361,6 @@ body.hook-aiming .toast { opacity: 0.35; }
   margin: 0 auto;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 2px solid #fde047;
-  background: rgba(11, 48, 61, 0.92);
-  color: #fef08a;
-  font-size: 11px;
-  font-weight: 700;
-  box-shadow: 0 3px 0 #101b23;
   max-width: min(94vw, 440px);
 }
 
@@ -439,8 +407,6 @@ body.hook-aiming .toast { opacity: 0.35; }
 
 .tutorial-pill .btn { min-height: 29px; padding: 2px 8px; font-size: 10px; }
 
-.notice-stack { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); }
-
 .toast { padding: 5px 9px; font-size: 11px; background: rgba(11, 48, 61, 0.9); }
 
 .controls-bottom { gap: 5px; }
@@ -450,8 +416,6 @@ body.hook-aiming .toast { opacity: 0.35; }
 .drawer-tabs .btn { min-height: 34px; padding: 3px 6px; font-size: 10px; }
 
 .joy-base { width: 96px; height: 96px; }
-
-.joy-knob { left: 22px; top: 22px; }
 
 .action-cluster { grid-template-columns: repeat(2, 64px); gap: 5px; }
 
@@ -472,13 +436,11 @@ body.hook-aiming .toast { opacity: 0.35; }
 
 .extract-hint { font-size: 10px; }
 
-
 @media (min-width: 900px) {
   .hud-top { max-width: 520px; }
   .tutorial-pill { width: 480px; }
   .notice-stack { top: 116px; }
 }
-
 
 @media (max-height: 700px) {
   .tutorial-pill .tut-objective { max-width: 290px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -490,7 +452,6 @@ body.hook-aiming .toast { opacity: 0.35; }
   .porthole-btn { width: 58px; height: 58px; min-width: 58px; min-height: 58px; }
 }
 /* Notifications stay in document flow; fixed positioning used to cover the tutorial. */
-.notice-stack { position: relative; top: auto; left: auto; transform: none; }
 
 .toast { color: #fff8e1; text-shadow: 0 1px 0 #10232d; }
 /* Transient notices sit above the controls, leaving the sail-ahead loot area unobstructed. */
@@ -698,19 +659,6 @@ body.hook-aiming .notice-stack { bottom: 266px; }
 }
 
 .defense-meta b { color: #fff; }
-
-.defense-track {
-  height: 7px;
-  margin: 4px 0;
-  border: 2px solid #1c1917;
-  background: #1f2937;
-}
-
-#def-fill {
-  width: 100%;
-  background: linear-gradient(90deg, #22c55e, #eab308 55%, #ef4444 100%);
-  transition: width 0.25s ease-out;
-}
 
 .defense-foot {
   display: flex;
@@ -1362,53 +1310,7 @@ body.hook-aiming .notice-stack { bottom: 266px; }
   to { transform: translate(-50%, -100%) scale(1.07); }
 }
 /* ==== Floating edge-deck / barricade durability bars ==== */
-.tile-hp-layer {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 12;
-}
 
-.tile-hp-bar {
-  position: absolute;
-  transform: translate(-50%, -100%);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: auto;
-  padding: 1px 4px;
-  border: 2px solid #1c1917;
-  border-radius: 5px;
-  background: rgba(15, 23, 42, 0.86);
-  color: #e0f2fe;
-  font: 800 8px/1.1 "Microsoft YaHei", sans-serif;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
-  white-space: nowrap;
-}
-
-.tile-hp-name {
-  max-width: 58px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 0 #000;
-}
-
-.tile-hp-track {
-  width: 52px;
-  height: 5px;
-  flex: 0 0 auto;
-  border-radius: 3px;
-  background: #334155;
-  overflow: hidden;
-}
-
-.tile-hp-track i {
-  display: block;
-  height: 100%;
-  width: 100%;
-  background: #22c55e;
-  transition: width 0.18s ease-out;
-}
 /* ---- round 22: salvage prompts must stay loud while the hook HUD is expanded ---- */
 body.hook-aiming .notice-stack { opacity: 1 !important; transition: none; }
 

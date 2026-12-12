@@ -1,4 +1,4 @@
-import { addExperience, canUpgradeCamp, campUpgradeCost, xpToNextLevel } from '../config/progression.ts';
+import { addExperience, canUpgradeCamp, campUpgradeCost } from '../config/progression.ts';
 import { consumeRequiredItems, hasRequiredItems } from './inventory.ts';
 import type { ShelterState } from '../types.ts';
 
@@ -35,13 +35,4 @@ export function campUpgrade(shelter: ShelterState): {
   consumeRequiredItems(shelter.storage, costs);
   p.campLevel += 1;
   return { ok: true, newCampLevel: p.campLevel };
-}
-
-export function xpProgress(shelter: ShelterState): { current: number; next: number; ratio: number } {
-  const next = xpToNextLevel(shelter.progression.level);
-  return {
-    current: shelter.progression.xp,
-    next,
-    ratio: next > 0 ? Math.min(1, shelter.progression.xp / next) : 1
-  };
 }

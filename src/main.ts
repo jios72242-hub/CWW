@@ -78,10 +78,6 @@ let paused = false;
 let hookArmed = false;
 /** Latches a single-tap/single-press R or return-button extract across at least one server tick. */
 let extractLatchUntilMs = 0;
-/** Touch double-tap detector for the durability inspector. */
-let lastDurabilityTapAt = 0;
-let lastDurabilityTapX = 0;
-let lastDurabilityTapY = 0;
 let lastBuiltInput: ClientInputState = {
   seq: 0,
   moveX: 0,
@@ -847,7 +843,7 @@ window.addEventListener(
     const target = e.target instanceof Element ? e.target : null;
     if (
       target?.closest(
-        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook, .hud-top, .panel, .ship-hp-layer, .tile-hp-layer, .floating-label-layer, .notice-stack, .toast'
+        'button, input, textarea, select, .joy-wrap, .drawer-panel, .modal-backdrop, .action-cluster, .controls-bottom, .hook-aim-bar, #btn-smart-salvage, #btn-cancel-hook, .hud-top, .panel, .ship-hp-layer, .floating-label-layer, .notice-stack, .toast'
       )
     ) {
       return;
@@ -1011,37 +1007,9 @@ window.addEventListener(
   { passive: true }
 );
 
-canvas.addEventListener('dblclick', (e) => {
-  if (!renderer || latestSnap?.mode !== 'SHELTER' || paused || hud.isOverlayOpen()) return;
-  e.preventDefault();
-  const shown = renderer.toggleDurabilityBars(6);
-  hud.pushToast(shown ? '甲板不再显示耐久；建筑耐久请右键建筑查看' : '耐久显示已关闭', 'info');
-});
-
 canvas.addEventListener('pointerdown', (e) => {
   audio.unlock();
   focusCanvas();
-  if (
-    e.pointerType === 'touch' &&
-    latestSnap?.mode === 'SHELTER' &&
-    !paused &&
-    !hud.isOverlayOpen() &&
-    renderer
-  ) {
-    const now = performance.now();
-    if (
-      now - lastDurabilityTapAt < 340 &&
-      Math.hypot(e.clientX - lastDurabilityTapX, e.clientY - lastDurabilityTapY) < 34
-    ) {
-      const shown = renderer.toggleDurabilityBars(6);
-      hud.pushToast(shown ? '甲板不再显示耐久；建筑耐久请右键建筑查看' : '耐久显示已关闭', 'info');
-      lastDurabilityTapAt = 0;
-    } else {
-      lastDurabilityTapAt = now;
-      lastDurabilityTapX = e.clientX;
-      lastDurabilityTapY = e.clientY;
-    }
-  }
   if (!latestSnap || !transport || e.button !== 0 || paused || hud.isOverlayOpen()) return;
   if (!renderer) return;
 

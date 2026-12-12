@@ -5340,7 +5340,6 @@ function buildEelGenerator(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3
 /* ------------------------------------------------------------------ */
 function buildSeaPurifier(root: THREE.Group, kit: MaterialKit, level: 1 | 2 | 3): void {
   const navy = toonColor(kit, 0x1e40af);
-  const steelBlue = toonColor(kit, 0x2f7fd0);
   const cream = toonColor(kit, 0xf3ebd8);
   const pipeCyan = toonColor(kit, 0x16b6da);
   const pipeDeep = toonColor(kit, 0x0d7ea0);

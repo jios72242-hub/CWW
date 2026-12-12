@@ -26,8 +26,6 @@
     0 3px 0 var(--g-ink);
 }
 
-.avatar-card .avatar-name { color: #2a1a06; font-weight: 800; }
-
 .text-input {
   background: linear-gradient(180deg, #fdf3d8, #efdcb4);
   border: 3px solid var(--g-ink);
@@ -40,10 +38,8 @@
 .divider-line { color: #cfe9f2; }
 /* ---- toasts: paper speech cards ---- */
 .toast {
-  background: linear-gradient(180deg, #fff7dc, #f1dfb4);
   border: 3px solid var(--g-ink);
   border-radius: 12px;
-  color: #2a1a06;
   font-weight: 800;
   box-shadow: 0 3px 0 var(--g-ink), 0 8px 16px rgba(6, 22, 32, 0.35);
 }

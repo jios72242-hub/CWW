@@ -42,12 +42,3 @@ export const TUTORIAL_STEP_VIEWS: Record<TutorialStep, TutorialStepView> = {
     hint: '教学保护已结束，正常搜打撤规则生效。'
   }
 };
-
-export const TUTORIAL_ORDER: TutorialStep[] = [
-  'AWAIT_LAUNCH',
-  'AWAIT_FIRST_SALVAGE',
-  'AWAIT_RETURN',
-  'AWAIT_PURIFIER',
-  'AWAIT_FIRST_WATER',
-  'COMPLETE'
-];

@@ -2,8 +2,7 @@ import {
   BUILDINGS,
   RAFT_GRID_CONFIG,
   buildingCells,
-  buildingCenter,
-  buildingFootprint
+  buildingCenter
 } from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDE_VECTORS, BARRICADE_SIDES } from '../config/barricades.ts';
 import { computeAdjacency } from '../config/adjacency.ts';
@@ -36,13 +35,11 @@ import { stepNpcEvents } from './npcEvents.ts';
 import {
   DIVING_CONFIG,
   FIRST_RUN_CONFIG,
-  GEAR_CONFIG,
   TIME_CONFIG,
   evaluateDaylight
 } from '../config/timeAndSurvival.ts';
 import type {
   BuildingKind,
-  FacilityLink,
   FishSpeciesId,
   ItemId,
   ItemStack,
@@ -57,7 +54,6 @@ import type {
   UtilityLinkKind,
   WallKind
 } from '../types.ts';
-import { fishDropsFor, rollFishSpecies, createEmptyFishCaught } from '../config/fishCatalog.ts';
 import { POWER_CONFIG } from '../config/power.ts';
 import {
   addItemToUnlimitedStacks,
@@ -69,14 +65,6 @@ export const SHELTER_PLAYER_RADIUS = 0.32;
 
 function tileKey(gx: number, gz: number): string {
   return `${gx},${gz}`;
-}
-
-export function worldToRaftCell(x: number, z: number): { gx: number; gz: number } {
-  const step = RAFT_GRID_CONFIG.tileSizeMeters;
-  return {
-    gx: Math.floor(x / step + 0.5),
-    gz: Math.floor(z / step + 0.5)
-  };
 }
 
 /**
@@ -582,23 +570,9 @@ export function placeBarricade(
   return { ok: true, barricade: created };
 }
 
-export function exposedBarricadeSides(shelter: ShelterState): Array<{ gx: number; gz: number; side: BarricadeSide }> {
-  const out: Array<{ gx: number; gz: number; side: BarricadeSide }> = [];
-  for (const t of shelter.tiles) {
-    for (const side of BARRICADE_SIDES) {
-      if (isExposedBarricadeSide(shelter, t.gx, t.gz, side)) out.push({ gx: t.gx, gz: t.gz, side });
-    }
-  }
-  return out;
-}
-
 /* ------------------------------------------------------------------ */
 /* 围墙防御系统（Modular defensive walls）                              */
 /* ------------------------------------------------------------------ */
-
-export function getWallAt(shelter: ShelterState, gx: number, gz: number): RaftWallState | undefined {
-  return (shelter.walls ?? []).find((w) => w.gx === gx && w.gz === gz);
-}
 
 /** True when any building footprint (including the camp's 2x2) covers this cell. */
 function buildingOccupiesCell(shelter: ShelterState, gx: number, gz: number): boolean {
@@ -972,16 +946,6 @@ export function startBuildingConstruction(
     builder.workKind = 'construction';
   }
   return { ok: true, building: created };
-}
-
-export function startBuildingWithCaptive(
-  shelter: ShelterState,
-  kind: BuildingKind,
-  gx: number,
-  gz: number,
-  builderUid: string
-): { ok: boolean; building?: PlacedBuilding; reason?: string } {
-  return startBuildingConstruction(shelter, kind, gx, gz, builderUid);
 }
 
 export function stepConstructionSites(shelter: ShelterState, dt: number): void {

@@ -13,7 +13,6 @@ import {
 import { boatTierConfig, DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
 import type {
   AvatarStyleId,
-  BuildingKind,
   CaptiveState,
   ItemId,
   ItemStack,

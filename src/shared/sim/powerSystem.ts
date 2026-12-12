@@ -159,10 +159,6 @@ export function captiveCapacity(shelter: ShelterState): number {
   );
 }
 
-export function dormitoryRestingCapacity(shelter: ShelterState): number {
-  return Math.max(0, captiveCapacity(shelter));
-}
-
 /** Starving / miserable / sick captives work slower; specialty matching the job is faster. */
 export function captiveEfficiency(captive: CaptiveState, workKey?: string): number {
   let mult = 1;
@@ -294,12 +290,6 @@ export function syncGeneratorLinks(shelter: ShelterState): void {
   }
 }
 
-/** Counts generator links for the facility inspector. */
-export function generatorLinkCount(shelter: ShelterState, generatorUid: string): number {
-  const gen = shelter.buildings.find((b) => b.uid === generatorUid);
-  return Math.min(POWER_CONFIG.maxGeneratorLinks, gen?.linkedPowerUids?.length ?? 0);
-}
-
 /** Per-building power output (before the overload multiplier). */
 export function generatorOutputs(
   shelter: ShelterState,
@@ -328,12 +318,6 @@ export function generatorOutputs(
     out.set(b.uid, (base + captivePower) * combo);
   }
   return out;
-}
-
-export function totalGeneratorOutput(shelter: ShelterState, adjacency: AdjacencySnapshot): number {
-  let sum = 0;
-  for (const value of generatorOutputs(shelter, adjacency).values()) sum += value;
-  return sum;
 }
 
 function pickFireTarget(shelter: ShelterState): PlacedBuilding | null {
@@ -735,11 +719,6 @@ export function stepCaptives(
       pushDefenseEvent(shelter.defense, 'danger', `☠ 俘虏 ${dead.name} 因疾病/过劳死亡。`);
     }
   }
-}
-
-/** Captives below the defection threshold; the caller decides when a raid starts. */
-export function lowMoraleCaptives(shelter: ShelterState): CaptiveState[] {
-  return (shelter.captives ?? []).filter((c) => c.morale < POWER_CONFIG.captiveDefectMorale);
 }
 
 export function removeCaptive(shelter: ShelterState, uid: string): CaptiveState | null {

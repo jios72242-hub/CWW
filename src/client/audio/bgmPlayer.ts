@@ -12,7 +12,6 @@
  */
 
 export const BGM_DURATION_SEC = 180;
-export const BGM_BPM = 120;
 export const BGM_BAR_SEC = 2.0;
 export const BGM_TOTAL_BARS = BGM_DURATION_SEC / BGM_BAR_SEC; // 90 bars
 
@@ -191,11 +190,6 @@ export class BgmPlayer {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    this.syncGain();
-  }
-
-  public setVolume(vol: number): void {
-    this.targetVolume = Math.max(0, Math.min(0.6, vol));
     this.syncGain();
   }
 

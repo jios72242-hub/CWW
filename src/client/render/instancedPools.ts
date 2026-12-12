@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG, buildingCells } from '../../shared/config/buildings.ts';
-import { ITEMS } from '../../shared/config/items.ts';
 import { WALL_DEFS } from '../../shared/config/walls.ts';
 import type {
   PlacedBuilding,
@@ -238,7 +237,6 @@ export class InstancedPools {
   private lastRainAnchorZ = 0;
   private rainDirection = new THREE.Vector3(0, -1, 0);
   private readonly rainUp = new THREE.Vector3(0, 1, 0);
-  private readonly rainQuat = new THREE.Quaternion();
   private ambientTime = 0;
   private barrelBases: Array<{ x: number; z: number; phase: number }> = [];
   private junkPieces: JunkPiece[] = [];

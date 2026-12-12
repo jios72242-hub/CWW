@@ -361,7 +361,6 @@ function damageTileAndBuilding(
   attacker?: { x: number; z: number },
   attackerFish?: ShelterFishState
 ): void {
-  const cfg = SHELTER_DEFENSE_CONFIG;
   const def = shelter.defense;
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   let remaining = damage;
@@ -691,22 +690,6 @@ export function setShelterFocusFish(
   const name = isHostileFishKind(fish.kind) ? HOSTILE_FISH[fish.kind]?.name : undefined;
   pushDefenseEvent(def, 'info', `🎯 集火标记：${name ?? '鱼群'}（炮台优先锁定，伤害 +50%）`);
   return { ok: true };
-}
-
-function grantWaveRewards(shelter: ShelterState, wave: number): string {
-  const cfg = SHELTER_DEFENSE_CONFIG;
-  const fish = Math.max(1, Math.round(cfg.rewardFishBase + Math.floor(wave * cfg.rewardFishPerWave)));
-  const polymer = Math.max(1, cfg.rewardPolymerBase + Math.floor(wave / 4));
-  const alloy = Math.max(1, cfg.rewardAlloyBase + Math.floor(wave / 5));
-  addItemToUnlimitedStacks(shelter.storage, 'raw_fish', fish);
-  addItemToUnlimitedStacks(shelter.storage, 'polymer_scrap', polymer);
-  addItemToUnlimitedStacks(shelter.storage, 'scrap_alloy', alloy);
-  let text = `第 ${wave} 波已击退：生鱼×${fish}、聚酯瓶捆×${polymer}、锈蚀合金×${alloy}`;
-  if (wave % cfg.rewardBlueprintEveryWaves === 0) {
-    addItemToUnlimitedStacks(shelter.storage, 'blueprint_chip', 1);
-    text += '、蓝图芯片×1';
-  }
-  return text;
 }
 
 function stepSurge(shelter: ShelterState, dt: number): void {

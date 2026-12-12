@@ -22,7 +22,6 @@ export type WorldOverlayHost = Pick<
   | 'adjacencyPreview'
   | 'camera'
   | 'comboEffectText'
-  | 'durabilityRevealUntilMs'
   | 'floatingLabelLayer'
   | 'floatingLabels'
   | 'getNpcPosition'
@@ -32,8 +31,6 @@ export type WorldOverlayHost = Pick<
   | 'shipHpBars'
   | 'shipHpLayer'
   | 'shipSmoothScreen'
-  | 'tileHpBars'
-  | 'tileHpLayer'
   | 'worldToScreen'
 >;
 
@@ -146,27 +143,11 @@ export function updateShipHealthBars(
   }
 }
 
-/** Floating durability bars over recently attacked edge tiles and damaged barricades. */
-export function updateTileDurabilityBars(
-  self: WorldOverlayHost,
-  _snap: AuthoritativeWorldSnapshot | null,
-  _inRaid: boolean
-): void {
-  if (!self.tileHpLayer) return;
-  // Decks no longer expose a durability bar; they visibly shatter and vanish instead.
-  for (const el of self.tileHpBars.values()) el.style.display = 'none';
-}
-
 /** Hides projected world labels while a HUD drawer would cover them. */
 export function setFloatingLabelsVisible(self: WorldOverlayHost, visible: boolean): void {
   if (self.floatingLabelLayer) {
     self.floatingLabelLayer.style.display = visible ? 'block' : 'none';
   }
-}
-
-/** Shows compact deck/wall durability bars for a few seconds after a double-click/tap. */
-export function revealDurabilityBars(self: WorldOverlayHost, seconds = 5): void {
-  self.durabilityRevealUntilMs = performance.now() + Math.max(1, seconds) * 1000;
 }
 
 /** Reused by every projection so picking never allocates a vector per call. */
@@ -184,17 +165,6 @@ export function projectWorld(
   const v = TMP_PROJECT.set(x, y, z).project(self.camera);
   if (v.z < -1 || v.z > 1) return null;
   return { x: (v.x * 0.5 + 0.5) * width, y: (-v.y * 0.5 + 0.5) * height };
-}
-
-/** Double-click/tap toggles the compact durability inspector. */
-export function toggleDurabilityBars(self: WorldOverlayHost, seconds = 6): boolean {
-  const now = performance.now();
-  if (self.durabilityRevealUntilMs > now) {
-    self.durabilityRevealUntilMs = 0;
-    return false;
-  }
-  self.durabilityRevealUntilMs = now + Math.max(1, seconds) * 1000;
-  return true;
 }
 
 export function comboEffectText(self: WorldOverlayHost, rule: string, bonus: number): string {

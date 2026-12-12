@@ -20,7 +20,6 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       }
     }
   }
-  const damagedTile = snap.shelter.tiles.find((t) => t.hp < t.maxHp);
   const canUpgradeLv2 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCost);
   const canUpgradeLv3 = hasRequiredItems(snap.shelter.storage, RAFT_GRID_CONFIG.reinforceCostLv3);
   const upgradeableTile =
@@ -28,9 +27,6 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
     (canUpgradeLv3 ? snap.shelter.tiles.find((t) => t.tier === 2) : undefined) ??
     snap.shelter.tiles.find((t) => t.tier === 1) ??
     snap.shelter.tiles.find((t) => t.tier === 2);
-  const tileUpgradeAffordable = Boolean(
-    upgradeableTile && (upgradeableTile.tier === 1 ? canUpgradeLv2 : canUpgradeLv3)
-  );
 
   const buildingCards = BUILDING_ORDER.filter(
     (kind) => BUILDING_CATEGORY[kind] === ctx.buildCategory
@@ -173,7 +169,6 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
     })
     .join('');
 
-  let anyUpgradeAffordable = false;
   const existingRows = snap.shelter.buildings
     .map((b) => {
       const def = BUILDINGS[b.kind];
@@ -181,14 +176,6 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       const upCost = nextLv
         ? def.levels[nextLv].upgradeCosts.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ')
         : '已满级';
-      if (
-        nextLv &&
-        def.levels[nextLv].upgradeCosts.every(
-          (c) => countItemInStacks(snap.shelter.storage, c.itemId) >= c.qty
-        )
-      ) {
-        anyUpgradeAffordable = true;
-      }
       const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
       const missingUpCosts = upCosts.filter(
         (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty

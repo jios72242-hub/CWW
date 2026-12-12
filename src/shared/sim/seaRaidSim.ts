@@ -23,7 +23,6 @@ import type {
   ClientInputState,
   ItemId,
   ItemStack,
-  PirateState,
   PirateTier,
   PlayerSimState,
   ProjectileState,
@@ -36,7 +35,6 @@ import type {
   SeaPoiState,
   SeaRaidSnapshot,
   SeaSharkState,
-  WorldLootBag,
   WorldLootNode
 } from '../types.ts';
 import {
@@ -1433,7 +1431,6 @@ export function killPlayerInRaid(  runtime: SeaRaidRuntime,
 }
 
 function generateBotInput(runtime: SeaRaidRuntime, bot: PlayerSimState): ClientInputState {
-  const half = runtime.snapshot.mapHalfSize - 25;
   let targetNode = runtime.snapshot.lootNodes.find(
     (n) => !n.collected && n.uid === runtime.botTargetNodes.get(bot.playerId)
   );

@@ -38,15 +38,6 @@ export class SeededRng {
   }
 }
 
-export function deriveSeed(baseSeed: number, salt: string): number {
-  let h = baseSeed >>> 0;
-  for (let i = 0; i < salt.length; i++) {
-    h ^= salt.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h || 1;
-}
-
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function generateRoomCode(seedInput: number): string {

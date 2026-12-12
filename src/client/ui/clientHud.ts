@@ -1,7 +1,4 @@
-import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDING_SUMMARY, BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
-import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
-import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
-import { ADJACENCY_RULES } from '../../shared/config/adjacency.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
 import {
   NPC_DEFS,
   NPC_QUESTLINES,
@@ -9,46 +6,20 @@ import {
 } from '../../shared/config/npcEvents.ts';
 import { HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
 import {
-  FISH_CATALOG,
-  FISH_SPECIES_ORDER,
-  fishRarityColor
-} from '../../shared/config/fishCatalog.ts';
-import {
-  buildingUnlockText,
-  buildingUpgradeRequirementText,
-  canUpgradeBuildingLevel,
-  canUpgradeCamp,
-  canUpgradeGear,
-  gearUnlockText,
-  campUpgradeCost,
-  campUpgradeRequirement,
-  isBuildingUnlocked,
-  xpToNextLevel
-} from '../../shared/config/progression.ts';
-import {
   activeNpcEvent,
   npcOptionAffordable,
   npcQuestEventId,
   npcQuestStepIndex,
   openNpcQuests
 } from '../../shared/sim/npcEvents.ts';
-import { migrateSaveData } from '../../shared/save/saveMigration.ts';
-import { WALL_DEFS, WALL_ORDER, isWallKind } from '../../shared/config/walls.ts';
-import { CAPTIVE_DISEASE_LABELS, CAPTIVE_SPECIALTY_LABELS } from '../../shared/config/power.ts';
-import {
-  captiveCapacity,
-  captiveEfficiency,
-  captiveExtractionFailureChance
-} from '../../shared/sim/powerSystem.ts';
-import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES, ITEMS } from '../../shared/config/items.ts';
+import { captiveCapacity } from '../../shared/sim/powerSystem.ts';
+import { ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
-import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG, BOAT_LOAD_CONFIG, BOAT_TIER_CONFIG, boatTierConfig } from '../../shared/config/timeAndSurvival.ts';
+import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG, BOAT_LOAD_CONFIG, boatTierConfig } from '../../shared/config/timeAndSurvival.ts';
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
-import { calcBoatLoad, calcStacksValue, calcStacksWeightKg, countItemInStacks, hasRequiredItems } from '../../shared/sim/inventory.ts';
-import { getBuildingUtilityPorts, getFacilityLinkBonuses, isAdjacentToRaft, isEdgeWaterTile } from '../../shared/sim/shelterSim.ts';
-import { planFeedAll, planRepairAll } from '../../shared/sim/shelterOps.ts';
+import { calcBoatLoad, countItemInStacks } from '../../shared/sim/inventory.ts';
 import type {
   AuthoritativeWorldSnapshot,
   AvatarStyleId,
@@ -60,22 +31,10 @@ import type {
   WallKind
 } from '../../shared/types.ts';
 import type { AudioSystem } from '../audio/audioSystem.ts';
-import {
-  AVATAR_PORTRAIT_URLS,
-  HERO_SCENE_URL,
-  HOOK_SLING_ICON_URL,
-  HUD_SVGS,
-  RAFT_TILE_ICON_URLS,
-  renderBuildingIconHtml,
-  renderItemIconHtml,
-  renderWallIconHtml,
-  TUB_BOAT_ICON_URL,
-  WEAPON_ICON_URLS
-} from './comicIcons.ts';
+import { renderItemIconHtml } from './comicIcons.ts';
 import { HUD_ART_BUTTON_SKINS, preloadInGameArt } from './artPreload.ts';
 import { buildRadarFrame, SeaRadar } from './seaRadar.ts';
 import { buildRaidReport } from '../../shared/sim/raidReport.ts';
-import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, vibrate } from './haptics.ts';
 
 import * as lobbyView from './lobbyView.ts';
 import * as hudTopBar from './hudTopBar.ts';
@@ -157,7 +116,6 @@ export class ClientHud {
   public wireSourceUid: string | null = null;
   /** True while the point-targeted salvage hook is selected. */
   public hookArmed = false;
-  public selectedRaftCoord: { gx: number; gz: number } | null = null;
 
   private paused = false;
   private pauseVisible = false;
@@ -165,7 +123,6 @@ export class ClientHud {
   private lowO2WarnStage = 0;
   public lowThirstWarnStage = 0;
   public lowHungerWarnStage = 0;
-  private lastExtractProgress = 0;
   private machineHoldTimer: ReturnType<typeof setTimeout> | null = null;
   private machineHoldCleanup: (() => void) | null = null;
 
@@ -187,7 +144,6 @@ export class ClientHud {
   public lastNoticeSig = '';
   public lastWeaponLv = 0;
   public latestSnap: AuthoritativeWorldSnapshot | null = null;
-  private pendingResult: RaidResultSummary | null = null;
   public toasts: Array<{ text: string; level: string; expiresAt: number }> = [];
 
   public lobbyEl!: HTMLElement;
@@ -225,7 +181,6 @@ export class ClientHud {
   private defFireTextEl!: HTMLElement;
   private extinguishBtn!: HTMLButtonElement;
   private captiveBadgeEl!: HTMLElement;
-  private tabCaptivesBtn!: HTMLButtonElement;
   private radarEl!: HTMLElement;
   private radarCanvas!: HTMLCanvasElement;
   private radarFootEl!: HTMLElement;
@@ -241,7 +196,6 @@ export class ClientHud {
   private boatLoadSpeedEl!: HTMLElement;
   private draftFillEl!: HTMLElement;
   private draftMarkerEl!: HTMLElement;
-  private draftTrackEl!: HTMLElement;
   private jettisonBtn!: HTMLButtonElement;
   private turboBtn!: HTMLButtonElement;
   private sonarBtn!: HTMLButtonElement;
@@ -597,7 +551,6 @@ export class ClientHud {
     this.defFireRowEl = this.topHudEl.querySelector('#def-fire-row')!;
     this.defFireTextEl = this.topHudEl.querySelector('#def-fire-text')!;
     this.extinguishBtn = this.topHudEl.querySelector('#btn-extinguish')!;
-    this.tabCaptivesBtn = this.controlsEl.querySelector('#btn-tab-captives')!;
     this.captiveBadgeEl = this.controlsEl.querySelector('#captive-badge')!;
     this.boatLoadPanelEl = this.topHudEl.querySelector('#boat-load-panel')!;
     this.boatTierTitleEl = this.topHudEl.querySelector('#boat-tier-title')!;
@@ -605,7 +558,6 @@ export class ClientHud {
     this.boatLoadSpeedEl = this.topHudEl.querySelector('#boat-load-speed')!;
     this.draftFillEl = this.topHudEl.querySelector('#draft-fill')!;
     this.draftMarkerEl = this.topHudEl.querySelector('#draft-marker')!;
-    this.draftTrackEl = this.topHudEl.querySelector('#draft-track')!;
     this.jettisonBtn = this.topHudEl.querySelector('#btn-jettison')!;
     this.evacBtn = this.topHudEl.querySelector('#btn-evac')!;
     this.turboBtn = this.topHudEl.querySelector('#btn-turbo')!;
@@ -1473,7 +1425,6 @@ export class ClientHud {
 
     this.resultModalEl.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('#btn-result-confirm')) {
-        this.pendingResult = null;
         this.resultModalEl.style.display = 'none';
         // Do NOT send RESPAWN_SHELTER here: the server has already moved the player back to
         // the shelter, and re-sending it used to reset a successful extraction's HP to 80.
@@ -1641,11 +1592,6 @@ export class ClientHud {
     this.helpEl.style.display = 'none';
   }
 
-  public toggleHelp(): void {
-    if (this.helpVisible) this.closeHelp();
-    else this.openHelp();
-  }
-
   /** Clears every persistent input so focus loss / pause can never leave a sticky key. */
   public resetInputs(): void {
     mobileControls.resetInputs(this);
@@ -1686,7 +1632,6 @@ export class ClientHud {
   }
 
   public showRaidResult(summary: RaidResultSummary): void {
-    this.pendingResult = summary;
     this.evacModalEl.style.display = 'none';
     const isOk = summary.outcome === 'EXTRACTED';
     if (isOk) this.audio.playExtractSuccess();
@@ -2038,7 +1983,6 @@ export class ClientHud {
       } else {
         this.extractWrapEl.style.display = 'none';
       }
-      this.lastExtractProgress = progress;
     } else {
       this.timerBadgeEl.style.display = 'none';
       this.o2Row.style.display = 'none';
@@ -2047,7 +1991,6 @@ export class ClientHud {
       this.extractWrapEl.style.display = 'none';
       this.extractHintEl.style.display = 'none';
       this.returnHoldBtn.style.display = 'none';
-      this.lastExtractProgress = 0;
       this.lowO2WarnStage = 0;
 
       // Shelter: lightweight expedition preparation panel (P1-5).

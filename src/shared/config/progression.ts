@@ -112,15 +112,6 @@ export const XP_REWARD = {
   explorationRaid: 12
 } as const;
 
-export function xpForSalvage(rarity: string, qty: number): number {
-  const bonus = rarity === 'rare' || rarity === 'epic' || rarity === 'legendary' ? 2 : 0;
-  return Math.max(1, Math.round(qty * (XP_REWARD.salvagePerItem + bonus)));
-}
-
-export function xpForPirateKill(tier: number): number {
-  return XP_REWARD.pirateKillBase * Math.max(1, tier);
-}
-
 /**
  * Progressive building eligibility. The captain level is the main gate; the two late
  * utility buildings also require a bigger camp so the camp tier matters.

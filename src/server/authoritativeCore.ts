@@ -56,7 +56,6 @@ import {
   firePlayerHook,
   firePlayerWeapon,
   jettisonCargo,
-  stepPlayerHook,
   killPlayerInRaid,
   pickupNearbyInRaid,
   requestEmergencyEvac,
@@ -79,7 +78,6 @@ import {
   craftAtBench,
   demolishBuilding,
   expandRaftTile,
-  placeBuilding,
   relocateBuilding,
   startBuildingConstruction,
   reinforceRaftTile,
@@ -197,10 +195,6 @@ export class AuthoritativeServerCore {
     this.send = options?.sender ?? (() => undefined);
     this.nowMsFn = options?.nowMsFn ?? (() => Date.now());
     this.idleRoomTtlMs = options?.idleRoomTtlMs ?? 10 * 60 * 1000;
-  }
-
-  public setSender(sender: OutboundSender): void {
-    this.send = sender;
   }
 
   public getRoomSave(roomCode: string): RoomSaveDataV2 | null {

@@ -13,7 +13,7 @@ import type {
 } from '../../shared/types.ts';
 import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import type { DamageNumberKind } from './damageFeedback.ts';
-import { createGrapplingClawModel, disposeEntityPrototypes, type PlayerActorRig } from './entityModels.ts';
+import { disposeEntityPrototypes, type PlayerActorRig } from './entityModels.ts';
 import { disposeNpcPrototypes } from './npcModels.ts';
 import { createMooredBoatModel, createShelterWorkshopModel, disposeSceneryPrototypes } from './sceneryModels.ts';
 import { disposeMeshBatchingMaterials, getSharedStructureOutlineMat } from './meshBatching.ts';
@@ -121,9 +121,6 @@ export class SceneRenderer {
   public lastLightningSeq = -1;
   private lastSelfSample: { x: number; z: number } | null = null;
   private lastSurgeSeq = -1;
-  public tileHpLayer: HTMLElement | null = null;
-  public tileHpBars = new Map<string, HTMLElement>();
-  public durabilityRevealUntilMs = 0;
   /** Projected labels for adjacency combos, burning facilities and hook-capturable pirates. */
   public floatingLabelLayer: HTMLElement | null = null;
   public floatingLabels = new Map<string, HTMLElement>();
@@ -181,15 +178,6 @@ export class SceneRenderer {
   public cameraFollowReady = false;
   public aimReticleMesh: THREE.Mesh;
   public aimMarkerGroup: THREE.Group;
-  public hookCastClaw!: THREE.Group;
-  public hookCastLine!: THREE.Line;
-  public hookCastState = {
-    active: false,
-    t: 0,
-    hit: false,
-    from: new THREE.Vector3(),
-    to: new THREE.Vector3()
-  };
   public salvageReticle!: THREE.Group;
   public salvageRingMat!: THREE.MeshBasicMaterial;
   public salvageFillMat!: THREE.MeshBasicMaterial;
@@ -299,9 +287,6 @@ export class SceneRenderer {
     }
     this.pools = new InstancedPools(this.kit);
     this.contactShadows = new ContactShadows();
-    this.tileHpLayer = document.createElement('div');
-    this.tileHpLayer.className = 'tile-hp-layer';
-    document.body.appendChild(this.tileHpLayer);
     this.floatingLabelLayer = document.createElement('div');
     this.floatingLabelLayer.className = 'floating-label-layer';
     document.body.appendChild(this.floatingLabelLayer);
@@ -527,19 +512,6 @@ export class SceneRenderer {
     this.haloCyanMat.userData.sharedMat = true;
     this.haloFireMat.userData.sharedMat = true;
 
-    this.hookCastClaw = createGrapplingClawModel(this.kit);
-    this.hookCastClaw.scale.setScalar(0.8);
-    this.hookCastClaw.visible = false;
-    const hookLineGeo = new THREE.BufferGeometry().setFromPoints(
-      Array.from({ length: 14 }, () => new THREE.Vector3())
-    );
-    this.hookCastLine = new THREE.Line(
-      hookLineGeo,
-      new THREE.LineBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.92 })
-    );
-    this.hookCastLine.visible = false;
-    this.raidGroup.add(this.hookCastClaw, this.hookCastLine);
-
     this.raidGroup.add(
       this.pools.lootNodesMesh,
       this.pools.lootIconGroup,
@@ -584,10 +556,6 @@ export class SceneRenderer {
     }
     this.applyRenderPixelRatio();
     this.applyDetailLevel();
-  }
-
-  public getQuality(): 'hd' | 'smooth' {
-    return this.qualityMode;
   }
 
   private applyRenderPixelRatio(): void {
@@ -657,10 +625,6 @@ export class SceneRenderer {
         this.renderer.setSize(this.lastCanvasW, this.lastCanvasH, false);
       }
     }
-  }
-
-  public getAutoQuality(): boolean {
-    return this.autoQualityEnabled;
   }
 
   /** Live numbers for the settings panel: applied DPR, capped target DPR and smoothed FPS. */
@@ -871,7 +835,6 @@ export class SceneRenderer {
     this.updateDynamicResolution();
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
-    this.updateSalvageHookCast(dt);
     if (!this.warmupDone) {
       this.warmupDone = true;
       // Prefer non-blocking parallel shader compilation so initial frame never hitches.
@@ -1127,7 +1090,6 @@ export class SceneRenderer {
 
     const camPose = interpolator.getPredictedSelfPos();
     cameraRig.updateCameraRig(this, camPose, inRaid, dt);
-    this.updateTileDurabilityBars(snap, inRaid);
     this.updateShipHealthBars(snap, inRaid);
     this.updateWorldLabels(snap, inRaid);
     if (!inRaid) this.emitPowerFx(snap);
@@ -1139,33 +1101,12 @@ export class SceneRenderer {
     }
   }
 
-  /** Local fishing-hook flight + line animation when the player casts a salvage hook. */
-  public playSalvageHookCast(
-    fromX: number,
-    fromY: number,
-    fromZ: number,
-    toX: number,
-    toY: number,
-    toZ: number
-  ): void {
-    raidRenderer.playSalvageHookCast(this, fromX, fromY, fromZ, toX, toY, toZ);
-  }
-
-  private updateSalvageHookCast(dt: number): void {
-    raidRenderer.updateSalvageHookCast(this, dt);
-  }
-
   /**
    * Floating hull-durability bars for the player boat and every pirate boat, projected from
    * world space each frame. Values come from the authoritative boatHp/boatMaxHp fields.
    */
   private updateShipHealthBars(snap: AuthoritativeWorldSnapshot | null, inRaid: boolean): void {
     worldOverlay.updateShipHealthBars(this, snap, inRaid);
-  }
-
-  /** Floating durability bars over recently attacked edge tiles and damaged barricades. */
-  private updateTileDurabilityBars(_snap: AuthoritativeWorldSnapshot | null, _inRaid: boolean): void {
-    worldOverlay.updateTileDurabilityBars(this, _snap, _inRaid);
   }
 
   /**
@@ -1186,11 +1127,6 @@ export class SceneRenderer {
     worldOverlay.setFloatingLabelsVisible(this, visible);
   }
 
-  /** Shows compact deck/wall durability bars for a few seconds after a double-click/tap. */
-  public revealDurabilityBars(seconds = 5): void {
-    worldOverlay.revealDurabilityBars(this, seconds);
-  }
-
   /** Shows the circular attack range of a selected defence facility. */
   public showBuildingAttackRange(kind: string, level: number, gx: number, gz: number): void {
     shelterRenderer.showBuildingAttackRange(this, kind, level, gx, gz);
@@ -1202,11 +1138,6 @@ export class SceneRenderer {
 
   public clearBuildingAttackRange(): void {
     shelterRenderer.clearBuildingAttackRange(this);
-  }
-
-  /** Double-click/tap toggles the compact durability inspector. */
-  public toggleDurabilityBars(seconds = 6): boolean {
-    return worldOverlay.toggleDurabilityBars(this, seconds);
   }
 
   public comboEffectText(rule: string, bonus: number): string {

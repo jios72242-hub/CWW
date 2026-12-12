@@ -246,7 +246,6 @@ export function syncBuildPlacementBarInner(self: BuildingInspectorHost): void {
   }
   if (isWallKind(kind)) {
     const wallDef = WALL_DEFS[kind];
-    const spec = wallDef.levels[1];
     const missingW = wallDef.buildCosts.filter(
       (c) => countItemInStacks(snap.shelter.storage, c.itemId) < c.qty
     );
