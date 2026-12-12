@@ -1,21 +1,38 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MaterialKit } from './proceduralTextures.ts';
-import { toonColor } from './buildingModels.ts';
+import { getSharedVertexToonMat } from './meshBatching.ts';
 
 function hash(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
 
+function bakeVertexColor(geo: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
+  const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+  if (nonIdx !== geo) geo.dispose();
+  const pos = nonIdx.getAttribute('position');
+  if (pos) {
+    const arr = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      arr[i * 3] = color.r;
+      arr[i * 3 + 1] = color.g;
+      arr[i * 3 + 2] = color.b;
+    }
+    nonIdx.setAttribute('color', new THREE.Float32BufferAttribute(arr, 3));
+  }
+  return nonIdx;
+}
+
 /**
  * Flotsam left by the flood: planks, barrels, bottles and tyres drifting outside the raft.
- * All pieces are merged by material so the whole field costs a handful of draw calls.
+ * Opaque pieces are batched into a single vertex-colored mesh and foam into one translucent mesh.
  */
 export function createFloodDebris(kit: MaterialKit): THREE.Group {
   const root = new THREE.Group();
   root.name = 'flood-debris';
-  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const opaqueGeos: THREE.BufferGeometry[] = [];
+  const foamGeos: THREE.BufferGeometry[] = [];
   const box = new THREE.BoxGeometry(1, 1, 1);
   const cylinder = new THREE.CylinderGeometry(1, 1, 1, 7);
   const torus = new THREE.TorusGeometry(1, 0.32, 5, 12);
@@ -28,9 +45,10 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
     side: THREE.DoubleSide
   });
 
-  const push = (
+  const dummy = new THREE.Object3D();
+  const pushOpaque = (
     geo: THREE.BufferGeometry,
-    mat: THREE.Material,
+    hex: number,
     x: number,
     y: number,
     z: number,
@@ -41,28 +59,28 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
     ry: number,
     rz: number
   ): void => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
-    mesh.scale.set(sx, sy, sz);
-    mesh.updateMatrix();
-    const list = buckets.get(mat) ?? [];
-    const copy = geo.clone();
-    copy.applyMatrix4(mesh.matrix);
-    list.push(copy);
-    buckets.set(mat, list);
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    const copy = bakeVertexColor(geo.clone().applyMatrix4(dummy.matrix), new THREE.Color(hex));
+    opaqueGeos.push(copy);
   };
 
   const foam = (x: number, z: number, scale: number): void => {
-    push(foamRing, foamMat, x, 0.012, z, scale, 1, scale, -Math.PI / 2, 0, 0);
+    dummy.position.set(x, 0.012, z);
+    dummy.rotation.set(-Math.PI / 2, 0, 0);
+    dummy.scale.set(scale, 1, scale);
+    dummy.updateMatrix();
+    foamGeos.push(foamRing.clone().applyMatrix4(dummy.matrix));
   };
 
-  const wood = toonColor(kit, 0x745b45);
-  const darkWood = toonColor(kit, 0x514437);
-  const fadedWood = toonColor(kit, 0x8b7254);
-  const plastic = toonColor(kit, 0x7f948a);
-  const rust = toonColor(kit, 0x9a6543);
-  const bone = toonColor(kit, 0xd5dfd8);
+  const woodHex = 0x745b45;
+  const darkWoodHex = 0x514437;
+  const fadedWoodHex = 0x8b7254;
+  const plasticHex = 0x7f948a;
+  const rustHex = 0x9a6543;
+  const boneHex = 0xd5dfd8;
 
   for (let i = 0; i < 18; i++) {
     const a = hash(i + 1) * Math.PI * 2;
@@ -71,8 +89,8 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
     const z = Math.sin(a) * r;
     if (Math.abs(x) < 6.4 && Math.abs(z) < 6.4) continue;
     const len = 0.6 + hash(i + 91) * 1.1;
-    const mat = i % 3 === 0 ? darkWood : i % 3 === 1 ? wood : fadedWood;
-    push(
+    const mat = i % 3 === 0 ? darkWoodHex : i % 3 === 1 ? woodHex : fadedWoodHex;
+    pushOpaque(
       box,
       mat,
       x,
@@ -91,9 +109,9 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
   for (let i = 0; i < 6; i++) {
     const a = hash(i + 201) * Math.PI * 2;
     const r = 7.5 + hash(i + 211) * 13;
-    push(
+    pushOpaque(
       cylinder,
-      i % 2 === 0 ? rust : plastic,
+      i % 2 === 0 ? rustHex : plasticHex,
       Math.cos(a) * r,
       0.13,
       Math.sin(a) * r,
@@ -104,9 +122,9 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
       hash(i + 221) * Math.PI,
       0
     );
-    push(
+    pushOpaque(
       cylinder,
-      darkWood,
+      darkWoodHex,
       Math.cos(a) * r,
       0.16,
       Math.sin(a) * r,
@@ -123,9 +141,9 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
   for (let i = 0; i < 10; i++) {
     const a = hash(i + 301) * Math.PI * 2;
     const r = 7 + hash(i + 311) * 15;
-    push(
+    pushOpaque(
       cylinder,
-      i % 3 === 0 ? rust : bone,
+      i % 3 === 0 ? rustHex : boneHex,
       Math.cos(a) * r,
       0.08,
       Math.sin(a) * r,
@@ -142,9 +160,9 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
   for (let i = 0; i < 5; i++) {
     const a = hash(i + 401) * Math.PI * 2;
     const r = 8 + hash(i + 411) * 12;
-    push(
+    pushOpaque(
       torus,
-      darkWood,
+      darkWoodHex,
       Math.cos(a) * r,
       0.09,
       Math.sin(a) * r,
@@ -158,12 +176,37 @@ export function createFloodDebris(kit: MaterialKit): THREE.Group {
     foam(Math.cos(a) * r, Math.sin(a) * r, 0.55);
   }
 
-  for (const [mat, geos] of buckets) {
-    const merged = mergeGeometries(geos, false);
-    if (!merged) continue;
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.frustumCulled = false;
-    root.add(mesh);
+  box.dispose();
+  cylinder.dispose();
+  torus.dispose();
+  foamRing.dispose();
+
+  if (opaqueGeos.length > 0) {
+    const mergedOpaque = opaqueGeos.length === 1 ? opaqueGeos[0] : mergeGeometries(opaqueGeos, false);
+    if (mergedOpaque) {
+      const mesh = new THREE.Mesh(mergedOpaque, getSharedVertexToonMat(kit));
+      mesh.frustumCulled = false;
+      root.add(mesh);
+    }
+    for (const g of opaqueGeos) {
+      if (g !== mergedOpaque) g.dispose();
+    }
+  }
+
+  if (foamGeos.length > 0) {
+    const mergedFoam = foamGeos.length === 1 ? foamGeos[0] : mergeGeometries(foamGeos, false);
+    if (mergedFoam) {
+      const mesh = new THREE.Mesh(mergedFoam, foamMat);
+      mesh.frustumCulled = false;
+      root.add(mesh);
+    } else {
+      foamMat.dispose();
+    }
+    for (const g of foamGeos) {
+      if (g !== mergedFoam) g.dispose();
+    }
+  } else {
+    foamMat.dispose();
   }
   return root;
 }

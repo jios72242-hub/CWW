@@ -9,6 +9,7 @@ import {
   markSharedGeometry,
   releaseMergeInputs
 } from './geometryOwnership.ts';
+import { getSharedStructureOutlineMat } from './meshBatching.ts';
 import {
   add,
   addDirected,
@@ -844,8 +845,9 @@ function finalizeWall(root: THREE.Group, kit: MaterialKit): void {
   }
   const outline = outlineParts.length === 1 ? outlineParts[0] : mergeGeometries(outlineParts, false);
   if (outline) {
-    const shell = new THREE.Mesh(outline, kit.outlineMat);
+    const shell = new THREE.Mesh(outline, getSharedStructureOutlineMat(kit));
     shell.userData.isOutline = true;
+    shell.userData.sharedMat = true;
     root.add(shell);
   }
   releaseMergeInputs(outlineParts, outline);

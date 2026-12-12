@@ -10,6 +10,12 @@ import {
   releaseMergeInputs
 } from './geometryOwnership.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
+import {
+  buildPositionOnlyOutline,
+  getSharedStructureOutlineMat,
+  getSharedVertexBasicMat,
+  mergeStaticSubtree
+} from './meshBatching.ts';
 import { TURRET_ARM_COCKED, TURRET_ARM_RELEASE } from './turretThrow.ts';
 
 interface ModelManifest {
@@ -104,23 +110,58 @@ function ensureFloat32Attribute(geo: THREE.BufferGeometry, name: string): void {
 }
 
 export function expandNormals(geo: THREE.BufferGeometry, thickness: number): THREE.BufferGeometry {
+  return buildPositionOnlyOutline(geo, thickness) ?? ownGeometry(geo.clone());
+}
+
+function isIdentityMatrix(m: THREE.Matrix4): boolean {
+  const e = m.elements;
+  return (
+    Math.abs(e[0] - 1) < 1e-6 && Math.abs(e[1]) < 1e-6 && Math.abs(e[2]) < 1e-6 && Math.abs(e[3]) < 1e-6 &&
+    Math.abs(e[4]) < 1e-6 && Math.abs(e[5] - 1) < 1e-6 && Math.abs(e[6]) < 1e-6 && Math.abs(e[7]) < 1e-6 &&
+    Math.abs(e[8]) < 1e-6 && Math.abs(e[9]) < 1e-6 && Math.abs(e[10] - 1) < 1e-6 && Math.abs(e[11]) < 1e-6 &&
+    Math.abs(e[12]) < 1e-6 && Math.abs(e[13]) < 1e-6 && Math.abs(e[14]) < 1e-6 && Math.abs(e[15] - 1) < 1e-6
+  );
+}
+
+/**
+ * Prepares a single unmerged static geometry while preserving its index buffer.
+ */
+function prepareSingleStaticGeometry(
+  geo: THREE.BufferGeometry,
+  matrix?: THREE.Matrix4
+): THREE.BufferGeometry {
   const out = ownGeometry(geo.clone());
+  out.clearGroups();
+  for (const key of Object.keys(out.attributes)) {
+    if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+      out.deleteAttribute(key);
+    }
+  }
   ensureFloat32Attribute(out, 'position');
   ensureFloat32Attribute(out, 'normal');
-  const pos = out.getAttribute('position');
-  const nrm = out.getAttribute('normal');
-  if (!pos || !nrm) return out;
-  for (let i = 0; i < pos.count; i++) {
-    pos.setXYZ(
-      i,
-      pos.getX(i) + nrm.getX(i) * thickness,
-      pos.getY(i) + nrm.getY(i) * thickness,
-      pos.getZ(i) + nrm.getZ(i) * thickness
-    );
+  ensureFloat32Attribute(out, 'uv');
+  if (matrix && !isIdentityMatrix(matrix)) {
+    out.applyMatrix4(matrix);
   }
-  pos.needsUpdate = true;
+  if (!out.getAttribute('normal')) out.computeVertexNormals();
+  const pos = out.getAttribute('position');
+  if (!out.getAttribute('uv') && pos) {
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.count * 2), 2));
+  }
   out.computeBoundingSphere();
   return out;
+}
+
+function bakeVertexColor(geo: THREE.BufferGeometry, color: THREE.Color): void {
+  const pos = geo.getAttribute('position');
+  if (!pos) return;
+  const arr = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    arr[i * 3] = color.r;
+    arr[i * 3 + 1] = color.g;
+    arr[i * 3 + 2] = color.b;
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(arr, 3));
 }
 
 /**
@@ -150,13 +191,13 @@ export function normalizeGeometryForMerge(
   return src;
 }
 
-function isInsideAnimatedPart(obj: THREE.Object3D, root: THREE.Object3D): boolean {
+function getNearestAnimatedAncestor(obj: THREE.Object3D, root: THREE.Object3D): THREE.Object3D | null {
   let cur: THREE.Object3D | null = obj;
   while (cur && cur !== root) {
-    if (ANIMATED_PART_NAMES.has(cur.name)) return true;
+    if (ANIMATED_PART_NAMES.has(cur.name)) return cur;
     cur = cur.parent;
   }
-  return false;
+  return null;
 }
 
 /**
@@ -317,38 +358,10 @@ export function attachFishFarmSpeciesVisuals(
     addFishPart(fish, new THREE.SphereGeometry(0.03, 6, 5), kit.darkSteel, 0.135, 0.055, 0.075);
 
     // Merge fish children by material for compact draw calls & add cel outline.
-    fish.updateMatrixWorld(true);
-    const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
-    const outlines: THREE.BufferGeometry[] = [];
-    for (const child of [...fish.children]) {
-      if (!(child instanceof THREE.Mesh)) continue;
-      child.updateMatrix();
-      const baked = normalizeGeometryForMerge(child.geometry, child.matrix);
-      const list = buckets.get(child.material as THREE.Material) ?? [];
-      list.push(baked);
-      buckets.set(child.material as THREE.Material, list);
-      if (!child.userData.noOutline) {
-        outlines.push(expandNormals(baked, 0.014));
-      }
-      fish.remove(child);
-      child.geometry.dispose();
-    }
-    for (const [mat, geos] of buckets) {
-      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-      if (merged) {
-        fish.add(new THREE.Mesh(merged, mat));
-      }
-      releaseMergeInputs(geos, merged);
-    }
-    if (outlines.length > 0) {
-      const mergedOutline = outlines.length === 1 ? outlines[0] : mergeGeometries(outlines, false);
-      if (mergedOutline) {
-        const ink = new THREE.Mesh(mergedOutline, kit.outlineMat);
-        ink.userData.isOutline = true;
-        fish.add(ink);
-      }
-      releaseMergeInputs(outlines, mergedOutline);
-    }
+    mergeStaticSubtree(fish, kit, {
+      outlineThickness: 0.014,
+      outlineMat: getSharedStructureOutlineMat(kit)
+    });
     root.add(fish);
   }
 
@@ -358,8 +371,9 @@ export function attachFishFarmSpeciesVisuals(
     ring.position.set(0, waterTop + 0.02, 0);
     ring.rotation.x = Math.PI / 2;
     ring.userData.fishRarityRing = true;
-    const ringInk = new THREE.Mesh(expandNormals(ringGeo, 0.012), kit.outlineMat);
+    const ringInk = new THREE.Mesh(expandNormals(ringGeo, 0.012), getSharedStructureOutlineMat(kit));
     ringInk.userData.isOutline = true;
+    ringInk.userData.sharedMat = true;
     ring.add(ringInk);
     root.add(ring);
   }
@@ -374,13 +388,36 @@ export class ModelAssetManager {
   private templateCache = new Map<string, THREE.Group>();
   private inFlight = new Map<string, Promise<THREE.Group | null>>();
   private manifestPromise: Promise<Record<string, string>> | null = null;
+  private sharedAdaptedMats = new Map<string, THREE.Material>();
   private ownedMaterials = new Set<THREE.Material>();
   private ownedTextures = new Set<THREE.Texture>();
+  private activeLoads = 0;
+  private loadQueue: Array<() => void> = [];
+  private readonly maxConcurrentLoads = 4;
   private disposed = false;
   private baseUrl: string;
 
   constructor(baseUrl = './') {
     this.baseUrl = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  }
+
+  private acquireLoadSlot(): Promise<void> {
+    if (this.activeLoads < this.maxConcurrentLoads) {
+      this.activeLoads += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.loadQueue.push(() => {
+        this.activeLoads += 1;
+        resolve();
+      });
+    });
+  }
+
+  private releaseLoadSlot(): void {
+    this.activeLoads = Math.max(0, this.activeLoads - 1);
+    const next = this.loadQueue.shift();
+    if (next) next();
   }
 
   private getManifest(): Promise<Record<string, string>> {
@@ -442,7 +479,11 @@ export class ModelAssetManager {
         relPath.startsWith('http') || relPath.startsWith('/')
           ? relPath
           : `${this.baseUrl}assets/models/${relPath}`;
+      let acquired = false;
       try {
+        await this.acquireLoadSlot();
+        acquired = true;
+        if (this.disposed) return null;
         const gltf = await this.loader.loadAsync(url);
         const root = gltf.scene;
         if (this.disposed) {
@@ -455,6 +496,7 @@ export class ModelAssetManager {
       } catch {
         return null;
       } finally {
+        if (acquired) this.releaseLoadSlot();
         this.inFlight.delete(assetKey);
       }
     })();
@@ -476,7 +518,6 @@ export class ModelAssetManager {
       if (val instanceof THREE.Material) kitMaterialSet.add(val);
     }
 
-    const adaptedMatCache = new Map<string, THREE.Material>();
     const disposableSourceMats = new Set<THREE.Material>();
 
     const adaptMaterial = (
@@ -532,8 +573,8 @@ export class ModelAssetManager {
       const role = isGlowOrPort ? 'basic' : isGlass ? 'glass' : 'toon';
       const opacity = isGlass ? 0.68 : srcTransparent ? srcOpacity : 1;
       const transparent = isGlass || srcTransparent;
-      const key = `${role}|${finalColor.getHexString()}|${map?.uuid ?? ''}|${transparent ? opacity.toFixed(3) : '1'}|${srcEmissive.getHexString()}|${srcEmissiveIntensity.toFixed(2)}`;
-      const cachedMat = adaptedMatCache.get(key);
+      const key = `${kit.toonGradient.uuid}|${role}|${finalColor.getHexString()}|${map?.uuid ?? ''}|${transparent ? opacity.toFixed(3) : '1'}|${srcEmissive.getHexString()}|${srcEmissiveIntensity.toFixed(2)}`;
+      const cachedMat = this.sharedAdaptedMats.get(key);
       if (cachedMat) return cachedMat;
 
       let adapted: THREE.Material;
@@ -565,7 +606,7 @@ export class ModelAssetManager {
         });
       }
       adapted.userData.sharedMat = true;
-      adaptedMatCache.set(key, adapted);
+      this.sharedAdaptedMats.set(key, adapted);
       this.ownedMaterials.add(adapted);
       return adapted;
     };
@@ -593,78 +634,82 @@ export class ModelAssetManager {
       }
 
       if (!(obj instanceof THREE.Mesh) || obj.userData?.isOutline) return;
-      if (isInsideAnimatedPart(obj, root)) {
+      if (getNearestAnimatedAncestor(obj, root) !== null) {
         animMeshes.push(obj);
       } else {
         staticMeshes.push(obj);
       }
     });
 
-    // 2. Adapt animated sub-part meshes in-place (preserving local pivots & hierarchy).
-    const keptAnimGeos = new Set<THREE.BufferGeometry>();
-    for (const mesh of animMeshes) {
-      const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-      mesh.material = adaptMaterial(srcMat, mesh);
-      if (mesh.geometry) {
-        if (!mesh.geometry.getAttribute('normal')) {
-          mesh.geometry.computeVertexNormals();
-        } else {
-          ensureFloat32Attribute(mesh.geometry, 'normal');
-        }
-        mesh.geometry.userData.sharedGeo = true;
-        keptAnimGeos.add(mesh.geometry);
-        if (!mesh.userData.noOutline) {
-          const hasOutline = mesh.children.some((c) => c instanceof THREE.Mesh && c.userData?.isOutline);
-          if (!hasOutline) {
-            const expanded = expandNormals(mesh.geometry, outlineThickness);
-            expanded.userData.sharedGeo = true;
-            const outline = new THREE.Mesh(expanded, kit.outlineMat);
-            outline.userData.isOutline = true;
-            mesh.add(outline);
-          }
-        }
-      }
+    const structureOutlineMat = getSharedStructureOutlineMat(kit);
+    const vertexBasic = getSharedVertexBasicMat(kit);
+    vertexBasic.userData.noOutline = true;
+
+    interface BatchBucketEntry {
+      geo: THREE.BufferGeometry;
+      relMatrix: THREE.Matrix4;
+      color: THREE.Color | null;
     }
 
-    // 3. Normalize, batch, and outline static meshes into compact draw calls.
-    if (staticMeshes.length > 0) {
-      root.updateMatrixWorld(true);
-      const invRoot = root.matrixWorld.clone().invert();
-      const relMatrix = new THREE.Matrix4();
-      const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
-      const staticOutlines: THREE.BufferGeometry[] = [];
-      const replacedStaticGeos = new Set<THREE.BufferGeometry>();
+    const collectAndBatchInto = (
+      targetRoot: THREE.Object3D,
+      meshesToBatch: THREE.Mesh[],
+      replacedGeos: Set<THREE.BufferGeometry>,
+      keptGeos: Set<THREE.BufferGeometry>,
+      stopAtAnimatedChildren: boolean
+    ): void => {
+      if (meshesToBatch.length === 0) return;
+      targetRoot.updateMatrixWorld(true);
+      const invTarget = targetRoot.matrixWorld.clone().invert();
+      const buckets = new Map<
+        THREE.Material,
+        { entries: BatchBucketEntry[]; needsVertexColor: boolean }
+      >();
+      const partOutlines: THREE.BufferGeometry[] = [];
 
-      for (const mesh of staticMeshes) {
+      for (const mesh of meshesToBatch) {
         const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-        const mat = adaptMaterial(srcMat, mesh);
+        const adaptedMat = adaptMaterial(srcMat, mesh);
         const geo = mesh.geometry;
         mesh.parent?.remove(mesh);
         if (!geo) continue;
         const pos = geo.getAttribute('position');
         if (!pos || pos.count === 0) continue;
 
-        if (!isSharedGeometry(geo)) replacedStaticGeos.add(geo);
-        relMatrix.multiplyMatrices(invRoot, mesh.matrixWorld);
-        const normalized = normalizeGeometryForMerge(geo, relMatrix);
+        if (!isSharedGeometry(geo)) replacedGeos.add(geo);
+        const relMatrix = new THREE.Matrix4().multiplyMatrices(invTarget, mesh.matrixWorld);
         if (!mesh.userData.noOutline) {
-          staticOutlines.push(expandNormals(normalized, outlineThickness));
+          const outlineGeo = buildPositionOnlyOutline(geo, outlineThickness, relMatrix);
+          if (outlineGeo) partOutlines.push(outlineGeo);
         }
-        const list = buckets.get(mat) ?? [];
-        list.push(normalized);
-        buckets.set(mat, list);
+
+        let bucketMat: THREE.Material = adaptedMat;
+        let bakeColor: THREE.Color | null = null;
+        if (
+          adaptedMat instanceof THREE.MeshBasicMaterial &&
+          !adaptedMat.map &&
+          !adaptedMat.transparent &&
+          adaptedMat.side === THREE.FrontSide
+        ) {
+          bucketMat = vertexBasic;
+          bakeColor = adaptedMat.color;
+        }
+
+        let bucket = buckets.get(bucketMat);
+        if (!bucket) {
+          bucket = { entries: [], needsVertexColor: false };
+          buckets.set(bucketMat, bucket);
+        }
+        if (bakeColor) bucket.needsVertexColor = true;
+        bucket.entries.push({ geo, relMatrix, color: bakeColor });
       }
 
-      for (const g of replacedStaticGeos) {
-        if (!keptAnimGeos.has(g)) g.dispose();
-      }
-
-      // Prune empty non-animated wrapper nodes left over from glTF hierarchy.
       const pruneEmpty = (node: THREE.Object3D): void => {
         for (const child of [...node.children]) {
+          if (stopAtAnimatedChildren && ANIMATED_PART_NAMES.has(child.name)) continue;
           pruneEmpty(child);
           if (
-            child !== root &&
+            child !== targetRoot &&
             !(child instanceof THREE.Mesh) &&
             child.children.length === 0 &&
             !ANIMATED_PART_NAMES.has(child.name)
@@ -673,45 +718,134 @@ export class ModelAssetManager {
           }
         }
       };
-      pruneEmpty(root);
+      pruneEmpty(targetRoot);
 
-      for (const [mat, geos] of buckets) {
-        const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-        if (merged) {
-          merged.userData.sharedGeo = true;
-          const mesh = new THREE.Mesh(merged, mat);
+      for (const [mat, bucket] of buckets) {
+        if (bucket.entries.length === 1 && !bucket.needsVertexColor) {
+          const entry = bucket.entries[0];
+          const prepared = prepareSingleStaticGeometry(entry.geo, entry.relMatrix);
+          prepared.userData.sharedGeo = true;
+          keptGeos.add(prepared);
+          const mesh = new THREE.Mesh(prepared, mat);
           mesh.userData.hasMergedOutline = true;
           if (mat.userData?.noOutline) mesh.userData.noOutline = true;
-          root.add(mesh);
-          releaseMergeInputs(geos, merged);
+          targetRoot.add(mesh);
         } else {
-          for (const g of geos) {
-            g.userData.sharedGeo = true;
-            const mesh = new THREE.Mesh(g, mat);
+          const geos = bucket.entries.map((entry) => {
+            const normalized = normalizeGeometryForMerge(entry.geo, entry.relMatrix);
+            if (bucket.needsVertexColor) {
+              bakeVertexColor(normalized, entry.color ?? new THREE.Color(0xffffff));
+            }
+            return normalized;
+          });
+          const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+          if (merged) {
+            merged.userData.sharedGeo = true;
+            keptGeos.add(merged);
+            const mesh = new THREE.Mesh(merged, mat);
             mesh.userData.hasMergedOutline = true;
             if (mat.userData?.noOutline) mesh.userData.noOutline = true;
-            root.add(mesh);
+            targetRoot.add(mesh);
+            releaseMergeInputs(geos, merged);
+          } else {
+            for (const g of geos) {
+              g.userData.sharedGeo = true;
+              keptGeos.add(g);
+              const mesh = new THREE.Mesh(g, mat);
+              mesh.userData.hasMergedOutline = true;
+              if (mat.userData?.noOutline) mesh.userData.noOutline = true;
+              targetRoot.add(mesh);
+            }
           }
         }
       }
 
-      if (staticOutlines.length > 0) {
-        const mergedInk =
-          staticOutlines.length === 1 ? staticOutlines[0] : mergeGeometries(staticOutlines, false);
+      if (partOutlines.length > 0) {
+        let mergedInk: THREE.BufferGeometry | null;
+        if (partOutlines.length === 1) {
+          mergedInk = partOutlines[0];
+        } else {
+          const nonIndexed = partOutlines.map((part) => {
+            if (!part.index) return part;
+            const ni = ownGeometry(part.toNonIndexed());
+            part.dispose();
+            return ni;
+          });
+          mergedInk = mergeGeometries(nonIndexed, false);
+          releaseMergeInputs(nonIndexed, mergedInk);
+        }
         if (mergedInk) {
           mergedInk.userData.sharedGeo = true;
-          const inkMesh = new THREE.Mesh(mergedInk, kit.outlineMat);
+          keptGeos.add(mergedInk);
+          const inkMesh = new THREE.Mesh(mergedInk, structureOutlineMat);
           inkMesh.userData.isOutline = true;
-          root.add(inkMesh);
-          releaseMergeInputs(staticOutlines, mergedInk);
-        } else {
-          for (const g of staticOutlines) {
-            g.userData.sharedGeo = true;
-            const inkMesh = new THREE.Mesh(g, kit.outlineMat);
-            inkMesh.userData.isOutline = true;
-            root.add(inkMesh);
+          inkMesh.userData.sharedMat = true;
+          targetRoot.add(inkMesh);
+        }
+      }
+    };
+
+    // 2. Batch meshes inside each animated sub-part while preserving animated pivots and nested animated children.
+    const keptAnimGeos = new Set<THREE.BufferGeometry>();
+    const replacedAnimGeos = new Set<THREE.BufferGeometry>();
+    const animGroups = new Map<THREE.Object3D, THREE.Mesh[]>();
+    for (const mesh of animMeshes) {
+      const animRoot = getNearestAnimatedAncestor(mesh, root);
+      if (!animRoot) continue;
+      let list = animGroups.get(animRoot);
+      if (!list) {
+        list = [];
+        animGroups.set(animRoot, list);
+      }
+      list.push(mesh);
+    }
+
+    for (const [animRoot, meshes] of animGroups) {
+      if (animRoot instanceof THREE.Mesh) {
+        const srcMat = Array.isArray(animRoot.material) ? animRoot.material[0] : animRoot.material;
+        animRoot.material = adaptMaterial(srcMat, animRoot);
+        if (animRoot.geometry) {
+          ensureFloat32Attribute(animRoot.geometry, 'position');
+          ensureFloat32Attribute(animRoot.geometry, 'uv');
+          if (!animRoot.geometry.getAttribute('normal')) {
+            animRoot.geometry.computeVertexNormals();
+          } else {
+            ensureFloat32Attribute(animRoot.geometry, 'normal');
+          }
+          animRoot.geometry.userData.sharedGeo = true;
+          keptAnimGeos.add(animRoot.geometry);
+          if (!animRoot.userData.noOutline) {
+            const hasOutline = animRoot.children.some((c) => c instanceof THREE.Mesh && c.userData?.isOutline);
+            if (!hasOutline) {
+              const expanded = expandNormals(animRoot.geometry, outlineThickness);
+              expanded.userData.sharedGeo = true;
+              keptAnimGeos.add(expanded);
+              const outline = new THREE.Mesh(expanded, structureOutlineMat);
+              outline.userData.isOutline = true;
+              outline.userData.sharedMat = true;
+              animRoot.add(outline);
+            }
           }
         }
+        const childMeshes = meshes.filter((m) => m !== animRoot);
+        if (childMeshes.length > 0) {
+          collectAndBatchInto(animRoot, childMeshes, replacedAnimGeos, keptAnimGeos, true);
+        }
+      } else {
+        collectAndBatchInto(animRoot, meshes, replacedAnimGeos, keptAnimGeos, true);
+      }
+    }
+
+    for (const g of replacedAnimGeos) {
+      if (!keptAnimGeos.has(g)) g.dispose();
+    }
+
+    // 3. Batch and outline static meshes into compact draw calls while preserving indexed single meshes.
+    if (staticMeshes.length > 0) {
+      const replacedStaticGeos = new Set<THREE.BufferGeometry>();
+      collectAndBatchInto(root, staticMeshes, replacedStaticGeos, keptAnimGeos, false);
+      for (const g of replacedStaticGeos) {
+        if (!keptAnimGeos.has(g)) g.dispose();
       }
     }
 
@@ -766,8 +900,10 @@ export class ModelAssetManager {
 
     this.templateCache.clear();
     this.inFlight.clear();
+    this.sharedAdaptedMats.clear();
     this.ownedMaterials.clear();
     this.ownedTextures.clear();
+    this.loadQueue.length = 0;
     this.manifestPromise = null;
   }
 }

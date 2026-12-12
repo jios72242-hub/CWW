@@ -12,6 +12,7 @@ import {
   ownGeometry,
   releaseMergeInputs
 } from './geometryOwnership.ts';
+import { getSharedStructureOutlineMat } from './meshBatching.ts';
 
 /**
  * Art-directed shelter facility models.
@@ -231,8 +232,9 @@ function addOutlineShells(root: THREE.Group, kit: MaterialKit, thickness = OUTLI
     if (!(obj instanceof THREE.Mesh)) return;
     if (obj.userData.isOutline || obj.userData.noOutline || obj.userData.hasMergedOutline) return;
     if (obj.children.some((child) => child instanceof THREE.Mesh && child.userData.isOutline)) return;
-    const shell = new THREE.Mesh(expandNormals(obj.geometry, thickness), kit.outlineMat);
+    const shell = new THREE.Mesh(expandNormals(obj.geometry, thickness), getSharedStructureOutlineMat(kit));
     shell.userData.isOutline = true;
+    shell.userData.sharedMat = true;
     obj.add(shell);
   });
 }
@@ -354,8 +356,9 @@ function finalize(root: THREE.Group, kit: MaterialKit, outlineThickness = OUTLIN
   if (staticOutlines.length > 0) {
     const mergedInk = staticOutlines.length === 1 ? staticOutlines[0] : mergeGeometries(staticOutlines, false);
     if (mergedInk) {
-      const inkMesh = new THREE.Mesh(mergedInk, kit.outlineMat);
+      const inkMesh = new THREE.Mesh(mergedInk, getSharedStructureOutlineMat(kit));
       inkMesh.userData.isOutline = true;
+      inkMesh.userData.sharedMat = true;
       root.add(inkMesh);
     }
     releaseMergeInputs(staticOutlines, mergedInk);

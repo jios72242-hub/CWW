@@ -264,6 +264,7 @@ export class ClientHud {
   private npcEventOptionsEl!: HTMLElement;
   private lastNpcEventId: string | null = null;
   private lastNpcAffordSig = '';
+  private lastNpcEventTopKey = '';
   private npcQuestPanelEl!: HTMLElement;
   private npcQuestHeadEl!: HTMLElement;
   private npcQuestTitleEl!: HTMLElement;
@@ -1572,9 +1573,14 @@ export class ClientHud {
     }
     this.npcQuestPanelEl.style.display = 'block';
     if (npcEventVisible && window.innerWidth > 540) {
-      const bottom = this.npcEventPanelEl.getBoundingClientRect().bottom;
-      this.npcQuestPanelEl.style.top = `${Math.round(bottom + 8)}px`;
-    } else {
+      const topKey = `${this.lastNpcEventId ?? ''}|${window.innerWidth}`;
+      if (topKey !== this.lastNpcEventTopKey) {
+        this.lastNpcEventTopKey = topKey;
+        const bottom = this.npcEventPanelEl.getBoundingClientRect().bottom;
+        this.npcQuestPanelEl.style.top = `${Math.round(bottom + 8)}px`;
+      }
+    } else if (this.lastNpcEventTopKey !== '') {
+      this.lastNpcEventTopKey = '';
       this.npcQuestPanelEl.style.top = '';
     }
     const claimable = rows.filter((r) => r.affordable).length;

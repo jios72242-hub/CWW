@@ -18,6 +18,7 @@ import {
 import { toonColor } from './buildingModels.ts';
 import { addComicOutline } from './proceduralTextures.ts';
 import { classifyEnemyHit, type DamageNumberKind } from './damageFeedback.ts';
+import { sampleRaidWave } from './oceanShader.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
 
 export type RaidRendererHost = Pick<
@@ -71,6 +72,7 @@ export function syncRaidScene(
   selfPos: { x: number; y: number; z: number; facingAngle: number }
 ): void {
   const raid = snap.raid!;
+  const storm = raid.stormIntensity ?? 0;
   const latchedUids = new Set<string>();
   for (const pl of raid.players) {
     if (pl.hook.active && pl.hook.latchedNodeUid) {
@@ -107,7 +109,11 @@ export function syncRaidScene(
     self.aimMarkerGroup.visible = true;
     self.aimMarkerGroup.position.set(bestReticleNode.x, bestReticleNode.y + 0.25, bestReticleNode.z);
     self.aimMarkerGroup.rotation.y = self.animTime * 1.7;
-    const diamond = self.aimMarkerGroup.getObjectByName('diamond');
+    let diamond = self.aimMarkerGroup.userData.diamond as THREE.Object3D | null | undefined;
+    if (diamond === undefined) {
+      diamond = self.aimMarkerGroup.getObjectByName('diamond') ?? null;
+      self.aimMarkerGroup.userData.diamond = diamond;
+    }
     if (diamond) diamond.position.y = 1.45 + Math.sin(self.animTime * 4.2) * 0.16;
   } else {
     self.aimReticleMesh.visible = false;
@@ -168,8 +174,16 @@ export function syncRaidScene(
       self.pirateMeshes.set(pir.uid, pm);
     }
     const pos = interpolator.interpolatePirate(pir, alpha);
-    pm.position.set(pos.x, Math.sin(self.animTime * 3 + pir.x) * 0.12, pos.z);
-    pm.rotation.y = pos.facingAngle;
+    const w = sampleRaidWave(pos.x, pos.z, self.animTime, storm);
+    pm.position.set(pos.x, w.height * 0.65, pos.z);
+    pm.rotation.order = 'YXZ';
+    const fwdSlope = w.slopeX * Math.sin(pos.facingAngle) + w.slopeZ * Math.cos(pos.facingAngle);
+    const sideSlope = w.slopeX * Math.cos(pos.facingAngle) - w.slopeZ * Math.sin(pos.facingAngle);
+    pm.rotation.set(
+      THREE.MathUtils.clamp(-fwdSlope * 0.42, -0.14, 0.14),
+      pos.facingAngle,
+      THREE.MathUtils.clamp(sideSlope * 0.42, -0.14, 0.14)
+    );
     // Heavy fog hides distant pirate boats unless the team built the wok radar or pulsed sonar.
     const fogDist = Math.hypot(pir.x - snap.selfPos.x, pir.z - snap.selfPos.z);
     pm.visible = raid.radarOwned || selfSonarActive || raid.fogIntensity <= 0.5 || fogDist <= 42;
@@ -190,7 +204,11 @@ export function syncRaidScene(
     const bob = Math.sin(self.animTime * 3.1 + shark.x * 0.08) * 0.05;
     actor.position.set(shark.x, -0.14 + bob, shark.z);
     actor.rotation.y = shark.angle;
-    const tailFin = actor.getObjectByName('tailFin');
+    let tailFin = actor.userData.tailFin as THREE.Object3D | null | undefined;
+    if (tailFin === undefined) {
+      tailFin = actor.getObjectByName('tailFin') ?? null;
+      actor.userData.tailFin = tailFin;
+    }
     if (tailFin) tailFin.rotation.y = Math.sin(self.animTime * 9 + shark.x) * 0.35;
     const prevState = self.prevSharkState.get(shark.uid);
     if (shark.state === 'FEED' && prevState !== 'FEED') {
@@ -233,10 +251,6 @@ export function syncRaidScene(
     const moveSpd =
       pl.playerId === snap.youPlayerId ? self.smoothedSelfSpeed : Math.hypot(pl.vx, pl.vz);
 
-    actor.root.position.set(pos.x, pos.y, pos.z);
-    actor.root.scale.setScalar(1.05);
-    actor.root.rotation.y = pos.facingAngle;
-
     // Render salvage boat independently: follows player when aboard, parks at surface when diving
     const bx = aboardBoat ? pos.x : (pl.boatX ?? pos.x);
     const bz = aboardBoat ? pos.z : (pl.boatZ ?? pos.z);
@@ -244,13 +258,27 @@ export function syncRaidScene(
     const isSelfPlayer = pl.playerId === snap.youPlayerId;
     const draftMeters =
       isSelfPlayer && aboardBoat ? calcBoatLoad(snap.selfInventory).draftMeters : 0;
-    actor.boatGroup.visible = true;
-    actor.boatGroup.position.set(
-      bx,
-      Math.sin(self.animTime * 2.4 + bx * 0.1) * 0.08 - draftMeters,
-      bz
+    const bw = sampleRaidWave(bx, bz, self.animTime, storm);
+    const waveLift = bw.height * 0.65;
+
+    actor.root.position.set(
+      pos.x,
+      aboardBoat && !submerged ? pos.y + waveLift - draftMeters * 0.85 : pos.y,
+      pos.z
     );
-    actor.boatGroup.rotation.y = bYaw;
+    actor.root.scale.setScalar(1.05);
+    actor.root.rotation.y = pos.facingAngle;
+
+    actor.boatGroup.visible = true;
+    actor.boatGroup.position.set(bx, waveLift - draftMeters, bz);
+    actor.boatGroup.rotation.order = 'YXZ';
+    const bFwdSlope = bw.slopeX * Math.sin(bYaw) + bw.slopeZ * Math.cos(bYaw);
+    const bSideSlope = bw.slopeX * Math.cos(bYaw) - bw.slopeZ * Math.sin(bYaw);
+    actor.boatGroup.rotation.set(
+      THREE.MathUtils.clamp(-bFwdSlope * 0.40, -0.13, 0.13),
+      bYaw,
+      THREE.MathUtils.clamp(bSideSlope * 0.40, -0.13, 0.13)
+    );
     const boatLv = (pl.gear.boatLevel ?? 1) as 1 | 2 | 3 | 4;
     for (const t of [1, 2, 3, 4] as const) {
       actor.boatTierMeshes[t].visible = t === boatLv;
@@ -260,9 +288,17 @@ export function syncRaidScene(
     actor.boatBoostFlame.position.z =
       boatLv === 4 ? -3.35 : boatLv === 3 ? -3.05 : boatLv === 2 ? -2.75 : -2.55;
     const activeTierMesh = actor.boatTierMeshes[boatLv];
-    const boatRadar = activeTierMesh.getObjectByName('boatRadar');
+    let boatRadar = activeTierMesh.userData.boatRadar as THREE.Object3D | null | undefined;
+    if (boatRadar === undefined) {
+      boatRadar = activeTierMesh.getObjectByName('boatRadar') ?? null;
+      activeTierMesh.userData.boatRadar = boatRadar;
+    }
     if (boatRadar) boatRadar.rotation.y = self.animTime * 1.65;
-    const boatFlags = activeTierMesh.getObjectByName('boatFlags');
+    let boatFlags = activeTierMesh.userData.boatFlags as THREE.Object3D | null | undefined;
+    if (boatFlags === undefined) {
+      boatFlags = activeTierMesh.getObjectByName('boatFlags') ?? null;
+      activeTierMesh.userData.boatFlags = boatFlags;
+    }
     if (boatFlags) boatFlags.rotation.y = Math.sin(self.animTime * 5.5 + bx * 0.2) * 0.08;
     const boosting = aboardBoat && (pl.boatBoostSec ?? 0) > 0;
     actor.boatBoostFlame.visible = boosting;

@@ -13,7 +13,7 @@ import {
   wallPlacementSides
 } from '../../shared/sim/shelterSim.ts';
 import { BARRICADE_SIDES } from '../../shared/config/barricades.ts';
-import { computeAdjacency, previewAdjacency } from '../../shared/config/adjacency.ts';
+import { computeAdjacency, previewAdjacency, type AdjacencySnapshot } from '../../shared/config/adjacency.ts';
 import { WALL_DEFS, isWallKind, wallCollisionCenter } from '../../shared/config/walls.ts';
 import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
 import { previewFarmFishSpecies } from '../../shared/config/fishCatalog.ts';
@@ -23,6 +23,8 @@ import type {
   BarricadeSide,
   BuildingKind,
   NpcId,
+  PlacedBuilding,
+  RaftWallState,
   ShelterState,
   WallKind
 } from '../../shared/types.ts';
@@ -57,6 +59,35 @@ import {
 } from './modelLoader.ts';
 import { NPC_POS, WALL_SIDE_YAW } from './sceneConsts.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
+
+let cachedAdjSig = '';
+let cachedAdjSnap: AdjacencySnapshot | null = null;
+
+/**
+ * Memoizes `computeAdjacency` behind a compact structural signature so `syncShelterScene`
+ * and `worldOverlay.updateWorldLabels` share one evaluation across static frames.
+ */
+export function getCachedAdjacency(buildings: readonly PlacedBuilding[]): AdjacencySnapshot {
+  let sig = `${buildings.length}|`;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    sig += `${b.uid}:${b.kind}:${b.gx},${b.gz}:${b.level}:${b.hp > 0 ? 1 : 0};`;
+  }
+  if (cachedAdjSnap && sig === cachedAdjSig) return cachedAdjSnap;
+  cachedAdjSig = sig;
+  cachedAdjSnap = computeAdjacency(buildings);
+  return cachedAdjSnap;
+}
+
+const npcWalkGridCache = new WeakMap<
+  object,
+  {
+    sig: string;
+    tileKeys: Set<string>;
+    buildingCellOccupancy: Set<string>;
+    blockedCells: Set<string>;
+  }
+>();
 
 export type ShelterRendererHost = Pick<
   SceneRenderer,
@@ -170,7 +201,7 @@ export function syncShelterScene(
 ): void {
   self.syncNpcActors(snap.shelter.npcEvents?.activeEventId ?? null, dt, snap.shelter);
   self.syncUtilityLinks(snap.shelter, wireMode, wireSourceUid);
-  const buildingAdjacency = computeAdjacency(snap.shelter.buildings);
+  const buildingAdjacency = getCachedAdjacency(snap.shelter.buildings);
   self.aimReticleMesh.visible = false;
   self.aimMarkerGroup.visible = false;
   self.salvageReticle.visible = false;
@@ -322,9 +353,17 @@ export function syncShelterScene(
     } else {
       self.shelterBoat.scale.setScalar(1);
     }
-    const mooredRadar = self.shelterBoat.getObjectByName('boatRadar');
+    let mooredRadar = self.shelterBoat.userData.mooredRadar as THREE.Object3D | null | undefined;
+    if (mooredRadar === undefined) {
+      mooredRadar = self.shelterBoat.getObjectByName('boatRadar') ?? null;
+      self.shelterBoat.userData.mooredRadar = mooredRadar;
+    }
     if (mooredRadar) mooredRadar.rotation.y = self.animTime * 1.6;
-    const mooredFlags = self.shelterBoat.getObjectByName('boatFlags');
+    let mooredFlags = self.shelterBoat.userData.mooredFlags as THREE.Object3D | null | undefined;
+    if (mooredFlags === undefined) {
+      mooredFlags = self.shelterBoat.getObjectByName('boatFlags') ?? null;
+      self.shelterBoat.userData.mooredFlags = mooredFlags;
+    }
     if (mooredFlags) mooredFlags.rotation.y = Math.sin(self.animTime * 5.2) * 0.08;
   }
 
@@ -808,93 +847,232 @@ export function disposeWallGroup(self: ShelterRendererHost, group: THREE.Object3
   disposeModelTree(group, self.kitMaterials);
 }
 
+interface WallBatchLayer {
+  inst: THREE.InstancedMesh;
+  localMatrix: THREE.Matrix4;
+}
+
+interface WallBatch {
+  sig: string;
+  proto: THREE.Group;
+  layers: WallBatchLayer[];
+  capacity: number;
+  lastStaticSig: string;
+  hadActiveHit: boolean;
+  lastTransforms: THREE.Matrix4[];
+}
+
+const wallBatchesByHost = new WeakMap<object, Map<string, WallBatch>>();
+const wallDummy = new THREE.Object3D();
+const wallFinalMat = new THREE.Matrix4();
+
+function extractWallLayers(proto: THREE.Group, capacity: number): WallBatchLayer[] {
+  proto.updateMatrixWorld(true);
+  const invProto = proto.matrixWorld.clone().invert();
+  const layers: WallBatchLayer[] = [];
+  proto.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (!mat) return;
+    const inst = new THREE.InstancedMesh(obj.geometry, mat, capacity);
+    inst.count = 0;
+    inst.frustumCulled = false;
+    if (obj.userData.isOutline) inst.userData.isOutline = true;
+    const localMatrix = new THREE.Matrix4().multiplyMatrices(invProto, obj.matrixWorld);
+    layers.push({ inst, localMatrix });
+  });
+  return layers;
+}
+
+function disposeBatchLayers(self: ShelterRendererHost, batch: WallBatch): void {
+  for (const layer of batch.layers) {
+    self.shelterGroup.remove(layer.inst);
+    layer.inst.dispose();
+  }
+  batch.layers.length = 0;
+}
+
+/** Disposes all instanced wall batches and prototypes owned by `self`. */
+export function disposeWallBatches(self: ShelterRendererHost): void {
+  const batches = wallBatchesByHost.get(self);
+  if (!batches) return;
+  for (const batch of batches.values()) {
+    disposeBatchLayers(self, batch);
+    self.disposeWallGroup(batch.proto);
+  }
+  batches.clear();
+  wallBatchesByHost.delete(self);
+}
+
 /**
- * Modular walls: one detailed model per placed wall, oriented by its facing side.
+ * Modular walls: instanced per `(kind, level)` variant, oriented per placed side.
  * Floating water obstacles bob on the swell; all walls shake and spark while being chewed.
  */
 export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): void {
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
-  const active = new Set<string>();
-  const hitAges = new Map<string, number>();
-  for (const hit of shelter.defense?.wallHits ?? []) hitAges.set(hit.uid, hit.ageSec);
+  const walls = shelter.walls ?? [];
+  const wallHits = shelter.defense?.wallHits;
+  let hitAges: Map<string, number> | null = null;
+  if (wallHits && wallHits.length > 0) {
+    hitAges = new Map<string, number>();
+    for (const hit of wallHits) hitAges.set(hit.uid, hit.ageSec);
+  }
 
-  for (const w of shelter.walls ?? []) {
-    active.add(w.uid);
+  let batches = wallBatchesByHost.get(self);
+  if (!batches) {
+    batches = new Map<string, WallBatch>();
+    wallBatchesByHost.set(self, batches);
+  }
+
+  const activeUids = new Set<string>();
+  const groupsBySig = new Map<string, RaftWallState[]>();
+  for (const w of walls) {
+    activeUids.add(w.uid);
     const sig = `${w.kind}:${w.level}`;
-    let entry = self.wallMeshes.get(w.uid);
-    if (!entry || entry.sig !== sig) {
-      if (entry) {
-        self.shelterGroup.remove(entry.mesh);
-        self.disposeWallGroup(entry.mesh);
-      }
-      const assetKey = getWallAssetKey(w.kind, w.level);
-      let createdEntry: { sig: string; mesh: THREE.Group };
-      const mesh = self.modelLoader.loadOrFallback(
+    let list = groupsBySig.get(sig);
+    if (!list) {
+      list = [];
+      groupsBySig.set(sig, list);
+    }
+    list.push(w);
+  }
+
+  for (const [sig, batch] of batches) {
+    if (groupsBySig.has(sig)) continue;
+    disposeBatchLayers(self, batch);
+    self.disposeWallGroup(batch.proto);
+    batches.delete(sig);
+  }
+  for (const uid of self.wallHitSeen.keys()) {
+    if (!activeUids.has(uid)) self.wallHitSeen.delete(uid);
+  }
+
+  for (const [sig, wallsInGroup] of groupsBySig) {
+    const w0 = wallsInGroup[0];
+    const blueprint = WALL_DEFS[w0.kind];
+    const water = blueprint?.footprint === 'water_cell';
+
+    let batch = batches.get(sig);
+    if (!batch) {
+      const capacity = Math.max(16, wallsInGroup.length * 2);
+      const assetKey = getWallAssetKey(w0.kind, w0.level);
+      let createdBatch!: WallBatch;
+      const proto = self.modelLoader.loadOrFallback(
         assetKey,
-        () => createRaftWallModel(self.kit, w.kind, w.level),
+        () => createRaftWallModel(self.kit, w0.kind, w0.level),
         self.kit,
         (glbClone) => {
-          if (
-            self.isDisposed ||
-            self.wallMeshes.get(w.uid) !== createdEntry ||
-            createdEntry.sig !== sig
-          ) {
+          if (self.isDisposed || batches!.get(sig) !== createdBatch) {
             self.disposeWallGroup(glbClone);
             return;
           }
-          const oldMesh = createdEntry.mesh;
-          glbClone.position.copy(oldMesh.position);
-          glbClone.rotation.copy(oldMesh.rotation);
-          glbClone.scale.copy(oldMesh.scale);
-          self.shelterGroup.remove(oldMesh);
-          self.shelterGroup.add(glbClone);
-          createdEntry.mesh = glbClone;
-          self.disposeWallGroup(oldMesh);
+          disposeBatchLayers(self, createdBatch);
+          self.disposeWallGroup(createdBatch.proto);
+          createdBatch.proto = glbClone;
+          createdBatch.layers = extractWallLayers(glbClone, createdBatch.capacity);
+          for (const layer of createdBatch.layers) {
+            self.shelterGroup.add(layer.inst);
+          }
+          if (createdBatch.lastTransforms.length > 0) {
+            const count = createdBatch.lastTransforms.length;
+            for (const layer of createdBatch.layers) {
+              for (let i = 0; i < count; i++) {
+                wallFinalMat.multiplyMatrices(createdBatch.lastTransforms[i], layer.localMatrix);
+                layer.inst.setMatrixAt(i, wallFinalMat);
+              }
+              layer.inst.count = count;
+              layer.inst.instanceMatrix.needsUpdate = true;
+            }
+          }
+          createdBatch.lastStaticSig = '';
         }
       );
-      self.shelterGroup.add(mesh);
-      createdEntry = { sig, mesh };
-      entry = createdEntry;
-      self.wallMeshes.set(w.uid, entry);
-    }
-    const blueprint = WALL_DEFS[w.kind];
-    const water = blueprint?.footprint === 'water_cell';
-    const bob = water
-      ? Math.sin(self.animTime * 1.35 + w.gx * 0.8 + w.gz * 0.6) * 0.045
-      : 0;
-    const mesh = entry.mesh;
-    mesh.position.set(w.gx * step, (water ? 0.06 : 0.51) + bob, w.gz * step);
-    mesh.rotation.set(
-      water ? Math.sin(self.animTime * 1.1 + w.gx) * 0.025 : 0,
-      WALL_SIDE_YAW[w.side],
-      water ? Math.cos(self.animTime * 0.9 + w.gz) * 0.02 : 0
-    );
-
-    const hitAge = hitAges.get(w.uid);
-    if (hitAge !== undefined) {
-      const prev = self.wallHitSeen.get(w.uid);
-      // A fresh bite resets ageSec to ~0; refresh sparks then (not every frame).
-      if (prev === undefined || hitAge + 0.06 < prev) {
-        const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
-        const sparkColor = blueprint?.color
-          ? Number.parseInt(blueprint.color.slice(1), 16)
-          : 0xf59e0b;
-        self.pools.spawnBurst(box.x, water ? 0.8 : 1.15, box.z, sparkColor, 4);
+      const layers = extractWallLayers(proto, capacity);
+      for (const layer of layers) {
+        self.shelterGroup.add(layer.inst);
       }
-      self.wallHitSeen.set(w.uid, hitAge);
-
-      const shake = Math.max(0, 1 - hitAge / 0.3);
-      mesh.position.x += Math.sin(self.animTime * 62) * 0.04 * shake;
-      mesh.position.z += Math.cos(self.animTime * 55) * 0.03 * shake;
+      createdBatch = {
+        sig,
+        proto,
+        layers,
+        capacity,
+        lastStaticSig: '',
+        hadActiveHit: false,
+        lastTransforms: []
+      };
+      batch = createdBatch;
+      batches.set(sig, batch);
+    } else if (wallsInGroup.length > batch.capacity) {
+      batch.capacity = Math.max(16, wallsInGroup.length * 2);
+      disposeBatchLayers(self, batch);
+      batch.layers = extractWallLayers(batch.proto, batch.capacity);
+      for (const layer of batch.layers) {
+        self.shelterGroup.add(layer.inst);
+      }
+      batch.lastStaticSig = '';
     }
-  }
 
-  for (const [uid, entry] of self.wallMeshes) {
-    if (active.has(uid)) continue;
-    self.shelterGroup.remove(entry.mesh);
-    self.disposeWallGroup(entry.mesh);
-    self.wallMeshes.delete(uid);
-    self.wallHitSeen.delete(uid);
+    let hasHit = false;
+    let staticSig = `${wallsInGroup.length}|`;
+    for (let i = 0; i < wallsInGroup.length; i++) {
+      const w = wallsInGroup[i];
+      staticSig += `${w.uid}:${w.gx},${w.gz}:${w.side};`;
+      const hitAge = hitAges?.get(w.uid);
+      if (hitAge !== undefined) {
+        hasHit = true;
+        const prev = self.wallHitSeen.get(w.uid);
+        // A fresh bite resets ageSec to ~0; refresh sparks then (not every frame).
+        if (prev === undefined || hitAge + 0.06 < prev) {
+          const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
+          const sparkColor = blueprint?.color
+            ? Number.parseInt(blueprint.color.slice(1), 16)
+            : 0xf59e0b;
+          self.pools.spawnBurst(box.x, water ? 0.8 : 1.15, box.z, sparkColor, 4);
+        }
+        self.wallHitSeen.set(w.uid, hitAge);
+      }
+    }
+
+    if (!water && !hasHit && !batch.hadActiveHit && staticSig === batch.lastStaticSig) {
+      continue;
+    }
+
+    for (let i = 0; i < wallsInGroup.length; i++) {
+      const w = wallsInGroup[i];
+      const bob = water
+        ? Math.sin(self.animTime * 1.35 + w.gx * 0.8 + w.gz * 0.6) * 0.045
+        : 0;
+      wallDummy.position.set(w.gx * step, (water ? 0.06 : 0.51) + bob, w.gz * step);
+      wallDummy.rotation.set(
+        water ? Math.sin(self.animTime * 1.1 + w.gx) * 0.025 : 0,
+        WALL_SIDE_YAW[w.side],
+        water ? Math.cos(self.animTime * 0.9 + w.gz) * 0.02 : 0
+      );
+      const hitAge = hitAges?.get(w.uid);
+      if (hitAge !== undefined) {
+        const shake = Math.max(0, 1 - hitAge / 0.3);
+        wallDummy.position.x += Math.sin(self.animTime * 62) * 0.04 * shake;
+        wallDummy.position.z += Math.cos(self.animTime * 55) * 0.03 * shake;
+      }
+      wallDummy.updateMatrix();
+      let cachedMat = batch.lastTransforms[i];
+      if (!cachedMat) {
+        cachedMat = new THREE.Matrix4();
+        batch.lastTransforms[i] = cachedMat;
+      }
+      cachedMat.copy(wallDummy.matrix);
+      for (const layer of batch.layers) {
+        wallFinalMat.multiplyMatrices(wallDummy.matrix, layer.localMatrix);
+        layer.inst.setMatrixAt(i, wallFinalMat);
+      }
+    }
+    batch.lastTransforms.length = wallsInGroup.length;
+    for (const layer of batch.layers) {
+      layer.inst.count = wallsInGroup.length;
+      layer.inst.instanceMatrix.needsUpdate = true;
+    }
+    batch.lastStaticSig = staticSig;
+    batch.hadActiveHit = hasHit;
   }
 }
 
@@ -1169,19 +1347,36 @@ export function syncNpcActors(
 ): void {
   const activeNpc = findNpcEvent(activeEventId)?.npc ?? null;
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
-  const tileKeys = new Set(shelter.tiles.map((t) => `${t.gx},${t.gz}`));
-  const buildingCellOccupancy = new Set<string>();
+  const walls = shelter.walls ?? [];
+  let gridSig = `${shelter.tiles.length}|`;
+  for (const t of shelter.tiles) gridSig += `${t.gx},${t.gz};`;
+  gridSig += '|';
   for (const b of shelter.buildings) {
-    // NPCs may wander into the camp's 2x2 interior; all other facilities block them.
-    if (b.kind === 'camp_core') continue;
-    for (const cell of buildingCells(b.gx, b.gz, b.kind)) {
-      buildingCellOccupancy.add(`${cell.gx},${cell.gz}`);
+    if (b.kind !== 'camp_core') gridSig += `${b.kind}:${b.gx},${b.gz};`;
+  }
+  gridSig += '|';
+  for (const w of walls) {
+    if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') gridSig += `${w.gx},${w.gz};`;
+  }
+  let cachedGrid = npcWalkGridCache.get(self);
+  if (!cachedGrid || cachedGrid.sig !== gridSig) {
+    const tileKeys = new Set(shelter.tiles.map((t) => `${t.gx},${t.gz}`));
+    const buildingCellOccupancy = new Set<string>();
+    for (const b of shelter.buildings) {
+      // NPCs may wander into the camp's 2x2 interior; all other facilities block them.
+      if (b.kind === 'camp_core') continue;
+      for (const cell of buildingCells(b.gx, b.gz, b.kind)) {
+        buildingCellOccupancy.add(`${cell.gx},${cell.gz}`);
+      }
     }
+    const blockedCells = new Set<string>();
+    for (const w of walls) {
+      if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') blockedCells.add(`${w.gx},${w.gz}`);
+    }
+    cachedGrid = { sig: gridSig, tileKeys, buildingCellOccupancy, blockedCells };
+    npcWalkGridCache.set(self, cachedGrid);
   }
-  const blockedCells = new Set<string>();
-  for (const w of shelter.walls ?? []) {
-    if (WALL_DEFS[w.kind]?.footprint !== 'water_cell') blockedCells.add(`${w.gx},${w.gz}`);
-  }
+  const { tileKeys, buildingCellOccupancy, blockedCells } = cachedGrid;
   const freeCell = (gx: number, gz: number): boolean =>
     tileKeys.has(`${gx},${gz}`) &&
     !buildingCellOccupancy.has(`${gx},${gz}`) &&

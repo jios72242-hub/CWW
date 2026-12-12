@@ -884,13 +884,18 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
         const p = obj.geometry.getAttribute('position');
+        expect(p).toBeInstanceOf(THREE.BufferAttribute);
+        for (let i = 0; i < p.count; i++) {
+          expect(Number.isFinite(p.getX(i))).toBe(true);
+          expect(Number.isFinite(p.getY(i))).toBe(true);
+          expect(Number.isFinite(p.getZ(i))).toBe(true);
+        }
+        if (obj.userData.isOutline) return;
         const n = obj.geometry.getAttribute('normal');
         const u = obj.geometry.getAttribute('uv');
-        expect(p).toBeInstanceOf(THREE.BufferAttribute);
         expect(n).toBeInstanceOf(THREE.BufferAttribute);
         expect(u).toBeInstanceOf(THREE.BufferAttribute);
         for (let i = 0; i < p.count; i++) {
-          expect(Number.isFinite(p.getX(i))).toBe(true);
           expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1.0, 2);
         }
       });

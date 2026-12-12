@@ -13,10 +13,12 @@ import type {
 } from '../../shared/types.ts';
 import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import type { DamageNumberKind } from './damageFeedback.ts';
-import { createGrapplingClawModel, type PlayerActorRig } from './entityModels.ts';
+import { createGrapplingClawModel, disposeEntityPrototypes, type PlayerActorRig } from './entityModels.ts';
+import { disposeNpcPrototypes } from './npcModels.ts';
 import { disposeShelterBuildingPrototypes } from './buildingModels.ts';
 import { disposeRaftWallPrototypes } from './wallModels.ts';
-import { createMooredBoatModel, createShelterWorkshopModel } from './sceneryModels.ts';
+import { createMooredBoatModel, createShelterWorkshopModel, disposeSceneryPrototypes } from './sceneryModels.ts';
+import { disposeMeshBatchingMaterials, getSharedStructureOutlineMat } from './meshBatching.ts';
 import { InstancedPools } from './instancedPools.ts';
 import { ContactShadows } from './contactShadows.ts';
 import { AdjacencyPreview } from './adjacencyPreview.ts';
@@ -25,9 +27,11 @@ import type { CaptiveActor } from './captiveActors.ts';
 import { createDayCycleSample, sampleDayCycle, type DayCycleSample } from './dayCycle.ts';
 import { DamageNumberPool } from './damageNumbers.ts';
 import {
+  createOceanGeometry,
   createOceanShaderMaterial,
   createSkyBackdrop,
-  createSunkenCityScenery
+  createSunkenCityScenery,
+  type CloudSlot
 } from './oceanShader.ts';
 import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 import { ModelAssetManager } from './modelLoader.ts';
@@ -71,7 +75,9 @@ export class SceneRenderer {
   private shelterSeaStyle = 4;
   private seabedMesh: THREE.Mesh;
   private skyGroup: THREE.Group;
-  private clouds: THREE.Group[] = [];
+  private cloudMesh: THREE.InstancedMesh;
+  private cloudSlots: CloudSlot[] = [];
+  private cloudDummy = new THREE.Object3D();
 
   public shelterGroup = new THREE.Group();
   public raidGroup = new THREE.Group();
@@ -154,6 +160,7 @@ export class SceneRenderer {
   private effectivePixelRatio = 1.5;
   private qualityMode: 'hd' | 'smooth' = 'hd';
   private autoQualityEnabled = true;
+  private lowDetailAuto = false;
   private frameTimeEma = 1 / 60;
   private qualityCooldownSec = 0;
   private resizeObserver: ResizeObserver | null = null;
@@ -251,10 +258,12 @@ export class SceneRenderer {
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
   private tmpVec = new THREE.Vector3();
+  private tmpSunDir = new THREE.Vector3();
   private tmpColor = new THREE.Color();
 
   public animTime = 0;
   private lastDrawCalls = 0;
+  private lastTriangles = 0;
   public zoomFactor = 1.0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -377,7 +386,8 @@ export class SceneRenderer {
     const sky = createSkyBackdrop();
     this.skyMat = sky.skyMat;
     this.skyGroup = sky.group;
-    this.clouds = sky.clouds;
+    this.cloudMesh = sky.cloudMesh;
+    this.cloudSlots = sky.cloudSlots;
     this.scene.add(this.skyGroup);
 
     // Flood-apocalypse cel water is now the default; ?sea=current / anime / cinematic keep
@@ -393,11 +403,13 @@ export class SceneRenderer {
             : 4;
     this.shelterSeaStyle = seaStyle;
     this.oceanMat = createOceanShaderMaterial(seaStyle);
-    this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400, 112, 112), this.oceanMat);
+    this.applyDetailLevel();
+    this.oceanMesh = new THREE.Mesh(createOceanGeometry(1000, 64), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
+    this.oceanMesh.frustumCulled = false;
     this.scene.add(this.oceanMesh);
 
-    this.seabedMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), this.kit.seabed);
+    this.seabedMesh = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), this.kit.seabed);
     this.seabedMesh.rotation.x = -Math.PI / 2;
     this.seabedMesh.position.y = -40;
     this.scene.add(this.seabedMesh);
@@ -558,10 +570,22 @@ export class SceneRenderer {
     this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
   }
 
+  private applyDetailLevel(): void {
+    const lowDetail = this.qualityMode === 'smooth' || this.lowDetailAuto;
+    getSharedStructureOutlineMat(this.kit).visible = !lowDetail;
+    if (this.oceanMat?.uniforms?.uQuality) {
+      this.oceanMat.uniforms.uQuality.value = lowDetail ? 0 : 1;
+    }
+  }
+
   /** Switches render resolution between crisp (hd) and battery-friendly (smooth). */
   public setQuality(mode: 'hd' | 'smooth'): void {
     this.qualityMode = mode === 'smooth' ? 'smooth' : 'hd';
+    if (this.qualityMode === 'hd') {
+      this.lowDetailAuto = false;
+    }
     this.applyRenderPixelRatio();
+    this.applyDetailLevel();
   }
 
   public getQuality(): 'hd' | 'smooth' {
@@ -570,12 +594,8 @@ export class SceneRenderer {
 
   private applyRenderPixelRatio(): void {
     if (!this.renderer) return;
-    const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    // HD gives phones a visibly sharper canvas (cap 1.95); the in-lobby quality toggle can
-    // drop to 1.0 for weak devices.
-    const cap = this.qualityMode === 'smooth'
-      ? (coarsePointer ? 1.15 : 1.3)
-      : (coarsePointer ? 1.95 : 2.0);
+    // Cap pixel ratio at 1.5 in HD and 1.0 in Smooth to cut Retina fill-rate cost by ~44%.
+    const cap = this.qualityMode === 'smooth' ? 1.0 : 1.5;
     this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, cap);
     // A manual quality switch resets any dynamic-resolution step.
     this.effectivePixelRatio = this.targetPixelRatio;
@@ -627,6 +647,10 @@ export class SceneRenderer {
 
   public setAutoQuality(enabled: boolean): void {
     this.autoQualityEnabled = enabled;
+    if (!enabled && this.lowDetailAuto) {
+      this.lowDetailAuto = false;
+    }
+    this.applyDetailLevel();
     this.resetDynamicResolutionWindows();
     if (!enabled && this.effectivePixelRatio !== this.targetPixelRatio) {
       this.effectivePixelRatio = this.targetPixelRatio;
@@ -668,7 +692,7 @@ export class SceneRenderer {
 
   private stepDynamicResolution(direction: -1 | 1): void {
     if (!this.renderer) return;
-    const floor = Math.min(1, this.targetPixelRatio);
+    const floor = Math.min(this.autoQualityEnabled ? 0.85 : 1.0, this.targetPixelRatio);
     const next =
       direction < 0
         ? Math.max(floor, this.effectivePixelRatio - 0.25)
@@ -676,14 +700,15 @@ export class SceneRenderer {
     if (Math.abs(next - this.effectivePixelRatio) < 1e-3) return;
     this.effectivePixelRatio = next;
     // Let the new resolution settle before judging it again.
-    this.qualityCooldownSec = 2;
+    this.qualityCooldownSec = direction < 0 ? 1 : 2;
     this.renderer.setPixelRatio(next);
     this.renderer.setSize(this.lastCanvasW, this.lastCanvasH, false);
   }
 
   /**
-   * Dynamic resolution: in HD mode, two consecutive 1-second windows below 42fps drop the
-   * effective DPR by 0.25 (floor 1.0); six consecutive windows at 58fps+ step it back up.
+   * Dynamic resolution & detail: in HD mode, one 1-second window below 48fps steps
+   * effective DPR down by 0.25 (floor 0.85) and drops heavy shader/outline detail if
+   * frame rate remains low; six consecutive windows at 57fps+ step detail/DPR back up.
    */
   private updateDynamicResolution(): void {
     if (!this.renderer || !this.autoQualityEnabled || this.qualityMode !== 'hd') {
@@ -694,13 +719,13 @@ export class SceneRenderer {
     const now = performance.now();
     const frameMs = this.lastFrameAtMs > 0 ? now - this.lastFrameAtMs : 1000 / 60;
     this.lastFrameAtMs = now;
-    // Tab switches, GC pauses and shader compiles show up as one long gap: not a slow device.
-    if (frameMs > 250) {
-      this.resetDynamicResolutionWindows();
+    // Ignore long background pauses while letting genuinely slow frames (< 4 FPS) still sample.
+    if (frameMs > 2500) {
       return;
     }
-    this.frameTimeEma += (frameMs / 1000 - this.frameTimeEma) * 0.1;
-    this.fpsWindowSec += frameMs / 1000;
+    const sampleMs = Math.min(frameMs, 500);
+    this.frameTimeEma += (sampleMs / 1000 - this.frameTimeEma) * 0.1;
+    this.fpsWindowSec += sampleMs / 1000;
     this.fpsWindowFrames += 1;
     if (this.fpsWindowSec < 1) return;
 
@@ -712,22 +737,36 @@ export class SceneRenderer {
       this.qualityCooldownSec -= 1;
       return;
     }
-    if (fps < 42) {
+    if (fps < 48) {
       this.lowFpsWindows += 1;
       this.highFpsWindows = 0;
-    } else if (fps >= 58) {
+    } else if (fps >= 57) {
       this.highFpsWindows += 1;
       this.lowFpsWindows = 0;
     } else {
       this.lowFpsWindows = 0;
       this.highFpsWindows = 0;
     }
-    if (this.lowFpsWindows >= 2) {
+    if (this.lowFpsWindows >= 1) {
       this.lowFpsWindows = 0;
-      this.stepDynamicResolution(-1);
+      const floor = Math.min(this.autoQualityEnabled ? 0.85 : 1.0, this.targetPixelRatio);
+      if (this.effectivePixelRatio > floor + 1e-3) {
+        this.stepDynamicResolution(-1);
+      }
+      if (!this.lowDetailAuto && (fps < 28 || (this.effectivePixelRatio <= floor + 1e-3 && fps < 44))) {
+        this.lowDetailAuto = true;
+        this.applyDetailLevel();
+        this.qualityCooldownSec = 1;
+      }
     } else if (this.highFpsWindows >= 6) {
       this.highFpsWindows = 0;
-      this.stepDynamicResolution(1);
+      if (this.lowDetailAuto) {
+        this.lowDetailAuto = false;
+        this.applyDetailLevel();
+        this.qualityCooldownSec = 2;
+      } else {
+        this.stepDynamicResolution(1);
+      }
     }
   }
 
@@ -795,6 +834,7 @@ export class SceneRenderer {
   public getDiagnostics(): {
     webglActive: boolean;
     drawCalls: number;
+    triangles: number;
     camera: { x: number; y: number; z: number };
     pixelRatio: number;
     fps: number;
@@ -802,6 +842,7 @@ export class SceneRenderer {
     return {
       webglActive: this.renderer !== null,
       drawCalls: this.lastDrawCalls,
+      triangles: this.lastTriangles,
       camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
       pixelRatio: this.effectivePixelRatio,
       fps: this.lastMeasuredFps
@@ -835,19 +876,36 @@ export class SceneRenderer {
     this.updateSalvageHookCast(dt);
     if (!this.warmupDone) {
       this.warmupDone = true;
-      // Compile the projectile/burst/ring shaders once, after the first visible frame, so the
-      // first cannon shot does not hitch while pipelines are compiled mid-combat.
+      // Prefer non-blocking parallel shader compilation so initial frame never hitches.
       requestAnimationFrame(() => {
-        try { this.renderer?.compile(this.scene, this.camera); } catch { /* best effort */ }
+        if (this.isDisposed || !this.renderer) return;
+        try {
+          const r = this.renderer as THREE.WebGLRenderer & {
+            compileAsync?: (s: THREE.Scene, c: THREE.Camera) => Promise<unknown>;
+          };
+          if (typeof r.compileAsync === 'function') {
+            void r.compileAsync(this.scene, this.camera).catch(() => {});
+          } else {
+            r.compile(this.scene, this.camera);
+          }
+        } catch {
+          /* best effort */
+        }
       });
     }
 
     this.oceanMat.uniforms.uTime.value = this.animTime;
 
-    for (const c of this.clouds) {
-      c.position.x += dt * 0.55;
-      if (c.position.x > 220) c.position.x = -220;
+    for (let i = 0; i < this.cloudSlots.length; i++) {
+      const slot = this.cloudSlots[i];
+      slot.x += dt * 0.55;
+      if (slot.x > 220) slot.x = -220;
+      this.cloudDummy.position.set(slot.x, slot.y, slot.z);
+      this.cloudDummy.scale.setScalar(slot.scale);
+      this.cloudDummy.updateMatrix();
+      this.cloudMesh.setMatrixAt(i, this.cloudDummy.matrix);
     }
+    this.cloudMesh.instanceMatrix.needsUpdate = true;
     if (this.floodDebris) {
       this.floodDebris.position.y = Math.sin(this.animTime * 0.45) * 0.025;
       this.floodDebris.rotation.z = Math.sin(this.animTime * 0.18) * 0.006;
@@ -863,6 +921,7 @@ export class SceneRenderer {
       if (this.renderer) {
         this.renderer.render(this.scene, this.camera);
         this.lastDrawCalls = this.renderer.info.render.calls;
+        this.lastTriangles = this.renderer.info.render.triangles;
       }
       return;
     }
@@ -897,6 +956,14 @@ export class SceneRenderer {
     this.oceanMat.uniforms.uStormFactor.value = storm;
     this.oceanMat.uniforms.uTint.value.copy(cycle.waterTint);
     this.oceanMat.uniforms.uNight.value = cycle.night;
+    const sunArc = Math.sin(Math.max(0.05, Math.min(0.95, cycle.phase)) * Math.PI);
+    const sunAzimuth = (cycle.phase - 0.5) * 1.1 + 0.42;
+    this.tmpSunDir.set(Math.sin(sunAzimuth), 0.26 + sunArc * 0.48, -Math.cos(sunAzimuth)).normalize();
+    this.oceanMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
+    this.skyMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
+    this.oceanMat.uniforms.uSunColor.value.copy(cycle.sun);
+    this.oceanMat.uniforms.uSkyTop.value.copy(cycle.skyTop);
+    this.oceanMat.uniforms.uSkyHorizon.value.copy(cycle.skyHorizon);
     this.skyMat.uniforms.uTopColor.value.copy(cycle.skyTop);
     this.skyMat.uniforms.uHorizonColor.value.copy(cycle.skyHorizon);
 
@@ -917,6 +984,17 @@ export class SceneRenderer {
       this.smoothedSelfSpeed = this.smoothedSelfSpeed * 0.6 + Math.max(instSpeed, netSpeed) * 0.4;
     }
     this.lastSelfSample = { x: selfPos.x, z: selfPos.z };
+    if (inRaid && snap.raid) {
+      const selfPlayer = snap.raid.players.find((p) => p.playerId === snap.youPlayerId);
+      const aboardBoat = selfPlayer ? selfPlayer.aboardBoat !== false : true;
+      const bx = aboardBoat ? selfPos.x : (selfPlayer?.boatX ?? selfPos.x);
+      const bz = aboardBoat ? selfPos.z : (selfPlayer?.boatZ ?? selfPos.z);
+      const bYaw = aboardBoat ? selfPos.facingAngle : (selfPlayer?.boatFacing ?? selfPos.facingAngle);
+      this.oceanMat.uniforms.uBoatWake.value.set(bx, bz, Math.sin(bYaw), Math.cos(bYaw));
+      this.oceanMat.uniforms.uBoatSpeed.value = aboardBoat ? this.smoothedSelfSpeed : 0;
+    } else {
+      this.oceanMat.uniforms.uBoatSpeed.value = 0;
+    }
     const submerged = inRaid && selfPos.y < -0.6;
     if (submerged) {
       this.fog.density = 0.018;
@@ -1059,6 +1137,7 @@ export class SceneRenderer {
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
       this.lastDrawCalls = this.renderer.info.render.calls;
+      this.lastTriangles = this.renderer.info.render.triangles;
     }
   }
 
@@ -1334,6 +1413,8 @@ export class SceneRenderer {
     // Prototype models outlive every instance, so their buffers are released here.
     disposeShelterBuildingPrototypes(this.kit);
     disposeRaftWallPrototypes(this.kit);
+    disposeNpcPrototypes(this.kit);
+    disposeEntityPrototypes(this.kit);
     for (const [, entry] of this.buildingMeshes) {
       this.shelterGroup.remove(entry.mesh);
       this.disposeObject3D(entry.mesh);
@@ -1367,13 +1448,16 @@ export class SceneRenderer {
       this.disposeWallGroup(entry.mesh);
     }
     this.wallMeshes.clear();
+    shelterRenderer.disposeWallBatches(this);
     if (this.ghostWallMesh) {
       this.shelterGroup.remove(this.ghostWallMesh);
       this.disposeWallGroup(this.ghostWallMesh);
       this.ghostWallMesh = null;
       this.ghostWallKind = null;
     }
+    disposeSceneryPrototypes(this.kit);
     this.modelLoader.dispose();
+    disposeMeshBatchingMaterials(this.kit);
     for (const [, actor] of this.hostileFishActors) {
       this.shelterGroup.remove(actor.group);
     }

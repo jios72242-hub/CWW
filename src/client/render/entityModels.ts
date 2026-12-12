@@ -2,7 +2,57 @@ import * as THREE from 'three';
 import type { AvatarStyleId, PirateFaction, PirateTier } from '../../shared/types.ts';
 import { PIRATE_FACTIONS } from '../../shared/config/threatsAndWeather.ts';
 import { toonColor } from './buildingModels.ts';
-import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
+import { cloneSharedModel, disposeObject3D } from './geometryOwnership.ts';
+import { mergeStaticSubtree } from './meshBatching.ts';
+import type { MaterialKit } from './proceduralTextures.ts';
+
+const boatProtoCache = new WeakMap<MaterialKit, Map<string, THREE.Group>>();
+const pirateProtoCache = new WeakMap<MaterialKit, Map<string, THREE.Group>>();
+const sharkProtoCache = new WeakMap<MaterialKit, THREE.Group>();
+const lootBagProtoCache = new WeakMap<MaterialKit, THREE.Group>();
+const clawProtoCache = new WeakMap<MaterialKit, THREE.Group>();
+
+function releasePrototypeGroup(root: THREE.Group, kit: MaterialKit): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.geometry) obj.geometry.userData = {};
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (m && m !== kit.outlineMat) m.userData = {};
+    }
+  });
+  disposeObject3D(root);
+}
+
+export function disposeEntityPrototypes(kit: MaterialKit): void {
+  const boats = boatProtoCache.get(kit);
+  if (boats) {
+    for (const g of boats.values()) releasePrototypeGroup(g, kit);
+    boats.clear();
+    boatProtoCache.delete(kit);
+  }
+  const pirates = pirateProtoCache.get(kit);
+  if (pirates) {
+    for (const g of pirates.values()) releasePrototypeGroup(g, kit);
+    pirates.clear();
+    pirateProtoCache.delete(kit);
+  }
+  const shark = sharkProtoCache.get(kit);
+  if (shark) {
+    releasePrototypeGroup(shark, kit);
+    sharkProtoCache.delete(kit);
+  }
+  const bag = lootBagProtoCache.get(kit);
+  if (bag) {
+    releasePrototypeGroup(bag, kit);
+    lootBagProtoCache.delete(kit);
+  }
+  const claw = clawProtoCache.get(kit);
+  if (claw) {
+    releasePrototypeGroup(claw, kit);
+    clawProtoCache.delete(kit);
+  }
+}
 
 export interface PlayerActorRig {
   root: THREE.Group;
@@ -28,6 +78,9 @@ export interface PlayerActorRig {
 
 /** Builds a visible 3-pronged cel-shaded grappling claw for active salvage hooks. */
 export function createGrapplingClawModel(kit: MaterialKit): THREE.Group {
+  const cached = clawProtoCache.get(kit);
+  if (cached) return cloneSharedModel(cached);
+
   const g = new THREE.Group();
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.36, 8), kit.copper);
   collar.rotation.x = Math.PI / 2;
@@ -44,8 +97,9 @@ export function createGrapplingClawModel(kit: MaterialKit): THREE.Group {
     g.add(arm);
   }
   g.add(collar, core);
-  addComicOutline(g, kit.outlineMat, 1.07);
-  return g;
+  mergeStaticSubtree(g, kit, { outlineThickness: 0.02, shareGeometry: true });
+  clawProtoCache.set(kit, g);
+  return cloneSharedModel(g);
 }
 
 export interface PlayerPoseOptions {
@@ -574,6 +628,15 @@ export function buildBoatTierMesh(
   tier: 1 | 2 | 3 | 4,
   isTeammate: boolean
 ): THREE.Group {
+  const cacheKey = `${tier}:${isTeammate ? 1 : 0}`;
+  let byKey = boatProtoCache.get(kit);
+  if (!byKey) {
+    byKey = new Map();
+    boatProtoCache.set(kit, byKey);
+  }
+  const cached = byKey.get(cacheKey);
+  if (cached) return cloneSharedModel(cached);
+
   const g = new THREE.Group();
   const hullMat = isTeammate ? kit.hullRed : kit.pirateHull;
   const teal = toonColor(kit, 0x16879c);
@@ -953,6 +1016,7 @@ export function buildBoatTierMesh(
     const dishFeed = markNoOutline(new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 5), kit.glowCyan));
     dishFeed.position.set(0, 0.56, 0.22);
     radarGroup.add(radarMast, dish, dishFeed);
+    mergeStaticSubtree(radarGroup, kit, { outlineThickness: 0.02, shareGeometry: true });
     g.add(radarGroup);
 
     // Twin crimson & royal-gold commander pennants (named `boatFlags` for fluttering animation)
@@ -968,6 +1032,7 @@ export function buildBoatTierMesh(
       g.add(pole);
       flagsGroup.add(cloth, goldTrim);
     }
+    mergeStaticSubtree(flagsGroup, kit, { outlineThickness: 0.02, shareGeometry: true });
     g.add(flagsGroup);
 
     // Giant twin side-mounted cyan plasma eel-turbo nacelles wrapped in 5 copper Tesla coils
@@ -988,8 +1053,13 @@ export function buildBoatTierMesh(
     g.add(hull, goldTrimHull, deck, bowCrest, turretBase, turretHead, bridgeLower, bridgeGoldRim, bridgeUpper, bridgeRoof, helmConsole, helmWheel);
   }
 
-  addComicOutline(g, kit.outlineMat, 1.045);
-  return g;
+  mergeStaticSubtree(g, kit, {
+    outlineThickness: 0.025,
+    shareGeometry: true,
+    skipSubtree: (obj) => obj.name === 'boatRadar' || obj.name === 'boatFlags'
+  });
+  byKey.set(cacheKey, g);
+  return cloneSharedModel(g);
 }
 
 /**
@@ -1020,7 +1090,7 @@ export function createPlayerRaftActor(
   const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.06), kit.brassGold);
   const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.06), kit.brassGold);
   propeller.add(b1, b2);
-  addComicOutline(propeller, kit.outlineMat, 1.06);
+  mergeStaticSubtree(propeller, kit, { outlineThickness: 0.015 });
   propeller.position.set(0, -0.22, -2.05);
   boatGroup.add(propeller);
 
@@ -1340,8 +1410,27 @@ export function createPlayerRaftActor(
     buildTinkerHeadGear(headGroup, pal, kit);
   }
 
+  mergeStaticSubtree(headGroup, kit, { outlineThickness: 0.014 });
+  mergeStaticSubtree(leftArmPivot, kit, { outlineThickness: 0.014 });
+  mergeStaticSubtree(rightArmPivot, kit, {
+    outlineThickness: 0.014,
+    skipSubtree: (obj) => obj === weaponHandMount
+  });
+  for (const wm of weaponMounts) {
+    mergeStaticSubtree(wm, kit, { outlineThickness: 0.012 });
+  }
+  mergeStaticSubtree(backTanks, kit, { outlineThickness: 0.012 });
+  if (mechanicWrench) {
+    mergeStaticSubtree(mechanicWrench, kit, { outlineThickness: 0.012 });
+  }
+  mergeStaticSubtree(bodyGroup, kit, {
+    outlineThickness: 0.016,
+    skipSubtree: (obj) => obj === backTanks || obj === mechanicWrench
+  });
+  mergeStaticSubtree(leftLegPivot, kit, { outlineThickness: 0.014 });
+  mergeStaticSubtree(rightLegPivot, kit, { outlineThickness: 0.014 });
+
   diverGroup.add(bodyGroup, headGroup, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot);
-  addComicOutline(diverGroup, kit.outlineMat, 1.05);
 
   const teamRing = new THREE.Mesh(
     new THREE.RingGeometry(1.75, 2.02, 24),
@@ -1462,6 +1551,9 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
  * (matching `shark.angle = Math.atan2(dx, dz)`), with a wagging `tailFin` pivot.
  */
 export function createSeaSharkModel(kit: MaterialKit): THREE.Group {
+  const cached = sharkProtoCache.get(kit);
+  if (cached) return cloneSharedModel(cached);
+
   const g = new THREE.Group();
   const skin = toonColor(kit, 0x475569);
   const belly = toonColor(kit, 0xcbd5e1);
@@ -1528,11 +1620,17 @@ export function createSeaSharkModel(kit: MaterialKit): THREE.Group {
   lowerLobe.rotation.x = -2.35;
   lowerLobe.position.set(0, -0.14, -0.18);
   tailFin.add(upperLobe, lowerLobe);
+  mergeStaticSubtree(tailFin, kit, { outlineThickness: 0.025, shareGeometry: true });
   g.add(tailFin);
 
-  addComicOutline(g, kit.outlineMat, 1.04);
+  mergeStaticSubtree(g, kit, {
+    outlineThickness: 0.025,
+    shareGeometry: true,
+    skipSubtree: (obj) => obj.name === 'tailFin'
+  });
   g.scale.setScalar(1.25);
-  return g;
+  sharkProtoCache.set(kit, g);
+  return cloneSharedModel(g);
 }
 
 /**
@@ -1543,6 +1641,15 @@ export function createPirateBoatModel(
   tier: PirateTier,
   faction: PirateFaction = 'salt_crew'
 ): THREE.Group {
+  const cacheKey = `${tier}:${faction}`;
+  let byKey = pirateProtoCache.get(kit);
+  if (!byKey) {
+    byKey = new Map();
+    pirateProtoCache.set(kit, byKey);
+  }
+  const cached = byKey.get(cacheKey);
+  if (cached) return cloneSharedModel(cached);
+
   const g = new THREE.Group();
   const scale = tier === 3 ? 1.44 : tier === 2 ? 1.2 : 1.0;
   const factionCfg = PIRATE_FACTIONS[faction];
@@ -1625,9 +1732,10 @@ export function createPirateBoatModel(
   }
 
   g.add(hullBase, deckInlay, prow, bowsprit, sternCabin, mast, yardarm, crowsNest, sailMain, sailStripe, flag, skullLamp);
-  addComicOutline(g, kit.outlineMat, 1.055);
+  mergeStaticSubtree(g, kit, { outlineThickness: 0.024, shareGeometry: true });
   g.scale.setScalar(scale);
-  return g;
+  byKey.set(cacheKey, g);
+  return cloneSharedModel(g);
 }
 
 export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THREE.Group {
@@ -1678,8 +1786,8 @@ export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THR
   );
   beaconOrb.userData.noOutline = true;
   beaconOrb.position.y = 2.75;
-  g.add(pontoonBase, buoy, collar, lanternCap);
-  addComicOutline(g, kit.outlineMat, 1.055);
+  g.add(pontoonBase, buoy, collar, lanternCap, beaconOrb);
+  mergeStaticSubtree(g, kit, { outlineThickness: 0.024 });
 
   const beam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.38, 1.15, 28, 12, 1, true),
@@ -1694,11 +1802,14 @@ export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THR
   beam.userData.noOutline = true;
   beam.position.y = 14;
 
-  g.add(ring, beaconOrb, beam);
+  g.add(ring, beam);
   return g;
 }
 
 export function createLootBagModel(kit: MaterialKit): THREE.Group {
+  const cached = lootBagProtoCache.get(kit);
+  if (cached) return cloneSharedModel(cached);
+
   const g = new THREE.Group();
   const crate = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.84, 1.16), kit.hazard);
   crate.position.y = 0.24;
@@ -1717,6 +1828,7 @@ export function createLootBagModel(kit: MaterialKit): THREE.Group {
   const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.04), kit.barrelYellow);
   pennant.position.set(0.24, 1.22, 0);
   g.add(crate, collar, pole, buoy, pennant);
-  addComicOutline(g, kit.outlineMat, 1.055);
-  return g;
+  mergeStaticSubtree(g, kit, { outlineThickness: 0.02, shareGeometry: true });
+  lootBagProtoCache.set(kit, g);
+  return cloneSharedModel(g);
 }

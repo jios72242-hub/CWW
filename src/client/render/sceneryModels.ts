@@ -1,47 +1,32 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBoatTierMesh } from './entityModels.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
-import { bakeGeometry, ownGeometry, releaseMergeInputs } from './geometryOwnership.ts';
+import { disposeObject3D } from './geometryOwnership.ts';
+import { mergeStaticSubtree } from './meshBatching.ts';
 
-/** Static comic scenery is batched by material, including one merged ink-outline shell. */
-function finalizeStatic(root: THREE.Group, kit: MaterialKit): THREE.Group {
-  root.updateMatrixWorld(true);
-  const inverseRoot = root.matrixWorld.clone().invert();
-  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  const outlines: THREE.BufferGeometry[] = [];
+const miniRaftProtoCache = new WeakMap<MaterialKit, THREE.Group>();
 
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    const geo = bakeGeometry(obj.geometry);
-    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverseRoot, obj.matrixWorld));
-    const list = buckets.get(obj.material as THREE.Material) ?? [];
-    list.push(geo);
-    buckets.set(obj.material as THREE.Material, list);
-    if (obj.userData.noOutline) return;
-    const ink = ownGeometry(geo.clone());
-    const pos = ink.getAttribute('position');
-    const nrm = ink.getAttribute('normal');
-    if (pos && nrm) {
-      for (let i = 0; i < pos.count; i++) {
-        pos.setXYZ(i, pos.getX(i) + nrm.getX(i) * 0.026, pos.getY(i) + nrm.getY(i) * 0.026, pos.getZ(i) + nrm.getZ(i) * 0.026);
-      }
-      outlines.push(ink);
+/** Disposes cached scenery prototypes owned for `kit`. */
+export function disposeSceneryPrototypes(kit: MaterialKit): void {
+  const proto = miniRaftProtoCache.get(kit);
+  if (!proto) return;
+  const kitMats = new Set<THREE.Material>();
+  for (const val of Object.values(kit)) {
+    if (val instanceof THREE.Material) kitMats.add(val);
+  }
+  proto.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.geometry) {
+      obj.geometry.userData = {};
     }
   });
+  disposeObject3D(proto, kitMats);
+  miniRaftProtoCache.delete(kit);
+}
 
-  const baked = new THREE.Group();
-  for (const [mat, geos] of buckets) {
-    const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-    if (merged) baked.add(new THREE.Mesh(merged, mat));
-    releaseMergeInputs(geos, merged);
-  }
-  if (outlines.length) {
-    const mergedInk = mergeGeometries(outlines, false);
-    if (mergedInk) baked.add(new THREE.Mesh(mergedInk, kit.outlineMat));
-    releaseMergeInputs(outlines, mergedInk);
-  }
-  return baked;
+/** Static comic scenery is batched by material, including one merged ink-outline shell. */
+function finalizeStatic(root: THREE.Group, kit: MaterialKit, shareGeometry = false): THREE.Group {
+  mergeStaticSubtree(root, kit, { outlineThickness: 0.026, shareGeometry });
+  return root;
 }
 
 function toon(kit: MaterialKit, color: number): THREE.MeshToonMaterial {
@@ -157,6 +142,9 @@ export function createMooredBoatModel(kit: MaterialKit, boatLevel: 1 | 2 | 3 | 4
  * moored salvage vessel is the player's boat and is never used to crew a captive trip.
  */
 export function createMiniRaftModel(kit: MaterialKit): THREE.Group {
+  const cached = miniRaftProtoCache.get(kit);
+  if (cached) return cached.clone(true);
+
   const root = new THREE.Group();
   const deck = new THREE.Group();
   const logA = toon(kit, 0xc29563);
@@ -196,16 +184,17 @@ export function createMiniRaftModel(kit: MaterialKit): THREE.Group {
   part(deck, new THREE.BoxGeometry(0.18, 0.14, 0.035), kit.ceramicWhite, 0.36, 1.16, -0.48);
   part(deck, new THREE.CylinderGeometry(0.03, 0.03, 1.25, 6), kit.woodTrim, -0.56, 0.32, 0.1, Math.PI / 2);
   part(deck, new THREE.BoxGeometry(0.2, 0.03, 0.3), kit.woodDeck, -0.56, 0.32, 0.78);
-  root.add(finalizeStatic(deck, kit));
+  root.add(finalizeStatic(deck, kit, true));
 
   // The haul: shown only on the way home.
   const cargo = new THREE.Group();
   part(cargo, new THREE.BoxGeometry(0.42, 0.32, 0.42), kit.woodTrim, 0.22, 0.42, 0.3, 0, 0.3, 0);
   part(cargo, new THREE.BoxGeometry(0.46, 0.05, 0.46), kit.rustIron, 0.22, 0.6, 0.3, 0, 0.3, 0);
   part(cargo, new THREE.SphereGeometry(0.2, 8, 6), kit.ropeTan, -0.2, 0.4, 0.36).scale.set(1, 0.8, 1);
-  const cargoBaked = finalizeStatic(cargo, kit);
+  const cargoBaked = finalizeStatic(cargo, kit, true);
   cargoBaked.name = 'cargo';
   cargoBaked.visible = false;
   root.add(cargoBaked);
-  return root;
+  miniRaftProtoCache.set(kit, root);
+  return root.clone(true);
 }

@@ -8,6 +8,18 @@ import { HUD_SVGS, renderItemIconHtml, WEAPON_ICON_URLS } from './comicIcons.ts'
 
 export type HudTopBarHost = Pick<ClientHud, 'campIntroShown' | 'campLevelEl' | 'campUpgradeBtn' | 'captainHeaderEl' | 'captainLevelEl' | 'captainXpFillEl' | 'captainXpTextEl' | 'collectAllLabelEl' | 'hpFill' | 'hpText' | 'hungerFill' | 'hungerText' | 'lastNoticeLeft' | 'lastNoticeSig' | 'lastNoticeTop' | 'lastOpsSig' | 'lastResSig' | 'lastWeaponLv' | 'lowHungerWarnStage' | 'lowThirstWarnStage' | 'networkRttMs' | 'noticeEl' | 'pushToast' | 'repairAllBtn' | 'resStripEl' | 'shelterWeaponBtnImg' | 'staminaFill' | 'statusChipEl' | 'thirstFill' | 'thirstText' | 'toasts' | 'topHudEl' | 'weaponBtnImg'>;
 
+function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setWidth(el: HTMLElement, width: string): void {
+  if (el.style.width !== width) el.style.width = width;
+}
+
+function setTitle(el: HTMLElement, title: string): void {
+  if (el.title !== title) el.title = title;
+}
+
 export function compassArrow(dx: number, dz: number): string {
   const ang = Math.atan2(dx, -dz) * (180 / Math.PI);
   const dirs = ['↑北', '↗东北', '→东', '↘东南', '↓南', '↙西南', '←西', '↖西北'];
@@ -182,23 +194,25 @@ export function syncTopBar(self: HudTopBarHost, snap: AuthoritativeWorldSnapshot
 
   // Live vitals meters
   const v = snap.selfVitals;
-  self.hpFill.style.width = `${Math.round((v.hp / Math.max(1, v.maxHp)) * 100)}%`;
-  self.hpText.textContent = `${Math.ceil(v.hp)}`;
-  self.hungerFill.style.width = `${Math.round((v.hunger / Math.max(1, v.maxHunger)) * 100)}%`;
-  self.hungerText.textContent = `${Math.round(v.hunger)}`;
-  self.thirstFill.style.width = `${Math.round((v.thirst / Math.max(1, v.maxThirst)) * 100)}%`;
-  self.thirstText.textContent = `${Math.round(v.thirst)}`;
-  self.staminaFill.style.width = `${Math.round((v.stamina / Math.max(1, v.maxStamina)) * 100)}%`;
+  setWidth(self.hpFill, `${Math.round((v.hp / Math.max(1, v.maxHp)) * 100)}%`);
+  setText(self.hpText, `${Math.ceil(v.hp)}`);
+  setWidth(self.hungerFill, `${Math.round((v.hunger / Math.max(1, v.maxHunger)) * 100)}%`);
+  setText(self.hungerText, `${Math.round(v.hunger)}`);
+  setWidth(self.thirstFill, `${Math.round((v.thirst / Math.max(1, v.maxThirst)) * 100)}%`);
+  setText(self.thirstText, `${Math.round(v.thirst)}`);
+  setWidth(self.staminaFill, `${Math.round((v.stamina / Math.max(1, v.maxStamina)) * 100)}%`);
 
   // Captain level / XP / big-camp upgrade eligibility.
   const progression = snap.shelter.progression ?? { level: 1, xp: 0, totalXp: 0, campLevel: 1 };
   const nextXp = xpToNextLevel(progression.level);
-  self.captainLevelEl.textContent = `Lv.${progression.level}`;
-  self.captainHeaderEl.textContent = `Lv.${progression.level} · 营地${progression.campLevel}`;
-  self.captainXpTextEl.textContent =
-    nextXp > 0 ? `${progression.xp}/${nextXp}` : 'MAX';
-  self.captainXpFillEl.style.width = `${nextXp > 0 ? Math.min(100, (progression.xp / nextXp) * 100) : 100}%`;
-  self.campLevelEl.textContent = `大本营 Lv.${progression.campLevel}`;
+  setText(self.captainLevelEl, `Lv.${progression.level}`);
+  setText(self.captainHeaderEl, `Lv.${progression.level} · 营地${progression.campLevel}`);
+  setText(self.captainXpTextEl, nextXp > 0 ? `${progression.xp}/${nextXp}` : 'MAX');
+  setWidth(
+    self.captainXpFillEl,
+    `${nextXp > 0 ? Math.min(100, (progression.xp / nextXp) * 100) : 100}%`
+  );
+  setText(self.campLevelEl, `大本营 Lv.${progression.campLevel}`);
   const campReq = campUpgradeRequirement(progression.campLevel);
   const campReady = canUpgradeCamp(progression);
   const hasCampCore = snap.shelter.buildings.some((b) => b.kind === 'camp_core');
@@ -213,23 +227,24 @@ export function syncTopBar(self: HudTopBarHost, snap: AuthoritativeWorldSnapshot
   const showCampReady = hasCampCore && progression.campLevel < 5 && campReady && campAffordable;
   self.campUpgradeBtn.classList.toggle('ready', showCampReady);
   if (!hasCampCore) {
-    self.campUpgradeBtn.textContent = '先建造大本营';
+    setText(self.campUpgradeBtn, '先建造大本营');
     self.campUpgradeBtn.disabled = true;
-    self.campUpgradeBtn.title = '在建造菜单放置「浮动大本营」后才能升级大本营等级';
+    setTitle(self.campUpgradeBtn, '在建造菜单放置「浮动大本营」后才能升级大本营等级');
   } else if (progression.campLevel >= 5) {
-    self.campUpgradeBtn.textContent = '大本营已满级';
+    setText(self.campUpgradeBtn, '大本营已满级');
     self.campUpgradeBtn.disabled = true;
-    self.campUpgradeBtn.title = '大本营已经升到最高等级';
+    setTitle(self.campUpgradeBtn, '大本营已经升到最高等级');
   } else if (!campReady) {
-    self.campUpgradeBtn.textContent = `Lv.${campReq} 解锁`;
+    setText(self.campUpgradeBtn, `Lv.${campReq} 解锁`);
     self.campUpgradeBtn.disabled = true;
-    self.campUpgradeBtn.title = `船长等级达到 ${campReq} 后才能升级大本营`;
+    setTitle(self.campUpgradeBtn, `船长等级达到 ${campReq} 后才能升级大本营`);
   } else {
-    self.campUpgradeBtn.textContent = campAffordable ? '升级大本营' : '材料不足';
+    setText(self.campUpgradeBtn, campAffordable ? '升级大本营' : '材料不足');
     self.campUpgradeBtn.disabled = !campAffordable;
-    self.campUpgradeBtn.title = campCosts
-      .map((c) => `${ITEMS[c.itemId].name} ${c.qty}`)
-      .join(' · ');
+    setTitle(
+      self.campUpgradeBtn,
+      campCosts.map((c) => `${ITEMS[c.itemId].name} ${c.qty}`).join(' · ')
+    );
   }
 
   // One-shot low-thirst / low-hunger warnings pointing at the real buttons (P1-5).
@@ -260,10 +275,12 @@ export function syncTopBar(self: HudTopBarHost, snap: AuthoritativeWorldSnapshot
   }
 
   const onlineCount = snap.members.filter((m) => m.online).length;
-  self.statusChipEl.textContent =
+  setText(
+    self.statusChipEl,
     self.networkRttMs !== null
       ? `房间 ${snap.roomCode} · ${onlineCount}人 · ${self.networkRttMs}ms`
-      : `房间 ${snap.roomCode} · ${onlineCount}人`;
+      : `房间 ${snap.roomCode} · ${onlineCount}人`
+  );
 }
 
 export function syncToasts(self: HudTopBarHost): void {

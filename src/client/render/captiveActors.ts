@@ -114,16 +114,18 @@ function tileBounds(
 }
 
 /** Mooring slot along the front (+Z) edge of the base, in the water just outside the deck. */
-function slotPosition(shelter: ShelterState, slot: number): { x: number; z: number } {
+function slotPosition(
+  bounds: { minGx: number; maxGx: number; minGz: number; maxGz: number } | null,
+  slot: number
+): { x: number; z: number } {
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
-  const b = tileBounds(shelter);
-  if (!b) return { x: (slot - 3) * 1.6, z: 2.2 };
-  const x0 = (b.minGx - 0.2) * step;
-  const x1 = (b.maxGx + 0.2) * step;
+  if (!bounds) return { x: (slot - 3) * 1.6, z: 2.2 };
+  const x0 = (bounds.minGx - 0.2) * step;
+  const x1 = (bounds.maxGx + 0.2) * step;
   const t = (slot % MAX_SLOTS) / (MAX_SLOTS - 1);
   return {
     x: x0 + (x1 - x0) * t,
-    z: (b.maxGz + 0.5) * step + 1.05 + Math.floor(slot / MAX_SLOTS) * 1.6
+    z: (bounds.maxGz + 0.5) * step + 1.05 + Math.floor(slot / MAX_SLOTS) * 1.6
   };
 }
 
@@ -152,8 +154,12 @@ export function captiveSpot(
   return tile ? { x: tile.gx * step, z: tile.gz * step } : { x: 0, z: 0 };
 }
 
-/** A free deck tile near the dormitory to sleep on, or the strip in front of it. */
-function restSpot(shelter: ShelterState, index: number): { x: number; z: number } {
+interface RestSpotLayout {
+  hc: { x: number; z: number };
+  free: Array<{ gx: number; gz: number }>;
+}
+
+function buildRestSpotLayout(shelter: ShelterState): RestSpotLayout {
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   const home =
     shelter.buildings.find((b) => b.kind === 'dormitory') ??
@@ -167,6 +173,13 @@ function restSpot(shelter: ShelterState, index: number): { x: number; z: number 
         Math.hypot(a.gx * step - hc.x, a.gz * step - hc.z) -
         Math.hypot(b.gx * step - hc.x, b.gz * step - hc.z)
     );
+  return { hc, free };
+}
+
+/** A free deck tile near the dormitory to sleep on, or the strip in front of it. */
+function restSpot(layout: RestSpotLayout, index: number): { x: number; z: number } {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const { hc, free } = layout;
   const tile = free[index % Math.max(1, free.length)];
   if (tile) {
     const row = Math.floor(index / Math.max(1, free.length)) % 2 === 0 ? -0.45 : 0.45;
@@ -180,7 +193,11 @@ function easeInOut(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
-function ensureRaft(self: CaptiveActorsHost, key: string, shelter: ShelterState): THREE.Group {
+function ensureRaft(
+  self: CaptiveActorsHost,
+  key: string,
+  bounds: { minGx: number; maxGx: number; minGz: number; maxGz: number } | null
+): THREE.Group {
   const existing = self.captiveRafts.get(key);
   if (existing) return existing;
   const raft = createMiniRaftModel(self.kit);
@@ -189,7 +206,7 @@ function ensureRaft(self: CaptiveActorsHost, key: string, shelter: ShelterState)
   let slot = 0;
   while (used.has(slot)) slot++;
   raft.userData.slot = slot;
-  const at = slotPosition(shelter, slot);
+  const at = slotPosition(bounds, slot);
   raft.position.set(at.x, 0, at.z);
   self.shelterGroup.add(raft);
   self.captiveRafts.set(key, raft);
@@ -246,6 +263,8 @@ export function syncCaptiveActors(
   const captives = shelter.captives ?? [];
   const active = new Set<string>();
   const step = Math.max(0.001, dt);
+  const bounds = tileBounds(shelter);
+  let cachedRestLayout: RestSpotLayout | null = null;
 
   captives.forEach((captive, index) => {
     active.add(captive.uid);
@@ -266,8 +285,8 @@ export function syncCaptiveActors(
       self.captiveActors.set(captive.uid, actor);
     }
 
-    const raft = ensureRaft(self, 'cap:' + captive.uid, shelter);
-    const dock = slotPosition(shelter, (raft.userData.slot as number) ?? 0);
+    const raft = ensureRaft(self, 'cap:' + captive.uid, bounds);
+    const dock = slotPosition(bounds, (raft.userData.slot as number) ?? 0);
     const salvaging = captive.workKind === 'salvage';
     const hasPost = Boolean(captive.assignmentUid) && !salvaging;
     const idle = !salvaging && !hasPost;
@@ -331,11 +350,16 @@ export function syncCaptiveActors(
       tz = post.z;
     } else {
       floatRaft(raft, dock.x, dock.z, self.animTime, index, dt);
-      const bed = restSpot(shelter, index);
+      if (!cachedRestLayout) cachedRestLayout = buildRestSpotLayout(shelter);
+      const bed = restSpot(cachedRestLayout, index);
       tx = bed.x;
       tz = bed.z;
     }
-    const cargoGroup = raft.getObjectByName('cargo');
+    let cargoGroup = raft.userData.cargoGroup as THREE.Object3D | null | undefined;
+    if (cargoGroup === undefined) {
+      cargoGroup = raft.getObjectByName('cargo') ?? null;
+      raft.userData.cargoGroup = cargoGroup;
+    }
     if (cargoGroup) cargoGroup.visible = cargo;
 
     if (!actor.placed) {
@@ -391,8 +415,8 @@ export function syncCaptiveActors(
   // Spare rafts keep the waterfront furnished even with nobody to crew them.
   const spares = Math.max(0, MIN_RAFTS - captives.length);
   for (let i = 0; i < spares; i++) {
-    const raft = ensureRaft(self, 'spare:' + i, shelter);
-    const dock = slotPosition(shelter, (raft.userData.slot as number) ?? 0);
+    const raft = ensureRaft(self, 'spare:' + i, bounds);
+    const dock = slotPosition(bounds, (raft.userData.slot as number) ?? 0);
     floatRaft(raft, dock.x, dock.z, self.animTime, i + 7, dt);
   }
 

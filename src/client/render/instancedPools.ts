@@ -279,6 +279,7 @@ export class InstancedPools {
   private lastBuildHintsSig = '';
   private prevActiveBursts = 0;
   private prevActiveRain = 0;
+  private ambientBobAccum = 0;
   private readonly textureLoader = new THREE.TextureLoader();
   private readonly lootIconGeo = new THREE.PlaneGeometry(1.45, 1.45);
   private readonly tmpUp = new THREE.Vector3(0, 1, 0);
@@ -335,12 +336,10 @@ export class InstancedPools {
       const tint =
         i % 4 === 0 ? 0x93cbbb : i % 4 === 1 ? 0xacdac8 : i % 4 === 2 ? 0x7fb8a7 : 0xe4d6b4;
       plankParts.push([plank, tint]);
-      // Fine grain grooves instead of a dark multiplying texture map.
-      for (const off of [-depth * 0.28, 0, depth * 0.28]) {
-        const grain = new THREE.BoxGeometry(tileSize * 0.8, 0.008, 0.014);
-        grain.translate(0, 0.176, plankZ + off);
-        plankParts.push([grain, 0x4b746a]);
-      }
+      // Single grain groove per plank instead of a dark multiplying texture map.
+      const grain = new THREE.BoxGeometry(tileSize * 0.8, 0.008, 0.014);
+      grain.translate(0, 0.176, plankZ);
+      plankParts.push([grain, 0x4b746a]);
     }
     for (const z of [-tileSize * 0.33, tileSize * 0.33]) {
       const rope = new THREE.CylinderGeometry(0.035, 0.035, tileSize * 0.99, 6);
@@ -350,7 +349,7 @@ export class InstancedPools {
     }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const bolt = new THREE.CylinderGeometry(0.04, 0.045, 0.035, 6);
+        const bolt = new THREE.CylinderGeometry(0.04, 0.045, 0.035, 5);
         bolt.translate(sx * (tileSize / 2 - 0.09), 0.185, sz * (tileSize / 2 - 0.09));
         plankParts.push([bolt, 0xf2c14e]);
       }
@@ -469,7 +468,7 @@ export class InstancedPools {
       const post = new THREE.BoxGeometry(0.12, 0.62, 0.12);
       post.translate(x, 0.02, 0);
       railParts.push([post, 0x4b7f75]);
-      const wrap = new THREE.TorusGeometry(0.085, 0.024, 5, 10);
+      const wrap = new THREE.TorusGeometry(0.085, 0.024, 4, 6);
       wrap.rotateX(Math.PI / 2);
       wrap.translate(x, 0.22, 0);
       railParts.push([wrap, 0xf2c14e]);
@@ -487,20 +486,14 @@ export class InstancedPools {
 
     // 2. Colourful blue/yellow/red plastic float barrels beneath raft tiles (2 per tile).
     const barrelParts: Array<[THREE.BufferGeometry, number]> = [];
-    const body = new THREE.CylinderGeometry(0.34, 0.34, 0.82, 12);
+    const body = new THREE.CylinderGeometry(0.34, 0.34, 0.82, 8);
     body.rotateZ(Math.PI / 2);
     barrelParts.push([body, 0xffffff]);
     for (const x of [-0.22, 0.22]) {
-      const band = new THREE.TorusGeometry(0.345, 0.045, 5, 14);
+      const band = new THREE.TorusGeometry(0.345, 0.045, 4, 8);
       band.rotateY(Math.PI / 2);
       band.translate(x, 0, 0);
       barrelParts.push([band, 0x555e66]);
-    }
-    for (const x of [-0.41, 0.41]) {
-      const cap = new THREE.CylinderGeometry(0.33, 0.33, 0.03, 12);
-      cap.rotateZ(Math.PI / 2);
-      cap.translate(x, 0, 0);
-      barrelParts.push([cap, 0xd8dde2]);
     }
     const barrelGeo = mergedColored(barrelParts) ?? new THREE.CylinderGeometry(0.36, 0.36, 0.8, 10);
     const barrelMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient });
@@ -762,7 +755,7 @@ export class InstancedPools {
     bollardPost.translate(0, 0.26, 0);
     bollardParts.push([bollardPost, 0x8b5a2b]);
     for (const y of [0.16, 0.34]) {
-      const wrap = new THREE.TorusGeometry(0.095, 0.026, 5, 10);
+      const wrap = new THREE.TorusGeometry(0.095, 0.026, 4, 6);
       wrap.rotateX(Math.PI / 2);
       wrap.translate(0, y, 0);
       bollardParts.push([wrap, 0xd0a86a]);
@@ -781,14 +774,14 @@ export class InstancedPools {
     this.patchMesh.count = 0;
     this.patchMesh.frustumCulled = false;
 
-    const tireGeo = new THREE.TorusGeometry(0.3, 0.12, 8, 16);
+    const tireGeo = new THREE.TorusGeometry(0.3, 0.12, 6, 10);
     tireGeo.rotateX(Math.PI / 2);
     this.tireMesh = new THREE.InstancedMesh(tireGeo, kit.darkSteel, 64);
     this.tireMesh.count = 0;
     this.tireMesh.frustumCulled = false;
 
     const buoyParts: Array<[THREE.BufferGeometry, number]> = [];
-    buoyParts.push([new THREE.SphereGeometry(0.2, 10, 8), 0xffffff]);
+    buoyParts.push([new THREE.SphereGeometry(0.2, 8, 6), 0xffffff]);
     const buoyPole = new THREE.CylinderGeometry(0.028, 0.028, 0.34, 6);
     buoyPole.translate(0, 0.24, 0);
     buoyParts.push([buoyPole, 0x39434d]);
@@ -1978,10 +1971,12 @@ export class InstancedPools {
     inRaid = false
   ): void {
     // Ambient raft animation: buoyancy bobbing for float barrels and the floating scrap ring.
-    // Skip when in sea raid mode since shelterGroup is hidden.
+    // Skip when in sea raid mode since shelterGroup is hidden, and throttle to ~30 Hz.
     this.ambientTime += dt;
     const at = this.ambientTime;
-    if (!inRaid) {
+    this.ambientBobAccum += dt;
+    if (!inRaid && this.ambientBobAccum >= 1 / 30) {
+      this.ambientBobAccum = 0;
       if (this.barrelBases.length > 0 && this.shelterBarrelsMesh.count > 0) {
         const n = Math.min(this.shelterBarrelsMesh.count, this.barrelBases.length);
         for (let i = 0; i < n; i++) {

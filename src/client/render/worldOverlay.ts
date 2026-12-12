@@ -1,12 +1,21 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
-import { computeAdjacency } from '../../shared/config/adjacency.ts';
 import { isHostileFishKind, HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
 import { PIRATE_FACTIONS } from '../../shared/config/threatsAndWeather.ts';
 import { NPC_DEFS, findNpcEvent } from '../../shared/config/npcEvents.ts';
 import type { AuthoritativeWorldSnapshot } from '../../shared/types.ts';
 import { BOAT_DANGER_PCT } from './sceneConsts.ts';
+import { getCachedAdjacency } from './shelterRenderer.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
+
+interface FloatingLabelCache {
+  cls: string;
+  text: string;
+  display: string;
+  transform: string;
+}
+
+const labelRenderCache = new WeakMap<HTMLElement, FloatingLabelCache>();
 
 export type WorldOverlayHost = Pick<
   SceneRenderer,
@@ -317,7 +326,7 @@ export function updateWorldLabels(
         cls: 'floating-combo adjacency-preview self'
       });
     }
-    const adjacency = computeAdjacency(snap.shelter.buildings);
+    const adjacency = getCachedAdjacency(snap.shelter.buildings);
     adjacency.bonuses.forEach((bonus, idx) => {
       entries.push({
         key: `combo:${bonus.rule.id}:${bonus.targetUid}`,
@@ -418,33 +427,57 @@ export function updateWorldLabels(
   }
 
   const active = new Set<string>();
+  const viewW = self.lastCanvasW || window.innerWidth;
+  const viewH = self.lastCanvasH || window.innerHeight;
   for (const entry of entries.slice(0, 32)) {
     active.add(entry.key);
     let el = self.floatingLabels.get(entry.key);
+    let cache = el ? labelRenderCache.get(el) : undefined;
     if (!el) {
       el = document.createElement('div');
       el.className = 'floating-label';
+      el.style.left = '0px';
+      el.style.top = '0px';
       self.floatingLabelLayer.appendChild(el);
       self.floatingLabels.set(entry.key, el);
+      cache = { cls: 'floating-label', text: '', display: '', transform: '' };
+      labelRenderCache.set(el, cache);
+    } else if (!cache) {
+      cache = { cls: el.className, text: el.textContent ?? '', display: el.style.display, transform: el.style.transform };
+      labelRenderCache.set(el, cache);
     }
-    if (el.className !== `floating-label ${entry.cls}`) {
-      el.className = `floating-label ${entry.cls}`;
+    const cls = `floating-label ${entry.cls}`;
+    if (cache.cls !== cls) {
+      el.className = cls;
+      cache.cls = cls;
     }
-    el.textContent = entry.text;
+    if (cache.text !== entry.text) {
+      el.textContent = entry.text;
+      cache.text = entry.text;
+    }
     const screen = self.worldToScreen(entry.x, entry.y, entry.z);
     if (
       !screen ||
       screen.x < -100 ||
-      screen.x > window.innerWidth + 100 ||
+      screen.x > viewW + 100 ||
       screen.y < 0 ||
-      screen.y > window.innerHeight + 40
+      screen.y > viewH + 40
     ) {
-      el.style.display = 'none';
+      if (cache.display !== 'none') {
+        el.style.display = 'none';
+        cache.display = 'none';
+      }
       continue;
     }
-    el.style.display = 'block';
-    el.style.left = `${screen.x}px`;
-    el.style.top = `${screen.y}px`;
+    if (cache.display !== 'block') {
+      el.style.display = 'block';
+      cache.display = 'block';
+    }
+    const transform = `translate3d(${screen.x.toFixed(1)}px, ${screen.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    if (cache.transform !== transform) {
+      el.style.transform = transform;
+      cache.transform = transform;
+    }
   }
   for (const [key, el] of self.floatingLabels) {
     if (!active.has(key)) {

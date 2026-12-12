@@ -1,7 +1,49 @@
 import * as THREE from 'three';
 import type { NpcId, PirateTier } from '../../shared/types.ts';
-import { addComicOutline, type MaterialKit } from './proceduralTextures.ts';
+import type { MaterialKit } from './proceduralTextures.ts';
 import { add, box, cone, cyl, sphere, toonColor, torus } from './buildingModels.ts';
+import { cloneSharedModel, disposeObject3D } from './geometryOwnership.ts';
+import { mergeStaticSubtree } from './meshBatching.ts';
+
+const npcProtoCache = new WeakMap<MaterialKit, Map<NpcId, THREE.Group>>();
+const captiveProtoCache = new WeakMap<MaterialKit, Map<PirateTier, THREE.Group>>();
+
+export function disposeNpcPrototypes(kit: MaterialKit): void {
+  const npcs = npcProtoCache.get(kit);
+  if (npcs) {
+    for (const root of npcs.values()) {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          if (obj.geometry) obj.geometry.userData = {};
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m && m !== kit.outlineMat) m.userData = {};
+          }
+        }
+      });
+      disposeObject3D(root);
+    }
+    npcs.clear();
+    npcProtoCache.delete(kit);
+  }
+  const caps = captiveProtoCache.get(kit);
+  if (caps) {
+    for (const root of caps.values()) {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          if (obj.geometry) obj.geometry.userData = {};
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m && m !== kit.outlineMat) m.userData = {};
+          }
+        }
+      });
+      disposeObject3D(root);
+    }
+    caps.clear();
+    captiveProtoCache.delete(kit);
+  }
+}
 
 interface NpcLook {
   shirt: number;
@@ -64,6 +106,14 @@ function baseActor(root: THREE.Group, kit: MaterialKit, look: NpcLook): THREE.Gr
  * and carries signature props so they read immediately at a glance.
  */
 export function createNpcModel(kit: MaterialKit, npcId: NpcId): THREE.Group {
+  let byId = npcProtoCache.get(kit);
+  if (!byId) {
+    byId = new Map();
+    npcProtoCache.set(kit, byId);
+  }
+  const cached = byId.get(npcId);
+  if (cached) return cloneSharedModel(cached);
+
   const root = new THREE.Group();
   const look = LOOKS[npcId];
   baseActor(root, kit, look);
@@ -105,9 +155,14 @@ export function createNpcModel(kit: MaterialKit, npcId: NpcId): THREE.Group {
     add(root, torus(0.09, 0.028, 5, 10), steel, 0.58, 1.03, 0.18, 0, 0, 0.28);
     add(root, box(0.24, 0.18, 0.16), kit.portRed, -0.38, 0.12, 0.12);
   }
-  addComicOutline(root, kit.outlineMat, 1.05);
+  mergeStaticSubtree(root, kit, {
+    outlineThickness: 0.018,
+    shareGeometry: true,
+    skipSubtree: (obj) => obj instanceof THREE.Mesh && obj.geometry instanceof THREE.CircleGeometry
+  });
   root.scale.setScalar(1.08);
-  return root;
+  byId.set(npcId, root);
+  return cloneSharedModel(root);
 }
 
 const CAPTIVE_LOOKS: Record<PirateTier, NpcLook> = {
@@ -121,6 +176,14 @@ const CAPTIVE_LOOKS: Record<PirateTier, NpcLook> = {
  * ball-and-chain, so it reads as a prisoner at a glance.
  */
 export function createCaptiveModel(kit: MaterialKit, tier: PirateTier): THREE.Group {
+  let byTier = captiveProtoCache.get(kit);
+  if (!byTier) {
+    byTier = new Map();
+    captiveProtoCache.set(kit, byTier);
+  }
+  const cached = byTier.get(tier);
+  if (cached) return cloneSharedModel(cached);
+
   const root = new THREE.Group();
   baseActor(root, kit, CAPTIVE_LOOKS[tier]);
   const dark = kit.darkSteel;
@@ -137,7 +200,12 @@ export function createCaptiveModel(kit: MaterialKit, tier: PirateTier): THREE.Gr
   );
   add(root, sphere(0.11, 8, 6), dark, 0.3, 0.11, 0.22);
   add(root, cyl(0.012, 0.012, 0.22, 4), dark, 0.22, 0.2, 0.14, 0, 0, 0.6);
-  addComicOutline(root, kit.outlineMat, 1.05);
+  mergeStaticSubtree(root, kit, {
+    outlineThickness: 0.018,
+    shareGeometry: true,
+    skipSubtree: (obj) => obj instanceof THREE.Mesh && obj.geometry instanceof THREE.CircleGeometry
+  });
   root.scale.setScalar(0.98);
-  return root;
+  byTier.set(tier, root);
+  return cloneSharedModel(root);
 }
