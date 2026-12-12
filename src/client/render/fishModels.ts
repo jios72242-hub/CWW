@@ -11,7 +11,7 @@ import {
   sphere,
   toonColor,
   torus
-} from './buildingModels.ts';
+} from './primitiveHelpers.ts';
 import { markSharedGeometry, ownGeometry, releaseMergeInputs } from './geometryOwnership.ts';
 
 const templates = new Map<HostileFishId, THREE.Group>();

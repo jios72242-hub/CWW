@@ -20,7 +20,7 @@ import {
   sphere,
   toonColor,
   torus
-} from './buildingModels.ts';
+} from './primitiveHelpers.ts';
 
 /**
  * Art-directed modular defensive walls, built to match the four assets of the fence sheet:

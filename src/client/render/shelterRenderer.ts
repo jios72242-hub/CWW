@@ -34,7 +34,8 @@ import {
   createPlayerRaftActor,
   updatePlayerActorPose
 } from './entityModels.ts';
-import { createShelterBuildingModel } from './buildingModels.ts';
+import { box } from './primitiveHelpers.ts';
+import type { MaterialKit } from './proceduralTextures.ts';
 import {
   TURRET_ARM_COCKED,
   TURRET_ARM_RELEASE,
@@ -44,7 +45,6 @@ import {
   turretStoneScale,
   turretTeslaDischarge
 } from './turretThrow.ts';
-import { createRaftWallModel } from './wallModels.ts';
 import { createMooredBoatModel } from './sceneryModels.ts';
 import type { AdjacencyCandidate } from './adjacencyPreview.ts';
 import { createNpcModel } from './npcModels.ts';
@@ -152,6 +152,34 @@ export type ShelterRendererHost = Pick<
   | 'wireLinksGroup'
   | 'wirePortsGroup'
 >;
+
+function createBuildingPlaceholder(kit: MaterialKit, kind: BuildingKind): THREE.Group {
+  const g = new THREE.Group();
+  g.userData.isPlaceholder = true;
+  g.userData.isGlbAsset = false;
+  const span = kind === 'camp_core' ? 2.8 : 1.35;
+  const height = kind === 'camp_core' ? 1.15 : 0.72;
+  const pallet = new THREE.Mesh(box(span + 0.12, 0.18, span + 0.12), kit.woodDeck);
+  pallet.position.y = 0.25;
+  const body = new THREE.Mesh(box(span * 0.68, height, span * 0.68), kit.woodTrim);
+  body.position.y = 0.34 + height * 0.5;
+  g.add(pallet, body);
+  return g;
+}
+
+function createWallPlaceholder(kit: MaterialKit, kind: WallKind): THREE.Group {
+  const g = new THREE.Group();
+  g.userData.isPlaceholder = true;
+  g.userData.isGlbAsset = false;
+  const water = WALL_DEFS[kind]?.footprint === 'water_cell';
+  const beam = new THREE.Mesh(
+    box(2.4, water ? 0.42 : 0.72, water ? 0.55 : 0.28),
+    water ? kit.woodTrim : kit.rustIron
+  );
+  beam.position.set(0, water ? 0.22 : 0.36, water ? 0 : 1.05);
+  g.add(beam);
+  return g;
+}
 
 function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
   const swims = kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
@@ -404,12 +432,7 @@ export function syncShelterScene(
       let createdEntry: NonNullable<ReturnType<typeof self.buildingMeshes.get>>;
       const mesh = self.modelLoader.loadOrFallback(
         assetKey,
-        () =>
-          createShelterBuildingModel(self.kit, b.kind as BuildingKind, visualLevel, {
-            worker,
-            fishSpecies,
-            campStage
-          }),
+        () => createBuildingPlaceholder(self.kit, b.kind as BuildingKind),
         self.kit,
         (glbClone) => {
           if (
@@ -959,7 +982,7 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
       let createdBatch!: WallBatch;
       const proto = self.modelLoader.loadOrFallback(
         assetKey,
-        () => createRaftWallModel(self.kit, w0.kind, w0.level),
+        () => createWallPlaceholder(self.kit, w0.kind),
         self.kit,
         (glbClone) => {
           if (self.isDisposed || batches!.get(sig) !== createdBatch) {
@@ -1151,7 +1174,7 @@ export function setWallGhost(
     const assetKey = getWallAssetKey(kind, 1);
     const model = self.modelLoader.loadOrFallback(
       assetKey,
-      () => createRaftWallModel(self.kit, kind, 1),
+      () => createWallPlaceholder(self.kit, kind),
       self.kit,
       (glbClone) => {
         if (self.isDisposed || self.ghostWallKind !== kind || self.ghostWallMesh !== model) {

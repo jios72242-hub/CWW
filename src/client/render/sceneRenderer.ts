@@ -15,8 +15,6 @@ import type { SnapshotInterpolator } from '../net/interpolator.ts';
 import type { DamageNumberKind } from './damageFeedback.ts';
 import { createGrapplingClawModel, disposeEntityPrototypes, type PlayerActorRig } from './entityModels.ts';
 import { disposeNpcPrototypes } from './npcModels.ts';
-import { disposeShelterBuildingPrototypes } from './buildingModels.ts';
-import { disposeRaftWallPrototypes } from './wallModels.ts';
 import { createMooredBoatModel, createShelterWorkshopModel, disposeSceneryPrototypes } from './sceneryModels.ts';
 import { disposeMeshBatchingMaterials, getSharedStructureOutlineMat } from './meshBatching.ts';
 import { InstancedPools } from './instancedPools.ts';
@@ -1411,8 +1409,6 @@ export class SceneRenderer {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     // Prototype models outlive every instance, so their buffers are released here.
-    disposeShelterBuildingPrototypes(this.kit);
-    disposeRaftWallPrototypes(this.kit);
     disposeNpcPrototypes(this.kit);
     disposeEntityPrototypes(this.kit);
     for (const [, entry] of this.buildingMeshes) {

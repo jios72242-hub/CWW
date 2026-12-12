@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FISH_CATALOG } from '../../shared/config/fishCatalog.ts';
@@ -385,6 +386,7 @@ export function attachFishFarmSpeciesVisuals(
  */
 export class ModelAssetManager {
   private loader = new GLTFLoader();
+  private dracoLoader: DRACOLoader | null = null;
   private templateCache = new Map<string, THREE.Group>();
   private inFlight = new Map<string, Promise<THREE.Group | null>>();
   private manifestPromise: Promise<Record<string, string>> | null = null;
@@ -399,6 +401,13 @@ export class ModelAssetManager {
 
   constructor(baseUrl = './') {
     this.baseUrl = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    if (typeof Worker !== 'undefined') {
+      this.dracoLoader = new DRACOLoader();
+      this.dracoLoader.setDecoderPath(`${this.baseUrl}assets/draco/`);
+      this.dracoLoader.setDecoderConfig({ type: 'wasm' });
+      this.dracoLoader.setWorkerLimit(2);
+      this.loader.setDRACOLoader(this.dracoLoader);
+    }
   }
 
   private acquireLoadSlot(): Promise<void> {
@@ -905,5 +914,7 @@ export class ModelAssetManager {
     this.ownedTextures.clear();
     this.loadQueue.length = 0;
     this.manifestPromise = null;
+    this.dracoLoader?.dispose();
+    this.dracoLoader = null;
   }
 }

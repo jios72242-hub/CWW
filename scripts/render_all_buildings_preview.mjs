@@ -86,6 +86,7 @@ const PREVIEW_HTML = `<!doctype html>
     <canvas id="preview-webgl"></canvas>
     <script type="module">
       import * as THREE from 'three';
+      import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
       import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       import { createMaterialKit } from '/src/client/render/proceduralTextures.ts';
       import {
@@ -102,6 +103,7 @@ const PREVIEW_HTML = `<!doctype html>
 
       window.__PREVIEW_DEPS__ = {
         THREE,
+        DRACOLoader,
         GLTFLoader,
         createMaterialKit,
         ModelAssetManager,
@@ -201,6 +203,7 @@ async function main() {
     const variants = await page.evaluate(async ({ panelSize }) => {
       const {
         THREE,
+        DRACOLoader,
         GLTFLoader,
         createMaterialKit,
         ModelAssetManager,
@@ -251,6 +254,11 @@ async function main() {
       }
       const modelLoader = new ModelAssetManager('/');
       const rawLoader = new GLTFLoader();
+      const rawDraco = new DRACOLoader();
+      rawDraco.setDecoderPath('/assets/draco/');
+      rawDraco.setDecoderConfig({ type: 'wasm' });
+      rawDraco.setWorkerLimit(2);
+      rawLoader.setDRACOLoader(rawDraco);
 
       const list = [];
       for (const kind of BUILDING_ORDER) {
@@ -340,6 +348,7 @@ async function main() {
         kitMaterials,
         modelLoader,
         rawLoader,
+        rawDraco,
         attachFishFarmSpeciesVisuals,
         createShelterBuildingModel,
         createRaftWallModel,
@@ -577,6 +586,7 @@ async function main() {
     await page.evaluate(() => {
       const ctx = window.__PREVIEW_CTX__;
       if (ctx) {
+        ctx.rawDraco?.dispose();
         ctx.modelLoader.dispose();
         ctx.kit.dispose();
         ctx.renderer.dispose();

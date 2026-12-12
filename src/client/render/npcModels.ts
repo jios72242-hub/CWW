@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { NpcId, PirateTier } from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
-import { add, box, cone, cyl, sphere, toonColor, torus } from './buildingModels.ts';
+import { add, box, cone, cyl, sphere, toonColor, torus } from './primitiveHelpers.ts';
 import { cloneSharedModel, disposeObject3D } from './geometryOwnership.ts';
 import { mergeStaticSubtree } from './meshBatching.ts';
 

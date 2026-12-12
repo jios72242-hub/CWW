@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MaterialKit } from './proceduralTextures.ts';
-import { toonColor } from './buildingModels.ts';
+import { toonColor } from './primitiveHelpers.ts';
 
 function hash(n: number): number {
   const x = Math.sin(n * 91.7 + 17.3) * 43758.5453;

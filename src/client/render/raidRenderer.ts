@@ -15,7 +15,7 @@ import {
   createSeaSharkModel,
   updatePlayerActorPose
 } from './entityModels.ts';
-import { toonColor } from './buildingModels.ts';
+import { toonColor } from './primitiveHelpers.ts';
 import { addComicOutline } from './proceduralTextures.ts';
 import { classifyEnemyHit, type DamageNumberKind } from './damageFeedback.ts';
 import { sampleRaidWave } from './oceanShader.ts';

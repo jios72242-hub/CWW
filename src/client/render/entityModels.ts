@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AvatarStyleId, PirateFaction, PirateTier } from '../../shared/types.ts';
 import { PIRATE_FACTIONS } from '../../shared/config/threatsAndWeather.ts';
-import { toonColor } from './buildingModels.ts';
+import { toonColor } from './primitiveHelpers.ts';
 import { cloneSharedModel, disposeObject3D } from './geometryOwnership.ts';
 import { mergeStaticSubtree } from './meshBatching.ts';
 import type { MaterialKit } from './proceduralTextures.ts';

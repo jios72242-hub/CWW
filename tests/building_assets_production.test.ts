@@ -172,7 +172,12 @@ interface GltfJson {
     primitives: Array<{
       attributes?: Record<string, number>;
       indices?: number;
+      extensions?: Record<string, unknown>;
     }>;
+  }>;
+  images?: Array<{
+    mimeType?: string;
+    bufferView?: number;
   }>;
   accessors?: Array<{
     bufferView?: number;
@@ -466,12 +471,12 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
     }
   });
 
-  it('keeps public/assets/models <= 15 MB and assets/mujoco <= 50 MB', () => {
+  it('keeps public/assets/models <= 4 MB and assets/mujoco <= 50 MB', () => {
     const glbBytes = recursiveDirBytes(MODELS_DIR);
     const mujocoBytes = recursiveDirBytes(MUJOCO_DIR);
     expect(glbBytes).toBeGreaterThan(0);
     expect(glbBytes, `public/assets/models = ${(glbBytes / (1024 * 1024)).toFixed(2)} MB`).toBeLessThanOrEqual(
-      15 * 1024 * 1024
+      4 * 1024 * 1024
     );
     expect(mujocoBytes, `assets/mujoco = ${(mujocoBytes / (1024 * 1024)).toFixed(2)} MB`).toBeLessThanOrEqual(
       50 * 1024 * 1024
@@ -763,7 +768,7 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
     }
   });
 
-  it('verifies KHR_mesh_quantization normals (~1.0), UVs [0,1], finite positions, and zero unused PBR textures across all 74 GLBs', () => {
+  it('verifies Draco mesh compression, WebP textures, finite bounds, and zero unused PBR textures across all 74 GLBs', () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) as {
       models: Record<string, string>;
     };
@@ -772,8 +777,10 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       const glbPath = path.resolve(MODELS_DIR, manifest.models[v.assetKey]);
       const { gltf, bin } = parseGlbChunks(glbPath);
 
-      expect(gltf.extensionsUsed ?? []).toContain('KHR_mesh_quantization');
-      expect(gltf.extensionsRequired ?? []).toContain('KHR_mesh_quantization');
+      expect(gltf.extensionsUsed ?? []).toContain('KHR_draco_mesh_compression');
+      expect(gltf.extensionsRequired ?? []).toContain('KHR_draco_mesh_compression');
+      expect(gltf.extensionsUsed ?? []).toContain('EXT_texture_webp');
+      expect(gltf.extensionsRequired ?? []).toContain('EXT_texture_webp');
 
       for (const mat of gltf.materials ?? []) {
         expect(mat.normalTexture, `${v.assetKey} unused normalTexture`).toBeUndefined();
@@ -784,75 +791,34 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
 
       const accessors = gltf.accessors ?? [];
       const bvs = gltf.bufferViews ?? [];
-      let minNormLen = 999;
-      let maxNormLen = 0;
-      let minU = 999;
-      let maxU = -999;
-      let minV = 999;
-      let maxV = -999;
-      let nonFinitePos = 0;
 
       for (const mesh of gltf.meshes ?? []) {
         for (const prim of mesh.primitives) {
-          const nIdx = prim.attributes?.NORMAL;
-          if (nIdx !== undefined) {
-            const acc = accessors[nIdx];
-            expect(acc.componentType, `${v.assetKey} NORMAL must be BYTE (5120)`).toBe(5120);
-            expect(acc.normalized, `${v.assetKey} NORMAL must be normalized`).toBe(true);
-            const bv = bvs[acc.bufferView ?? 0];
-            const off = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-            const stride = bv.byteStride ?? 4;
-            for (let i = 0; i < acc.count; i++) {
-              const nx = Math.max(bin.readInt8(off + i * stride) / 127, -1);
-              const ny = Math.max(bin.readInt8(off + i * stride + 1) / 127, -1);
-              const nz = Math.max(bin.readInt8(off + i * stride + 2) / 127, -1);
-              const len = Math.hypot(nx, ny, nz);
-              if (len < minNormLen) minNormLen = len;
-              if (len > maxNormLen) maxNormLen = len;
-            }
-          }
-          const uvIdx = prim.attributes?.TEXCOORD_0;
-          if (uvIdx !== undefined) {
-            const acc = accessors[uvIdx];
-            expect(acc.componentType, `${v.assetKey} TEXCOORD_0 must be UNSIGNED_SHORT (5123)`).toBe(5123);
-            expect(acc.normalized, `${v.assetKey} TEXCOORD_0 must be normalized`).toBe(true);
-            const bv = bvs[acc.bufferView ?? 0];
-            const off = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-            const stride = bv.byteStride ?? 4;
-            for (let i = 0; i < acc.count; i++) {
-              const u = bin.readUInt16LE(off + i * stride) / 65535;
-              const valV = bin.readUInt16LE(off + i * stride + 2) / 65535;
-              if (u < minU) minU = u;
-              if (u > maxU) maxU = u;
-              if (valV < minV) minV = valV;
-              if (valV > maxV) maxV = valV;
-            }
-          }
+          expect(prim.extensions?.KHR_draco_mesh_compression, `${v.assetKey} primitive missing Draco`).toBeDefined();
           const pIdx = prim.attributes?.POSITION;
-          if (pIdx !== undefined) {
-            const acc = accessors[pIdx];
-            const bv = bvs[acc.bufferView ?? 0];
-            const off = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-            const stride = bv.byteStride ?? 12;
-            for (let i = 0; i < acc.count; i++) {
-              if (
-                !Number.isFinite(bin.readFloatLE(off + i * stride)) ||
-                !Number.isFinite(bin.readFloatLE(off + i * stride + 4)) ||
-                !Number.isFinite(bin.readFloatLE(off + i * stride + 8))
-              ) {
-                nonFinitePos += 1;
-              }
-            }
+          expect(pIdx, `${v.assetKey} primitive missing POSITION`).toBeDefined();
+          const pAcc = accessors[pIdx!];
+          expect(pAcc.min).toHaveLength(3);
+          expect(pAcc.max).toHaveLength(3);
+          for (let k = 0; k < 3; k++) {
+            expect(Number.isFinite(pAcc.min![k]), `${v.assetKey} non-finite min`).toBe(true);
+            expect(Number.isFinite(pAcc.max![k]), `${v.assetKey} non-finite max`).toBe(true);
           }
+          expect(prim.indices, `${v.assetKey} primitive missing indices`).toBeDefined();
+          expect(accessors[prim.indices!].count, `${v.assetKey} empty indices`).toBeGreaterThanOrEqual(3);
         }
       }
-      expect(minNormLen, `${v.assetKey} quantized normal minLen`).toBeGreaterThan(0.95);
-      expect(maxNormLen, `${v.assetKey} quantized normal maxLen`).toBeLessThan(1.05);
-      expect(minU, `${v.assetKey} UV minU`).toBeGreaterThanOrEqual(0);
-      expect(maxU, `${v.assetKey} UV maxU`).toBeLessThanOrEqual(1);
-      expect(minV, `${v.assetKey} UV minV`).toBeGreaterThanOrEqual(0);
-      expect(maxV, `${v.assetKey} UV maxV`).toBeLessThanOrEqual(1);
-      expect(nonFinitePos, `${v.assetKey} non-finite positions`).toBe(0);
+
+      for (const img of gltf.images ?? []) {
+        expect(img.mimeType, `${v.assetKey} image must be WebP`).toBe('image/webp');
+        expect(img.bufferView, `${v.assetKey} WebP image must be embedded`).toBeDefined();
+        const bv = bvs[img.bufferView!];
+        const off = bv.byteOffset ?? 0;
+        const len = bv.byteLength ?? 0;
+        expect(len, `${v.assetKey} empty WebP image`).toBeGreaterThan(12);
+        expect(bin.subarray(off, off + 4).toString('ascii'), `${v.assetKey} WebP RIFF magic`).toBe('RIFF');
+        expect(bin.subarray(off + 8, off + 12).toString('ascii'), `${v.assetKey} WebP WEBP magic`).toBe('WEBP');
+      }
     }
   });
 
