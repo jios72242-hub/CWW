@@ -379,6 +379,7 @@ export class SceneRenderer {
     this.skyMat = sky.skyMat;
     this.skyGroup = sky.group;
     this.cloudMesh = sky.cloudMesh;
+    this.cloudMesh.visible = false;
     this.cloudSlots = sky.cloudSlots;
     this.scene.add(this.skyGroup);
 
@@ -1142,7 +1143,8 @@ export class SceneRenderer {
       inRaid ? selfPos.x : 0,
       inRaid ? selfPos.z : 0,
       submerged ? 0 : this.smoothedRain,
-      inRaid
+      inRaid,
+      this.camera.position
     );
 
     const camPose = interpolator.getPredictedSelfPos();
@@ -1164,9 +1166,14 @@ export class SceneRenderer {
     rain: number,
     flash: number
   ): void {
-    const dayArc = Math.sin(Math.max(0.04, Math.min(0.96, cycle.phase)) * Math.PI);
-    const sunAzimuth = (cycle.phase - 0.5) * 0.95 - 0.24;
-    const sunElev = 0.12 + Math.pow(dayArc, 1.35) * 0.44;
+    // Sun arcs smoothly in front of the three-quarter camera: low golden disc just above
+    // the left-center horizon at dusk/dawn rising to ~25 deg at noon.
+    const noonBell = Math.max(
+      0,
+      Math.sin(Math.max(0, Math.min(1, (cycle.phase - 0.16) / 0.68)) * Math.PI)
+    );
+    const sunElev = 0.032 + Math.pow(noonBell, 2.3) * 0.39;
+    const sunAzimuth = -0.36 + (0.77 - cycle.phase) * 0.48;
     this.tmpSunDir.set(Math.sin(sunAzimuth), sunElev, -Math.cos(sunAzimuth)).normalize();
 
     this.oceanMat.uniforms.uDaylight.value = cycle.daylight;

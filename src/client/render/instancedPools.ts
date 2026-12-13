@@ -678,12 +678,12 @@ export class InstancedPools {
     this.shelterStoneMesh.frustumCulled = false;
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
 
-    // 6. Storm rain streaks (sleek fine wind-slanted rain droplets instead of chunky pills)
-    const rainGeo = new THREE.CylinderGeometry(0.012, 0.018, 0.72, 4);
+    // 6. Storm rain streaks (delicate wind-slanted rain streaks)
+    const rainGeo = new THREE.CylinderGeometry(0.006, 0.008, 1.15, 3);
     const rainMat = new THREE.MeshBasicMaterial({
-      color: 0xe8fcff,
+      color: 0xdbeafe,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.3,
       depthWrite: false
     });
     this.rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, 300);
@@ -1966,7 +1966,8 @@ export class InstancedPools {
     camCenterX: number,
     camCenterZ: number,
     stormIntensity: number,
-    inRaid = false
+    inRaid = false,
+    camPos?: { x: number; y: number; z: number }
   ): void {
     // Ambient raft animation: buoyancy bobbing for float barrels and the floating scrap ring.
     // Skip when in sea raid mode since shelterGroup is hidden, and throttle to ~30 Hz.
@@ -2069,13 +2070,9 @@ export class InstancedPools {
       }
       this.rainWindTime += dt;
       const t = this.rainWindTime;
-      // Wind veers slowly instead of using a fixed screen-space diagonal.
-      const windAngle =
-        -0.3 + Math.sin(t * 0.055) * 0.52 + Math.sin(t * 0.017 + 2.1) * 0.24;
-      const windStrength =
-        1.35 + Math.sin(t * 0.11 + 0.6) * 0.55 + Math.sin(t * 0.031) * 0.3;
-      const windX = Math.sin(windAngle) * windStrength;
-      const windZ = Math.cos(windAngle) * windStrength;
+      // Cinematic diagonal wind slant with gentle veering gusts.
+      const windX = 4.6 + Math.sin(t * 0.18) * 1.1;
+      const windZ = 1.2 + Math.cos(t * 0.14) * 0.6;
       const activeRain = Math.min(220, Math.round(stormIntensity * 220));
       for (let i = 0; i < activeRain; i++) {
         const r = this.rainDrops[i];
@@ -2100,10 +2097,23 @@ export class InstancedPools {
           r.wind = fresh.wind;
           r.sway = fresh.sway;
         }
+        let nearCamScale = 1;
+        if (camPos) {
+          const cx = r.x - camPos.x;
+          const cy = r.y - camPos.y;
+          const cz = r.z - camPos.z;
+          if (cx * cx + cy * cy + cz * cz < 6.5 * 6.5) {
+            nearCamScale = 0;
+          }
+        }
         this.rainDirection.set(vx, -fall, vz).normalize();
         this.dummy.position.set(r.x, r.y, r.z);
         this.dummy.quaternion.setFromUnitVectors(this.rainUp, this.rainDirection);
-        this.dummy.scale.set(r.size, 0.9 + r.size * 0.75, r.size);
+        this.dummy.scale.set(
+          r.size * nearCamScale,
+          (0.9 + r.size * 0.75) * nearCamScale,
+          r.size * nearCamScale
+        );
         this.dummy.updateMatrix();
         this.rainMesh.setMatrixAt(i, this.dummy.matrix);
       }

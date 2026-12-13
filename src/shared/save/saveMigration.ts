@@ -110,7 +110,7 @@ export function createInitialShelterState(roomCode: string, includeStarterBuildi
 
   return {
     roomCode,
-    worldTimeSec: 630,
+    worldTimeSec: 1510,
     weatherPhase: 'CLEAR',
     weatherTimerSec: STORM_CONFIG.shelterClearDurationSec,
     tiles: createInitialRaftTiles(),

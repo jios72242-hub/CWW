@@ -232,61 +232,126 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
         return v;
       }
 
-      vec2 rippleSlope(vec2 uv, float t, float camDist, float quality) {
-        vec2 s = vec2(0.0);
-        float warp = (valueNoise(uv * 0.38 + vec2(t * 0.06, -t * 0.05)) - 0.5) * 1.15;
-        float medFade = smoothstep(220.0, 18.0, camDist);
-        if (medFade > 0.004) {
-          vec2 d1 = vec2(0.76, 0.65);
-          vec2 d2 = vec2(-0.62, 0.78);
-          float p1 = dot(d1, uv) * 1.12 + warp + t * 1.45;
-          float p2 = dot(d2, uv) * 1.74 - warp * 0.8 - t * 1.85;
-          s += d1 * (0.140 * cos(p1) * medFade);
-          s += d2 * (0.120 * cos(p2) * medFade);
-        }
-        float fineFade = smoothstep(95.0, 12.0, camDist);
-        if (fineFade > 0.004) {
-          vec2 d3 = vec2(0.92, -0.39);
-          vec2 d4 = vec2(0.36, 0.93);
-          float p3 = dot(d3, uv) * 3.10 + warp * 1.2 + t * 2.35;
-          float p4 = dot(d4, uv) * 4.95 - warp * 1.1 - t * 2.95;
-          s += d3 * (0.105 * cos(p3) * fineFade);
-          s += d4 * (0.085 * cos(p4) * fineFade);
-        }
-        if (quality > 0.5 && camDist < 48.0) {
-          float ultraFade = smoothstep(48.0, 8.0, camDist);
-          vec2 d5 = vec2(-0.47, -0.88);
-          vec2 d6 = vec2(0.83, 0.56);
-          float p5 = dot(d5, uv) * 7.80 + t * 3.60;
-          float p6 = dot(d6, uv) * 11.40 - t * 4.20;
-          s += d5 * (0.070 * cos(p5) * ultraFade);
-          s += d6 * (0.055 * cos(p6) * ultraFade);
-        }
-        return s;
+      vec2 hash22(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+        p3 += dot(p3, p3.yzx + 33.33);
+        vec2 h = fract((p3.xx + p3.yz) * p3.zy);
+        float ang = (h.x + h.y) * 3.14159265;
+        return vec2(cos(ang), sin(ang));
       }
 
-      vec2 rainRippleSlope(vec2 uv, float t, float camDist, float rainFactor) {
-        vec2 rs = vec2(0.0);
-        float fade = smoothstep(42.0, 14.0, camDist) * rainFactor;
-        if (fade <= 0.005) return rs;
-        for (int layer = 0; layer < 2; layer++) {
-          float scale = layer == 0 ? 1.35 : 1.95;
-          vec2 p = uv * scale + vec2(float(layer) * 4.7, -float(layer) * 3.1);
-          vec2 cell = floor(p);
-          vec2 f = fract(p) - 0.5;
-          float rnd = hash21(cell + float(layer) * 19.3);
-          float phase = fract(t * 0.65 + rnd);
-          if (phase < 0.58) {
-            vec2 center = (vec2(hash21(cell + 1.7), hash21(cell + 5.3)) - 0.5) * 0.45;
-            vec2 d = f - center;
-            float dist = length(d);
-            float rad = phase * 0.44;
-            float ring = exp(-pow((dist - rad) * 26.0, 2.0)) * (1.0 - phase / 0.58);
-            vec2 dir = d / max(dist, 0.001);
-            rs += dir * (ring * sin((dist - rad) * 32.0) * 0.22 * fade);
+      vec3 snoiseDeriv(vec2 v) {
+        const float K1 = 0.366025404;
+        const float K2 = 0.211324865;
+        vec2 i = floor(v + (v.x + v.y) * K1);
+        vec2 a = v - i + (i.x + i.y) * K2;
+        float m = step(a.y, a.x);
+        vec2 o = vec2(m, 1.0 - m);
+        vec2 b = a - o + K2;
+        vec2 c = a - 1.0 + 2.0 * K2;
+
+        vec3 h = max(0.5 - vec3(dot(a, a), dot(b, b), dot(c, c)), 0.0);
+        vec3 h3 = h * h * h;
+        vec3 h4 = h3 * h;
+
+        vec2 ga = hash22(i);
+        vec2 gb = hash22(i + o);
+        vec2 gc = hash22(i + 1.0);
+
+        vec3 p = vec3(dot(ga, a), dot(gb, b), dot(gc, c));
+        float val = 70.0 * dot(h4, p);
+        vec2 grad = 70.0 * (
+          h4.x * ga - 8.0 * h3.x * p.x * a +
+          h4.y * gb - 8.0 * h3.y * p.y * b +
+          h4.z * gc - 8.0 * h3.z * p.z * c
+        );
+        return vec3(val, grad);
+      }
+
+      vec2 oceanRippleSlope(vec2 uv, float t, float camDist, float storm, float quality) {
+        vec2 total = vec2(0.0);
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        mat2 invRot = mat2(0.80, 0.60, -0.60, 0.80);
+        vec2 stretch = vec2(0.82, 1.65);
+
+        float freqs[6];
+        freqs[0] = 0.48;
+        freqs[1] = 1.05;
+        freqs[2] = 2.30;
+        freqs[3] = 4.90;
+        freqs[4] = 10.40;
+        freqs[5] = 21.00;
+
+        float amps[6];
+        amps[0] = 0.068;
+        amps[1] = 0.060;
+        amps[2] = 0.050;
+        amps[3] = 0.040;
+        amps[4] = 0.032;
+        amps[5] = 0.024;
+
+        float fadeFar[6];
+        fadeFar[0] = 260.0;
+        fadeFar[1] = 180.0;
+        fadeFar[2] = 125.0;
+        fadeFar[3] = 80.0;
+        fadeFar[4] = 50.0;
+        fadeFar[5] = 32.0;
+
+        float fadeNear[6];
+        fadeNear[0] = 24.0;
+        fadeNear[1] = 18.0;
+        fadeNear[2] = 14.0;
+        fadeNear[3] = 10.0;
+        fadeNear[4] = 8.0;
+        fadeNear[5] = 6.0;
+
+        mat2 curRot = mat2(0.87, -0.49, 0.49, 0.87);
+        mat2 curInvRot = mat2(0.87, 0.49, -0.49, 0.87);
+        for (int i = 0; i < 6; i++) {
+          if (i >= 4 && quality <= 0.5) break;
+          float fade = smoothstep(fadeFar[i], fadeNear[i], camDist);
+          if (fade > 0.004) {
+            float dirSign = (i == 1 || i == 3 || i == 5) ? -1.0 : 1.0;
+            vec2 drift = vec2(dirSign * t * (0.28 + float(i) * 0.11), t * (0.19 + float(i) * 0.07));
+            vec2 q = stretch * ((curRot * uv) * freqs[i]) + drift;
+            vec3 nd = snoiseDeriv(q);
+            vec2 g = curInvRot * (stretch * nd.yz);
+            total += g * (amps[i] * fade);
           }
+          curRot = rot * curRot;
+          curInvRot = curInvRot * invRot;
         }
-        return rs;
+        return total * (1.0 + storm * 0.55);
+      }
+
+      vec2 sparseRainPingSlope(vec2 uv, float t, float camDist, float rainFactor) {
+        float fade = smoothstep(36.0, 12.0, camDist) * rainFactor;
+        if (fade <= 0.005) return vec2(0.0);
+        vec2 p = uv * 1.15;
+        vec2 cell = floor(p);
+        vec2 f = fract(p) - 0.5;
+        float rnd = hash21(cell);
+        if (rnd <= 0.91) return vec2(0.0);
+        float phase = fract(t * 0.72 + rnd * 17.3);
+        if (phase >= 0.65) return vec2(0.0);
+        float dist = length(f);
+        float rad = phase * 0.36;
+        float cellMask = smoothstep(0.42, 0.24, dist);
+        float ring = exp(-pow((dist - rad) * 28.0, 2.0)) * (1.0 - phase / 0.65) * cellMask;
+        vec2 dir = f / max(dist, 0.001);
+        return dir * (ring * sin((dist - rad) * 34.0) * 0.16 * fade);
+      }
+
+      float ggxD(float ndoth, float rough) {
+        float a = rough * rough;
+        float a2 = a * a;
+        float d = ndoth * ndoth * (a2 - 1.0) + 1.0;
+        return (a2 / (d * d + 0.00001));
+      }
+
+      vec3 acesFilm(vec3 x) {
+        return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
       }
 
       void main() {
@@ -310,9 +375,9 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
           col *= uTint;
         } else if (uStyle <= 2.5) {
           float camDist = length(uv - cameraPosition.xz);
-          vec2 rSlope = rippleSlope(uv, uTime, camDist, uQuality) * (1.0 + uStormFactor * 0.55);
-          if (uRainFactor > 0.02 && uQuality > 0.5 && camDist < 42.0) {
-            rSlope += rainRippleSlope(uv, uTime, camDist, uRainFactor);
+          vec2 rSlope = oceanRippleSlope(uv, uTime, camDist, uStormFactor, uQuality);
+          if (uRainFactor > 0.04 && uQuality > 0.5 && camDist < 36.0) {
+            rSlope += sparseRainPingSlope(uv, uTime, camDist, uRainFactor);
           }
           float wakeFoam = 0.0;
 
@@ -363,19 +428,19 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
           float litFace = smoothstep(-0.18, 0.84, ndotl);
           float trough = smoothstep(-0.52, 0.44, vWaveHeight);
 
-          vec3 abyssDeep = vec3(0.014, 0.115, 0.215);
-          vec3 midOcean = vec3(0.032, 0.285, 0.405);
-          vec3 brightShallows = vec3(0.075, 0.445, 0.545);
+          vec3 abyssDeep = vec3(0.010, 0.095, 0.175);
+          vec3 midOcean = vec3(0.022, 0.220, 0.315);
+          vec3 brightShallows = vec3(0.055, 0.365, 0.455);
           vec3 waterBody = mix(abyssDeep, midOcean, trough);
           waterBody = mix(waterBody, brightShallows, litFace * (0.42 + 0.58 * trough));
           float leeShadow = smoothstep(0.32, -0.22, ndotl) * (1.0 - trough * 0.5);
-          waterBody *= 1.0 - leeShadow * 0.40;
-          waterBody = mix(waterBody, vec3(0.022, 0.068, 0.112), uStormFactor * 0.68);
+          waterBody *= 1.0 - leeShadow * 0.42;
+          waterBody = mix(waterBody, vec3(0.012, 0.038, 0.068), uStormFactor * 0.78);
           waterBody *= cloudLight * (0.42 + 0.58 * uDaylight) * uTint;
 
           float sssHeight = smoothstep(0.03, 0.48, vWaveHeight + vCrest * 0.55);
           float sssView = pow(clamp(dot(V, normalize(-L + N * 0.48)), 0.0, 1.0), 2.5) * 0.7 + 0.3;
-          waterBody += vec3(0.07, 0.64, 0.60) * sssHeight * sssView * (0.58 * cloudLight) * uDaylight * (1.0 - uStormFactor * 0.55);
+          waterBody += vec3(0.06, 0.58, 0.54) * sssHeight * sssView * (0.55 * cloudLight) * uDaylight * (1.0 - uStormFactor * 0.65);
 
           float NdotV = max(dot(N, V), 0.0);
           float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
@@ -383,31 +448,36 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
           R.y = max(R.y, 0.002);
           vec3 skyRefl = mix(uSkyHorizon, uSkyTop, pow(clamp(R.y * 1.35, 0.0, 1.0), 0.72));
           float reflSun = pow(max(dot(R, L), 0.0), 6.0);
-          skyRefl += uSunColor * reflSun * 0.28 * (1.0 - uStormFactor * 0.85) * (1.0 - uNight * 0.55);
+          skyRefl += uSunColor * reflSun * 0.34 * (1.0 - uStormFactor * 0.88) * (1.0 - uNight * 0.55);
           if (uQuality > 0.5) {
-            float skyCloudRefl = fbm2(R.xz / (R.y + 0.22) * 1.1 + vec2(uTime * 0.025, 0.0));
-            skyRefl = mix(skyRefl, mix(uSkyHorizon, uSkyTop, 0.52), smoothstep(0.42, 0.82, skyCloudRefl) * 0.22);
+            float skyCloudRefl = fbm2(R.xz / (R.y + 0.16) * 0.8 + vec2(uTime * 0.02, 0.0));
+            skyRefl = mix(skyRefl, mix(uSkyHorizon, uSkyTop, 0.48), smoothstep(0.40, 0.82, skyCloudRefl) * 0.24);
           }
           if (uLightningFlash > 0.005) {
-            skyRefl += vec3(0.76, 0.84, 0.94) * uLightningFlash * (0.35 + 0.65 * clamp(R.y * 1.4, 0.0, 1.0));
+            skyRefl += vec3(0.80, 0.86, 0.96) * uLightningFlash * (0.38 + 0.65 * clamp(R.y * 1.5, 0.0, 1.0));
           }
-          col = mix(waterBody, skyRefl, clamp(fresnel * mix(0.92, 0.78, uStormFactor), 0.0, 0.94));
+          col = mix(waterBody, skyRefl, clamp(fresnel * mix(0.94, 0.80, uStormFactor), 0.0, 0.95));
 
-          float sunVis = (1.0 - uStormFactor * 0.92) * (1.0 - uNight * 0.65) * (0.25 + 0.75 * uDaylight);
+          float sunVis = (1.0 - uStormFactor * 0.92) * (1.0 - uNight * 0.62) * (0.28 + 0.72 * uDaylight);
           float ndoth = max(dot(N, H), 0.0);
-          float specSharp = pow(ndoth, 340.0) * 2.5;
-          float specMid = pow(ndoth, 68.0) * 0.55;
-          float specBroad = pow(ndoth, 18.0) * 0.16;
-          col += uSunColor * (specSharp + specMid + specBroad) * sunVis * cloudLight;
+          float roughNarrow = mix(0.045, 0.14, uStormFactor);
+          float roughMid = mix(0.14, 0.28, uStormFactor);
+          float specNarrow = ggxD(ndoth, roughNarrow) * (roughNarrow * roughNarrow) * 2.2;
+          float specMid = ggxD(ndoth, roughMid) * (roughMid * roughMid) * 0.42;
+          float specBroad = pow(ndoth, 14.0) * 0.14;
+          col += uSunColor * (specNarrow + specMid + specBroad) * sunVis * cloudLight;
 
           if (uLightningFlash > 0.005) {
-            vec3 flashL = normalize(vec3(-0.22, 0.68, -0.70));
+            vec3 flashL = normalize(vec3(-0.20, 0.55, -0.81));
             vec3 flashH = normalize(flashL + V);
             float fndoth = max(dot(N, flashH), 0.0);
-            float fSpec = pow(fndoth, 28.0) * 0.34 + pow(fndoth, 160.0) * 1.35;
-            float flashSheen = 0.08 + 0.24 * fresnel;
-            col += vec3(0.78, 0.86, 0.96) * (fSpec + flashSheen) * uLightningFlash;
+            float fSharp = ggxD(fndoth, 0.09) * (0.09 * 0.09) * 1.45;
+            float fBroad = ggxD(fndoth, 0.24) * (0.24 * 0.24) * 0.35;
+            float flashSheen = 0.08 + 0.22 * fresnel;
+            col += vec3(0.82, 0.88, 0.98) * (fSharp + fBroad + flashSheen) * uLightningFlash;
           }
+
+          col = mix(col, acesFilm(col), 0.72);
 
           float foamNoise = fbm2(uv * 1.35 + vec2(uTime * 0.16, -uTime * 0.12));
           if (uQuality > 0.5) {
@@ -436,8 +506,12 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
 
           float horizonFade = smoothstep(95.0, 360.0, camDist);
           vec3 horizonCol = uSkyHorizon * (0.85 + 0.15 * uDaylight) + vec3(0.58, 0.66, 0.76) * uLightningFlash * 0.45;
-          col = mix(col, horizonCol, horizonFade * 0.85);
-          outAlpha = clamp(mix(0.78, 0.96, fresnel * 0.75 + uStormFactor * 0.18) + foam * 0.25, 0.76, 0.98);
+          col = mix(col, horizonCol, horizonFade * 0.88);
+          if (uShowRaftFoam > 0.5) {
+            outAlpha = clamp(mix(0.88, 0.99, fresnel * 0.72 + uStormFactor * 0.16) + foam * 0.18, 0.88, 0.99);
+          } else {
+            outAlpha = clamp(mix(0.76, 0.98, fresnel * 0.75 + uStormFactor * 0.18) + foam * 0.25, 0.76, 0.98);
+          }
         } else {
           // Flood-apocalypse water: flat cel bands, drifting dark currents, sparse foam and rain
           // rings. No sun path, no high-frequency glitter, no big white specular patches.
@@ -670,9 +744,9 @@ export function createSkyBackdrop(): {
         // Diffused glowing sun disc + warm Mie aureole
         vec3 sunDir = normalize(uSunDir);
         float sunAmt = max(0.0, dot(dir, sunDir));
-        float sunVis = (1.0 - uStormFactor * 0.92) * (1.0 - uNight * 0.72);
-        float mieGlow = pow(max(0.0001, sunAmt), 7.0) * 0.42 + pow(max(0.0001, sunAmt), 42.0) * 0.36;
-        float sunDisc = smoothstep(0.9965, 0.9993, sunAmt) * 0.85;
+        float sunVis = (1.0 - uStormFactor * 0.92) * (1.0 - uNight * 0.68);
+        float mieGlow = pow(max(0.0001, sunAmt), 12.0) * 0.36 + pow(max(0.0001, sunAmt), 52.0) * 0.28;
+        float sunDisc = smoothstep(0.9972, 0.9994, sunAmt) * 0.50;
         col += uSunColor * (mieGlow + sunDisc) * sunVis;
 
         // Subtle stars on clear nights
@@ -686,26 +760,30 @@ export function createSkyBackdrop(): {
           col += vec3(0.86, 0.92, 1.0) * star * clearNight * 0.65;
         }
 
-        // Drifting 2-layer procedural cloud dome
-        if (dir.y > -0.02) {
-          vec2 skyUv = dir.xz / (max(dir.y, 0.02) + 0.18);
-          float cBase = skyFbm(skyUv * 0.95 + vec2(uTime * 0.009, uTime * 0.004));
-          float cDetail = skyFbm(skyUv * 2.05 - vec2(uTime * 0.014, -uTime * 0.006));
+        // Drifting 2-layer procedural cloud dome tuned for the low three-quarter sky band
+        if (dir.y > -0.01) {
+          vec2 skyUv = dir.xz / (max(dir.y, 0.015) + 0.10);
+          float cBase = skyFbm(skyUv * 0.42 + vec2(uTime * 0.007, uTime * 0.003));
+          float cDetail = skyFbm(skyUv * 0.95 - vec2(uTime * 0.011, -uTime * 0.005));
           float cloudDensity = smoothstep(
-            mix(0.46, 0.24, uStormFactor),
-            mix(0.82, 0.68, uStormFactor),
-            cBase * 0.65 + cDetail * 0.35
+            mix(0.42, 0.22, uStormFactor),
+            mix(0.76, 0.62, uStormFactor),
+            cBase * 0.62 + cDetail * 0.38
           );
-          float horizonFade = smoothstep(-0.02, 0.16, dir.y);
-          vec3 cloudLit = mix(uHorizonColor, uSunColor, 0.28 + 0.30 * sunAmt * (1.0 - uStormFactor));
-          vec3 cloudShade = mix(uTopColor * 0.72, vec3(0.14, 0.16, 0.22), 0.30 + 0.55 * uStormFactor);
-          vec3 cloudCol = mix(cloudShade, cloudLit, smoothstep(0.30, 0.78, cDetail) * (1.0 - uStormFactor * 0.52));
+          float horizonFade = smoothstep(-0.01, 0.055, dir.y);
+          vec3 cloudLit = mix(uHorizonColor, uSunColor, 0.34 + 0.36 * sunAmt * (1.0 - uStormFactor));
+          vec3 cloudShade = mix(
+            mix(uTopColor, vec3(0.32, 0.25, 0.36), 0.45),
+            vec3(0.11, 0.13, 0.19),
+            0.25 + 0.68 * uStormFactor
+          );
+          vec3 cloudCol = mix(cloudShade, cloudLit, smoothstep(0.28, 0.76, cDetail) * (1.0 - uStormFactor * 0.58));
 
           // Dramatic upper-cloud silver-white flash during lightning
-          float upperBank = smoothstep(0.08, 0.48, dir.y);
-          cloudCol += vec3(0.82, 0.88, 0.98) * uLightningFlash * (0.45 + 0.75 * upperBank);
+          float upperBank = smoothstep(0.02, 0.18, dir.y);
+          cloudCol += vec3(0.84, 0.90, 1.0) * uLightningFlash * (0.48 + 0.85 * upperBank);
 
-          col = mix(col, cloudCol, cloudDensity * horizonFade * mix(0.62, 0.88, uStormFactor));
+          col = mix(col, cloudCol, cloudDensity * horizonFade * mix(0.74, 0.92, uStormFactor));
         }
 
         if (uLightningFlash > 0.005) {
