@@ -6,8 +6,8 @@ export const TICK_DT = 1 / TICK_RATE;
 export const TIME_CONFIG = {
   /** Number of in-game seconds elapsed per 1 real-world second */
   gameSecondsPerRealSecond: 12,
-  /** Full day-night cycle length in in-game seconds (24 minutes game-time -> 120s real-time) */
-  dayLengthGameSeconds: 1440,
+  /** Full day-night cycle length in in-game seconds (36 minutes game-time -> 180s real-time, matching BGM) */
+  dayLengthGameSeconds: 2160,
   /** Total duration of one sea raid in real seconds (8 minutes) */
   raidDurationSec: 480,
   /** Channel duration inside return beacon circle to extract cleanly (0 = instant single-tap). */

@@ -142,10 +142,10 @@ export const STORM_CONFIG = {
   raidWarningTriggerRemainingSec: 180,
   /** Warning lasts 45s, then active storm spans final 135s */
   warningDurationSec: 45,
-  /** Shelter storm cycle in seconds */
-  shelterClearDurationSec: 150,
-  shelterWarningDurationSec: 30,
-  shelterActiveDurationSec: 45,
+  /** Shelter storm cycle in seconds (4 min total, reduced rain/storm duty cycle) */
+  shelterClearDurationSec: 185,
+  shelterWarningDurationSec: 25,
+  shelterActiveDurationSec: 30,
   /** Effects during active storm */
   moveSpeedMultiplier: 0.76,
   hookLatchMultiplier: 0.95,

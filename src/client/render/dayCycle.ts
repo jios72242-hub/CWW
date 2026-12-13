@@ -46,68 +46,85 @@ interface DayKey {
 
 const NIGHT: DayKey = {
   phase: 0,
-  sky: [0.07, 0.1, 0.24],
-  sun: [0.55, 0.66, 1.0],
-  sunIntensity: 0.55,
-  hemiSky: [0.3, 0.38, 0.7],
-  hemiGround: [0.05, 0.1, 0.22],
-  hemiIntensity: 0.7,
-  waterTint: [0.55, 0.62, 0.95],
-  skyTop: [0.03, 0.05, 0.16],
-  skyHorizon: [0.1, 0.14, 0.32],
+  sky: [0.09, 0.12, 0.21],
+  sun: [0.58, 0.68, 0.96],
+  sunIntensity: 0.52,
+  hemiSky: [0.32, 0.4, 0.66],
+  hemiGround: [0.05, 0.09, 0.18],
+  hemiIntensity: 0.68,
+  waterTint: [0.62, 0.72, 0.96],
+  skyTop: [0.05, 0.08, 0.16],
+  skyHorizon: [0.15, 0.19, 0.29],
   night: 1,
   warmth: -1
 };
 
 const DAWN: DayKey = {
   phase: 0.23,
-  sky: [0.88, 0.68, 0.46],
-  sun: [1.0, 0.8, 0.52],
+  sky: [0.91, 0.73, 0.53],
+  sun: [1.0, 0.84, 0.58],
   sunIntensity: 1.05,
   hemiSky: [1.0, 0.86, 0.68],
-  hemiGround: [0.3, 0.26, 0.22],
+  hemiGround: [0.24, 0.24, 0.24],
   hemiIntensity: 0.86,
-  waterTint: [1.1, 0.98, 0.84],
-  skyTop: [0.42, 0.5, 0.62],
-  skyHorizon: [0.98, 0.76, 0.52],
-  night: 0.35,
+  waterTint: [1.06, 0.97, 0.86],
+  skyTop: [0.52, 0.54, 0.66],
+  skyHorizon: [0.97, 0.79, 0.56],
+  night: 0.28,
   warmth: 1
 };
 
 const NOON: DayKey = {
   phase: 0.5,
-  sky: [0.56, 0.72, 0.74],
+  sky: [0.58, 0.76, 0.82],
   sun: [1.0, 0.98, 0.92],
   sunIntensity: 1.38,
   hemiSky: [0.93, 0.99, 1.0],
   hemiGround: [0.06, 0.45, 0.56],
   hemiIntensity: 0.98,
-  waterTint: [0.94, 1.0, 1.06],
-  skyTop: [0.42, 0.65, 0.71],
-  skyHorizon: [0.83, 0.89, 0.87],
+  waterTint: [0.94, 1.0, 1.05],
+  skyTop: [0.34, 0.58, 0.74],
+  skyHorizon: [0.8, 0.9, 0.92],
   night: 0,
   warmth: 0
 };
 
 const DUSK: DayKey = {
   phase: 0.77,
-  sky: [0.82, 0.5, 0.33],
-  sun: [1.0, 0.6, 0.34],
-  sunIntensity: 0.92,
-  hemiSky: [1.0, 0.72, 0.52],
-  hemiGround: [0.26, 0.18, 0.22],
-  hemiIntensity: 0.8,
-  waterTint: [1.12, 0.92, 0.76],
-  skyTop: [0.36, 0.3, 0.48],
-  skyHorizon: [0.98, 0.58, 0.36],
-  night: 0.45,
+  sky: [0.86, 0.66, 0.48],
+  sun: [1.0, 0.76, 0.46],
+  sunIntensity: 1.02,
+  hemiSky: [0.98, 0.78, 0.58],
+  hemiGround: [0.18, 0.24, 0.3],
+  hemiIntensity: 0.84,
+  waterTint: [1.04, 0.96, 0.88],
+  skyTop: [0.62, 0.52, 0.56],
+  skyHorizon: [0.95, 0.74, 0.52],
+  night: 0.32,
   warmth: 1
 };
 
-const DAY_KEYS: readonly DayKey[] = [NIGHT, DAWN, NOON, DUSK, { ...NIGHT, phase: 1 }];
+const TWILIGHT: DayKey = {
+  phase: 0.87,
+  sky: [0.46, 0.39, 0.42],
+  sun: [0.95, 0.62, 0.38],
+  sunIntensity: 0.68,
+  hemiSky: [0.58, 0.52, 0.58],
+  hemiGround: [0.09, 0.14, 0.2],
+  hemiIntensity: 0.72,
+  waterTint: [0.86, 0.84, 0.88],
+  skyTop: [0.22, 0.22, 0.32],
+  skyHorizon: [0.66, 0.48, 0.38],
+  night: 0.72,
+  warmth: 0.35
+};
 
-const STORM_SKY: Rgb = [0.33, 0.42, 0.46];
-const STORM_TINT: Rgb = [0.85, 0.9, 0.95];
+const DAY_KEYS: readonly DayKey[] = [NIGHT, DAWN, NOON, DUSK, TWILIGHT, { ...NIGHT, phase: 1 }];
+
+const STORM_SKY: Rgb = [0.22, 0.26, 0.33];
+const STORM_SKY_TOP: Rgb = [0.13, 0.16, 0.23];
+const STORM_SKY_HORIZON: Rgb = [0.28, 0.32, 0.39];
+const STORM_TINT: Rgb = [0.78, 0.84, 0.92];
 const tmpStorm = new THREE.Color();
 
 export function createDayCycleSample(): DayCycleSample {
@@ -167,13 +184,15 @@ export function sampleDayCycle(worldTimeSec: number, storm: number, out: DayCycl
   setLerp(out.skyHorizon, a.skyHorizon, b.skyHorizon, t);
 
   if (s > 0) {
-    // Storms flatten the palette toward grey-teal and dim the sun.
+    // Storms flatten the palette toward charcoal-slate and dim the sun.
     tmpStorm.setRGB(STORM_SKY[0], STORM_SKY[1], STORM_SKY[2]);
-    out.sky.lerp(tmpStorm, s * 0.55);
-    out.skyTop.lerp(tmpStorm, s * 0.5);
-    out.skyHorizon.lerp(tmpStorm, s * 0.5);
+    out.sky.lerp(tmpStorm, s * 0.68);
+    tmpStorm.setRGB(STORM_SKY_TOP[0], STORM_SKY_TOP[1], STORM_SKY_TOP[2]);
+    out.skyTop.lerp(tmpStorm, s * 0.68);
+    tmpStorm.setRGB(STORM_SKY_HORIZON[0], STORM_SKY_HORIZON[1], STORM_SKY_HORIZON[2]);
+    out.skyHorizon.lerp(tmpStorm, s * 0.68);
     tmpStorm.setRGB(STORM_TINT[0], STORM_TINT[1], STORM_TINT[2]);
-    out.waterTint.lerp(tmpStorm, s * 0.5);
+    out.waterTint.lerp(tmpStorm, s * 0.55);
   }
   return out;
 }

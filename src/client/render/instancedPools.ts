@@ -678,8 +678,8 @@ export class InstancedPools {
     this.shelterStoneMesh.frustumCulled = false;
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
 
-    // 6. Storm rain streaks (sleek fine anime rain droplets instead of chunky pills)
-    const rainGeo = new THREE.CylinderGeometry(0.015, 0.022, 0.54, 4);
+    // 6. Storm rain streaks (sleek fine wind-slanted rain droplets instead of chunky pills)
+    const rainGeo = new THREE.CylinderGeometry(0.012, 0.018, 0.72, 4);
     const rainMat = new THREE.MeshBasicMaterial({
       color: 0xe8fcff,
       transparent: true,
@@ -2039,7 +2039,7 @@ export class InstancedPools {
       if (this.ringMesh.instanceColor) this.ringMesh.instanceColor.needsUpdate = true;
     }
 
-    if (stormIntensity <= 0.05 || !inRaid) {
+    if (stormIntensity <= 0.04) {
       if (this.prevActiveRain > 0) {
         this.rainMesh.count = 0;
         this.prevActiveRain = 0;
@@ -2076,7 +2076,7 @@ export class InstancedPools {
         1.35 + Math.sin(t * 0.11 + 0.6) * 0.55 + Math.sin(t * 0.031) * 0.3;
       const windX = Math.sin(windAngle) * windStrength;
       const windZ = Math.cos(windAngle) * windStrength;
-      const activeRain = Math.min(300, Math.round(stormIntensity * 300));
+      const activeRain = Math.min(220, Math.round(stormIntensity * 220));
       for (let i = 0; i < activeRain; i++) {
         const r = this.rainDrops[i];
         // Independent fall speeds plus a local gust field = uneven, non-metronomic rain.

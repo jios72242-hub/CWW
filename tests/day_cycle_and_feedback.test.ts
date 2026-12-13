@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BGM_DURATION_SEC } from '../src/client/audio/bgmPlayer.ts';
 import { createDayCycleSample, dayPhase, sampleDayCycle } from '../src/client/render/dayCycle.ts';
 import { classifyEnemyHit, classifyFishHit } from '../src/client/render/damageFeedback.ts';
 import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, vibrate } from '../src/client/ui/haptics.ts';
+import { STORM_CONFIG } from '../src/shared/config/threatsAndWeather.ts';
 import { TIME_CONFIG } from '../src/shared/config/timeAndSurvival.ts';
 
 const at = (phase: number): number => phase * TIME_CONFIG.dayLengthGameSeconds;
@@ -46,6 +48,18 @@ describe('day cycle colour temperature (P2)', () => {
   it('fills the sample in place so the render loop allocates nothing', () => {
     const out = createDayCycleSample();
     expect(sampleDayCycle(at(0.3), 0.2, out)).toBe(out);
+  });
+
+  it('matches the 3-minute BGM loop duration and keeps shelter storm duty cycle moderated', () => {
+    const dayCycleRealSec = TIME_CONFIG.dayLengthGameSeconds / TIME_CONFIG.gameSecondsPerRealSecond;
+    expect(dayCycleRealSec).toBe(BGM_DURATION_SEC);
+    const weatherCycleSec =
+      STORM_CONFIG.shelterClearDurationSec +
+      STORM_CONFIG.shelterWarningDurationSec +
+      STORM_CONFIG.shelterActiveDurationSec;
+    expect(weatherCycleSec).toBeGreaterThanOrEqual(180);
+    expect(weatherCycleSec).toBeLessThanOrEqual(300);
+    expect(STORM_CONFIG.shelterActiveDurationSec / weatherCycleSec).toBeLessThanOrEqual(0.15);
   });
 });
 

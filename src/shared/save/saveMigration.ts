@@ -11,6 +11,7 @@ import {
   xpToNextLevel
 } from '../config/progression.ts';
 import { boatTierConfig, DIVING_CONFIG, GEAR_CONFIG, SURVIVAL_CONFIG } from '../config/timeAndSurvival.ts';
+import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
 import type {
   AvatarStyleId,
   CaptiveState,
@@ -109,9 +110,9 @@ export function createInitialShelterState(roomCode: string, includeStarterBuildi
 
   return {
     roomCode,
-    worldTimeSec: 420,
+    worldTimeSec: 630,
     weatherPhase: 'CLEAR',
-    weatherTimerSec: 150,
+    weatherTimerSec: STORM_CONFIG.shelterClearDurationSec,
     tiles: createInitialRaftTiles(),
     buildings: includeStarterBuildings ? starterBuildings : [],
     storage: INITIAL_SHELTER_STORAGE.map((s) => ({ ...s })),

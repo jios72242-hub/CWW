@@ -378,12 +378,29 @@ describe('render draw-call and outline budgets', () => {
     expect(Math.abs(storm.height)).toBeGreaterThan(Math.abs(calm.height));
 
     const mat = createOceanShaderMaterial(1);
+    const sky = createSkyBackdrop();
     try {
-      for (const name of ['uSunDir', 'uSunColor', 'uSkyTop', 'uSkyHorizon', 'uBoatWake', 'uBoatSpeed', 'uQuality']) {
+      for (const name of [
+        'uSunDir',
+        'uSunColor',
+        'uSkyTop',
+        'uSkyHorizon',
+        'uBoatWake',
+        'uBoatSpeed',
+        'uQuality',
+        'uLightningFlash',
+        'uRainFactor'
+      ]) {
         expect(mat.uniforms[name]).toBeDefined();
+      }
+      for (const name of ['uTime', 'uStormFactor', 'uNight', 'uLightningFlash']) {
+        expect(sky.skyMat.uniforms[name]).toBeDefined();
       }
     } finally {
       mat.dispose();
+      sky.cloudMesh.geometry.dispose();
+      (sky.cloudMesh.material as THREE.Material).dispose();
+      sky.skyMat.dispose();
     }
   });
 });

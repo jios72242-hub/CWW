@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { previewAdjacency } from '../../shared/config/adjacency.ts';
+import { TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type {
   AuthoritativeWorldSnapshot,
   BarricadeSide,
@@ -70,7 +71,14 @@ export class SceneRenderer {
 
   public oceanMat: THREE.ShaderMaterial;
   private oceanMesh: THREE.Mesh;
-  private shelterSeaStyle = 4;
+  private shelterSeaStyle = 1;
+  private smoothedStorm = 0;
+  private smoothedRain = 0;
+  private ambientLightningFlash = 0;
+  private nextAmbientLightningSec = 7.5;
+  private debugSeaPhase: number | null = null;
+  private debugSeaStorm: number | null = null;
+  private debugSeaFlash: number | null = null;
   private seabedMesh: THREE.Mesh;
   private skyGroup: THREE.Group;
   private cloudMesh: THREE.InstancedMesh;
@@ -246,6 +254,7 @@ export class SceneRenderer {
   private tmpVec = new THREE.Vector3();
   private tmpSunDir = new THREE.Vector3();
   private tmpColor = new THREE.Color();
+  private tmpFlashSky = new THREE.Color();
 
   public animTime = 0;
   private lastDrawCalls = 0;
@@ -373,17 +382,27 @@ export class SceneRenderer {
     this.cloudSlots = sky.cloudSlots;
     this.scene.add(this.skyGroup);
 
-    // Flood-apocalypse cel water is now the default; ?sea=current / anime / cinematic keep
-    // the earlier comparisons available for debugging.
-    const seaStyleParam = new URLSearchParams(window.location.search).get('sea');
+    // Unified ocean shader is now the default for both shelter and raid; ?sea=current / cel /
+    // cinematic keep earlier comparisons available for debugging.
+    const searchParams = new URLSearchParams(window.location.search);
+    const seaStyleParam = searchParams.get('sea');
     const seaStyle =
       seaStyleParam === 'current'
         ? 0
-        : seaStyleParam === 'anime'
-          ? 1
+        : seaStyleParam === 'cel'
+          ? 4
           : seaStyleParam === 'cinematic'
             ? 2
-            : 4;
+            : 1;
+    const parseOptNum = (key: string): number | null => {
+      const raw = searchParams.get(key);
+      if (raw === null || raw.trim() === '') return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    };
+    this.debugSeaPhase = parseOptNum('seaPhase');
+    this.debugSeaStorm = parseOptNum('seaStorm');
+    this.debugSeaFlash = parseOptNum('seaFlash');
     this.shelterSeaStyle = seaStyle;
     this.oceanMat = createOceanShaderMaterial(seaStyle);
     this.applyDetailLevel();
@@ -518,7 +537,6 @@ export class SceneRenderer {
       this.pools.projectilesMesh,
       this.pools.projectileTrailMesh,
       this.pools.ringMesh,
-      this.pools.rainMesh,
       this.aimReticleMesh,
       this.aimMarkerGroup
     );
@@ -537,7 +555,7 @@ export class SceneRenderer {
     this.shelterGroup.add(this.wireLinksGroup, this.wirePortsGroup);
     this.underwaterRuins = createUnderwaterRuins(this.kit);
     this.scene.add(this.underwaterRuins);
-    this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh);
+    this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh, this.pools.rainMesh);
   }
 
   private applyDetailLevel(): void {
@@ -856,6 +874,7 @@ export class SceneRenderer {
     }
 
     this.oceanMat.uniforms.uTime.value = this.animTime;
+    this.skyMat.uniforms.uTime.value = this.animTime;
 
     for (let i = 0; i < this.cloudSlots.length; i++) {
       const slot = this.cloudSlots[i];
@@ -876,6 +895,17 @@ export class SceneRenderer {
       this.shelterGroup.visible = true;
       this.raidGroup.visible = false;
       this.oceanMat.uniforms.uShowRaftFoam.value = 1;
+      this.oceanMat.uniforms.uStyle.value = this.shelterSeaStyle;
+      const landingStorm =
+        this.debugSeaStorm !== null ? THREE.MathUtils.clamp(this.debugSeaStorm, 0, 1) : 0;
+      const landingRain = landingStorm > 0.2 ? landingStorm * 0.78 : 0;
+      const landingFlash = Math.min(1, Math.max(0, this.debugSeaFlash ?? 0));
+      const landingTimeSec =
+        (this.debugSeaPhase ?? 0.77) * TIME_CONFIG.dayLengthGameSeconds;
+      const landingCycle = sampleDayCycle(landingTimeSec, landingStorm, this.dayCycle);
+      this.applySkyAndOceanAtmosphere(landingCycle, landingStorm, landingRain, landingFlash);
+      this.fog.density = 0.0032 + landingStorm * 0.006;
+      this.pools.stepEffects(dt, 0, 0, landingRain, false);
       this.cameraFollowReady = false;
       this.camera.position.set(Math.sin(this.animTime * 0.14) * 16, 19, 21);
       this.camera.lookAt(0, 0.5, 0);
@@ -899,38 +929,71 @@ export class SceneRenderer {
       this.updateLightningFx(snap, dt);
     }
     this.oceanMat.uniforms.uShowRaftFoam.value = inRaid ? 0 : 1;
-    // The flood-cel water is tuned for the visible base sea. Keep the older, more legible
-    // water while sailing/diving so underwater loot and seabed silhouettes stay readable.
     this.oceanMat.uniforms.uStyle.value = inRaid ? 1 : this.shelterSeaStyle;
 
-    const storm = snap.raid ? snap.raid.stormIntensity : snap.shelter.weatherPhase === 'STORM_ACTIVE' ? 0.85 : 0;
-    // Both modes follow the same world clock, so the base gets the dawn / noon / dusk / night
-    // colour temperature instead of a fixed midday look.
-    const cycle = sampleDayCycle(
-      snap.raid ? snap.raid.worldTimeSec : snap.shelter.worldTimeSec,
-      storm,
-      this.dayCycle
+    let targetStorm: number;
+    let targetRain: number;
+    if (this.debugSeaStorm !== null) {
+      targetStorm = THREE.MathUtils.clamp(this.debugSeaStorm, 0, 1);
+      targetRain = targetStorm > 0.2 ? targetStorm * 0.78 : 0;
+      this.smoothedStorm = targetStorm;
+      this.smoothedRain = targetRain;
+    } else {
+      if (inRaid && snap.raid) {
+        targetStorm = snap.raid.stormIntensity;
+        targetRain =
+          snap.raid.weatherPhase === 'STORM_ACTIVE'
+            ? 0.72
+            : snap.raid.weatherPhase === 'STORM_WARNING'
+              ? 0.24
+              : 0;
+      } else {
+        targetStorm =
+          snap.shelter.weatherPhase === 'STORM_ACTIVE'
+            ? 0.88
+            : snap.shelter.weatherPhase === 'STORM_WARNING'
+              ? 0.36
+              : 0;
+        targetRain =
+          snap.shelter.weatherPhase === 'STORM_ACTIVE'
+            ? 0.72
+            : snap.shelter.weatherPhase === 'STORM_WARNING'
+              ? 0.26
+              : 0;
+      }
+      const blend = 1 - Math.exp(-dt * 0.55);
+      this.smoothedStorm += (targetStorm - this.smoothedStorm) * blend;
+      this.smoothedRain += (targetRain - this.smoothedRain) * blend;
+    }
+
+    if (this.smoothedStorm > 0.55) {
+      this.nextAmbientLightningSec -= dt;
+      if (this.nextAmbientLightningSec <= 0) {
+        this.ambientLightningFlash = 0.85;
+        this.nextAmbientLightningSec = 8 + Math.random() * 6;
+      }
+    } else {
+      this.nextAmbientLightningSec = Math.min(this.nextAmbientLightningSec, 7.5);
+    }
+    if (this.ambientLightningFlash > 0) {
+      this.ambientLightningFlash = Math.max(0, this.ambientLightningFlash - dt * 2.4);
+    }
+    const flash = Math.min(
+      1,
+      Math.max(this.lightningLife, this.ambientLightningFlash, this.debugSeaFlash ?? 0)
     );
+
+    const storm = this.smoothedStorm;
+    const effectiveWorldTimeSec =
+      this.debugSeaPhase !== null
+        ? this.debugSeaPhase * TIME_CONFIG.dayLengthGameSeconds
+        : snap.raid
+          ? snap.raid.worldTimeSec
+          : snap.shelter.worldTimeSec;
+    const cycle = sampleDayCycle(effectiveWorldTimeSec, storm, this.dayCycle);
     const daylight = cycle.daylight;
 
-    this.oceanMat.uniforms.uDaylight.value = daylight;
-    this.oceanMat.uniforms.uStormFactor.value = storm;
-    this.oceanMat.uniforms.uTint.value.copy(cycle.waterTint);
-    this.oceanMat.uniforms.uNight.value = cycle.night;
-    const sunArc = Math.sin(Math.max(0.05, Math.min(0.95, cycle.phase)) * Math.PI);
-    const sunAzimuth = (cycle.phase - 0.5) * 1.1 + 0.42;
-    this.tmpSunDir.set(Math.sin(sunAzimuth), 0.26 + sunArc * 0.48, -Math.cos(sunAzimuth)).normalize();
-    this.oceanMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
-    this.skyMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
-    this.oceanMat.uniforms.uSunColor.value.copy(cycle.sun);
-    this.oceanMat.uniforms.uSkyTop.value.copy(cycle.skyTop);
-    this.oceanMat.uniforms.uSkyHorizon.value.copy(cycle.skyHorizon);
-    this.skyMat.uniforms.uTopColor.value.copy(cycle.skyTop);
-    this.skyMat.uniforms.uHorizonColor.value.copy(cycle.skyHorizon);
-
-    this.tmpColor.copy(cycle.sky);
-    (this.scene.background as THREE.Color).copy(this.tmpColor);
-    this.fog.color.copy(this.tmpColor);
+    this.applySkyAndOceanAtmosphere(cycle, storm, this.smoothedRain, flash);
 
     const selfPos = interpolator.getPredictedSelfPos();
     this.skyGroup.position.set(selfPos.x, 0, selfPos.z);
@@ -995,18 +1058,18 @@ export class SceneRenderer {
       }
     }
     if (this.skyRainEl) {
-      const op = submerged
+      const op = submerged || this.smoothedRain <= 0.04
         ? '0'
-        : (0.32 + Math.min(0.12, storm * 0.12)).toFixed(3);
+        : (0.22 + Math.min(0.2, this.smoothedRain * 0.2)).toFixed(3);
       if (op !== this.lastSkyRainOpacity) {
         this.lastSkyRainOpacity = op;
         this.skyRainEl.style.opacity = op;
       }
     }
-    if (!submerged) {
+    if (!submerged && this.smoothedRain > 0.05) {
       this.rainSplashTimer -= dt;
       if (this.rainSplashTimer <= 0) {
-        this.rainSplashTimer = 0.09 + Math.random() * 0.08;
+        this.rainSplashTimer = (0.18 + Math.random() * 0.14) / Math.max(0.25, this.smoothedRain);
         const ang = Math.random() * Math.PI * 2;
         const r = 3 + Math.random() * 14;
         this.pools.spawnRing(
@@ -1019,12 +1082,6 @@ export class SceneRenderer {
         );
       }
     }
-
-    this.sunLight.color.copy(cycle.sun);
-    this.sunLight.intensity = cycle.sunIntensity;
-    this.hemiLight.color.copy(cycle.hemiSky);
-    this.hemiLight.groundColor.copy(cycle.hemiGround);
-    this.hemiLight.intensity = cycle.hemiIntensity;
 
     const alpha = interpolator.getAlpha();
 
@@ -1084,7 +1141,7 @@ export class SceneRenderer {
       dt,
       inRaid ? selfPos.x : 0,
       inRaid ? selfPos.z : 0,
-      inRaid ? Math.max(storm, 0.34) : Math.max(storm, 0.8),
+      submerged ? 0 : this.smoothedRain,
       inRaid
     );
 
@@ -1099,6 +1156,57 @@ export class SceneRenderer {
       this.lastDrawCalls = this.renderer.info.render.calls;
       this.lastTriangles = this.renderer.info.render.triangles;
     }
+  }
+
+  private applySkyAndOceanAtmosphere(
+    cycle: DayCycleSample,
+    storm: number,
+    rain: number,
+    flash: number
+  ): void {
+    const dayArc = Math.sin(Math.max(0.04, Math.min(0.96, cycle.phase)) * Math.PI);
+    const sunAzimuth = (cycle.phase - 0.5) * 0.95 - 0.24;
+    const sunElev = 0.12 + Math.pow(dayArc, 1.35) * 0.44;
+    this.tmpSunDir.set(Math.sin(sunAzimuth), sunElev, -Math.cos(sunAzimuth)).normalize();
+
+    this.oceanMat.uniforms.uDaylight.value = cycle.daylight;
+    this.oceanMat.uniforms.uStormFactor.value = storm;
+    this.oceanMat.uniforms.uTint.value.copy(cycle.waterTint);
+    this.oceanMat.uniforms.uNight.value = cycle.night;
+    this.oceanMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
+    this.oceanMat.uniforms.uSunColor.value.copy(cycle.sun);
+    this.oceanMat.uniforms.uSkyTop.value.copy(cycle.skyTop);
+    this.oceanMat.uniforms.uSkyHorizon.value.copy(cycle.skyHorizon);
+    this.oceanMat.uniforms.uLightningFlash.value = flash;
+    this.oceanMat.uniforms.uRainFactor.value = rain;
+
+    this.skyMat.uniforms.uSunDir.value.copy(this.tmpSunDir);
+    this.skyMat.uniforms.uSunColor.value.copy(cycle.sun);
+    this.skyMat.uniforms.uTopColor.value.copy(cycle.skyTop);
+    this.skyMat.uniforms.uHorizonColor.value.copy(cycle.skyHorizon);
+    this.skyMat.uniforms.uStormFactor.value = storm;
+    this.skyMat.uniforms.uNight.value = cycle.night;
+    this.skyMat.uniforms.uLightningFlash.value = flash;
+
+    const cloudMat = this.cloudMesh.material as THREE.MeshBasicMaterial;
+    cloudMat.color.copy(cycle.skyHorizon).lerp(cycle.skyTop, 0.35 + storm * 0.35);
+    if (flash > 0.01) {
+      this.tmpColor.setRGB(0.84, 0.9, 0.98);
+      cloudMat.color.lerp(this.tmpColor, flash * 0.72);
+    }
+
+    this.tmpColor.copy(cycle.sky);
+    if (flash > 0.01) {
+      this.tmpColor.lerp(this.tmpFlashSky.setRGB(0.66, 0.74, 0.86), flash * 0.48);
+    }
+    (this.scene.background as THREE.Color).copy(this.tmpColor);
+    this.fog.color.copy(this.tmpColor);
+
+    this.sunLight.color.copy(cycle.sun);
+    this.sunLight.intensity = cycle.sunIntensity;
+    this.hemiLight.color.copy(cycle.hemiSky);
+    this.hemiLight.groundColor.copy(cycle.hemiGround);
+    this.hemiLight.intensity = cycle.hemiIntensity + flash * 0.85;
   }
 
   /**
