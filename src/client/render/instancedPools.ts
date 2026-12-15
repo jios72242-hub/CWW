@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { deckSurface, makeSurfaceTexture } from './marineMaterials.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG, buildingCells } from '../../shared/config/buildings.ts';
 import { WALL_DEFS } from '../../shared/config/walls.ts';
@@ -17,6 +18,7 @@ import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
 import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
 
 interface BurstParticle {
+  scale?: number;
   x: number;
   y: number;
   z: number;
@@ -353,10 +355,9 @@ export class InstancedPools {
       }
     }
     const tileGeo = mergedColored(plankParts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
-    const tileMat = new THREE.MeshToonMaterial({
-      vertexColors: true,
-      gradientMap: kit.toonGradient
-    });
+    const deckGrain = makeSurfaceTexture();
+    const tileMat = deckSurface('paint', deckGrain);
+    tileMat.addEventListener('dispose', () => deckGrain.dispose());
     this.shelterTilesMesh = new THREE.InstancedMesh(tileGeo, tileMat, 256);
     this.shelterTilesMesh.count = 0;
     this.shelterTilesMesh.frustumCulled = false;
@@ -447,11 +448,9 @@ export class InstancedPools {
       variantSpecs.push(parts);
     }
 
-    const variantMat = new THREE.MeshToonMaterial({
-      vertexColors: true,
-      gradientMap: kit.toonGradient
-    });
-    for (const parts of variantSpecs) {
+    const finishes = ['planks', 'metal', 'deck'] as const;
+    for (const [idx, parts] of variantSpecs.entries()) {
+      const variantMat = deckSurface(finishes[idx], deckGrain);
       const geo = mergedColored(parts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
       const mesh = new THREE.InstancedMesh(geo, variantMat, 256);
       mesh.count = 0;
@@ -1910,7 +1909,7 @@ export class InstancedPools {
     this.rings.push({ x, y, z, r1: maxScale, life: lifeSec, maxLife: lifeSec, color: colorHex });
   }
 
-  public spawnBurst(x: number, y: number, z: number, colorHex = 0xbae6fd, count = 8): void {
+  public spawnBurst(x: number, y: number, z: number, colorHex = 0xbae6fd, count = 8, scale = 1): void {
     let spawned = 0;
     for (const p of this.particles) {
       if (p.life > 0) continue;
@@ -1918,9 +1917,10 @@ export class InstancedPools {
       p.x = x;
       p.y = y;
       p.z = z;
-      p.vx = Math.cos(ang) * 3.2;
-      p.vy = 2.4 + (spawned % 3) * 0.8;
-      p.vz = Math.sin(ang) * 3.2;
+      p.scale = scale;
+      p.vx = Math.cos(ang) * 3.2 * scale;
+      p.vy = (2.4 + (spawned % 3) * 0.8) * Math.sqrt(scale);
+      p.vz = Math.sin(ang) * 3.2 * scale;
       p.maxLife = 0.5;
       p.life = p.maxLife;
       p.color = colorHex;
@@ -2134,7 +2134,7 @@ export class InstancedPools {
       const t = p.life / p.maxLife;
       this.dummy.position.set(p.x, p.y, p.z);
       this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.setScalar(0.35 + t * 0.85);
+      this.dummy.scale.setScalar((0.35 + t * 0.85) * (p.scale ?? 1));
       this.dummy.updateMatrix();
       this.burstMesh.setMatrixAt(activeBursts, this.dummy.matrix);
       this.tmpColor.setHex(p.color);

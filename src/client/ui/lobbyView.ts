@@ -14,7 +14,7 @@ export function buildLobbyDom(self: LobbyViewHost): void {
       <div class="hero-banner-wrap">
         <img src="${HERO_SCENE_URL}" alt="海上翻身" class="hero-banner-img" />
         <div class="hero-banner-overlay">
-          <span class="chip chip-gold">海上搜打撤 · 明亮彩漫版</span>
+          <span class="chip chip-gold">海上搜打撤 · 海上工坊版</span>
           <h1 class="title-heading">海上翻身</h1>
         </div>
       </div>

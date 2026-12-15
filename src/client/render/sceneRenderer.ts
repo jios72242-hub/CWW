@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BuildingAnim } from './facilityMotion.ts';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { previewAdjacency } from '../../shared/config/adjacency.ts';
 import { TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
@@ -50,6 +51,7 @@ export class SceneRenderer {
   private scene: THREE.Scene;
   public camera: THREE.PerspectiveCamera;
   private sunLight: THREE.DirectionalLight;
+  private shadowLayout = '';
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.FogExp2;
   public kit: MaterialKit;
@@ -207,21 +209,7 @@ export class SceneRenderer {
       demolishRing: THREE.Mesh;
       constructionFrame: THREE.Group;
       upgradePopSec: number;
-      anim: {
-        spin: THREE.Object3D | undefined;
-        pulse: THREE.Object3D | undefined;
-        jaw: THREE.Object3D | undefined;
-        sway: THREE.Object3D | undefined;
-        arc: THREE.Object3D | undefined;
-        turbine: THREE.Object3D | undefined;
-        radar: THREE.Object3D | undefined;
-        pedalWheel: THREE.Object3D | undefined;
-        pedalWheelR: THREE.Object3D | undefined;
-        rider: THREE.Object3D | undefined;
-        throwArm: THREE.Object3D | undefined;
-        throwStone: THREE.Object3D | undefined;
-        swims: THREE.Object3D[];
-      };
+      anim: BuildingAnim;
     }
   >();
   public wireLinksGroup = new THREE.Group();
@@ -286,6 +274,7 @@ export class SceneRenderer {
       this.applyRenderPixelRatio();
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     } catch {
       this.renderer = null;
     }
@@ -309,6 +298,16 @@ export class SceneRenderer {
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x0e7490, 1.05);
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
     this.sunLight.position.set(28, 48, 22);
+    const shadow = this.sunLight.shadow;
+    shadow.autoUpdate = false;
+    shadow.mapSize.set(1024, 1024);
+    shadow.bias = -0.00045;
+    shadow.normalBias = 0.025;
+    Object.assign(shadow.camera, { left: -23, right: 23, top: 23, bottom: -23, near: 20, far: 100 });
+    shadow.camera.updateProjectionMatrix();
+    for (const deck of [this.pools.shelterTilesMesh, ...this.pools.shelterTileVariants]) {
+      deck.receiveShadow = true;
+    }
     const rimLight = new THREE.DirectionalLight(0x8fe3ff, 0.32);
     rimLight.position.set(-30, 16, -26);
     this.scene.add(this.hemiLight, this.sunLight, rimLight);
@@ -1154,9 +1153,34 @@ export class SceneRenderer {
     if (!inRaid) this.emitPowerFx(snap);
 
     if (this.renderer) {
+      this.syncStaticShadows(inRaid);
       this.renderer.render(this.scene, this.camera);
       this.lastDrawCalls = this.renderer.info.render.calls;
       this.lastTriangles = this.renderer.info.render.triangles;
+    }
+  }
+
+  // Only rigid parts contribute to the cached shadow map. Camera movement, fish and
+  // machinery don't require an extra pass. Low detail retains the cheap contact shadows.
+  private syncStaticShadows(inRaid: boolean): void {
+    if (!this.renderer) return;
+    const enabled = !inRaid && this.qualityMode === 'hd' && !this.lowDetailAuto &&
+      this.buildingMeshes.size + this.wallMeshes.size > 0;
+    this.sunLight.castShadow = this.renderer.shadowMap.enabled = enabled;
+    if (!enabled) {
+      this.shadowLayout = '';
+      return;
+    }
+    let layout = '';
+    for (const { mesh, constructionFrame } of this.buildingMeshes.values()) {
+      layout += `${mesh.id}:${mesh.position.x},${mesh.position.z},${constructionFrame.visible};`;
+    }
+    for (const { mesh } of this.wallMeshes.values()) {
+      layout += `w${mesh.id}:${mesh.position.x},${mesh.position.z},${mesh.rotation.y};`;
+    }
+    if (this.shadowLayout !== layout) {
+      this.shadowLayout = layout;
+      this.sunLight.shadow.needsUpdate = true;
     }
   }
 
@@ -1543,6 +1567,7 @@ export class SceneRenderer {
     this.scaffoldMat?.dispose();
     this.scaffoldMat = null;
     this.ghostWallMat.dispose();
+    this.sunLight.shadow.dispose();
     this.renderer?.dispose();
   }
 }

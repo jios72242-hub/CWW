@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
+import { addShoreNet } from './shoreNet.ts';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -261,7 +263,8 @@ export function attachFishFarmSpeciesVisuals(
     const [fx, fz] = spots[i];
     const fish = new THREE.Group();
     fish.name = 'swim';
-    fish.position.set(fx, waterTop + 0.07, fz);
+    fish.position.set(fx, root.userData.marineRevision ? waterTop - 0.063 - i * 0.048 : waterTop + 0.07, fz);
+    if (root.userData.marineRevision) fish.scale.setScalar(species === 'volt_eel' ? 0.44 : 0.65);
     fish.userData.phase = i * 1.7;
 
     const puffer = species === 'bottle_cap_puffer';
@@ -360,6 +363,7 @@ export function attachFishFarmSpeciesVisuals(
 
     // Merge fish children by material for compact draw calls & add cel outline.
     mergeStaticSubtree(fish, kit, {
+      skipOutline: !!root.userData.marineRevision,
       outlineThickness: 0.014,
       outlineMat: getSharedStructureOutlineMat(kit)
     });
@@ -393,6 +397,7 @@ export class ModelAssetManager {
   private sharedAdaptedMats = new Map<string, THREE.Material>();
   private ownedMaterials = new Set<THREE.Material>();
   private ownedTextures = new Set<THREE.Texture>();
+  private surfaceNoise?: THREE.DataTexture;
   private activeLoads = 0;
   private loadQueue: Array<() => void> = [];
   private readonly maxConcurrentLoads = 4;
@@ -435,7 +440,7 @@ export class ModelAssetManager {
       this.manifestPromise = Promise.resolve({});
       return this.manifestPromise;
     }
-    this.manifestPromise = fetch(`${this.baseUrl}assets/models/manifest.json`)
+    this.manifestPromise = fetch(THREE.DefaultLoadingManager.resolveURL(`${this.baseUrl}assets/models/manifest.json`))
       .then(async (res) => {
         if (!res.ok) return {};
         const parsed = (await res.json()) as ModelManifest;
@@ -514,8 +519,57 @@ export class ModelAssetManager {
     return promise;
   }
 
+  // The marine assets are already indexed and batched offline. Keeping their original
+  // colour attributes preserves the baked occlusion, and avoids a second outline mesh.
+  private prepareMarineModel(root: THREE.Group): void {
+    this.surfaceNoise ??= makeSurfaceTexture();
+    const noise = this.surfaceNoise;
+    this.ownedTextures.add(noise);
+    root.traverse((obj) => {
+      if (obj.name === 'throwArm') {
+        obj.userData.cocked = TURRET_ARM_COCKED;
+        obj.userData.release = TURRET_ARM_RELEASE;
+        obj.rotation.x = TURRET_ARM_COCKED;
+      }
+      if (obj.name === 'jaw') obj.userData.baseRx = obj.rotation.x;
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.userData.sharedGeo = true;
+      obj.castShadow = !obj.material.transparent && (obj.name.endsWith('_static_atlas') || obj.name === 'fittings');
+      obj.receiveShadow = obj.castShadow;
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of materials) {
+        if (this.ownedMaterials.has(mat)) continue;
+        mat.userData.sharedMat = true;
+        this.ownedMaterials.add(mat);
+        if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+        if (mat.map) {
+          mat.map.anisotropy = 2;
+          this.ownedTextures.add(mat.map);
+        }
+        if (mat.name.startsWith('mat_glow_') || mat.name.startsWith('mat_port_')) {
+          mat.emissive.copy(mat.color);
+          mat.emissiveIntensity = 0.64;
+          mat.roughness = 0.39;
+          continue;
+        }
+        const glass = mat.name.startsWith('mat_glass_');
+        if (glass) {
+          mat.side = THREE.FrontSide;
+          mat.depthWrite = false;
+          mat.transparent = true;
+        }
+        finishSurface(mat, noise, glass ? 'glass' : 'hull');
+      }
+    });
+  }
+
   public adaptToCelShaded(root: THREE.Group, kit: MaterialKit, assetKey?: string): void {
     root.userData.isGlbAsset = true;
+    if (root.userData.marineRevision === 1) {
+      this.prepareMarineModel(root);
+      if (assetKey?.startsWith('fishing_net:')) addShoreNet(root);
+      return;
+    }
     const outlineThickness = assetKey?.startsWith('camp_core')
       ? OUTLINE_THICKNESS_CAMP
       : OUTLINE_THICKNESS_DEFAULT;

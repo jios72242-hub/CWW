@@ -1,0 +1,446 @@
+{
+  "barrel_wall:lv1": {
+    "file": "barrel_wall_lv1.glb",
+    "bytes": 26056,
+    "tris": 1224,
+    "sha256": "4d016a4cbf46aad56d69ab9529ab936319ce9a992fe2d322d6507d51ee298d9b"
+  },
+  "barrel_wall:lv2": {
+    "file": "barrel_wall_lv2.glb",
+    "bytes": 28944,
+    "tris": 1478,
+    "sha256": "d084961e89cde1adb9326403ddbcb4dfa77c3a6af612b2e0220e35e61c661d00"
+  },
+  "barrel_wall:lv3": {
+    "file": "barrel_wall_lv3.glb",
+    "bytes": 35436,
+    "tris": 1774,
+    "sha256": "fbf74272602f68d62281906d96a4caca8b7c1aba94d48c2f8f48b654b411a9ad"
+  },
+  "camp_core:stage1": {
+    "file": "camp_core_lv1.glb",
+    "bytes": 57744,
+    "tris": 5555,
+    "sha256": "1e060a380376802c8117cfc8d91c5ef3295a21e160ec7eebf9916fd95d411072"
+  },
+  "camp_core:stage2": {
+    "file": "camp_core_lv2.glb",
+    "bytes": 63544,
+    "tris": 6530,
+    "sha256": "6773b103099f0ce0f14c25ce7491133e855b0493db20bac15245e80807dbe323"
+  },
+  "camp_core:stage3": {
+    "file": "camp_core_lv3.glb",
+    "bytes": 79068,
+    "tris": 7299,
+    "sha256": "85e5ca43af02d6e602cc5f01b633ce41859a61595152694ae39322941535522e"
+  },
+  "camp_core:stage4": {
+    "file": "camp_core_lv4.glb",
+    "bytes": 83020,
+    "tris": 7628,
+    "sha256": "dcb437f711370551dd54726b8e460456f96696ac2ea98e6786c9494f476c1adb"
+  },
+  "camp_core:stage5": {
+    "file": "camp_core_lv5.glb",
+    "bytes": 99628,
+    "tris": 8451,
+    "sha256": "92a33f9547871b58009e30615fa91c4e9f0adbedaf28f4448bab18d9bebe0bf7"
+  },
+  "crop_planter:lv1": {
+    "file": "crop_planter_lv1.glb",
+    "bytes": 37936,
+    "tris": 2422,
+    "sha256": "7c4aa9e5ecb8755da07b7d4188f01294f473a6dc3f4fd3e06cb667295ce81edf"
+  },
+  "crop_planter:lv2": {
+    "file": "crop_planter_lv2.glb",
+    "bytes": 41808,
+    "tris": 2822,
+    "sha256": "8812939b172665ff5114646fc16cff14259db047deab01ba282c77bbdefd32ee"
+  },
+  "crop_planter:lv3": {
+    "file": "crop_planter_lv3.glb",
+    "bytes": 50212,
+    "tris": 3373,
+    "sha256": "34c15e5ea8bfa40357b699d12446f86ec7078017723919b31295a648630d395e"
+  },
+  "defense_turret:lv1": {
+    "file": "defense_turret_lv1.glb",
+    "bytes": 32376,
+    "tris": 1689,
+    "sha256": "3f5e98d3445279970b4395e6d17d8617474ec73eea69942f2f54aa1eec30ba7c"
+  },
+  "defense_turret:lv2": {
+    "file": "defense_turret_lv2.glb",
+    "bytes": 38836,
+    "tris": 2040,
+    "sha256": "01b22d6516ca53ae457b314524d8c18739a98a83b16298618a6216c1187644f9"
+  },
+  "defense_turret:lv3": {
+    "file": "defense_turret_lv3.glb",
+    "bytes": 41804,
+    "tris": 2129,
+    "sha256": "0c7bca751fe7222d9360969aae50d45c1250ad2fe62ab9f9e7544c6abeb29e22"
+  },
+  "dormitory:lv1": {
+    "file": "dormitory_lv1.glb",
+    "bytes": 27484,
+    "tris": 1877,
+    "sha256": "47a9549bc60c282f69f10bebf71ef348de558ea8cd9c2516762efab1f44e7509"
+  },
+  "dormitory:lv2": {
+    "file": "dormitory_lv2.glb",
+    "bytes": 32552,
+    "tris": 2245,
+    "sha256": "41f9ef29a3ade510a7fcdce3af4b71258d79df17dc21b9260aacb78ac525813e"
+  },
+  "dormitory:lv3": {
+    "file": "dormitory_lv3.glb",
+    "bytes": 35660,
+    "tris": 2616,
+    "sha256": "282ab085782788b6fc9f015067c4f69c42d8dae42ea80b27a46594abc186f4d5"
+  },
+  "eel_generator:lv1": {
+    "file": "eel_generator_lv1.glb",
+    "bytes": 52348,
+    "tris": 2895,
+    "sha256": "af3247f1a1af40fb32586dd6da2300f4348650311d131881eb3ec659b0b1e9e0"
+  },
+  "eel_generator:lv2": {
+    "file": "eel_generator_lv2.glb",
+    "bytes": 52424,
+    "tris": 2927,
+    "sha256": "048baee2d528387b0c2c29b6177ac92a3152ddee24d25e329c4cac14bb1cfc55"
+  },
+  "eel_generator:lv3": {
+    "file": "eel_generator_lv3.glb",
+    "bytes": 55036,
+    "tris": 3081,
+    "sha256": "48f148001fcac68a1fa86d281eb267278227824499c65ba943fba8b3cfbd0fe5"
+  },
+  "fish_farm:lv1": {
+    "file": "fish_farm_lv1.glb",
+    "bytes": 34172,
+    "tris": 2922,
+    "sha256": "522eac9fb4c66482b5fa5137e57b0e87aa8132d0f8256748f86f73d6c857e561"
+  },
+  "fish_farm:lv2": {
+    "file": "fish_farm_lv2.glb",
+    "bytes": 38564,
+    "tris": 3077,
+    "sha256": "8c8b9d1807eb311cdd8d27672e002c8cdd44338131b2aa1e3eece76d706379df"
+  },
+  "fish_farm:lv3": {
+    "file": "fish_farm_lv3.glb",
+    "bytes": 43044,
+    "tris": 3245,
+    "sha256": "911b6fe9252cc0290c730190894fe236a93d940db415eef7bc8f4b57dfd7450d"
+  },
+  "fishing_net:lv1": {
+    "file": "fishing_net_lv1.glb",
+    "bytes": 37548,
+    "tris": 2560,
+    "sha256": "c9c80fb03df0c9f1dc3cd21d892d3c7443f856b1c2c747d4cdfc9357ced0f2ab"
+  },
+  "fishing_net:lv2": {
+    "file": "fishing_net_lv2.glb",
+    "bytes": 38228,
+    "tris": 2778,
+    "sha256": "bedea7ca19cee02db1940f016225925657f50c4f93ad20bf694566946ebbb610"
+  },
+  "fishing_net:lv3": {
+    "file": "fishing_net_lv3.glb",
+    "bytes": 45116,
+    "tris": 3234,
+    "sha256": "737590c16e98f348b955d72e3c5362833a615a2825134a1288bd5fbf02a60ead"
+  },
+  "gear_bench:lv1": {
+    "file": "gear_bench_lv1.glb",
+    "bytes": 34388,
+    "tris": 2040,
+    "sha256": "077f77528acda099a114858c9278c2487fa92f30d952798308c642059256d02b"
+  },
+  "gear_bench:lv2": {
+    "file": "gear_bench_lv2.glb",
+    "bytes": 40164,
+    "tris": 2425,
+    "sha256": "5a6d9ea2eaac001d3047437bc4e7702d82387c24934fdc47a3332fdea404e3c1"
+  },
+  "gear_bench:lv3": {
+    "file": "gear_bench_lv3.glb",
+    "bytes": 44016,
+    "tris": 2641,
+    "sha256": "9b3fa09e381ce6cebfa53a6919a9ee531ffd376b6538b50c3ea129fa1a9f4622"
+  },
+  "golden_toilet:lv1": {
+    "file": "golden_toilet_lv1.glb",
+    "bytes": 26004,
+    "tris": 1617,
+    "sha256": "bffc0c424b1b080ebc7061cdaddfd2f39de02a747921a16fdfa2ad85ca623862"
+  },
+  "golden_toilet:lv2": {
+    "file": "golden_toilet_lv2.glb",
+    "bytes": 29788,
+    "tris": 1943,
+    "sha256": "349b2a6aff1b83b1acd110eac1e15fb66be3b2a5f8a4e2ab78d190c594f416d8"
+  },
+  "golden_toilet:lv3": {
+    "file": "golden_toilet_lv3.glb",
+    "bytes": 34408,
+    "tris": 2213,
+    "sha256": "b41109802f87a1f321b79f1e0849647b841d29f7fcf7f3fa19638e0ea0efbcb8"
+  },
+  "lightning_rod:lv1": {
+    "file": "lightning_rod_lv1.glb",
+    "bytes": 34652,
+    "tris": 2223,
+    "sha256": "71f00862392922e751c0eb6e24130e9a746e3e4e96a4e10a322c4e2701951f12"
+  },
+  "lightning_rod:lv2": {
+    "file": "lightning_rod_lv2.glb",
+    "bytes": 39560,
+    "tris": 2564,
+    "sha256": "4d6614319f7bd5d8ff7bca6d996e455185404cf7b93adb801f8612456cda6482"
+  },
+  "lightning_rod:lv3": {
+    "file": "lightning_rod_lv3.glb",
+    "bytes": 41740,
+    "tris": 2757,
+    "sha256": "e795d3792d8040e1f689ab1af029c12bee724bc6303656038419c3c3693118c8"
+  },
+  "megaphone:lv1": {
+    "file": "megaphone_lv1.glb",
+    "bytes": 33504,
+    "tris": 2169,
+    "sha256": "aaa47e4d73a53b7ea83c403a8cdd474c056e28d1d098746bf6b9987ed8152437"
+  },
+  "megaphone:lv2": {
+    "file": "megaphone_lv2.glb",
+    "bytes": 36692,
+    "tris": 2475,
+    "sha256": "2b61b3787b39ae6a6e999156f6a2c337c2af4ca8a3b8d858aaa798faad78b062"
+  },
+  "megaphone:lv3": {
+    "file": "megaphone_lv3.glb",
+    "bytes": 39304,
+    "tris": 2624,
+    "sha256": "7442f303eb744fc9767cd560dddce2b087377ec535b3f61c3c1e80221863939e"
+  },
+  "pedal_generator:lv1": {
+    "file": "pedal_generator_lv1.glb",
+    "bytes": 41068,
+    "tris": 2290,
+    "sha256": "3255fb709069927b6135fa04aca28f2ecfda9abfbde0009cbcb58b3de680d7cc"
+  },
+  "pedal_generator:lv1:worker": {
+    "file": "pedal_generator_lv1_worker.glb",
+    "bytes": 46964,
+    "tris": 2498,
+    "sha256": "607b113dac8bbcaa74443c6daa53a838f23cac5c2db160fe8913aeda47214baa"
+  },
+  "pedal_generator:lv2": {
+    "file": "pedal_generator_lv2.glb",
+    "bytes": 42588,
+    "tris": 2393,
+    "sha256": "f9f61e56aa712d8ed7c8dd343c374e55b936c0f7dbb44df337462e6203898eb7"
+  },
+  "pedal_generator:lv2:worker": {
+    "file": "pedal_generator_lv2_worker.glb",
+    "bytes": 48232,
+    "tris": 2601,
+    "sha256": "d24845b8d0c98fc74b5b9c20b5c1ac462710c3d2c948e1da6304e81be50b4070"
+  },
+  "pedal_generator:lv3": {
+    "file": "pedal_generator_lv3.glb",
+    "bytes": 45940,
+    "tris": 2484,
+    "sha256": "8063d1af0e5d2efda71cdeb12c2a00a678cfbd47dd9ed8498f69158c45252f18"
+  },
+  "pedal_generator:lv3:worker": {
+    "file": "pedal_generator_lv3_worker.glb",
+    "bytes": 51620,
+    "tris": 2692,
+    "sha256": "ada4ca10bd57cc28aee6060fbfaf3ef470248fb83a91d72231d741525ebec7dd"
+  },
+  "puffer_oxygen:lv1": {
+    "file": "puffer_oxygen_lv1.glb",
+    "bytes": 43292,
+    "tris": 2267,
+    "sha256": "2abc60a52833a4f60449ae91901a0471608bfa812cb7b1fa951ce271fb8018fc"
+  },
+  "puffer_oxygen:lv2": {
+    "file": "puffer_oxygen_lv2.glb",
+    "bytes": 45668,
+    "tris": 2610,
+    "sha256": "965332a9ba40489b9c63f7fdf1249e15abeebfa210cd4b41c2e2d51ba53656f0"
+  },
+  "puffer_oxygen:lv3": {
+    "file": "puffer_oxygen_lv3.glb",
+    "bytes": 51256,
+    "tris": 2964,
+    "sha256": "4445b5afde382cfacbdb5cdc30cb48b3fd9ab3ec163f06bf70ab727848b25710"
+  },
+  "respawn_beacon:lv1": {
+    "file": "respawn_beacon_lv1.glb",
+    "bytes": 40900,
+    "tris": 2629,
+    "sha256": "abc76bb62632ed9a74c1129a50fe20576803d112c7e83ddd5200de3280d082ae"
+  },
+  "respawn_beacon:lv2": {
+    "file": "respawn_beacon_lv2.glb",
+    "bytes": 54200,
+    "tris": 3578,
+    "sha256": "6aee8147c98938a9dbbc725c48de8357053d55dd7f636284849b0def513e6e7d"
+  },
+  "respawn_beacon:lv3": {
+    "file": "respawn_beacon_lv3.glb",
+    "bytes": 53268,
+    "tris": 3529,
+    "sha256": "88859661f24b031acc4d98cdc86873200ef29a733497ce8080915d7a1ef00e92"
+  },
+  "salt_rack:lv1": {
+    "file": "salt_rack_lv1.glb",
+    "bytes": 29224,
+    "tris": 1764,
+    "sha256": "845634153defb88c283845af25fc390646421c311e746d326769787f196718be"
+  },
+  "salt_rack:lv2": {
+    "file": "salt_rack_lv2.glb",
+    "bytes": 33956,
+    "tris": 2120,
+    "sha256": "1280eee17eacfc4e4c672e0deb556b44937d843f3e59e1cae1cbd63c9c543e02"
+  },
+  "salt_rack:lv3": {
+    "file": "salt_rack_lv3.glb",
+    "bytes": 40492,
+    "tris": 2412,
+    "sha256": "313a0493c00a5200f4cad6ad48ca4091dfa8693a0d231a3d94404ac39275a5e1"
+  },
+  "scrap_seawall:lv1": {
+    "file": "scrap_seawall_lv1.glb",
+    "bytes": 32156,
+    "tris": 1610,
+    "sha256": "5cb7984df4710b22c888684d61a95cb02471a8006958276442be41749e220797"
+  },
+  "scrap_seawall:lv2": {
+    "file": "scrap_seawall_lv2.glb",
+    "bytes": 35360,
+    "tris": 1793,
+    "sha256": "b0430dee8bf0674f145ef5c24c26d0b5f93e750a68ff6d7a045ac8c0ba9f5496"
+  },
+  "scrap_seawall:lv3": {
+    "file": "scrap_seawall_lv3.glb",
+    "bytes": 39064,
+    "tris": 1961,
+    "sha256": "d65df84d7cf0bd7849bd20da642ffbf44b88b7e7ac7d65076e0119982b826c14"
+  },
+  "sea_purifier:lv1": {
+    "file": "sea_purifier_lv1.glb",
+    "bytes": 48244,
+    "tris": 3356,
+    "sha256": "50661bbd2ed637202ce1ea60420822d3c7de23c2d6377f3c21614e0c06cc9e07"
+  },
+  "sea_purifier:lv2": {
+    "file": "sea_purifier_lv2.glb",
+    "bytes": 51456,
+    "tris": 3674,
+    "sha256": "1ea2bf8660b700a0049d8a7402f64ffb5282b34293e460060f901bb2c32dfb30"
+  },
+  "sea_purifier:lv3": {
+    "file": "sea_purifier_lv3.glb",
+    "bytes": 54508,
+    "tris": 3899,
+    "sha256": "1491746a4a810c1f28f62f1d678bdec2f77c8a1e190141cafa8a12a097ce6112"
+  },
+  "spike_fortress:lv1": {
+    "file": "spike_fortress_lv1.glb",
+    "bytes": 30084,
+    "tris": 1426,
+    "sha256": "f6fd1c1fe9eabdfb4d12ca02e552afde4f11ad7831f661f6170182293e7d6ece"
+  },
+  "spike_fortress:lv2": {
+    "file": "spike_fortress_lv2.glb",
+    "bytes": 32220,
+    "tris": 1522,
+    "sha256": "baa418aa8000de0594df4b5629e07513dfb924f8e812248aba0f0de2037197bd"
+  },
+  "spike_fortress:lv3": {
+    "file": "spike_fortress_lv3.glb",
+    "bytes": 35804,
+    "tris": 1791,
+    "sha256": "7eefab1e0940e41a456be98d39500995b5c069f89ae9d715258e3dda74c00a0d"
+  },
+  "storage_chest:lv1": {
+    "file": "storage_chest_lv1.glb",
+    "bytes": 26052,
+    "tris": 1681,
+    "sha256": "f5c97748db833944a58d83db59f0b481c75ebe3687f6e344e2be500ab2fe6821"
+  },
+  "storage_chest:lv2": {
+    "file": "storage_chest_lv2.glb",
+    "bytes": 26212,
+    "tris": 1638,
+    "sha256": "ebc84dfd0be56959c7ae1cefd80aa93d85b86428eb96d2e18b04c7e607011a75"
+  },
+  "storage_chest:lv3": {
+    "file": "storage_chest_lv3.glb",
+    "bytes": 30456,
+    "tris": 1874,
+    "sha256": "bd208207e1ca5e439ced40f7e21f2fa73ef9d5672f2e5bc17c2442a4a71dcd7b"
+  },
+  "water_boom:lv1": {
+    "file": "water_boom_lv1.glb",
+    "bytes": 31920,
+    "tris": 1752,
+    "sha256": "d1376653e4b7a838574d9227d33791dc4f3c2e2ef4101d7dde529fb5d0e752da"
+  },
+  "water_boom:lv2": {
+    "file": "water_boom_lv2.glb",
+    "bytes": 35444,
+    "tris": 2002,
+    "sha256": "599638be959260b8187ee24733b76daee7985aa17dde4119692bbab321cccfd3"
+  },
+  "water_boom:lv3": {
+    "file": "water_boom_lv3.glb",
+    "bytes": 39080,
+    "tris": 2206,
+    "sha256": "2b87d9299f0b968f04b8ffe51c0c0f255e62e88e6d095e3fca5e4c9077e74a64"
+  },
+  "water_purifier:lv1": {
+    "file": "water_purifier_lv1.glb",
+    "bytes": 51176,
+    "tris": 3593,
+    "sha256": "b2d4454ee3fd532890ea3cead0c68aa3a18144f643665cdc13b5a57c8256e225"
+  },
+  "water_purifier:lv2": {
+    "file": "water_purifier_lv2.glb",
+    "bytes": 57632,
+    "tris": 4171,
+    "sha256": "9bb855eb7c981dfb434bbd761124e5849b6f941e7059258ec308a1f194b1f551"
+  },
+  "water_purifier:lv3": {
+    "file": "water_purifier_lv3.glb",
+    "bytes": 62444,
+    "tris": 4549,
+    "sha256": "01a99ec8415da751651684e24a2e0adae97fcb36192d30ecf80c8a2f0feb7f1e"
+  },
+  "wok_radar:lv1": {
+    "file": "wok_radar_lv1.glb",
+    "bytes": 39584,
+    "tris": 2504,
+    "sha256": "0699094a083b6891e1d3f7658f6009e794f0a3b3b4c7c0293ce95c203dcbbd46"
+  },
+  "wok_radar:lv2": {
+    "file": "wok_radar_lv2.glb",
+    "bytes": 42820,
+    "tris": 2671,
+    "sha256": "34778bc458180d8a12ae352c3a2367efd96e464f736f1611b4419f46365ccd67"
+  },
+  "wok_radar:lv3": {
+    "file": "wok_radar_lv3.glb",
+    "bytes": 46564,
+    "tris": 2816,
+    "sha256": "d6963839b010712727d57d49ce12e6ca84d07fe4768b99380c1b3110e865a5e6"
+  }
+}

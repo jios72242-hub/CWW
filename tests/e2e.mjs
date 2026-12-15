@@ -71,7 +71,9 @@ async function launchBrowser() {
   let lastErr = null;
   for (const opts of attempts) {
     try {
-      return await chromium.launch({ ...opts, headless: true, args });
+      // Chromium 159's new capture surface can stall a SwiftShader readback after extraction.
+      return await chromium.launch({ ...opts, headless: true, args,
+        ignoreDefaultArgs: ['--enable-features=CDPScreenshotNewSurface'] });
     } catch (err) {
       lastErr = err;
     }
@@ -454,7 +456,19 @@ async function main() {
     const polymerAfterExtract = s.storage.find((x) => x.itemId === 'polymer_scrap')?.qty ?? 0;
     assert.ok(polymerAfterExtract >= 3, `P1-3: polymer must be enough after salvage, got ${polymerAfterExtract}`);
     step('P0-1 active extraction', { polymerAfterExtract, tutorial: s.tutorial.step });
-    await page.screenshot({ path: path.join(SHOTS, '02-extracted.png') });
+    // Give the camera transition time to settle before capturing the deck.
+    await sleep(1550);
+    // Read the first complete WebGL frame directly, before the compositor discards it.
+    // This also verifies that the shelter renderer, not just the HUD, resumed after a raid.
+    const deckFrame = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
+      const { webglActive, lastRenderError, triangles } = window.__GAME__.diagnostics;
+      resolve({ webglActive, lastRenderError, triangles,
+        png: document.getElementById('game-canvas').toDataURL('image/png') });
+    })));
+    assert.ok(deckFrame.webglActive && !deckFrame.lastRenderError && deckFrame.triangles > 0);
+    const deckBytes = Buffer.from(deckFrame.png.split(',')[1], 'base64');
+    assert.ok(deckBytes.byteLength > 5000, 'Post-extraction WebGL frame was empty');
+    fs.writeFileSync(path.join(SHOTS, '02-extracted.png'), deckBytes);
 
     // BUILD-PLACE-01: select the purifier option, then explicitly pick a free deck tile.
     await page.click('#btn-tab-build');

@@ -1,0 +1,280 @@
+import * as T from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { BUILDINGS, BUILDING_SUMMARY } from '../../src/shared/config/buildings.ts'
+import { WALL_DEFS, WALL_ORDER } from '../../src/shared/config/walls.ts'
+import { ModelAssetManager, getBuildingAssetKey, getWallAssetKey, attachFishFarmSpeciesVisuals } from '../../src/client/render/modelLoader.ts'
+import { createMaterialKit } from '../../src/client/render/proceduralTextures.ts'
+import { bindBuildingAnim, syncFacilityMotion } from '../../src/client/render/facilityMotion.ts'
+import { disposeObject3D } from '../../src/client/render/geometryOwnership.ts'
+import './gallery.css'
+
+const categories = {
+  '营地':['camp_core','dormitory','storage_chest','gear_bench','respawn_beacon'],
+  '生产':['water_purifier','sea_purifier','crop_planter','fishing_net','fish_farm','salt_rack','puffer_oxygen','golden_toilet'],
+  '动力':['pedal_generator','eel_generator','lightning_rod','wok_radar','megaphone'],
+  '防护':['defense_turret',...WALL_ORDER]
+}
+const notes={
+  camp_core:'蓝色立缝屋面、铜边舷窗和条纹雨棚。升到二级增加上层，三级可见屋顶光伏板。',
+  dormitory:'低檐木屋加装床边暖窗、晾衣绳和门灯。升级后屋顶抬高，居住空间扩大。',
+  storage_chest:'箱盖增加跨顶钢带、侧提绳和铜扣。随等级提高，箱体逐渐加深。',
+  gear_bench:'工具按工位排在台沿，下方收纳抽屉与上方机械河豚分层放置。',
+  respawn_beacon:'信标灯周边设有环形检修栏，后方两盏引导灯标记返航方向。',
+  water_purifier:'启动后滤筒转动，阀口出水。侧面的量筒显示待收取水量，停机和满仓时停止出水。',
+  sea_purifier:'铜质管路连通分级滤柱，侧面的量筒随存水量变化。通电可加快生产。',
+  crop_planter:'沿箱边敷设灌溉管。海蔬随生产进度长高，靠近黄金马桶可获得肥力加成。',
+  fishing_net:'需建在临海格。实战中外网顺着开放水面放下，收获后岸边木筐出现鲜鱼。',
+  fish_farm:'围网下方可观察游鱼。邻接造氧机可改变鱼种，取水管和救生圈位于前侧。',
+  salt_rack:'上层吊盘与下层浅盘分开。结晶随生产进度堆积，接入供水可加快晒盐。',
+  puffer_oxygen:'软管接入充气架，氧气罐有产出时才会摆在前侧托架上。',
+  golden_toilet:'带盖肥料桶与后部管线相连。与菜圃相邻时，菜圃生长速度提高 100%。',
+  pedal_generator:'切换人力与空转，观察轮组速度。绿色电量表显示共用电网的蓄电量。',
+  eel_generator:'电鳗舱外侧加设铜排和绝缘座。前侧绿色电表随电网蓄电量变化。',
+  lightning_rod:'高塔增加拉索、绝缘节与接线端。暴风雨天气可将雷击转化为电网电量。',
+  wok_radar:'锅盖天线持续扫描，显示仪、馈线和支撑索分层布置。',
+  megaphone:'箱式音响与高音喇叭分开布置。靠近脚踏发电机可提升发电效率。',
+  defense_turret:'三个等级分别保留投石、强风和电弧主题外形。底座电源口随甲板方向固定。',
+  scrap_seawall:'整格木墙保留轮胎与浮木，增加绑带和加固立柱。',
+  barrel_wall:'油桶与铁皮形成半格围墙。顶部框架连接立柱，升级后保留原有电网特效。',
+  spike_fortress:'外侧半格采用厚金属护面和加固支柱。蓝色浮筒位于水线旁。',
+  water_boom:'仅占外侧水格，橙白浮筒标出漂浮区域。绑绳与交叉木料形成整体。'
+}
+const all=Object.values(categories).flat()
+const $=id=>document.getElementById(id)
+const number=id=>String(all.indexOf(id)+1).padStart(2,'0')
+const kit=createMaterialKit()
+const versions=[new ModelAssetManager('legacy/'),new ModelAssetManager('./')]
+const manifest=(await (await fetch(globalThis.cwwAsset('assets/models/manifest.json'))).json()).models
+const stage=$('stage')
+const render=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
+render.setPixelRatio(Math.min(2,devicePixelRatio||1))
+stage.appendChild(render.domElement)
+render.shadowMap.enabled=true
+render.shadowMap.type=T.PCFSoftShadowMap
+render.shadowMap.autoUpdate=false
+const scene=new T.Scene()
+const camera=new T.PerspectiveCamera(28,1,.05,80)
+const orbit=new OrbitControls(camera,render.domElement)
+orbit.enablePan=false
+orbit.enableDamping=true
+orbit.dampingFactor=.12
+orbit.autoRotateSpeed=.85
+orbit.minPolarAngle=.12
+orbit.maxPolarAngle=Math.PI*.489
+orbit.minDistance=2
+orbit.maxDistance=15
+const baseView=new T.Vector3(.53,.50,1).normalize()
+const sun=new T.DirectionalLight(0xfff1d4,2.01)
+sun.position.set(4,7,4)
+sun.castShadow=true
+sun.shadow.mapSize.set(1024,1024)
+sun.shadow.bias=-.00038
+sun.shadow.normalBias=.009
+sun.shadow.radius=2
+Object.assign(sun.shadow.camera,{left:-2,right:2,top:2,bottom:-2,near:.1,far:24})
+sun.shadow.camera.updateProjectionMatrix()
+const hemi=new T.HemisphereLight(0xe8f4fa,0x889ba2,1.48)
+const rim=new T.DirectionalLight(0xaadffc,1.12)
+rim.position.set(-3,2,-5)
+const fill=new T.DirectionalLight(0xffecd3,.49)
+fill.position.set(-3,2,3)
+scene.add(sun,hemi,rim,fill)
+const floor=new T.Mesh(new T.PlaneGeometry(45,45),new T.ShadowMaterial({color:0x1d4c51,opacity:.215,depthWrite:false}))
+floor.rotation.x=-Math.PI/2
+floor.receiveShadow=true
+const softCanvas=document.createElement('canvas')
+softCanvas.width=softCanvas.height=128
+const ctx=softCanvas.getContext('2d')
+const grad=ctx.createRadialGradient(64,64,0,64,64,64)
+grad.addColorStop(0,'rgba(9,37,48,.46)')
+grad.addColorStop(.59,'rgba(9,37,48,.28)')
+grad.addColorStop(1,'rgba(9,37,48,0)')
+ctx.fillStyle=grad
+ctx.fillRect(0,0,128,128)
+const foot=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:new T.CanvasTexture(softCanvas),transparent:true,depthWrite:false}))
+foot.rotation.x=-Math.PI/2
+const ticks=[]
+for(let i=0;i<120;i++){
+  const a=i*Math.PI/60,start=i%10?1.4:1.359
+  ticks.push(Math.cos(a)*start,0,Math.sin(a)*start,Math.cos(a)*1.422,0,Math.sin(a)*1.422)
+}
+const ring=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(ticks,3)),new T.LineBasicMaterial({color:0x527d80,transparent:true,opacity:.47,depthWrite:false}))
+scene.add(floor,foot,ring)
+let kind='camp_core',level=3,version=1,worker=false,night=false,group='全部',fillQty=7,active=true
+let root, anim, building, seq=0, extent=1.7
+function home(distanceOnly=false){
+  const portrait=camera.aspect<1.15
+  const span=Math.max(extent*1.31, portrait?2.55:2.20)/Math.min(1,camera.aspect*1.14)
+  const distance=span/(2*Math.tan(T.MathUtils.degToRad(14)))+.28
+  const dir=distanceOnly?camera.position.clone().sub(orbit.target).normalize():baseView
+  orbit.target.set(0,portrait?.034:-.135,0)
+  camera.position.copy(dir).multiplyScalar(distance).add(orbit.target)
+  orbit.update()
+}
+function fit(){
+  const w=stage.clientWidth,h=stage.clientHeight
+  render.setSize(w,h)
+  camera.aspect=w/h
+  camera.updateProjectionMatrix()
+  home(true)
+}
+camera.position.copy(baseView).multiplyScalar(5)
+new ResizeObserver(fit).observe(stage)
+const pressed=(a,b)=>String(a===b)
+function list(){
+  $('groups').innerHTML=['全部',...Object.keys(categories)].map(s=>`<button aria-pressed="${pressed(s,group)}" data-group="${s}">${s}</button>`).join('')
+  const ids=categories[group]??all
+  $('count').textContent=String(ids.length).padStart(2,'0')+' / 23'
+  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]).name}</button>`).join('')
+}
+function panel() {
+  const camp=kind==='camp_core', wall=!!WALL_DEFS[kind]
+  const def=wall?WALL_DEFS[kind]:BUILDINGS[kind]
+  const spec=def.levels[Math.min(3,level)]
+  const cat=Object.entries(categories).find(([,arr])=>arr.includes(kind))[0]
+  $('category').textContent=number(kind)+'　/　'+cat
+  $('title').textContent=def.name
+  $('role').textContent=kind==='camp_core'?'升级大本营可以提高全岛产量和俘虏人口上限。':BUILDING_SUMMARY[kind]||def.description
+  $('info').textContent=version?notes[kind]:'当前显示原版模型。切换到写实版可查看结构和材质变化。'
+  $('levelLabel').textContent=camp?'营地阶段':'建筑等级'
+  $('levels').innerHTML=Array.from({length:camp?5:3},(_,i)=>`<button data-lv="${i+1}" aria-pressed="${pressed(level,i+1)}">Lv.${i+1}</button>`).join('')
+  const footprint=camp?'2 × 2':({deck_half:'外侧半格',water_cell:'水面一格',deck_full:'整格'})[def.footprint]??'1 × 1'
+  const facts=[['占地',footprint]]
+  if(camp) facts.push(['全局增产','+'+(level-1)*8+'%'])
+  else facts.push(['基础耐久',spec.maxHp])
+  if(spec.productionIntervalSec) facts.push(['基础产出',spec.outputQty+' 份 / '+spec.productionIntervalSec+' 秒'])
+  else if(spec.storageBonusSlots) facts.push(['仓库','+'+spec.storageBonusSlots+' 格'])
+  else if(spec.powerPerSec) facts.push(['基础发电',spec.powerPerSec+' / 秒'])
+  $('facts').innerHTML=facts.map(([label,n])=>`<div><span>${label}</span><b>${n}</b></div>`).join('')
+  let extra=''
+  if(kind==='pedal_generator') extra+=`<button data-worker aria-pressed="${worker}">${worker?'有人骑行':'无人空转'}</button>`
+  if(version && kind==='water_purifier') extra+=`<button data-run aria-pressed="${active}" ${fillQty===10?'disabled':''}>${fillQty===10?'已满':active?'停机':'启动'}</button>`
+  if(version && (spec.productionIntervalSec || spec.powerPerSec)) {
+    const label=spec.powerPerSec?'电量':kind==='crop_planter'?'生长':kind==='salt_rack'?'结晶':kind==='fish_farm'?'':'库存'
+    if (label) extra+=`<label>${label}<input aria-label="${label}" type="range" min="0" max="10" step="1" value="${fillQty}"><span>${label==='库存'?fillQty+'/10':fillQty*10+'%'}</span></label>`
+  }
+  $('extra').innerHTML=extra
+  for(const btn of $('compare').children) btn.setAttribute('aria-pressed',pressed(+btn.dataset.v,version))
+  for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
+}
+async function show(keepAngle=false) {
+  const token=++seq
+  const lv=Math.min(3,level)
+  const key=WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
+  panel()
+  $('loading').hidden=false
+  const template=await versions[version].tryLoadGlb(key,kit)
+  if (token!==seq) return
+  if(!template) { $('loading').textContent='模型加载失败，请重新选择';return }
+  if(root) {scene.remove(root);disposeObject3D(root,new Set(Object.values(kit)))}
+  root=template.clone(true)
+  const net=root.getObjectByName('shoreNet')
+  if(net) net.removeFromParent()
+  if(kind==='fish_farm') attachFishFarmSpeciesVisuals(root,kit,lv)
+  root.traverse(obj=>{
+    if(obj.isMesh && !obj.userData.isOutline && !obj.material.transparent){
+      obj.castShadow=true
+      obj.receiveShadow=!!version
+    }
+  })
+  anim=bindBuildingAnim(kind,root)
+  building={kind,level:lv,hp:100,gx:0,gz:0}
+  const box=new T.Box3().setFromObject(root,true),size=box.getSize(new T.Vector3())
+  const scale=1.72/Math.max(size.y,size.x,size.z,size.x*.76+size.z*.54)
+  root.scale.setScalar(scale)
+  root.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-scale)
+  scene.add(root)
+  extent=scale*(size.y*.95+Math.max(size.x,size.z)*.45)
+  floor.position.y=-size.y*scale*.5-.005
+  foot.scale.set(size.x*scale*1.56,size.z*scale*1.58,1)
+  foot.position.y=floor.position.y+.003
+  ring.position.y=floor.position.y
+  render.shadowMap.needsUpdate=true
+  home(keepAngle)
+  const file=manifest[key]
+  const uri=globalThis.cwwAsset((version?'':'legacy/')+'assets/models/'+file)
+  $('download').href=uri
+  $('download').download=(version?'CWW-':'Original-')+file
+  $('size').textContent=[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'
+  $('loading').hidden=true
+  stage.dataset.model=key
+  stage.dataset.version=version
+}
+function select(id){
+  kind=id
+  level=Math.min(kind==='camp_core'?5:3,level)
+  worker=false
+  fillQty=7
+  active=true
+  show()
+}
+$('groups').onclick=e=>{
+  const btn=e.target.closest('button')
+  if(!btn)return
+  group=btn.dataset.group
+  const ids=categories[group]??all
+  list()
+  if(!ids.includes(kind)) select(ids[0])
+  $('list').scrollTo(0,0)
+}
+$('list').onclick=e=>{
+  const btn=e.target.closest('button')
+  if(btn){select(btn.dataset.id);btn.scrollIntoView({block:'nearest',inline:'nearest'})}
+}
+$('levels').onclick=e=>{if(e.target.dataset.lv){level=+e.target.dataset.lv;show(true)}}
+$('compare').onclick=e=>{if(e.target.dataset.v){version=+e.target.dataset.v;show(true)}}
+$('extra').onclick=e=>{
+  if(e.target.hasAttribute('data-worker')) {worker=!worker;show(true)}
+  if(e.target.hasAttribute('data-run')) {active=!active;panel()}
+}
+$('extra').oninput=e=>{
+  fillQty=+e.target.value
+  const run=$('extra').querySelector('[data-run]')
+  if (run) {
+    run.disabled=fillQty===10
+    run.textContent=fillQty===10?'已满':active?'停机':'启动'
+  }
+  e.target.nextElementSibling.textContent=e.target.ariaLabel==='库存'?fillQty+'/10':fillQty*10+'%'
+}
+$('reset').onclick=()=>home()
+$('spin').onclick=()=>{
+  orbit.autoRotate=!orbit.autoRotate
+  $('spin').setAttribute('aria-pressed',orbit.autoRotate)
+}
+$('light').onclick=()=>{
+  night=!night
+  document.querySelector('section').classList.toggle('night',night)
+  $('light').setAttribute('aria-pressed',night)
+  $('light').textContent=night?'夜景':'日景'
+  hemi.intensity=night?.54:1.48
+  hemi.color.setHex(night?0x9bc7fa:0xe8f4fa)
+  sun.intensity=night?.54:2.01
+  sun.color.setHex(night?0xb0d7ff:0xfff1d4)
+  fill.intensity=night?.19:.49
+  rim.intensity=night?1.66:1.12
+}
+let time=0,prev=0
+function renderFrame(ms){
+  requestAnimationFrame(renderFrame)
+  if (!root || document.hidden || ms-prev<1000/50) return
+  const dt=Math.min(.08,(ms-prev)*.001)
+  prev=ms
+  time+=dt
+  if(!WALL_DEFS[building.kind]){
+    const spec=BUILDINGS[building.kind].levels[building.level]
+    const progress=['crop_planter','salt_rack'].includes(building.kind)
+    building.runState=fillQty===10?'OUTPUT_FULL':active?'RUNNING':'OFF'
+    building.readyQty=progress?0:fillQty
+    building.progressSec=fillQty*.1*(spec.productionIntervalSec||0)
+    syncFacilityMotion(anim,building,{charge:fillQty*10,overload:false},time,dt)
+  }
+  orbit.update(dt)
+  render.render(scene,camera)
+  const triangles=render.info.render.triangles-4
+  const label=triangles.toLocaleString('en-US')+' 三角面'
+  if($('stats').textContent!==label) $('stats').textContent=label
+}
+list()
+fit()
+await show()
+requestAnimationFrame(renderFrame)

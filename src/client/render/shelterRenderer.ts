@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { bindBuildingAnim, syncFacilityMotion } from './facilityMotion.ts';
+import { netSide } from './shoreNet.ts';
 import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import {
@@ -181,25 +183,6 @@ function createWallPlaceholder(kit: MaterialKit, kind: WallKind): THREE.Group {
   return g;
 }
 
-function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
-  const swims = kind === 'fish_farm' ? mesh.children.filter((c) => c.name === 'swim') : [];
-  return {
-    spin: mesh.getObjectByName('spinner'),
-    pulse: mesh.getObjectByName('pulse'),
-    jaw: mesh.getObjectByName('jaw'),
-    sway: mesh.getObjectByName('sway'),
-    arc: mesh.getObjectByName('arc'),
-    turbine: mesh.getObjectByName('turbine'),
-    radar: mesh.getObjectByName('radar'),
-    pedalWheel: mesh.getObjectByName('pedalWheel'),
-    pedalWheelR: mesh.getObjectByName('pedalWheelR'),
-    rider: mesh.getObjectByName('rider'),
-    throwArm: mesh.getObjectByName('throwArm'),
-    throwStone: mesh.getObjectByName('throwStone'),
-    swims
-  };
-}
-
 function applyGhostWallMaterial(model: THREE.Group, ghostMat: THREE.Material): void {
   model.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -208,6 +191,7 @@ function applyGhostWallMaterial(model: THREE.Group, ghostMat: THREE.Material): v
       return;
     }
     obj.material = ghostMat;
+    obj.castShadow = obj.receiveShadow = false;
   });
   model.userData.isGhost = true;
 }
@@ -524,69 +508,15 @@ export function syncShelterScene(
       entry.demolishRing.scale.setScalar(b.kind === 'camp_core' ? dScale * 3.1 : dScale);
     }
 
-    const {
-      spin,
-      pulse,
-      jaw,
-      sway,
-      arc,
-      turbine,
-      radar,
-      pedalWheel,
-      pedalWheelR,
-      rider,
-      throwArm,
-      throwStone,
-      swims
-    } = entry.anim;
-    // The filter drum is a horizontal cylinder: spin it around its own long axis (local Y),
-    // not around Z (which made it wobble like a coin).
-    if (spin) spin.rotation.y = self.animTime * 4.5;
-    if (pulse) {
-      const sc = 1 + Math.sin(self.animTime * 4.5) * 0.14;
-      pulse.scale.setScalar(sc);
+    const { pulse, arc, turbine, throwArm, throwStone } = entry.anim;
+    const running = syncFacilityMotion(
+      entry.anim, b, snap.shelter.power, self.animTime, dt, buildingAdjacency.powerMult.get(b.uid)
+    );
+    if (entry.anim.shoreNet) {
+      const side = netSide(snap.shelter, b);
+      entry.anim.shoreNet.visible = running && !!side;
+      if (side) entry.anim.shoreNet.rotation.y = WALL_SIDE_YAW[side];
     }
-    if (jaw) {
-      const base = (jaw.userData.baseRx as number) ?? 0;
-      jaw.rotation.x = base + Math.sin(self.animTime * 2.1) * 0.12;
-    }
-    if (sway) {
-      sway.rotation.z =
-        Math.sin(self.animTime * 1.3 + b.gx * 0.7 + b.gz * 0.6) * 0.03;
-    }
-    if (arc) {
-      arc.rotation.y = self.animTime * 1.8;
-      arc.scale.setScalar(0.85 + Math.abs(Math.sin(self.animTime * 11)) * 0.35);
-    }
-    if (turbine) {
-      turbine.rotation.z = -self.animTime * 4.6;
-    }
-    if (radar) {
-      radar.rotation.y = self.animTime * 1.45;
-    }
-    // Bike wheels lie in the XY plane; their axle is Z. Spin both around Z in the same
-    // direction so the bicycle reads as rolling forward.
-    if (pedalWheel) pedalWheel.rotation.z = -self.animTime * 7;
-    if (pedalWheelR) pedalWheelR.rotation.z = -self.animTime * 7;
-    if (rider) {
-      rider.position.y = Math.sin(self.animTime * 7 + b.gx) * 0.015;
-      rider.rotation.z = Math.sin(self.animTime * 3.5) * 0.02;
-    }
-    if (swims.length > 0) {
-      for (const child of swims) {
-        const phase = (child.userData.phase as number) ?? 0;
-        if (child.userData.baseX === undefined) {
-          child.userData.baseX = child.position.x;
-          child.userData.baseZ = child.position.z;
-        }
-        child.position.x =
-          (child.userData.baseX as number) + Math.sin(self.animTime * 0.8 + phase) * 0.16;
-        child.position.z =
-          (child.userData.baseZ as number) + Math.cos(self.animTime * 0.62 + phase) * 0.11;
-        child.rotation.y = Math.sin(self.animTime * 1.1 + phase) * 0.4;
-      }
-    }
-
     if (b.kind === 'defense_turret') {
       let throwState = self.turretThrow.get(b.uid);
       if (!throwState) {
@@ -628,6 +558,7 @@ export function syncShelterScene(
         ((throwState.aimYaw - entry.mesh.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
       if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
       entry.mesh.rotation.y += yawDiff * (1 - Math.exp(-Math.max(0.001, dt) * 14));
+      if (entry.anim.base) entry.anim.base.rotation.y = -entry.mesh.rotation.y;
       if (attack === 'catapult') {
         if (throwArm) {
           throwArm.rotation.x = turretArmAngle(
@@ -673,25 +604,25 @@ export function syncShelterScene(
 
     // Facility micro-FX: filter drips, oxygen bubbles, beacon sparks, shredder dust.
     let fxNext = self.buildingFxNext.get(b.uid) ?? 0;
-    if (self.animTime >= fxNext) {
+    if (running && self.animTime >= fxNext) {
       const bx = entry.mesh.position.x;
       const bz = entry.mesh.position.z;
       // 锚点按模型局部坐标书写；spawnBurst 收世界坐标，所以要加上网格自身的 y。
       const by = entry.mesh.position.y;
       if (b.kind === 'water_purifier') {
-        self.pools.spawnBurst(bx + 0.32, by + 0.82, bz + 0.36, 0x38bdf8, 3);
+        self.pools.spawnBurst(bx + 0.294, by + 0.504, bz + 0.383, 0x79daf0, 1, 0.18);
         fxNext = self.animTime + 0.85;
       } else if (b.kind === 'sea_purifier') {
-        self.pools.spawnBurst(bx + 0.08, by + 0.56, bz + 0.52, 0x38bdf8, 3);
+        self.pools.spawnBurst(bx + 0.08, by + 0.56, bz + 0.52, 0x38bdf8, 3, 0.18);
         fxNext = self.animTime + 0.85;
       } else if (b.kind === 'eel_generator') {
-        self.pools.spawnBurst(bx - 0.24, by + 1.35, bz, 0xfde047, 2);
+        self.pools.spawnBurst(bx - 0.24, by + 1.35, bz, 0xfde047, 2, 0.18);
         fxNext = self.animTime + 0.9;
       } else if (b.kind === 'gear_bench') {
-        self.pools.spawnBurst(bx + 0.42, by + 1.52, bz - 0.06, 0xbae6fd, 2);
+        self.pools.spawnBurst(bx + 0.42, by + 1.52, bz - 0.06, 0xbae6fd, 2, 0.18);
         fxNext = self.animTime + 1.5;
       } else if (b.kind === 'respawn_beacon') {
-        self.pools.spawnBurst(bx, by + 2.12, bz, 0x22d3ee, 2);
+        self.pools.spawnBurst(bx, by + 2.12, bz, 0x22d3ee, 2, 0.18);
         fxNext = self.animTime + 1.25;
       } else if (b.kind === 'defense_turret') {
         // The idle spark belongs to the front of the frame, so follow the turret yaw.
@@ -705,38 +636,38 @@ export function syncShelterScene(
         );
         fxNext = self.animTime + 2.1;
       } else if (b.kind === 'puffer_oxygen') {
-        self.pools.spawnBurst(bx + 0.34, by + 1.22, bz + 0.3, 0x67e8f9, 2);
+        self.pools.spawnBurst(bx + 0.34, by + 1.22, bz + 0.3, 0x67e8f9, 2, 0.18);
         fxNext = self.animTime + 1.4;
       } else if (b.kind === 'fish_farm') {
         // Lv2 起模型自带铜曝气管，气泡接在曝气柱上；Lv1 落在池心水面上。
         if (b.level >= 2) {
-          self.pools.spawnBurst(bx + 0.36, by + 1.04, bz - 0.3, 0x38bdf8, 2);
+          self.pools.spawnBurst(bx + 0.36, by + 1.04, bz - 0.3, 0x38bdf8, 2, 0.18);
         } else {
-          self.pools.spawnBurst(bx, by + 1.06, bz - 0.1, 0x38bdf8, 2);
+          self.pools.spawnBurst(bx, by + 1.06, bz - 0.1, 0x38bdf8, 2, 0.18);
         }
         fxNext = self.animTime + 2.2;
       } else if (b.kind === 'golden_toilet') {
-        self.pools.spawnBurst(bx + 0.1, by + 1.5, bz - 0.2, 0xfde047, 1);
+        self.pools.spawnBurst(bx + 0.1, by + 1.5, bz - 0.2, 0xfde047, 1, 0.18);
         fxNext = self.animTime + 2.8;
       } else if (b.kind === 'megaphone') {
-        self.pools.spawnBurst(bx + 0.3, by + 1.92, bz + 0.2, 0xf472b6, 2);
+        self.pools.spawnBurst(bx + 0.3, by + 1.92, bz + 0.2, 0xf472b6, 2, 0.18);
         fxNext = self.animTime + 1.9;
       } else if (b.kind === 'pedal_generator') {
-        self.pools.spawnBurst(bx + 0.32, by + 0.85, bz + 0.26, 0xfde047, 1);
+        self.pools.spawnBurst(bx + 0.32, by + 0.85, bz + 0.26, 0xfde047, 1, 0.18);
         fxNext = self.animTime + 1.6;
       } else if (b.kind === 'camp_core') {
         const coreLv = Math.max(1, Math.min(5, Math.max(b.level, snap.shelter.progression?.campLevel ?? 1)));
         if (coreLv === 1) {
-          self.pools.spawnBurst(bx + 0.82, by + 2.48, bz - 0.7, 0xfde047, 2);
+          self.pools.spawnBurst(bx + 0.82, by + 2.48, bz - 0.7, 0xfde047, 2, 0.18);
         } else if (coreLv === 2) {
-          self.pools.spawnBurst(bx + 0.82, by + 3.92, bz - 0.7, 0xe2e8f0, 2);
+          self.pools.spawnBurst(bx + 0.82, by + 3.92, bz - 0.7, 0xe2e8f0, 2, 0.18);
         } else if (coreLv === 3) {
-          self.pools.spawnBurst(bx + 0.35, by + 5.2, bz + 0.5, 0xfde047, 2);
+          self.pools.spawnBurst(bx + 0.35, by + 5.2, bz + 0.5, 0xfde047, 2, 0.18);
         } else if (coreLv === 4) {
-          self.pools.spawnBurst(bx + 1.55, by + 1.65, bz + 1.2, 0x22d3ee, 2);
+          self.pools.spawnBurst(bx + 1.55, by + 1.65, bz + 1.2, 0x22d3ee, 2, 0.18);
         } else {
-          self.pools.spawnBurst(bx, by + 4.1, bz, 0x22d3ee, 2);
-          self.pools.spawnBurst(bx, by + 7.2, bz, 0xfde047, 1);
+          self.pools.spawnBurst(bx, by + 4.1, bz, 0x22d3ee, 2, 0.18);
+          self.pools.spawnBurst(bx, by + 7.2, bz, 0xfde047, 1, 0.18);
         }
         fxNext = self.animTime + 1.5;
       } else {
@@ -1271,17 +1202,30 @@ export function syncUtilityLinks(
       if (!a || !b) continue;
       const ac = buildingCenter(a.gx, a.gz, a.kind, step);
       const bc = buildingCenter(b.gx, b.gz, b.kind, step);
-      const midX = (ac.x + bc.x) * 0.5;
-      const midZ = (ac.z + bc.z) * 0.5;
-      const baseY = l.kind === 'power' ? 1.24 : 0.88;
-      const sagY = l.kind === 'power' ? 0.72 : 0.52;
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(ac.x, baseY, ac.z),
-        new THREE.Vector3(midX, sagY, midZ),
-        new THREE.Vector3(bc.x, baseY, bc.z)
-      ]);
-      const radius = l.kind === 'power' ? 0.042 : 0.055;
-      const tubeGeo = new THREE.TubeGeometry(curve, 14, radius, 6, false);
+      const power = l.kind === 'power';
+      // Match the service couplings baked by scripts/marine/shipwright.mjs.
+      const terminal = (b: PlacedBuilding, c: { x: number; z: number }) => {
+        const camp = b.kind === 'camp_core';
+        return new THREE.Vector3(
+          c.x + (power ? 1 : -1) * (camp ? 1.15 : 0.37),
+          camp ? 0.65 : 0.66,
+          c.z + (camp ? 2.4 : 0.89)
+        );
+      };
+      const start = terminal(a, ac), end = terminal(b, bc);
+      const height = power ? 0.645 : 0.59;
+      const points = [start, new THREE.Vector3(start.x, height, start.z + 0.23)];
+      // Route across the gap between tiles instead of threading the hose through a pump.
+      if (Math.abs(start.z - end.z) > step * 0.45) {
+        const laneX = Math.max(ac.x + (a.kind === 'camp_core' ? 2.71 : 1.22),
+          bc.x + (b.kind === 'camp_core' ? 2.71 : 1.22)) + (power ? 0.095 : -0.065);
+        points.push(new THREE.Vector3(laneX, height, start.z + 0.26),
+          new THREE.Vector3(laneX, height, end.z + 0.26));
+      }
+      points.push(new THREE.Vector3(end.x, height, end.z + 0.23), end);
+      const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.11);
+      const radius = power ? 0.032 : 0.043;
+      const tubeGeo = new THREE.TubeGeometry(curve, points.length * 5, radius, 6, false);
       const mat = (l.kind === 'power' ? self.powerCableMat : self.waterPipeMat)!;
       const tube = new THREE.Mesh(tubeGeo, mat);
       self.wireLinksGroup.add(tube);

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>海上翻身 · 建筑图鉴</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <svg class="mark" width="38" height="38" fill="none" viewBox="0 0 40 40" aria-hidden="true">
+    <path d="M18 3 5 24h13z" fill="#ff944f"/><path d="M21 5v19h14z" fill="#9de2d6"/>
+    <path d="M4 27h32l-4 5H9z" fill="white"/><path d="M4 36q4-3 8 0t8 0t8 0t8 0" stroke="#9de2d6" stroke-width="2"/>
+  </svg>
+  <strong>海上翻身</strong><b></b><span>建筑图鉴</span>
+  <small>19 类设施　/　4 类围墙　/　74 款模型</small>
+  <a id="download" download>导出 GLB　↓</a>
+</header>
+<main>
+  <aside>
+    <div class="railhead"><span>模型目录</span><span id="count"></span></div>
+    <nav aria-label="建筑类别" id="groups"></nav>
+    <div id="list"></div>
+  </aside>
+  <article>
+    <section>
+      <div id="stage"></div>
+      <div class="caption"><span id="category"></span><h1 id="title"></h1></div>
+      <div class="group" id="compare"><button data-v="0">原版</button><button data-v="1" aria-pressed="true">写实版</button></div>
+      <div class="indicators"><div id="stats"></div><div id="size"></div></div>
+      <div id="loading">正在载入模型</div>
+      <div id="tools">
+        <button id="spin" aria-pressed="false" title="自动旋转模型">↻　旋转</button>
+        <button id="reset" title="恢复初始视角">复位</button>
+        <button id="light" aria-pressed="false" title="切换光照">日景</button>
+      </div>
+      <div class="guide">拖动旋转 · 滚轮或双指缩放</div>
+    </section>
+    <footer>
+      <div class="bar">
+        <span id="levelLabel">建筑等级</span><div id="levels" class="group"></div>
+        <div id="extra"></div>
+      </div>
+      <div class="about">
+        <div><p id="role"></p><p id="info"></p></div>
+        <div class="facts" id="facts"></div>
+      </div>
+    </footer>
+  </article>
+</main>
+<script type="module" src="/scripts/marine/gallery.mjs"></script>
+</body>
+</html>
