@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { HostileFishId } from '../../shared/types.ts';
+import { HOSTILE_FISH } from '../../shared/config/hostileFish.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 import {
   add,
@@ -267,6 +268,15 @@ const BUILDERS: Record<HostileFishId, (root: THREE.Group, kit: MaterialKit) => v
   frost_hail_whale: buildFrostWhale
 };
 
+const HOSTILE_ATTACK_ANCHORS: Record<HostileFishId, { x: number; y: number; z: number }> = {
+  chainsaw_sawfish: { x: 0, y: 0.08, z: 1.55 },
+  mine_puffer: { x: 0, y: 0.1, z: 0 },
+  acid_archerfish: { x: 0, y: 0.05, z: 1.25 },
+  storm_manta: { x: 0, y: 0.35, z: 0.58 },
+  vortex_swordfish: { x: 0, y: 0.05, z: 1.35 },
+  frost_hail_whale: { x: 0, y: 0.15, z: 1.15 }
+};
+
 /** Distinct low-poly hostile-fish model, cached and merged per material. */
 export function createHostileFishModel(kit: MaterialKit, kind: HostileFishId): THREE.Group {
   const cached = templates.get(kind);
@@ -279,6 +289,8 @@ export function createHostileFishModel(kit: MaterialKit, kind: HostileFishId): T
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) markSharedGeometry(obj.geometry);
   });
+  root.userData.attackKind = HOSTILE_FISH[kind].attack;
+  root.userData.attackAnchor = HOSTILE_ATTACK_ANCHORS[kind];
   templates.set(kind, root);
   return root.clone(true);
 }

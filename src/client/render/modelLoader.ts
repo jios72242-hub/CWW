@@ -384,6 +384,101 @@ export function attachFishFarmSpeciesVisuals(
   }
 }
 
+export const LOBBY_PREWARM_BUILDING_KEYS = [
+  'camp_core:stage1',
+  'water_purifier:lv1',
+  'storage_chest:lv1',
+  'defense_turret:lv1',
+  'defense_turret:lv2',
+  'defense_turret:lv3',
+  'gear_bench:lv1',
+  'crop_planter:lv1',
+  'salt_rack:lv1',
+  'fishing_net:lv1',
+  'respawn_beacon:lv1',
+  'pedal_generator:lv1',
+  'dormitory:lv1',
+  'scrap_seawall:lv1',
+  'barrel_wall:lv1',
+  'water_boom:lv1'
+] as const;
+
+let activeModelManager: ModelAssetManager | null = null;
+
+export function getActiveModelAssetManager(): ModelAssetManager | null {
+  return activeModelManager;
+}
+
+function createMinimalPrewarmKit(): MaterialKit {
+  const steps = new Uint8Array([92, 165, 224, 255]);
+  const toonGradient = new THREE.DataTexture(steps, 4, 1, THREE.RedFormat);
+  toonGradient.minFilter = THREE.NearestFilter;
+  toonGradient.magFilter = THREE.NearestFilter;
+  toonGradient.generateMipmaps = false;
+  toonGradient.needsUpdate = true;
+
+  const mats: THREE.Material[] = [];
+  const toon = (color: number, transparent = false, opacity = 1): THREE.MeshToonMaterial => {
+    const m = new THREE.MeshToonMaterial({ color, gradientMap: toonGradient, transparent, opacity });
+    m.userData.sharedMat = true;
+    mats.push(m);
+    return m;
+  };
+  const basic = (color: number): THREE.MeshBasicMaterial => {
+    const m = new THREE.MeshBasicMaterial({ color });
+    m.userData.sharedMat = true;
+    mats.push(m);
+    return m;
+  };
+  const outlineMat = new THREE.MeshBasicMaterial({ color: 0x1b242c, side: THREE.BackSide });
+  outlineMat.userData.sharedMat = true;
+  mats.push(outlineMat);
+
+  return {
+    textures: [toonGradient],
+    toonGradient,
+    outlineMat,
+    woodDeck: toon(0xc29563),
+    woodTrim: toon(0x9a6d3f),
+    rustIron: toon(0xb45309),
+    steel: toon(0xcbd5e1),
+    darkSteel: toon(0x475569),
+    hullRed: toon(0xef4444),
+    ceramicWhite: toon(0xf1f5f9),
+    brassGold: toon(0xf59e0b),
+    copper: toon(0xd97706),
+    hazard: toon(0xfacc15),
+    glassCyan: toon(0x38bdf8, true, 0.68),
+    glowCyan: basic(0x22d3ee),
+    glowYellow: basic(0xfde047),
+    barrelBlue: toon(0x3b82f6),
+    barrelYellow: toon(0xeab308),
+    ropeTan: toon(0xd6b88d),
+    seabed: toon(0x157496),
+    pirateHull: toon(0x334155),
+    portRed: basic(0xef4444),
+    portBlue: basic(0x0ea5e9),
+    portYellow: basic(0xfacc15),
+    dispose: () => {
+      toonGradient.dispose();
+      for (const m of mats) m.dispose();
+    }
+  };
+}
+
+function scheduleIdleTurn(timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const ric = (
+      globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }
+    ).requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(() => resolve(), { timeout: timeoutMs });
+      return;
+    }
+    setTimeout(resolve, 0);
+  });
+}
+
 /**
  * Standard `.glb` asset loader with template cache and smooth procedural fallback.
  * Reads `public/assets/models/manifest.json` once so missing `.glb` assets never emit 404 console errors.
@@ -394,10 +489,14 @@ export class ModelAssetManager {
   private templateCache = new Map<string, THREE.Group>();
   private inFlight = new Map<string, Promise<THREE.Group | null>>();
   private manifestPromise: Promise<Record<string, string>> | null = null;
+  private attackManifestPromise: Promise<Record<string, string>> | null = null;
   private sharedAdaptedMats = new Map<string, THREE.Material>();
   private ownedMaterials = new Set<THREE.Material>();
   private ownedTextures = new Set<THREE.Texture>();
   private surfaceNoise?: THREE.DataTexture;
+  private prewarmKit: MaterialKit | null = null;
+  private internalPrewarmKit: MaterialKit | null = null;
+  private warmupCompileDone = false;
   private activeLoads = 0;
   private loadQueue: Array<() => void> = [];
   private readonly maxConcurrentLoads = 4;
@@ -413,6 +512,7 @@ export class ModelAssetManager {
       this.dracoLoader.setWorkerLimit(2);
       this.loader.setDRACOLoader(this.dracoLoader);
     }
+    activeModelManager = this;
   }
 
   private acquireLoadSlot(): Promise<void> {
@@ -450,6 +550,145 @@ export class ModelAssetManager {
     return this.manifestPromise;
   }
 
+  private getAttackManifest(): Promise<Record<string, string>> {
+    if (this.attackManifestPromise) return this.attackManifestPromise;
+    if (typeof fetch !== 'function') {
+      this.attackManifestPromise = Promise.resolve({});
+      return this.attackManifestPromise;
+    }
+    this.attackManifestPromise = fetch(
+      THREE.DefaultLoadingManager.resolveURL(`${this.baseUrl}assets/models/attacks/manifest.json`)
+    )
+      .then(async (res) => {
+        if (!res.ok) return {};
+        const parsed = (await res.json()) as ModelManifest;
+        return parsed.models ?? {};
+      })
+      .catch(() => ({}));
+    return this.attackManifestPromise;
+  }
+
+  public hasCached(assetKey: string): boolean {
+    return this.templateCache.has(assetKey);
+  }
+
+  public getCachedTemplate(assetKey: string): THREE.Group | null {
+    return this.templateCache.get(assetKey) ?? null;
+  }
+
+  /**
+   * Initializes shared cel-shading textures, Draco WASM worker decoder, and base material kit
+   * ahead of entering the 3D scene so first render / first attack never hitches.
+   */
+  public prewarmMaterials(kit?: MaterialKit): MaterialKit {
+    if (!this.surfaceNoise) {
+      this.surfaceNoise = makeSurfaceTexture();
+      this.ownedTextures.add(this.surfaceNoise);
+    }
+    try {
+      const draco = this.dracoLoader as (DRACOLoader & { preload?: () => void }) | null;
+      if (draco && typeof draco.preload === 'function') {
+        draco.preload();
+      }
+    } catch {
+      /* ignore in environments without WebAssembly/Worker support */
+    }
+    if (kit) {
+      this.prewarmKit = kit;
+      return kit;
+    }
+    if (this.prewarmKit) return this.prewarmKit;
+    if (!this.internalPrewarmKit) {
+      this.internalPrewarmKit = createMinimalPrewarmKit();
+    }
+    return this.internalPrewarmKit;
+  }
+
+  /**
+   * Preloads the given GLB asset keys across low-priority idle slices while the lobby is idle.
+   * Safe to call multiple times: cached/in-flight keys are skipped and disposal aborts cleanly.
+   */
+  public async prewarmInIdle(
+    keys: readonly string[],
+    opts?: { kit?: MaterialKit; concurrency?: number; timeoutMs?: number }
+  ): Promise<{ loaded: number; skipped: number; failed: number }> {
+    if (this.disposed) return { loaded: 0, skipped: keys.length, failed: 0 };
+    const kit = this.prewarmMaterials(opts?.kit);
+    await Promise.all([this.getAttackManifest(), this.getManifest()]);
+    if (this.disposed) return { loaded: 0, skipped: keys.length, failed: 0 };
+
+    const uniqueKeys = [...new Set(keys)];
+    const pending: string[] = [];
+    let skipped = 0;
+    for (const key of uniqueKeys) {
+      if (this.templateCache.has(key)) {
+        skipped += 1;
+      } else {
+        pending.push(key);
+      }
+    }
+
+    const concurrency = Math.max(1, Math.min(4, opts?.concurrency ?? 2));
+    const timeoutMs = Math.max(100, opts?.timeoutMs ?? 800);
+    let loaded = 0;
+    let failed = 0;
+
+    for (let i = 0; i < pending.length; i += concurrency) {
+      if (this.disposed) break;
+      await scheduleIdleTurn(timeoutMs);
+      if (this.disposed) break;
+      const batch = pending.slice(i, i + concurrency);
+      const results = await Promise.all(
+        batch.map(async (key) => {
+          if (this.templateCache.has(key)) return 'skipped' as const;
+          const tpl = await this.tryLoadGlb(key, kit);
+          return tpl ? ('loaded' as const) : ('failed' as const);
+        })
+      );
+      for (const res of results) {
+        if (res === 'loaded') loaded += 1;
+        else if (res === 'skipped') skipped += 1;
+        else failed += 1;
+      }
+    }
+
+    return { loaded, skipped, failed };
+  }
+
+  /**
+   * Attaches live renderer context for non-blocking shader precompilation when available.
+   */
+  public attachWarmupContext(
+    kit: MaterialKit,
+    renderer?: THREE.WebGLRenderer | null,
+    scene?: THREE.Scene | null,
+    camera?: THREE.Camera | null
+  ): void {
+    this.prewarmMaterials(kit);
+    if (!renderer || !scene || !camera || this.warmupCompileDone || this.disposed) return;
+    this.warmupCompileDone = true;
+    const run = (): void => {
+      if (this.disposed) return;
+      try {
+        const r = renderer as THREE.WebGLRenderer & {
+          compileAsync?: (s: THREE.Scene, c: THREE.Camera) => Promise<unknown>;
+        };
+        if (typeof r.compileAsync === 'function') {
+          void r.compileAsync(scene, camera).catch(() => {});
+        } else {
+          r.compile(scene, camera);
+        }
+      } catch {
+        /* best effort */
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  }
+
   /**
    * Returns a cached `.glb` clone immediately if loaded, otherwise returns the procedural
    * fallback immediately and optionally invokes `onUpgrade` if a `.glb` entry exists in manifest.json.
@@ -485,14 +724,16 @@ export class ModelAssetManager {
     if (existingFlight) return existingFlight;
 
     const promise = (async () => {
-      const manifest = await this.getManifest();
+      const isAttack = assetKey.startsWith('attack:');
+      const manifest = isAttack ? await this.getAttackManifest() : await this.getManifest();
       if (this.disposed) return null;
       const relPath = manifest[assetKey];
       if (!relPath) return null;
+      const folder = isAttack ? 'assets/models/attacks/' : 'assets/models/';
       const url =
         relPath.startsWith('http') || relPath.startsWith('/')
           ? relPath
-          : `${this.baseUrl}assets/models/${relPath}`;
+          : `${this.baseUrl}${folder}${relPath}`;
       let acquired = false;
       try {
         await this.acquireLoadSlot();
@@ -915,6 +1156,16 @@ export class ModelAssetManager {
     for (const srcMat of disposableSourceMats) {
       srcMat.dispose();
     }
+
+    // Dynamic attack models never cast/receive static shadows (avoids shader recompilation).
+    if (assetKey?.startsWith('attack:')) {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = false;
+          obj.receiveShadow = false;
+        }
+      });
+    }
   }
 
   private disposeGroupFully(root: THREE.Object3D, kit?: MaterialKit): void {
@@ -949,6 +1200,9 @@ export class ModelAssetManager {
 
   public dispose(): void {
     this.disposed = true;
+    if (activeModelManager === this) {
+      activeModelManager = null;
+    }
     const geosToDispose = new Set<THREE.BufferGeometry>();
     for (const root of this.templateCache.values()) {
       root.traverse((obj) => {
@@ -960,6 +1214,9 @@ export class ModelAssetManager {
     for (const g of geosToDispose) g.dispose();
     for (const m of this.ownedMaterials) m.dispose();
     for (const t of this.ownedTextures) t.dispose();
+    this.internalPrewarmKit?.dispose();
+    this.internalPrewarmKit = null;
+    this.prewarmKit = null;
 
     this.templateCache.clear();
     this.inFlight.clear();
@@ -968,6 +1225,7 @@ export class ModelAssetManager {
     this.ownedTextures.clear();
     this.loadQueue.length = 0;
     this.manifestPromise = null;
+    this.attackManifestPromise = null;
     this.dracoLoader?.dispose();
     this.dracoLoader = null;
   }
