@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BuildingAnim } from './facilityMotion.ts';
 import { shelterShadowSignature } from './shadowSignature.ts';
+import { PartBatcher } from './partBatcher.ts';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { previewAdjacency } from '../../shared/config/adjacency.ts';
 import { TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
@@ -53,6 +54,8 @@ export class SceneRenderer {
   public camera: THREE.PerspectiveCamera;
   private sunLight: THREE.DirectionalLight;
   private shadowLayout = Number.NaN;
+  private partBatcher = new PartBatcher();
+  private batchRoots: THREE.Object3D[] = [];
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.FogExp2;
   public kit: MaterialKit;
@@ -311,7 +314,7 @@ export class SceneRenderer {
     }
     const rimLight = new THREE.DirectionalLight(0x8fe3ff, 0.32);
     rimLight.position.set(-30, 16, -26);
-    this.scene.add(this.hemiLight, this.sunLight, rimLight);
+    this.scene.add(this.hemiLight, this.sunLight, rimLight, this.partBatcher.group);
     const boltGeo = new THREE.BufferGeometry().setFromPoints(
       Array.from({ length: 9 }, () => new THREE.Vector3())
     );
@@ -1155,7 +1158,20 @@ export class SceneRenderer {
 
     if (this.renderer) {
       this.syncStaticShadows(inRaid);
-      this.renderer.render(this.scene, this.camera);
+      // Batched building parts need this frame's world matrices before the draw, so update the
+      // graph once here and keep render() from walking all ~2k nodes a second time.
+      this.scene.updateMatrixWorld();
+      this.camera.updateMatrixWorld();
+      this.batchRoots.length = 0;
+      for (const entry of this.buildingMeshes.values()) this.batchRoots.push(entry.mesh);
+      // A frame that re-renders the cached shadow map needs off-screen casters too.
+      this.partBatcher.sync(this.batchRoots, this.sunLight.shadow.needsUpdate ? null : this.camera);
+      this.scene.matrixWorldAutoUpdate = false;
+      try {
+        this.renderer.render(this.scene, this.camera);
+      } finally {
+        this.scene.matrixWorldAutoUpdate = true;
+      }
       this.lastDrawCalls = this.renderer.info.render.calls;
       this.lastTriangles = this.renderer.info.render.triangles;
     }
@@ -1568,6 +1584,7 @@ export class SceneRenderer {
     this.scaffoldMat = null;
     this.ghostWallMat.dispose();
     this.sunLight.shadow.dispose();
+    this.partBatcher.dispose();
     this.renderer?.dispose();
   }
 }

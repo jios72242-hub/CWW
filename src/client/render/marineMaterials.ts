@@ -52,10 +52,12 @@ export function finishSurface(mat: THREE.MeshStandardMaterial, tex: THREE.Textur
       '#include <begin_vertex>', `
       #include <begin_vertex>
       localP = position;
-      surfaceP = position;
+      surfaceP = position;${deck ? `
       #ifdef USE_INSTANCING
         surfaceP = (instanceMatrix * vec4(position,1.0)).xyz;
-      #endif`
+      #endif` : `
+      // Building parts may be drawn through a PartBatcher instance; keep their grain and
+      // waterline tint in object space so batching does not change how they look.`}`
     );
     shader.fragmentShader = 'varying vec3 localP;\nvarying vec3 surfaceP;\nuniform sampler2D marineNoise;\n' + shader.fragmentShader;
     if (glass) {
