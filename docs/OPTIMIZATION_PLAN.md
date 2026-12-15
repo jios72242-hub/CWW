@@ -1,7 +1,8 @@
 # 《海上翻身（Sea Comeback）》后续优化方案
 
 > 生成日期：2026-12-06  
-> 基线状态：Round 25 已合入（约 46,738 行源码与测试、31 个测试文件 / 213 项单元测试全通过、`dist/assets` JS+CSS 约 1.22MB、`public/art` 约 2.5MB）。
+> 基线状态：Round 25 已合入（约 46,738 行源码与测试、31 个测试文件 / 213 项单元测试全通过、`dist/assets` JS+CSS 约 1.22MB、`public/art` 约 2.5MB）。  
+> 勾选核对：2026-12-15 按 `main @ d3a7a66` 的代码逐项核对，除 #5 的 3D 模型/材质预热外均已落地。下文「现状定位」里的行号是生成方案时的旧行号。
 
 ---
 
@@ -37,7 +38,7 @@
 - **实施方案**：
   - [x] 使用 `ResizeObserver` 监听画布尺寸变化并更新 `lastCanvasW / lastCanvasH`，渲染循环中移除同步 DOM 尺寸读取。
   - [x] 实现平滑 EMA 帧时间监控：HD 模式下若连续 2 秒平均帧率低于 42fps，按 `0.25` 步长下调有效 DPR（保底 `1.0`）并进入冷却；若连续 6 秒稳定 58fps+ 则逐步回升。
-  - [ ] 在设置面板提供「画质自动调节」开关与当前实际 DPR/FPS 诊断显示（可选开启）。
+  - [x] 在设置面板提供「画质自动调节」开关与当前实际 DPR/FPS 诊断显示（可选开启）。
 
 ### 3. 服务端异步持久化 & 离线房间 LRU 卸载（多人服长期运行保障）
 
@@ -60,9 +61,9 @@
   - `SEA_RAID` 快照每 50ms 全量序列化并下发 AOI 内的 `lootNodes`、`pois` 等几乎静止的列表，占用大量下行带宽。
   - `wsServer.ts` 缺少服务端心跳超时踢除僵尸连接与单连接消息速率限制。
 - **实施方案**：
-  - [ ] 在 `RoomRuntime` 维护单调递增的 `shelterVersion`（仅在甲板、建筑、围墙、仓库、俘虏、NPC、电力结构变更时递增），`wsServer` 直接比对整数版本号，免去每 tick 全量序列化比对。
+  - [x] 在 `RoomRuntime` 维护单调递增的 `shelterVersion`（仅在甲板、建筑、围墙、仓库、俘虏、NPC、电力结构变更时递增），`wsServer` 直接比对整数版本号，免去每 tick 全量序列化比对。
   - [x] 同房间同 tick 的公共 `shelter` JSON 片段做一次序列化复用。
-  - [ ] 为 `SEA_RAID` 的 `pois`、`lootNodes` 引入差量/版本字段（静态列表仅在首次进海域、生成新节点或节点被采集时下发变更），预计出海下行流量再降 **50%–70%**。
+  - [x] 为 `SEA_RAID` 的 `pois`、`lootNodes` 引入差量/版本字段（静态列表仅在首次进海域、生成新节点或节点被采集时下发变更），预计出海下行流量再降 **50%–70%**。（以 `staticsSig` 签名比对实现）
   - [x] 补充 WS 服务端心跳超时（如 30s 无包断开）、异常高频包限流与连接数上限保护。
 
 ### 5. 美术资源 WebP 压缩与按需加载（首屏流量 -70%+）
@@ -73,6 +74,7 @@
   - [x] 新增资源压缩脚本，将 `public/art/` 批量转为 WebP（道具图标降至 128×128、按钮 128×128、立绘 256×256、背景图质量 82–86），总图片体积预计压至 **350–450KB**（减少 ~80%）。
   - [x] 同步更新 `src/client/ui/comicIcons.ts`、`src/style.css` 与 `index.html` 的引用路径，为抽屉内非首屏图标添加 `loading="lazy" decoding="async"`。
   - [ ] 结合 Vite 分包，在大厅页面空闲时异步预热 `game-render` 与常用材质，缩短点击「开始游戏」到首帧可玩的等待时间。
+    - 部分完成：大厅空闲时已预热美术图片（`src/client/ui/artPreload.ts`）；渲染代码随入口静态加载，无需单独预热。**3D 模型与材质尚未预热。**
 
 ---
 
@@ -90,9 +92,9 @@
 ### 7. 彩漫立体感与海洋环境氛围精修
 
 - **实施方案**：
-  - [ ] **低开销脚底接触影（Contact Shadow）**：为大本营、设施、停泊船、角色与 NPC 增加统一深青色柔边扁平接触影（可合并进 `InstancedMesh`），无需开启昂贵动态 ShadowMap 即可显著增强“踩实甲板”的体积感。
-  - [ ] **昼夜色温曲线升级**：升级 `src/client/render/oceanShader.ts` 与 `sceneRenderer.ts` 的光照/雾效曲线，从单纯明暗过渡改为「清晨暖金 → 午后亮青 → 黄昏琥珀 → 深夜靛蓝 + 设施暖光反射」。
-  - [ ] **海战打击反馈增强**：新增池化 3D/投影伤害飘字（区分普通命中、电鳗撞角暴击、围墙尖刺反伤、红螃蟹咬伤配色），并为移动端钩爪命中、开火、撞击、升级完成补充可选 `navigator.vibrate` 短震反馈。
+  - [x] **低开销脚底接触影（Contact Shadow）**：为大本营、设施、停泊船、角色与 NPC 增加统一深青色柔边扁平接触影（可合并进 `InstancedMesh`），无需开启昂贵动态 ShadowMap 即可显著增强“踩实甲板”的体积感。
+  - [x] **昼夜色温曲线升级**：升级 `src/client/render/oceanShader.ts` 与 `sceneRenderer.ts` 的光照/雾效曲线，从单纯明暗过渡改为「清晨暖金 → 午后亮青 → 黄昏琥珀 → 深夜靛蓝 + 设施暖光反射」。
+  - [x] **海战打击反馈增强**：新增池化 3D/投影伤害飘字（区分普通命中、电鳗撞角暴击、围墙尖刺反伤、红螃蟹咬伤配色），并为移动端钩爪命中、开火、撞击、升级完成补充可选 `navigator.vibrate` 短震反馈。
 
 ---
 
@@ -101,12 +103,12 @@
 ### 8. 高频玩法交互与移动端手感优化
 
 - **实施方案**：
-  - [ ] **出海紧凑型圆形小雷达**：在出海 HUD 角落提供轻量迷你雷达，实时标注归航信标、POI 地标、队友、战术 Ping 标点、附近鲨鱼与锅盖雷达侦测到的海盗方向。
-  - [ ] **大基地后期一键运维**：
+  - [x] **出海紧凑型圆形小雷达**：在出海 HUD 角落提供轻量迷你雷达，实时标注归航信标、POI 地标、队友、战术 Ping 标点、附近鲨鱼与锅盖雷达侦测到的海盗方向。
+  - [x] **大基地后期一键运维**：
     - 「一键修复」：按当前仓库余量一键修补全部受损甲板与围墙（显示总消耗预估）；
     - 「一键收取」：在基地内一键收纳所有设施已就绪产出；
     - 「一键安抚/投喂」：在俘虏抽屉一键投喂所有低士气/饥饿俘虏。
-  - [ ] **荒诞相邻组合实时高亮引导**：选位建造或搬迁设施时，在 3D 场景中用连线/脉冲光环预览将触发的相邻组合（如马桶+菜圃、大喇叭+发电机、避雷针+晒盐架）与增益数值。
+  - [x] **荒诞相邻组合实时高亮引导**：选位建造或搬迁设施时，在 3D 场景中用连线/脉冲光环预览将触发的相邻组合（如马桶+菜圃、大喇叭+发电机、避雷针+晒盐架）与增益数值。
 
 ### 9. 超大单文件模块化拆分（提升迭代效率与稳定性）
 
@@ -115,9 +117,9 @@
   - `src/style.css`：3,673 行。
   - `src/client/render/sceneRenderer.ts`：3,335 行。
 - **实施方案**：
-  - [ ] 拆分 `clientHud.ts` → `lobbyView.ts`、`hudTopBar.ts`、`drawers/`（`bagDrawer.ts` / `buildDrawer.ts` / `workshopDrawer.ts` / `captivesDrawer.ts`）、`buildingInspector.ts`、`mobileControls.ts`，并将抽屉列表由整块 `innerHTML` 替换为局部更新，避免数据刷新时重置列表滚动条或吞掉触控点击。
-  - [ ] 拆分 `sceneRenderer.ts` → `cameraRig.ts`、`shelterRenderer.ts`、`raidRenderer.ts`、`fxManager.ts`、`worldOverlay.ts`。
-  - [ ] 拆分 `style.css` → `tokens.css`、`lobby.css`、`hud.css`、`drawers.css`、`mobile.css`（由入口 CSS `@import` 统一打包）。
+  - [x] 拆分 `clientHud.ts` → `lobbyView.ts`、`hudTopBar.ts`、`drawers/`（`bagDrawer.ts` / `buildDrawer.ts` / `workshopDrawer.ts` / `captivesDrawer.ts`）、`buildingInspector.ts`、`mobileControls.ts`，并将抽屉列表由整块 `innerHTML` 替换为局部更新，避免数据刷新时重置列表滚动条或吞掉触控点击。（拆分后 `clientHud.ts` 仍约 2,480 行）
+  - [x] 拆分 `sceneRenderer.ts` → `cameraRig.ts`、`shelterRenderer.ts`、`raidRenderer.ts`、`fxManager.ts`、`worldOverlay.ts`。
+  - [x] 拆分 `style.css` → `tokens.css`、`lobby.css`、`hud.css`、`drawers.css`、`mobile.css`（由入口 CSS `@import` 统一打包）。
 
 ---
 
