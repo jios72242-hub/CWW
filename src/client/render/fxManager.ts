@@ -2,7 +2,14 @@ import * as THREE from 'three';
 import { RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
 import { WALL_DEFS } from '../../shared/config/walls.ts';
 import type { AuthoritativeWorldSnapshot } from '../../shared/types.ts';
-import { classifyFishHit } from './damageFeedback.ts';
+import {
+  getEnemyAttackKey,
+  getWeaponAttackKey,
+  type AttackModelPool,
+  type EnemyAttackKind
+} from './attackModels.ts';
+import { classifyFishHit, getAttackImpactStyle } from './damageFeedback.ts';
+import type { InstancedPools } from './instancedPools.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
 
 export type FxManagerHost = Pick<
@@ -63,6 +70,71 @@ export function playWeaponFireFx(
   if (weaponLevel === 2) {
     self.pools.spawnRing(fx, 0.3, fz, 0xfff7b0, 1.7, 0.34);
   }
+}
+
+/** Spawns a transient 3D weapon muzzle projectile accent into the pooled `AttackModelPool`. */
+export function emitWeaponAttackModelFx(
+  attackPool: AttackModelPool | null | undefined,
+  x: number,
+  y: number,
+  z: number,
+  facingAngle: number,
+  weaponLevel: 1 | 2 | 3
+): void {
+  if (!attackPool) return;
+  attackPool.spawnEffect(getWeaponAttackKey(weaponLevel), {
+    x,
+    y: y + 0.9,
+    z,
+    yaw: facingAngle,
+    scale: weaponLevel === 3 ? 1.15 : 0.85,
+    endScale: weaponLevel === 3 ? 1.65 : 1.05,
+    durationSec: 0.24,
+    spinSpeed: weaponLevel === 2 ? 12 : 4
+  });
+}
+
+/** Spawns both pooled particles and the 3D enemy attack model effect for any of the 10 attack kinds. */
+export function emitEnemyAttackCue(
+  pools: Pick<InstancedPools, 'spawnBurst' | 'spawnRing'>,
+  attackPool: AttackModelPool | null | undefined,
+  params: {
+    attackKind: EnemyAttackKind;
+    x: number;
+    y?: number;
+    z: number;
+    yaw?: number;
+    scale?: number;
+  }
+): void {
+  const style = getAttackImpactStyle(params.attackKind);
+  const y = params.y ?? 0.55;
+  pools.spawnBurst(params.x, y, params.z, style.burstColorHex, style.burstCount);
+  pools.spawnRing(params.x, 0.18, params.z, style.ringColorHex, style.ringRadius, style.ringLifeSec);
+  if (!attackPool) return;
+
+  const isVertical =
+    params.attackKind === 'lightning' ||
+    params.attackKind === 'waterspout' ||
+    params.attackKind === 'frost' ||
+    params.attackKind === 'acid';
+  const baseScale = params.scale ?? (params.attackKind === 'explode' ? 1.4 : 1.0);
+  attackPool.spawnEffect(getEnemyAttackKey(params.attackKind), {
+    x: params.x,
+    y: isVertical ? 0.15 : y + 0.15,
+    z: params.z,
+    yaw: params.yaw ?? 0,
+    scale: baseScale,
+    endScale: params.attackKind === 'explode' ? baseScale * 1.45 : baseScale * 1.12,
+    durationSec: params.attackKind === 'waterspout' || params.attackKind === 'frost' ? 0.62 : 0.44,
+    spinSpeed:
+      params.attackKind === 'saw'
+        ? 24
+        : params.attackKind === 'waterspout'
+          ? 14
+          : 0,
+    riseSpeed: params.attackKind === 'acid' || params.attackKind === 'explode' ? 0.35 : 0
+  });
 }
 
 /** Burning-facility sparks and overload arcs, throttled per facility. */

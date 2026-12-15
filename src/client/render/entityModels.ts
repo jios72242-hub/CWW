@@ -5,12 +5,20 @@ import { toonColor } from './primitiveHelpers.ts';
 import { cloneSharedModel, disposeObject3D } from './geometryOwnership.ts';
 import { mergeStaticSubtree } from './meshBatching.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
+import {
+  createAttackFallbackModel,
+  disposeAttackFallbacks,
+  getHookAttackKey,
+  getHookRopeStyle
+} from './attackModels.ts';
+import { getActiveModelAssetManager, type ModelAssetManager } from './modelLoader.ts';
+
+export { getHookRopeStyle };
 
 const boatProtoCache = new WeakMap<MaterialKit, Map<string, THREE.Group>>();
 const pirateProtoCache = new WeakMap<MaterialKit, Map<string, THREE.Group>>();
 const sharkProtoCache = new WeakMap<MaterialKit, THREE.Group>();
 const lootBagProtoCache = new WeakMap<MaterialKit, THREE.Group>();
-const clawProtoCache = new WeakMap<MaterialKit, THREE.Group>();
 
 function releasePrototypeGroup(root: THREE.Group, kit: MaterialKit): void {
   root.traverse((obj) => {
@@ -47,11 +55,7 @@ export function disposeEntityPrototypes(kit: MaterialKit): void {
     releasePrototypeGroup(bag, kit);
     lootBagProtoCache.delete(kit);
   }
-  const claw = clawProtoCache.get(kit);
-  if (claw) {
-    releasePrototypeGroup(claw, kit);
-    clawProtoCache.delete(kit);
-  }
+  disposeAttackFallbacks(kit);
 }
 
 export interface PlayerActorRig {
@@ -76,30 +80,66 @@ export interface PlayerActorRig {
   teamRing: THREE.Mesh;
 }
 
-/** Builds a visible 3-pronged cel-shaded grappling claw for active salvage hooks. */
-export function createGrapplingClawModel(kit: MaterialKit): THREE.Group {
-  const cached = clawProtoCache.get(kit);
-  if (cached) return cloneSharedModel(cached);
-
-  const g = new THREE.Group();
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.36, 8), kit.copper);
-  collar.rotation.x = Math.PI / 2;
-  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), kit.glowCyan);
-  core.position.z = 0.24;
-  for (let i = 0; i < 3; i++) {
-    const ang = (i / 3) * Math.PI * 2;
-    const arm = new THREE.Group();
-    arm.rotation.z = ang;
-    const prong = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.42, 5), kit.steel);
-    prong.position.set(0, 0.22, 0.28);
-    prong.rotation.x = 0.55;
-    arm.add(prong);
-    g.add(arm);
+function applyClawTemplate(target: THREE.Group, template: THREE.Group, level: 1 | 2 | 3): void {
+  const cloned = cloneSharedModel(template);
+  target.clear();
+  for (const child of [...cloned.children]) {
+    child.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+    target.add(child);
   }
-  g.add(collar, core);
-  mergeStaticSubtree(g, kit, { outlineThickness: 0.02, shareGeometry: true });
-  clawProtoCache.set(kit, g);
-  return cloneSharedModel(g);
+  target.userData.hookLevel = level;
+}
+
+/**
+ * Builds a level-scaled cel-shaded grappling claw (`hookByLevel` Lv1–3) for active salvage hooks.
+ * Immediately uses the prewarmed Draco+WebP GLB if cached, otherwise starts with the matching
+ * procedural fallback and upgrades in place once the GLB finishes loading.
+ */
+export function createGrapplingClawModel(
+  kit: MaterialKit,
+  level: 1 | 2 | 3 = 1,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): THREE.Group {
+  const g = new THREE.Group();
+  updateGrapplingClawLevel(g, kit, level, modelLoader);
+  return g;
+}
+
+/** Updates an existing grappling claw wrapper in place when the player's hook level changes. */
+export function updateGrapplingClawLevel(
+  clawGroup: THREE.Group,
+  kit: MaterialKit,
+  level: 1 | 2 | 3,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): void {
+  const normLv: 1 | 2 | 3 = level >= 3 ? 3 : level === 2 ? 2 : 1;
+  if (clawGroup.userData.hookLevel === normLv && clawGroup.children.length > 0 && clawGroup.userData.clawUpgraded) {
+    return;
+  }
+  const key = getHookAttackKey(normLv);
+  const cached = modelLoader?.getCachedTemplate(key);
+  if (cached) {
+    applyClawTemplate(clawGroup, cached, normLv);
+    clawGroup.userData.clawUpgraded = true;
+    return;
+  }
+  if (clawGroup.userData.hookLevel !== normLv || clawGroup.children.length === 0) {
+    applyClawTemplate(clawGroup, createAttackFallbackModel(kit, key), normLv);
+    clawGroup.userData.clawUpgraded = false;
+  }
+  if (modelLoader && clawGroup.userData.clawLoadingLevel !== normLv) {
+    clawGroup.userData.clawLoadingLevel = normLv;
+    void modelLoader.tryLoadGlb(key, kit).then((tpl) => {
+      if (!tpl || clawGroup.userData.hookLevel !== normLv) return;
+      applyClawTemplate(clawGroup, tpl, normLv);
+      clawGroup.userData.clawUpgraded = true;
+    });
+  }
 }
 
 export interface PlayerPoseOptions {

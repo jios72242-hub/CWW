@@ -70,10 +70,60 @@ export function turretBlowerSpinBoost(fireAgeSec: number): number {
   return TURRET_BLOWER_BOOST_RAD * (1 - Math.exp(-fireAgeSec / TURRET_BLOWER_BOOST_SEC));
 }
 
+import { getTurretAttackKey, type AttackModelKey } from './attackModels.ts';
+
 /** Lv3 电鳗特斯拉塔: discharge intensity, 1 on the release frame and gone in under half a second. */
 export const TURRET_TESLA_DISCHARGE_SEC = 0.45;
 
 export function turretTeslaDischarge(fireAgeSec: number): number {
   if (fireAgeSec < 0) return 0;
   return Math.max(0, 1 - fireAgeSec / TURRET_TESLA_DISCHARGE_SEC);
+}
+
+export interface TurretProjectileSpec {
+  kind: TurretAttackKind;
+  assetKey: AttackModelKey;
+  scale: number;
+  spinSpeed: number;
+  tumbleSpeed: number;
+  trailColorHex: number;
+  impactColorHex: number;
+}
+
+export const TURRET_PROJECTILE_SPECS: Record<TurretAttackKind, TurretProjectileSpec> = {
+  catapult: {
+    kind: 'catapult',
+    assetKey: getTurretAttackKey('catapult'),
+    scale: 0.92,
+    spinSpeed: 6.5,
+    tumbleSpeed: 8.5,
+    trailColorHex: 0xb45309,
+    impactColorHex: 0x7dd3fc
+  },
+  blower: {
+    kind: 'blower',
+    assetKey: getTurretAttackKey('blower'),
+    scale: 1.08,
+    spinSpeed: 18.0,
+    tumbleSpeed: 10.0,
+    trailColorHex: 0x7dd3fc,
+    impactColorHex: 0xe0f2fe
+  },
+  tesla: {
+    kind: 'tesla',
+    assetKey: getTurretAttackKey('tesla'),
+    scale: 0.96,
+    spinSpeed: 22.0,
+    tumbleSpeed: 14.0,
+    trailColorHex: 0x22d3ee,
+    impactColorHex: 0xfde047
+  }
+};
+
+export function getTurretProjectileSpec(
+  kindOrLevel: TurretAttackKind | number
+): TurretProjectileSpec {
+  const kind: TurretAttackKind =
+    typeof kindOrLevel === 'number' ? turretAttackKind(kindOrLevel) : kindOrLevel;
+  return TURRET_PROJECTILE_SPECS[kind];
 }

@@ -1,0 +1,24 @@
+{
+  "models": {
+    "attack:hook:lv1": "hook_claw_lv1.glb",
+    "attack:hook:lv2": "hook_claw_lv2.glb",
+    "attack:hook:lv3": "hook_claw_lv3.glb",
+    "attack:weapon:lv1": "weapon_proj_lv1.glb",
+    "attack:weapon:lv2": "weapon_proj_lv2.glb",
+    "attack:weapon:lv3": "weapon_proj_lv3.glb",
+    "attack:turret:catapult": "turret_catapult_lv1.glb",
+    "attack:turret:blower": "turret_blower_lv2.glb",
+    "attack:turret:tesla": "turret_tesla_lv3.glb",
+    "attack:pirate:shot": "pirate_scrap_shot.glb",
+    "attack:enemy:bite": "enemy_bite.glb",
+    "attack:enemy:ranged": "enemy_ranged.glb",
+    "attack:enemy:lunge": "enemy_lunge.glb",
+    "attack:enemy:ram": "enemy_ram.glb",
+    "attack:enemy:saw": "enemy_saw.glb",
+    "attack:enemy:explode": "enemy_explode.glb",
+    "attack:enemy:acid": "enemy_acid.glb",
+    "attack:enemy:lightning": "enemy_lightning.glb",
+    "attack:enemy:waterspout": "enemy_waterspout.glb",
+    "attack:enemy:frost": "enemy_frost.glb"
+  }
+}

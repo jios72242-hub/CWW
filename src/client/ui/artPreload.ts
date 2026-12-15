@@ -1,3 +1,5 @@
+import type { ModelAssetManager } from '../render/modelLoader.ts';
+import type { MaterialKit } from '../render/proceduralTextures.ts';
 import { getInGameArtUrls } from './comicIcons.ts';
 
 /**
@@ -27,10 +29,11 @@ function scheduleIdle(fn: () => void): void {
     requestIdle(fn, { timeout: IDLE_TIMEOUT_MS });
     return;
   }
-  window.setTimeout(fn, IDLE_TIMEOUT_MS);
+  globalThis.setTimeout(fn, IDLE_TIMEOUT_MS);
 }
 
 function warmImages(urls: string[]): void {
+  if (typeof Image === 'undefined') return;
   let next = 0;
   const pump = (): void => {
     if (next >= urls.length) return;
@@ -47,9 +50,30 @@ function warmImages(urls: string[]): void {
 }
 
 /**
- * Warm the image cache for the in-game HUD while the player is still reading the lobby, so the
- * first drawer / action button does not have to wait for its art. Runs at most once and only
- * after the lobby went idle, so it never competes with the hero banner.
+ * Prewarms cel-shaded materials, Draco WASM decoder, all 20 attack models (prioritized so first
+ * fire/attack never hitches), and core shelter models during idle slices.
+ */
+export async function preload3DAssets(
+  manager?: ModelAssetManager | null,
+  kit?: MaterialKit
+): Promise<{ loaded: number; skipped: number; failed: number }> {
+  const [{ ATTACK_ASSET_KEYS }, { LOBBY_PREWARM_BUILDING_KEYS, getActiveModelAssetManager }] =
+    await Promise.all([
+      import('../render/attackModels.ts'),
+      import('../render/modelLoader.ts')
+    ]);
+  const target = manager === undefined ? getActiveModelAssetManager() : manager;
+  if (!target) {
+    return { loaded: 0, skipped: 0, failed: 0 };
+  }
+  const keys = [...ATTACK_ASSET_KEYS, ...LOBBY_PREWARM_BUILDING_KEYS];
+  return target.prewarmInIdle(keys, { kit, concurrency: 2 });
+}
+
+/**
+ * Warm the image cache and 3D model/material cache while the player is still reading the lobby,
+ * so the first drawer, shelter render, or attack does not hitch. Runs at most once and only after
+ * the lobby went idle, so it never competes with the hero banner.
  */
 export function preloadInGameArt(): void {
   if (started) return;
@@ -58,5 +82,6 @@ export function preloadInGameArt(): void {
     const base = import.meta.env.BASE_URL || './';
     const uiButtons = HUD_ART_BUTTON_SKINS.map(([, file]) => `${base}art/ui/${file}`);
     warmImages([...getInGameArtUrls(), ...uiButtons]);
+    void preload3DAssets().catch(() => {});
   });
 }
