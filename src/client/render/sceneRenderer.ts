@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BuildingAnim } from './facilityMotion.ts';
+import { shelterShadowSignature } from './shadowSignature.ts';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { previewAdjacency } from '../../shared/config/adjacency.ts';
 import { TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
@@ -51,7 +52,7 @@ export class SceneRenderer {
   private scene: THREE.Scene;
   public camera: THREE.PerspectiveCamera;
   private sunLight: THREE.DirectionalLight;
-  private shadowLayout = '';
+  private shadowLayout = Number.NaN;
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.FogExp2;
   public kit: MaterialKit;
@@ -1161,23 +1162,22 @@ export class SceneRenderer {
   }
 
   // Only rigid parts contribute to the cached shadow map. Camera movement, fish and
-  // machinery don't require an extra pass. Low detail retains the cheap contact shadows.
+  // machinery don't require an extra pass.
+  //
+  // Shadows follow the player's quality mode only. Flipping castShadow / shadowMap.enabled
+  // changes the lights state, which recompiles every lit material: doing that on every raid
+  // transition, on the first placed building, or each time auto quality toggled low detail
+  // caused a visible hitch, and the hitch itself could re-trigger the auto-quality toggle.
+  // The map is cached (autoUpdate = false), so keeping it on costs nothing until the layout changes.
   private syncStaticShadows(inRaid: boolean): void {
     if (!this.renderer) return;
-    const enabled = !inRaid && this.qualityMode === 'hd' && !this.lowDetailAuto &&
-      this.buildingMeshes.size + this.wallMeshes.size > 0;
-    this.sunLight.castShadow = this.renderer.shadowMap.enabled = enabled;
-    if (!enabled) {
-      this.shadowLayout = '';
-      return;
+    const enabled = this.qualityMode === 'hd';
+    if (this.sunLight.castShadow !== enabled || this.renderer.shadowMap.enabled !== enabled) {
+      this.sunLight.castShadow = this.renderer.shadowMap.enabled = enabled;
+      this.shadowLayout = Number.NaN;
     }
-    let layout = '';
-    for (const { mesh, constructionFrame } of this.buildingMeshes.values()) {
-      layout += `${mesh.id}:${mesh.position.x},${mesh.position.z},${constructionFrame.visible};`;
-    }
-    for (const { mesh } of this.wallMeshes.values()) {
-      layout += `w${mesh.id}:${mesh.position.x},${mesh.position.z},${mesh.rotation.y};`;
-    }
+    if (!enabled || inRaid) return;
+    const layout = shelterShadowSignature(this.buildingMeshes.values(), this.wallMeshes.values());
     if (this.shadowLayout !== layout) {
       this.shadowLayout = layout;
       this.sunLight.shadow.needsUpdate = true;

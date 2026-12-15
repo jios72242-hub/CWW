@@ -9,3 +9,7 @@ data/
 
 # local verification screenshots / logs
 .artifacts/
+
+# e2e run output (tests/e2e.mjs)
+e2e-artifacts/
+e2e-report.json
