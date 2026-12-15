@@ -13,6 +13,8 @@ import {
   createPirateBoatModel,
   createReturnBeaconModel,
   createSeaSharkModel,
+  getHookRopeStyle,
+  updateGrapplingClawLevel,
   updatePlayerActorPose
 } from './entityModels.ts';
 import { toonColor } from './primitiveHelpers.ts';
@@ -24,6 +26,7 @@ import type { SceneRenderer } from './sceneRenderer.ts';
 export type RaidRendererHost = Pick<
   SceneRenderer,
   | 'aimMarkerGroup'
+  | 'attackRendering'
   | 'aimReticleMesh'
   | 'animTime'
   | 'bagMeshes'
@@ -83,6 +86,7 @@ export function syncRaidScene(
     return { ...p, x: pos.x, y: pos.y, z: pos.z };
   });
   self.pools.syncProjectiles(smoothProjectiles, snap.selfGear.weaponLevel);
+  self.attackRendering.pushProjectiles(smoothProjectiles, snap.selfGear.weaponLevel, self.animTime);
 
   // Highlight the nearest loot node that is inside the circular salvage range.
   const hookSpec = GEAR_CONFIG.hookByLevel[snap.selfGear.hookLevel];
@@ -355,6 +359,12 @@ export function syncRaidScene(
     if (pl.hook.active) {
       actor.hookLine.visible = true;
       actor.clawMesh.visible = true;
+      // Claw model and rope colour follow that player's hook level (Lv1 rope / Lv2 / Lv3 steel).
+      const hookLevel = pl.gear?.hookLevel ?? 1;
+      if (actor.clawMesh.userData.hookLevel !== hookLevel || !actor.clawMesh.userData.clawUpgraded) {
+        updateGrapplingClawLevel(actor.clawMesh, self.kit, hookLevel);
+        (actor.hookLine.material as THREE.LineBasicMaterial).color.setHex(getHookRopeStyle(hookLevel).colorHex);
+      }
       const startX = pos.x;
       const startY = pos.y + 0.72;
       const startZ = pos.z;
@@ -377,7 +387,7 @@ export function syncRaidScene(
       actor.clawMesh.position.set(hookX, hookY, hookZ);
       actor.clawMesh.lookAt(hookX + pl.hook.dirX, hookY + pl.hook.dirY, hookZ + pl.hook.dirZ);
       actor.clawMesh.rotateZ(pl.hook.returning ? self.animTime * 8 : self.animTime * 16);
-      actor.clawMesh.scale.setScalar(isLatched ? 1.28 : 1.0);
+      actor.clawMesh.scale.setScalar((isLatched ? 1.28 : 1.0) * getHookRopeStyle(pl.gear?.hookLevel ?? 1).clawScale);
       if (isLatched && Math.sin(self.animTime * 35) > 0.85) {
         self.pools.spawnBurst(hookX, hookY, hookZ, 0xbae6fd, 3);
       }

@@ -369,6 +369,8 @@ export interface ShelterDefenseShot {
   hostile?: boolean;
   /** Optional per-attack tracer tint (acid green, frost blue, storm violet...). */
   color?: number;
+  /** Enemy attack that fired a hostile shot, so the renderer can show the matching 3D model. */
+  attackKind?: ShelterFishState['attackKind'];
   /** Lobbed-stone flight time; longer throws stay in the air longer. Defaults to 0.4s. */
   flightSec?: number;
   /** Apex height of the throw, scaled with distance. Defaults to a flat 0.35m. */
@@ -608,6 +610,8 @@ export interface ProjectileState {
   vz: number;
   damage: number;
   ttlSec: number;
+  /** Weapon level of a player shot (render only: picks the Lv1–3 projectile model). */
+  level?: 1 | 2 | 3;
 }
 
 export interface PirateState {

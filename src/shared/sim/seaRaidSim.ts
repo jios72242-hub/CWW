@@ -954,7 +954,8 @@ export function firePlayerWeapon(
     vy: (dy / len) * spec.speed,
     vz: (dz / len) * spec.speed,
     damage: Math.round(spec.damage * durabilityFactor),
-    ttlSec: spec.range / spec.speed
+    ttlSec: spec.range / spec.speed,
+    level: player.gear.weaponLevel
   });
   player.facingAngle = Math.atan2(dx, dz);
   player.attackCooldownSec = spec.cooldownSec;

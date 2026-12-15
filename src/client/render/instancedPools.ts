@@ -210,6 +210,12 @@ export class InstancedPools {
   private lootIconMeshes = new Map<string, { mesh: THREE.InstancedMesh }>();
   private lootIconTextures = new Map<string, THREE.Texture>();
   public readonly projectilesMesh: THREE.InstancedMesh;
+  /**
+   * Set by SceneRenderer once an AttackModelPool draws the projectile heads (weapon shots,
+   * pirate shells, turret stones/gusts, enemy spit). The pools then keep only the trails,
+   * tesla sparks and impact FX so nothing is drawn twice.
+   */
+  public attackModelsActive = false;
   public readonly rainMesh: THREE.InstancedMesh;
   public readonly burstMesh: THREE.InstancedMesh;
   /** Pooled splinters of shattered deck tiles and walls. */
@@ -1622,7 +1628,6 @@ export class InstancedPools {
     projs: readonly ProjectileState[],
     localWeaponLevel = 1
   ): void {
-    const levelColor = localWeaponLevel >= 3 ? 0xc084fc : localWeaponLevel === 2 ? 0xffe95a : 0x7fe7ff;
     const seen = this.tmpSeen;
     seen.clear();
     const up = this.tmpUp;
@@ -1637,22 +1642,26 @@ export class InstancedPools {
         this.spawnBurst(p.x, p.y, p.z, 0xffb08a, 8);
         this.spawnRing(p.x, Math.max(0, p.y - 0.3), p.z, 0xff7043, 1.1, 0.28);
       }
-      const color = p.isPirate ? 0xff6a3c : levelColor;
+      // Each shot carries its shooter's weapon level; older snapshots fall back to ours.
+      const lv = p.level ?? localWeaponLevel;
+      const color = p.isPirate ? 0xff6a3c : lv >= 3 ? 0xc084fc : lv === 2 ? 0xffe95a : 0x7fe7ff;
       const speed = Math.hypot(p.vx, p.vy, p.vz);
       dir.set(p.vx, p.vy, p.vz);
       if (speed < 1e-4) dir.set(0, 0, -1);
       else dir.multiplyScalar(1 / speed);
       quat.setFromUnitVectors(up, dir);
 
-      const levelScale = p.isPirate ? 1.35 : localWeaponLevel >= 3 ? 1.5 : localWeaponLevel === 2 ? 1.28 : 1.15;
-      this.dummy.position.set(p.x, p.y, p.z);
-      this.dummy.quaternion.copy(quat);
-      this.dummy.scale.set(levelScale, levelScale, levelScale + Math.min(2.0, speed * 0.04));
-      this.dummy.updateMatrix();
-      this.projectilesMesh.setMatrixAt(idx, this.dummy.matrix);
+      const levelScale = p.isPirate ? 1.35 : lv >= 3 ? 1.5 : lv === 2 ? 1.28 : 1.15;
       this.tmpColor.setHex(color);
-      this.projectilesMesh.setColorAt(idx, this.tmpColor);
-      idx++;
+      if (!this.attackModelsActive) {
+        this.dummy.position.set(p.x, p.y, p.z);
+        this.dummy.quaternion.copy(quat);
+        this.dummy.scale.set(levelScale, levelScale, levelScale + Math.min(2.0, speed * 0.04));
+        this.dummy.updateMatrix();
+        this.projectilesMesh.setMatrixAt(idx, this.dummy.matrix);
+        this.projectilesMesh.setColorAt(idx, this.tmpColor);
+        idx++;
+      }
 
       // Trailing glow segments behind the projectile.
       for (let t = 1; t <= 2 && trailIdx < 240; t++) {
@@ -1824,7 +1833,8 @@ export class InstancedPools {
         continue;
       }
       // The stone itself plus two shrinking ghosts: reads as a thrown rock with a motion trail.
-      for (let g = 0; g < 3; g++) {
+      // With attack models on, the model is the stone and only the ghosts stay here.
+      for (let g = this.attackModelsActive ? 1 : 0; g < 3; g++) {
         if (stoneIdx >= 96) break;
         const tg = Math.max(0, t - g * 0.07);
         const px = shot.fromX + (shot.toX - shot.fromX) * tg;

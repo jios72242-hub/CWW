@@ -1193,7 +1193,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         toZ: acidTargetPos ? acidTargetPos.z : tz,
         ageSec: 0,
         hostile: true,
-        color: 0x9be15d
+        color: 0x9be15d,
+        attackKind: 'acid'
       });
       pushDefenseEvent(def, 'warn', '🧪 酸液射水鱼命中炮台：攻速 -50%，持续 6 秒！');
       survivors.push(fish);
@@ -1228,7 +1229,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         toZ: rangedTargetPos ? rangedTargetPos.z : tz,
         ageSec: 0,
         hostile: true,
-        color: fish.kind === 'storm_eel' ? 0x60a5fa : 0xf87171
+        color: fish.kind === 'storm_eel' ? 0x60a5fa : 0xf87171,
+        attackKind: 'ranged'
       });
     } else {
       damageTileAndBuilding(

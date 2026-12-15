@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { BuildingAnim } from './facilityMotion.ts';
 import { shelterShadowSignature } from './shadowSignature.ts';
 import { PartBatcher } from './partBatcher.ts';
+import { AttackModelPool } from './attackModels.ts';
+import { AttackRendering } from './attackRendering.ts';
 import { RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
 import { previewAdjacency } from '../../shared/config/adjacency.ts';
 import { TIME_CONFIG } from '../../shared/config/timeAndSurvival.ts';
@@ -56,6 +58,9 @@ export class SceneRenderer {
   private shadowLayout = Number.NaN;
   private partBatcher = new PartBatcher();
   private batchRoots: THREE.Object3D[] = [];
+  private attackGroup = new THREE.Group();
+  private attackPool: AttackModelPool;
+  public attackRendering: AttackRendering;
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.FogExp2;
   public kit: MaterialKit;
@@ -315,6 +320,16 @@ export class SceneRenderer {
     const rimLight = new THREE.DirectionalLight(0x8fe3ff, 0.32);
     rimLight.position.set(-30, 16, -26);
     this.scene.add(this.hemiLight, this.sunLight, rimLight, this.partBatcher.group);
+    // Attack models (Antigravity, 2504310): pooled instances for shots in flight and attack cues.
+    this.attackGroup.name = 'attackModels';
+    this.scene.add(this.attackGroup);
+    this.attackPool = new AttackModelPool(this.attackGroup, this.kit);
+    this.attackRendering = new AttackRendering(this.attackPool, this.pools);
+    this.pools.attackModelsActive = true;
+    // Hand the real kit to the lobby prewarm before it runs; otherwise it builds the cached
+    // templates with a stand-in kit and the game would reuse those materials.
+    this.modelLoader.attachWarmupContext(this.kit, this.renderer, this.scene, this.camera);
+    this.attackPool.upgradeFromModelLoader(this.modelLoader);
     const boltGeo = new THREE.BufferGeometry().setFromPoints(
       Array.from({ length: 9 }, () => new THREE.Vector3())
     );
@@ -1092,6 +1107,7 @@ export class SceneRenderer {
     this.updateDamageNumbers(snap);
     this.damageNumbers.update(dt, (x, y, z) => this.worldToScreen(x, y, z));
 
+    this.attackPool.beginFrame();
     if (inRaid && snap.raid) {
       this.syncRaidScene(snap, interpolator, alpha, selfPos);
     } else {
@@ -1115,6 +1131,8 @@ export class SceneRenderer {
       const def = snap.shelter.defense;
       if (def) {
         this.pools.syncShelterDefense(def, dt, this.animTime);
+        this.attackRendering.pushDefenseShots(def);
+        this.attackRendering.syncEnemyAttackCues(def);
         this.syncHostileFishModels(def, dt);
         this.syncMicroWeather(def);
         if (this.lastSurgeSeq === -1) {
@@ -1155,6 +1173,9 @@ export class SceneRenderer {
     this.updateShipHealthBars(snap, inRaid);
     this.updateWorldLabels(snap, inRaid);
     if (!inRaid) this.emitPowerFx(snap);
+
+    this.attackPool.stepEffects(dt);
+    this.attackPool.endFrame();
 
     if (this.renderer) {
       this.syncStaticShadows(inRaid);
@@ -1585,6 +1606,7 @@ export class SceneRenderer {
     this.ghostWallMat.dispose();
     this.sunLight.shadow.dispose();
     this.partBatcher.dispose();
+    this.attackPool.dispose();
     this.renderer?.dispose();
   }
 }
