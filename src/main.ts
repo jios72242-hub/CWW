@@ -166,7 +166,7 @@ function flushInputFrame(inp: ClientInputState, nowMs = performance.now()): void
 
 function triggerExtractTap(): void {
   if (!latestSnap || latestSnap.mode !== 'SEA_RAID' || !transport || paused) return;
-  extractLatchUntilMs = performance.now() + 150;
+  extractLatchUntilMs = performance.now() + 450;
   const inp = buildCurrentInput();
   inp.extractHold = true;
   flushInputFrame(inp);
@@ -1262,6 +1262,8 @@ canvas.addEventListener(
 
 let prevFrameMs = performance.now();
 let netSendAccum = 0;
+let lastHudSnapRef: AuthoritativeWorldSnapshot | null | undefined = undefined;
+let lastHudUpdateMs = 0;
 
 function buildCurrentInput(): ClientInputState {
   if (paused) {
@@ -1344,7 +1346,13 @@ function frame(nowMs: number): void {
   );
   const predPos = interpolator.getPredictedSelfPos();
   audio.setUnderwater(latestSnap?.mode === 'SEA_RAID' ? Math.max(0, -predPos.y) : 0);
-  hud.update(latestSnap);
+  // Decouple HUD DOM reconciliation from 60Hz render frames: run immediately on every
+  // new authoritative snapshot (20Hz) or at least every 100ms (10Hz floor for local UI timers).
+  if (latestSnap !== lastHudSnapRef || nowMs - lastHudUpdateMs >= 100) {
+    lastHudSnapRef = latestSnap;
+    lastHudUpdateMs = nowMs;
+    hud.update(latestSnap);
+  }
 
   requestAnimationFrame(frame);
 }

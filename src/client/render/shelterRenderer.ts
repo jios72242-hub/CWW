@@ -5,16 +5,10 @@ import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/co
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import {
   canLinkBuildings,
-  getBuildingUtilityPorts,
-  isAdjacentToRaft,
-  isExposedBarricadeSide,
-  relocateBuilding,
-  validateBarricadePlacement,
-  validateBuildingPlacement,
-  validateWallPlacement,
-  wallPlacementSides
+  getBuildingUtilityPorts
 } from '../../shared/sim/shelterSim.ts';
-import { BARRICADE_SIDES } from '../../shared/config/barricades.ts';
+import { computePlacementSpotsCached } from './placementCache.ts';
+import { createPooledMicroWeatherGroup } from './microWeatherPool.ts';
 import { computeAdjacency, previewAdjacency, type AdjacencySnapshot } from '../../shared/config/adjacency.ts';
 import { WALL_DEFS, isWallKind, wallCollisionCenter } from '../../shared/config/walls.ts';
 import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
@@ -226,87 +220,14 @@ export function syncShelterScene(
   self.pools.syncBarricades(snap.shelter.barricades ?? []);
   self.syncWalls(snap.shelter);
   // Facility placement / relocation is the only session that can trigger adjacency combos.
-  let adjacencySession: {
-    spots: Array<{ gx: number; gz: number }>;
-    kind: BuildingKind;
-    level: 1 | 2 | 3;
-    ignoreUid: string | null;
-  } | null = null;
-  if (relocateUid) {
-    const targetB = snap.shelter.buildings.find((x) => x.uid === relocateUid);
-    const spots: Array<{ gx: number; gz: number }> = [];
-    if (targetB && (targetB.constructionSec ?? 0) <= 0) {
-      for (const t of snap.shelter.tiles) {
-        if (t.gx === targetB.gx && t.gz === targetB.gz) continue;
-        const tempShelter: ShelterState = {
-          ...snap.shelter,
-          buildings: snap.shelter.buildings.map((x) => ({ ...x })),
-          links: [...(snap.shelter.links ?? [])]
-        };
-        const check = relocateBuilding(tempShelter, relocateUid, t.gx, t.gz, [
-          { x: selfPos.x, z: selfPos.z }
-        ]);
-        if (check.ok) spots.push({ gx: t.gx, gz: t.gz });
-      }
-    }
-    self.pools.syncBuildHints(spots);
-    if (targetB) {
-      adjacencySession = { spots, kind: targetB.kind, level: targetB.level, ignoreUid: relocateUid };
-    }
-  } else if (deckPlacement) {
-    const spots: Array<{ gx: number; gz: number }> = [];
-    for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
-      for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
-        if (!isAdjacentToRaft(snap.shelter, gx, gz)) continue;
-        const blocked = (snap.shelter.walls ?? []).some(
-          (w) => WALL_DEFS[w.kind]?.footprint === 'water_cell' && w.gx === gx && w.gz === gz
-        );
-        if (!blocked) spots.push({ gx, gz });
-      }
-    }
-    self.pools.syncBuildHints(spots);
-  } else if (buildPlacementKind === 'barricade') {
-    const spots: Array<{ gx: number; gz: number }> = [];
-    for (const t of snap.shelter.tiles) {
-      const okSide = BARRICADE_SIDES.some(
-        (side) =>
-          isExposedBarricadeSide(snap.shelter, t.gx, t.gz, side) &&
-          validateBarricadePlacement(snap.shelter, t.gx, t.gz, side, { checkCosts: false }).ok
-      );
-      if (okSide) spots.push({ gx: t.gx, gz: t.gz });
-    }
-    self.pools.syncBuildHints(spots);
-  } else if (buildPlacementKind && isWallKind(buildPlacementKind)) {
-    const spots: Array<{ gx: number; gz: number }> = [];
-    const kind = buildPlacementKind;
-    for (let gx = RAFT_GRID_CONFIG.minCoord; gx <= RAFT_GRID_CONFIG.maxCoord; gx++) {
-      for (let gz = RAFT_GRID_CONFIG.minCoord; gz <= RAFT_GRID_CONFIG.maxCoord; gz++) {
-        const sides = wallPlacementSides(snap.shelter, kind, gx, gz);
-        if (sides.length === 0) continue;
-        if (!validateWallPlacement(snap.shelter, kind, gx, gz, sides[0], { checkCosts: false }).ok) continue;
-        spots.push({ gx, gz });
-      }
-    }
-    self.pools.syncBuildHints(spots);
-  } else if (buildPlacementKind) {
-    const spots: Array<{ gx: number; gz: number }> = [];
-    for (const t of snap.shelter.tiles) {
-      const check = validateBuildingPlacement(snap.shelter, buildPlacementKind, t.gx, t.gz, {
-        checkCosts: false,
-        avoidPoints: [{ x: selfPos.x, z: selfPos.z }]
-      });
-      if (check.ok) spots.push({ gx: t.gx, gz: t.gz });
-    }
-    self.pools.syncBuildHints(spots);
-    adjacencySession = {
-      spots,
-      kind: buildPlacementKind as BuildingKind,
-      level: 1,
-      ignoreUid: null
-    };
-  } else {
-    self.pools.syncBuildHints([]);
-  }
+  const { spots: placementSpots, adjacencySession } = computePlacementSpotsCached(snap.shelter, {
+    relocateUid,
+    deckPlacement,
+    buildPlacementKind,
+    selfX: selfPos.x,
+    selfZ: selfPos.z
+  });
+  self.pools.syncBuildHints(placementSpots);
   if (adjacencySession) {
     self.syncAdjacencyPreview(
       snap,
@@ -1557,65 +1478,7 @@ export function syncMicroWeather(
     seen.add(zone.id);
     let group = self.microWeatherActors.get(zone.id);
     if (!group) {
-      group = new THREE.Group();
-      if (zone.type === 'local_thundercloud') {
-        const mat = new THREE.MeshBasicMaterial({
-          color: 0x312e81,
-          transparent: true,
-          opacity: 0.5
-        });
-        for (let i = 0; i < 5; i++) {
-          const puff = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), mat);
-          puff.position.set((i - 2) * 0.36, Math.sin(i * 1.7) * 0.1, (i % 2) * 0.24);
-          puff.scale.set(1.5, 0.8, 1.1);
-          group.add(puff);
-        }
-        const bolt = new THREE.Mesh(
-          new THREE.ConeGeometry(0.14, 1.2, 4),
-          new THREE.MeshBasicMaterial({ color: 0xfde047 })
-        );
-        bolt.position.set(0, -0.72, 0);
-        group.add(bolt);
-        group.position.set(zone.x, 5.7, zone.z);
-      } else if (zone.type === 'waterspout') {
-        const mat = new THREE.MeshBasicMaterial({
-          color: 0x7dd3fc,
-          transparent: true,
-          opacity: 0.34,
-          side: THREE.DoubleSide,
-          depthWrite: false
-        });
-        const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.25, 4.4, 10, 1, true), mat);
-        funnel.position.y = 2.2;
-        group.add(funnel);
-        for (let i = 0; i < 4; i++) {
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36 + i * 0.22, 0.045, 4, 16), mat);
-          ring.rotation.x = Math.PI / 2;
-          ring.position.y = 0.55 + i * 1.0;
-          group.add(ring);
-        }
-        group.position.set(zone.x, 0, zone.z);
-        group.scale.setScalar(0.62);
-      } else {
-        const mat = new THREE.MeshBasicMaterial({
-          color: 0xe0f2fe,
-          transparent: true,
-          opacity: 0.14,
-          depthWrite: false
-        });
-        const fog = new THREE.Mesh(new THREE.SphereGeometry(zone.radius * 0.72, 10, 8), mat);
-        fog.scale.set(1, 0.4, 1);
-        fog.position.y = 0.8;
-        group.add(fog);
-        const iceMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
-        for (let i = 0; i < 10; i++) {
-          const a = (i / 10) * Math.PI * 2;
-          const shard = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 4), iceMat);
-          shard.position.set(Math.cos(a) * zone.radius * 0.8, 0.8, Math.sin(a) * zone.radius * 0.8);
-          group.add(shard);
-        }
-        group.position.set(zone.x, 0, zone.z);
-      }
+      group = createPooledMicroWeatherGroup(self.kit, zone);
       self.shelterGroup.add(group);
       self.microWeatherActors.set(zone.id, group);
     }
