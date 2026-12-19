@@ -27,6 +27,7 @@ import { BUILDING_ORDER, RAFT_GRID_CONFIG } from '../src/shared/config/buildings
 import { FISH_CATALOG, FISH_SPECIES_ORDER } from '../src/shared/config/fishCatalog.ts';
 import { WALL_COLLISION, WALL_ORDER } from '../src/shared/config/walls.ts';
 import type { AuthoritativeWorldSnapshot, BuildingKind, FishSpeciesId, WallKind } from '../src/shared/types.ts';
+import { HitFlashMaterials, HitReactState } from '../src/client/render/hitReact.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODELS_DIR = path.join(ROOT_DIR, 'public', 'assets', 'models');
@@ -939,6 +940,9 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
         throw new Error('unexpected player');
       },
       ghostWallKind: null,
+      hitFlash: new HitFlashMaterials(),
+      hitReact: new HitReactState(),
+      hitSample: { flash: 0, offX: 0, offZ: 0, punch: 0 },
       ghostWallMat: new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.45 }),
       ghostWallMesh: null,
       hostileFishActors: new Map(),
@@ -979,6 +983,9 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       syncUtilityLinks: () => {},
       syncWalls: (sh: ReturnType<typeof createInitialShelterState>) => syncWalls(host, sh),
       turretThrow: new Map(),
+      utilityPreview: { setPlan: () => {}, clear: () => {} },
+      utilityPreviewSig: '',
+      utilityReachHint: '',
       wallHitSeen: new Map(),
       wallMeshes: new Map(),
       waterPipeMat: new THREE.MeshToonMaterial(),

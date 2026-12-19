@@ -1,11 +1,11 @@
 import { RAFT_GRID_CONFIG } from '../config/buildings.ts';
 import { computeAdjacency } from '../config/adjacency.ts';
 import { CAPTIVE_FEED_ITEMS } from '../config/power.ts';
-import { WALL_DEFS } from '../config/walls.ts';
-import type { ItemId, ItemStack, RaftTile, RaftWallState, ShelterState } from '../types.ts';
+import { WALL_DEFS, WALL_ORDER, getWallSpec } from '../config/walls.ts';
+import type { ItemId, ItemStack, RaftTile, RaftWallState, ShelterState, WallKind } from '../types.ts';
 import { countItemInStacks } from './inventory.ts';
 import { feedCaptive } from './powerSystem.ts';
-import { repairRaftTile, repairWall } from './shelterSim.ts';
+import { reinforceRaftTile, repairRaftTile, repairWall, upgradeWall } from './shelterSim.ts';
 
 /**
  * One-click base maintenance (P3-8). The planner is shared by the HUD (cost estimate) and the
@@ -234,4 +234,144 @@ export function sootheCaptives(shelter: ShelterState): {
   const cooldownSec = megaphone ? SOOTHE_MEGAPHONE_COOLDOWN_SEC : SOOTHE_COOLDOWN_SEC;
   shelter.sootheReadyAtSec = shelter.worldTimeSec + cooldownSec;
   return { ok: true, soothed, cooldownSec };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Batch upgrades: every wall of one kind (or every deck tile of one tier) goes up one level in a
+// single request. Same planner for the HUD estimate and the authoritative spend, like REPAIR_ALL.
+// ---------------------------------------------------------------------------------------------
+
+export interface BatchUpgradePlan<T> {
+  /** Pieces that would go up one level, in upgrade order (most damaged first). */
+  targets: T[];
+  /** Cost of one upgrade step at this level. */
+  costEach: readonly ItemStack[];
+  /** How many of `targets` the current storage can fund. */
+  affordable: number;
+  total: number;
+  /** Merged cost of the affordable part of the batch. */
+  costAffordable: ItemStack[];
+}
+
+function planAffordable<T>(
+  shelter: ShelterState,
+  targets: T[],
+  costEach: readonly ItemStack[]
+): BatchUpgradePlan<T> {
+  const stock = new Map<ItemId, number>();
+  for (const stack of shelter.storage) {
+    stock.set(stack.itemId, (stock.get(stack.itemId) ?? 0) + stack.qty);
+  }
+  let affordable = 0;
+  const spent = new Map<ItemId, number>();
+  for (let i = 0; i < targets.length; i++) {
+    if (!costEach.every((c) => (stock.get(c.itemId) ?? 0) >= c.qty)) break;
+    for (const c of costEach) stock.set(c.itemId, (stock.get(c.itemId) ?? 0) - c.qty);
+    addCost(spent, costEach);
+    affordable++;
+  }
+  return { targets, costEach, affordable, total: targets.length, costAffordable: toStacks(spent) };
+}
+
+/** Walls of `kind` currently at `fromLevel`, most damaged first (an upgrade also refills HP). */
+export function planWallBatchUpgrade(
+  shelter: ShelterState,
+  kind: WallKind,
+  fromLevel: 1 | 2
+): BatchUpgradePlan<RaftWallState> {
+  const targets = (shelter.walls ?? [])
+    .filter((w) => w.kind === kind && w.level === fromLevel)
+    .sort((a, b) => damageRatio(a) - damageRatio(b) || (a.uid < b.uid ? -1 : 1));
+  const nextLv = (fromLevel + 1) as 2 | 3;
+  return planAffordable(shelter, targets, getWallSpec(kind, nextLv).upgradeCosts);
+}
+
+export interface WallBatchGroup {
+  kind: WallKind;
+  fromLevel: 1 | 2;
+  plan: BatchUpgradePlan<RaftWallState>;
+}
+
+/** Every (wall kind, level) pair that has at least one wall left to upgrade, in catalogue order. */
+export function listWallBatchGroups(shelter: ShelterState): WallBatchGroup[] {
+  const groups: WallBatchGroup[] = [];
+  for (const kind of WALL_ORDER) {
+    for (const fromLevel of [1, 2] as const) {
+      if (!(shelter.walls ?? []).some((w) => w.kind === kind && w.level === fromLevel)) continue;
+      groups.push({ kind, fromLevel, plan: planWallBatchUpgrade(shelter, kind, fromLevel) });
+    }
+  }
+  return groups;
+}
+
+export function upgradeWallsBatch(
+  shelter: ShelterState,
+  kind: WallKind,
+  fromLevel: 1 | 2
+): { ok: boolean; upgraded: number; skipped: number; cost: ItemStack[]; reason?: string } {
+  if (!WALL_DEFS[kind]) {
+    return { ok: false, upgraded: 0, skipped: 0, cost: [], reason: '未知围墙类型' };
+  }
+  const plan = planWallBatchUpgrade(shelter, kind, fromLevel);
+  if (plan.total === 0) {
+    return {
+      ok: false,
+      upgraded: 0,
+      skipped: 0,
+      cost: [],
+      reason: `没有 Lv${fromLevel} 的${WALL_DEFS[kind].name}可以升级`
+    };
+  }
+  const spent = new Map<ItemId, number>();
+  let upgraded = 0;
+  for (const w of plan.targets) {
+    const r = upgradeWall(shelter, w.uid);
+    if (!r.ok) break;
+    upgraded++;
+    addCost(spent, plan.costEach);
+  }
+  return {
+    ok: upgraded > 0,
+    upgraded,
+    skipped: plan.total - upgraded,
+    cost: toStacks(spent),
+    reason: upgraded === 0 ? `升级 ${WALL_DEFS[kind].name} Lv${fromLevel + 1} 材料不足` : undefined
+  };
+}
+
+/** Deck tiles at `fromTier`, most damaged first. */
+export function planTileBatchReinforce(
+  shelter: ShelterState,
+  fromTier: 1 | 2
+): BatchUpgradePlan<RaftTile> {
+  const targets = shelter.tiles
+    .filter((t) => t.tier === fromTier)
+    .sort((a, b) => damageRatio(a) - damageRatio(b) || a.gx - b.gx || a.gz - b.gz);
+  const cost = fromTier === 1 ? RAFT_GRID_CONFIG.reinforceCost : RAFT_GRID_CONFIG.reinforceCostLv3;
+  return planAffordable(shelter, targets, cost);
+}
+
+export function reinforceTilesBatch(
+  shelter: ShelterState,
+  fromTier: 1 | 2
+): { ok: boolean; upgraded: number; skipped: number; cost: ItemStack[]; reason?: string } {
+  const plan = planTileBatchReinforce(shelter, fromTier);
+  if (plan.total === 0) {
+    return { ok: false, upgraded: 0, skipped: 0, cost: [], reason: `没有 Lv${fromTier} 的甲板可以加固` };
+  }
+  const spent = new Map<ItemId, number>();
+  let upgraded = 0;
+  for (const t of plan.targets) {
+    const r = reinforceRaftTile(shelter, t.gx, t.gz);
+    if (!r.ok) break;
+    upgraded++;
+    addCost(spent, plan.costEach);
+  }
+  return {
+    ok: upgraded > 0,
+    upgraded,
+    skipped: plan.total - upgraded,
+    cost: toStacks(spent),
+    reason: upgraded === 0 ? `加固甲板 Lv${fromTier + 1} 材料不足` : undefined
+  };
 }

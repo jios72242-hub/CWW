@@ -8,6 +8,7 @@ import type {
   RaidResultSummary,
   WallKind
 } from '../types.ts';
+import { isQuickChatId } from '../config/quickChat.ts';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -80,6 +81,8 @@ export type ClientMessage =
         | 'PLACE_BARRICADE'
         | 'PLACE_WALL'
         | 'UPGRADE_WALL'
+        | 'UPGRADE_WALLS_BATCH'
+        | 'REINFORCE_TILES_BATCH'
         | 'REPAIR_WALL'
         | 'DEMOLISH_WALL'
         | 'TOGGLE_OVERLOAD'
@@ -92,6 +95,8 @@ export type ClientMessage =
       gz: number;
       kind?: BuildingKind;
       wallKind?: WallKind;
+      /** Batch upgrades: only pieces currently at this level/tier go up one step. */
+      fromLevel?: 1 | 2;
       /** Optional captive assigned to build/construct this facility. */
       builderUid?: string;
       uid?: string;
@@ -161,6 +166,12 @@ export type ClientMessage =
       type: 'PING';
       protocolVersion: number;
       clientTimeMs: number;
+    }
+  | {
+      /** Quick tactical phrase / emote: an id from QUICK_CHAT_PHRASES, never free text. */
+      type: 'QUICK_CHAT';
+      protocolVersion: number;
+      phraseId: string;
     };
 
 export type ServerMessage =
@@ -371,6 +382,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'PLACE_BARRICADE',
         'PLACE_WALL',
         'UPGRADE_WALL',
+        'UPGRADE_WALLS_BATCH',
+        'REINFORCE_TILES_BATCH',
         'REPAIR_WALL',
         'DEMOLISH_WALL',
         'TOGGLE_OVERLOAD',
@@ -400,6 +413,7 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           uid: typeof raw.uid === 'string' ? raw.uid.slice(0, 48) : undefined,
           targetUid: typeof raw.targetUid === 'string' ? raw.targetUid.slice(0, 48) : undefined,
           linkKind: raw.linkKind === 'power' || raw.linkKind === 'water' ? raw.linkKind : undefined,
+          fromLevel: raw.fromLevel === 1 || raw.fromLevel === 2 ? raw.fromLevel : undefined,
           side:
             raw.side === 'N' || raw.side === 'E' || raw.side === 'S' || raw.side === 'W'
               ? raw.side
@@ -550,6 +564,13 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           protocolVersion: PROTOCOL_VERSION,
           clientTimeMs: raw.clientTimeMs
         }
+      };
+    }
+    case 'QUICK_CHAT': {
+      if (!isQuickChatId(raw.phraseId)) return { ok: false, reason: 'Invalid QUICK_CHAT phraseId' };
+      return {
+        ok: true,
+        msg: { type: 'QUICK_CHAT', protocolVersion: PROTOCOL_VERSION, phraseId: raw.phraseId }
       };
     }
     default:

@@ -707,6 +707,8 @@ export interface RoomMemberInfo {
   shelterZ: number;
   facingAngle: number;
   weaponLevel: 1 | 2 | 3;
+  /** Latest quick tactical phrase / emote while its bubble is still up. */
+  quickChat?: { phraseId: string; seq: number; ageSec: number };
 }
 
 export type SeaPoiKind = 'sunken_store' | 'cargo_barge' | 'pirate_wreck';
@@ -861,6 +863,19 @@ export interface AuthoritativeWorldSnapshot {
   shelter: ShelterState;
   /** Monotonic per-room counter of structural shelter changes (clock-only ticks do not bump it). */
   shelterVersion?: number;
+  /**
+   * WebSocket delta snapshots only: the shelter clocks stripped from the shelter payload
+   * (see `ShelterClockWire` in protocol/snapshotWire.ts); the transport merges them back.
+   */
+  shelterClock?: {
+    worldTimeSec: number;
+    weatherTimerSec: number;
+    nextFireSec?: number;
+    nextLightningSec?: number;
+    nextEventSec?: number;
+    surgeTimerSec?: number;
+    surgeWarnSec?: number;
+  };
   selfGear: PlayerGear;
   /** Hook Lv.2 upgrade entry unlocked after the first purifier water is collected (P1-6). */
   unlockedHookLv2: boolean;

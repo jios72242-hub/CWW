@@ -61,6 +61,7 @@ import {
 } from './modelLoader.ts';
 import { NPC_POS, WALL_SIDE_YAW } from './sceneConsts.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
+import { describeUtilityReach, planUtilityReach } from '../../shared/sim/utilityReach.ts';
 
 let cachedAdjSig = '';
 let cachedAdjSnap: AdjacencySnapshot | null = null;
@@ -116,6 +117,9 @@ export type ShelterRendererHost = Pick<
   | 'ghostWallKind'
   | 'ghostWallMat'
   | 'ghostWallMesh'
+  | 'hitFlash'
+  | 'hitReact'
+  | 'hitSample'
   | 'hostileFishActors'
   | 'hostileFishFxAt'
   | 'hostileFishLastPos'
@@ -148,6 +152,9 @@ export type ShelterRendererHost = Pick<
   | 'syncUtilityLinks'
   | 'syncWalls'
   | 'turretThrow'
+  | 'utilityPreview'
+  | 'utilityPreviewSig'
+  | 'utilityReachHint'
   | 'wallHitSeen'
   | 'wallMeshes'
   | 'waterPipeMat'
@@ -318,6 +325,7 @@ export function syncShelterScene(
   } else {
     self.clearAdjacencyPreview();
   }
+  syncUtilityReachPreview(self, snap, adjacencySession);
 
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   if (snap.shelter.tiles.length > 0) {
@@ -1067,6 +1075,53 @@ export function syncAdjacencyPreview(
   else self.adjacencyPreview.clearHover();
 }
 
+/**
+ * Water/power reach preview for the facility being placed or relocated: cables to the nearest
+ * partners from the hovered deck cell (or, while relocating with no hover, from where the
+ * building stands now). Rebuilt only when the cell, the base or its links change.
+ */
+export function syncUtilityReachPreview(
+  self: ShelterRendererHost,
+  snap: AuthoritativeWorldSnapshot,
+  session: { kind: BuildingKind; ignoreUid: string | null } | null
+): void {
+  if (!session) {
+    if (self.utilityPreviewSig !== '') {
+      self.utilityPreviewSig = '';
+      self.utilityPreview.clear();
+      self.utilityReachHint = '';
+    }
+    return;
+  }
+  const shelter = snap.shelter;
+  const hover = self.adjacencyHover;
+  let cell: { gx: number; gz: number } | null =
+    hover && shelter.tiles.some((t) => t.gx === hover.gx && t.gz === hover.gz) ? hover : null;
+  if (!cell && session.ignoreUid) {
+    const b = shelter.buildings.find((x) => x.uid === session.ignoreUid);
+    if (b) cell = { gx: b.gx, gz: b.gz };
+  }
+  if (!cell) {
+    if (self.utilityPreviewSig !== 'none') {
+      self.utilityPreviewSig = 'none';
+      self.utilityPreview.clear();
+      self.utilityReachHint = '';
+    }
+    return;
+  }
+  let sig = `${session.kind}:${session.ignoreUid ?? ''}:${cell.gx},${cell.gz}|`;
+  for (const b of shelter.buildings) sig += `${b.uid}:${b.gx},${b.gz}:${b.hp > 0 ? 1 : 0}:${(b.constructionSec ?? 0) > 0 ? 1 : 0};`;
+  sig += '|';
+  for (const l of shelter.links ?? []) sig += `${l.id};`;
+  if (sig === self.utilityPreviewSig) return;
+  self.utilityPreviewSig = sig;
+  const plan = planUtilityReach(shelter, session.kind, cell.gx, cell.gz, { ignoreUid: session.ignoreUid });
+  const hint = describeUtilityReach(session.kind, plan, session.ignoreUid !== null);
+  self.utilityReachHint = hint;
+  // Facilities without any water/power port get no preview at all.
+  self.utilityPreview.setPlan(hint ? plan : null, sig);
+}
+
 export function clearAdjacencyPreview(self: ShelterRendererHost): void {
   if (self.adjacencyPreviewSig === '') return;
   self.adjacencyPreviewSig = '';
@@ -1450,7 +1505,10 @@ export function syncHostileFishModels(
     seen.add(fish.uid);
     let actor = self.hostileFishActors.get(fish.uid);
     if (!actor || actor.kind !== fish.kind) {
-      if (actor) self.shelterGroup.remove(actor.group);
+      if (actor) {
+        self.hitFlash.set(actor.group, false);
+        self.shelterGroup.remove(actor.group);
+      }
 
       const group = createHostileFishModel(self.kit, fish.kind);
       self.shelterGroup.add(group);
@@ -1505,6 +1563,14 @@ export function syncHostileFishModels(
     actor.group.rotation.x =
       Math.sin(self.animTime * 2.1 + seed * 6.28) * 0.025 + chomp + ramDip;
     actor.group.scale.setScalar(fish.scale * 0.45 * pulse * attackPulse);
+    // Hit reaction: white flash + small shove away from the turret that landed the blow.
+    const hs = self.hitSample;
+    if (self.hitReact.sample(`fish:${fish.uid}`, hs)) {
+      actor.group.position.x += hs.offX;
+      actor.group.position.z += hs.offZ;
+      actor.group.scale.multiplyScalar(1 + hs.punch);
+    }
+    self.hitFlash.set(actor.group, hs.flash > 0.02);
     self.hostileFishLastPos.set(fish.uid, { x: fish.x, z: fish.z, kind: fish.kind });
 
     const attackAnim = fish.attackAnimSec ?? 0;
@@ -1533,6 +1599,7 @@ export function syncHostileFishModels(
   }
   for (const [uid, actor] of self.hostileFishActors) {
     if (!seen.has(uid)) {
+      self.hitFlash.set(actor.group, false);
       self.shelterGroup.remove(actor.group);
       self.hostileFishActors.delete(uid);
       self.hostileFishFxAt.delete(uid);

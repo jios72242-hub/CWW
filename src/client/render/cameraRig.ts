@@ -44,7 +44,8 @@ export function updateCameraRig(
   self: CameraRigHost,
   camPose: { x: number; y: number; z: number },
   inRaid: boolean,
-  dt: number
+  dt: number,
+  zoomMul = 1
 ): void {
   const isPortrait = self.camera.aspect < 0.95;
   // Blend the camera rig continuously by actual depth instead of switching rigs at y=-0.6.
@@ -72,13 +73,13 @@ export function updateCameraRig(
       : 21.2;
   const lookAheadZ = inRaid ? THREE.MathUtils.lerp(-4.0, -2.2, diveT) : -2.3;
   const lookHeight = inRaid ? THREE.MathUtils.lerp(1.25, 0.55, diveT) : 1.45;
-  const camHeight = baseHeight * self.zoomFactor;
-  const camDistZ = baseDistZ * self.zoomFactor;
+  const camHeight = baseHeight * self.zoomFactor * zoomMul;
+  const camDistZ = baseDistZ * self.zoomFactor * zoomMul;
   // Three-quarter key-art camera: lower pitch plus a lateral offset so the raft reads as a
   // chunky isometric diorama instead of a straight top-down board. When diving, the rig
   // tucks in behind the diver so the underwater layer fills the frame.
   const camOffsetX =
-    (isPortrait ? 5.8 : 6.8) * self.zoomFactor * THREE.MathUtils.lerp(1, 0.42, diveT);
+    (isPortrait ? 5.8 : 6.8) * self.zoomFactor * zoomMul * THREE.MathUtils.lerp(1, 0.42, diveT);
   const targetFov = (isPortrait ? 52 : 46) + diveT * 9;
   if (Math.abs(self.camera.fov - targetFov) > 0.05) {
     self.camera.fov = targetFov;

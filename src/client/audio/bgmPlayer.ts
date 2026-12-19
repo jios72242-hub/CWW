@@ -11,6 +11,8 @@
  *   6. 2:30-3:00  翻身再出发  Upbeat reprise settling back to Cmaj9 for seamless loop
  */
 
+import { emptyMood, MUSIC_LAYER_IDS, type MusicLayerId, type MusicMood } from './musicLayers.ts';
+
 export const BGM_DURATION_SEC = 180;
 export const BGM_BAR_SEC = 2.0;
 export const BGM_TOTAL_BARS = BGM_DURATION_SEC / BGM_BAR_SEC; // 90 bars
@@ -152,6 +154,14 @@ export class BgmPlayer {
   private nextStepTime = 0;
   private stepIndex = 0; // eighth notes: 4 beats * 2 = 8 per bar, 720 steps per 180s loop
   private noiseBuffer: AudioBuffer | null = null;
+  /** 2 s of white noise for wind swells / snare bodies of the dynamic layers. */
+  private longNoise: AudioBuffer | null = null;
+  /** Arp + lead of the base loop; ducked while a combat layer plays. */
+  private readonly melodyBus: GainNode;
+  /** One bus per dynamic stem (storm / siege / naval), faded by `setLayerLevels`. */
+  private readonly layerBus: Record<MusicLayerId, GainNode>;
+  private readonly layerLevels: MusicMood = emptyMood();
+  private melodyLevel = 1;
 
   constructor(ctx: AudioContext, destination: AudioNode) {
     this.ctx = ctx;
@@ -163,7 +173,67 @@ export class BgmPlayer {
     this.lpFilter.Q.value = 0.6;
     this.musicGain.connect(this.lpFilter);
     this.lpFilter.connect(destination);
+    this.melodyBus = ctx.createGain();
+    this.melodyBus.gain.value = 1;
+    this.melodyBus.connect(this.musicGain);
+    const bus = (): GainNode => {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      g.connect(this.musicGain);
+      return g;
+    };
+    this.layerBus = { storm: bus(), siege: bus(), naval: bus() };
     this.noiseBuffer = this.buildShakerNoise();
+    this.longNoise = this.buildLongNoise();
+  }
+
+  /**
+   * Dynamic stem levels (0..1, already crossfaded by MusicLayerMixer) and the base-melody duck.
+   * Only touches the audio params when a value actually moved.
+   */
+  public setLayerLevels(levels: MusicMood, melodyGain: number): void {
+    const now = this.ctx.currentTime;
+    for (const id of MUSIC_LAYER_IDS) {
+      const v = Math.max(0, Math.min(1, levels[id]));
+      if (Math.abs(v - this.layerLevels[id]) < 0.004) continue;
+      this.layerLevels[id] = v;
+      this.layerBus[id].gain.setTargetAtTime(v, now, 0.06);
+    }
+    const m = Math.max(0, Math.min(1, melodyGain));
+    if (Math.abs(m - this.melodyLevel) >= 0.004) {
+      this.melodyLevel = m;
+      this.melodyBus.gain.setTargetAtTime(m, now, 0.08);
+    }
+  }
+
+  /** Current faded level of one stem (for tests / diagnostics). */
+  public getLayerLevel(id: MusicLayerId): number {
+    return this.layerLevels[id];
+  }
+
+  /**
+   * One-shot entrance cue when a stem wakes up: a brass horn for a siege, a taiko double hit
+   * with a rising stab for pirates. Played on the music bus so mute/underwater apply.
+   */
+  public playStinger(id: MusicLayerId): void {
+    if (!this.running || this.muted) return;
+    const t = this.ctx.currentTime + 0.03;
+    if (id === 'siege') {
+      // Conch-style horn: a fifth that swells and leans up a tone.
+      this.playVoice(midiToHz(50), t, 1.2, 'sawtooth', 0.05, 0.16, this.musicGain);
+      this.playVoice(midiToHz(57), t, 1.2, 'triangle', 0.07, 0.16, this.musicGain);
+      this.playVoice(midiToHz(52), t + 0.55, 1.1, 'sawtooth', 0.045, 0.12, this.musicGain);
+      this.playVoice(midiToHz(59), t + 0.55, 1.1, 'triangle', 0.065, 0.12, this.musicGain);
+      this.playDrum(90, 38, t, 0.5, 0.2, this.musicGain);
+    } else if (id === 'naval') {
+      this.playDrum(84, 36, t, 0.42, 0.22, this.musicGain);
+      this.playDrum(84, 36, t + 0.25, 0.42, 0.2, this.musicGain);
+      this.playVoice(midiToHz(69), t + 0.5, 0.22, 'square', 0.03, 0.01, this.musicGain);
+      this.playVoice(midiToHz(72), t + 0.62, 0.3, 'square', 0.034, 0.01, this.musicGain);
+    } else {
+      // Storm: a long wind swell.
+      this.playNoise(t, 2.2, 0.07, 'bandpass', 520, this.musicGain, 1.1, 0.8);
+    }
   }
 
   public start(): void {
@@ -251,7 +321,7 @@ export class BgmPlayer {
     // 2. Ukulele / acoustic pluck arpeggio every eighth note
     const arpIdx = beatEighth % chord.length;
     const arpNote = chord[arpIdx] + (beatEighth >= 4 ? 12 : 0);
-    this.playVoice(midiToHz(arpNote), when, stepDur * 1.4, 'triangle', 0.055 * loopTaper, 0.008);
+    this.playVoice(midiToHz(arpNote), when, stepDur * 1.4, 'triangle', 0.055 * loopTaper, 0.008, this.melodyBus);
 
     // 3. Warm upright bass
     const bassOffset = section.bassPattern[beatEighth];
@@ -264,11 +334,11 @@ export class BgmPlayer {
     const melOffset = section.melodyPattern[phraseStep];
     if (melOffset >= 0) {
       const melMidi = 60 + melOffset;
-      this.playVoice(midiToHz(melMidi), when, stepDur * 1.5, 'sine', 0.11 * loopTaper, 0.005);
+      this.playVoice(midiToHz(melMidi), when, stepDur * 1.5, 'sine', 0.11 * loopTaper, 0.005, this.melodyBus);
       // Harmonic fifth/overtone for woody marimba bite
-      this.playVoice(midiToHz(melMidi + 12), when, stepDur * 0.55, 'sine', 0.03 * loopTaper, 0.003);
+      this.playVoice(midiToHz(melMidi + 12), when, stepDur * 0.55, 'sine', 0.03 * loopTaper, 0.003, this.melodyBus);
       if (section.reeds && phraseStep % 2 === 0) {
-        this.playVoice(midiToHz(melMidi - 12), when, stepDur * 1.7, 'sawtooth', 0.022 * loopTaper, 0.03);
+        this.playVoice(midiToHz(melMidi - 12), when, stepDur * 1.7, 'sawtooth', 0.022 * loopTaper, 0.03, this.melodyBus);
       }
     }
 
@@ -282,6 +352,132 @@ export class BgmPlayer {
     if (section.shaker && this.noiseBuffer && beatEighth % 2 === 1) {
       this.playShaker(when, (beatEighth === 3 || beatEighth === 7 ? 0.042 : 0.024) * loopTaper);
     }
+
+    // 7. Dynamic stems. A silent stem schedules nothing, so peaceful play costs no extra nodes.
+    this.scheduleLayers(bar, beatEighth, phraseStep, chord, barRoot, when, stepDur);
+  }
+
+  private scheduleLayers(
+    bar: number,
+    beatEighth: number,
+    phraseStep: number,
+    chord: readonly number[],
+    barRoot: number,
+    when: number,
+    stepDur: number
+  ): void {
+    const rootPc = barRoot % 12;
+    if (this.layerLevels.storm > 0.02) {
+      const bus = this.layerBus.storm;
+      // Low sawtooth drone + sub sine on every downbeat, rolling under the harmony.
+      if (beatEighth === 0) {
+        this.playVoice(midiToHz(rootPc + 36), when, BGM_BAR_SEC * 1.05, 'sawtooth', 0.026, 0.35, bus);
+        this.playVoice(midiToHz(rootPc + 24), when, BGM_BAR_SEC * 1.05, 'sine', 0.07, 0.3, bus);
+      }
+      // Timpani roll building into every second bar.
+      if (bar % 2 === 1 && beatEighth >= 5) {
+        const roll = beatEighth - 4;
+        this.playDrum(78, 52, when, 0.24, 0.05 + roll * 0.025, bus);
+        this.playDrum(78, 52, when + stepDur * 0.5, 0.22, 0.04 + roll * 0.022, bus);
+      }
+      // Wind swell every two bars.
+      if (bar % 2 === 0 && beatEighth === 0) {
+        this.playNoise(when, BGM_BAR_SEC * 1.6, 0.05, 'bandpass', 380 + (bar % 4) * 60, bus, BGM_BAR_SEC * 0.75, 0.9);
+      }
+    }
+    if (this.layerLevels.siege > 0.02) {
+      const bus = this.layerBus.siege;
+      // Driving kick (1, 3 and a pushed "and" of 4) + backbeat snare.
+      if (beatEighth === 0 || beatEighth === 4 || beatEighth === 7) {
+        this.playDrum(118, 42, when, 0.2, beatEighth === 7 ? 0.11 : 0.17, bus);
+      }
+      if (beatEighth === 2 || beatEighth === 6) {
+        this.playNoise(when, 0.13, 0.07, 'bandpass', 1900, bus, 0.002, 0.7);
+        this.playVoice(220, when, 0.06, 'triangle', 0.035, 0.002, bus);
+      }
+      // Staccato brass on a tresillo (1, 1.5-and, 3-and) using the chord root + fifth.
+      if (beatEighth === 0 || beatEighth === 3 || beatEighth === 6) {
+        const lift = beatEighth === 6 && bar % 2 === 1 ? 2 : 0;
+        this.playVoice(midiToHz(rootPc + 48 + lift), when, 0.17, 'sawtooth', 0.026, 0.006, bus);
+        this.playVoice(midiToHz(rootPc + 55 + lift), when, 0.17, 'sawtooth', 0.02, 0.006, bus);
+      }
+    }
+    if (this.layerLevels.naval > 0.02) {
+      const bus = this.layerBus.naval;
+      // Taiko figure: DON . . DON . DON . .
+      if (beatEighth === 0 || beatEighth === 3 || beatEighth === 5) {
+        this.playDrum(92, 40, when, 0.34, beatEighth === 0 ? 0.2 : 0.14, bus);
+        this.playNoise(when, 0.09, 0.03, 'lowpass', 420, bus, 0.002, 0.7);
+      }
+      // Pulsing eighth-note bass ostinato.
+      this.playVoice(midiToHz(rootPc + 36), when, stepDur * 0.7, 'triangle', 0.045, 0.004, bus);
+      // Rising stabs at the end of each 2-bar phrase.
+      if (phraseStep >= 13) {
+        const top = chord[chord.length - 1] + (phraseStep - 13) * 2;
+        this.playVoice(midiToHz(top), when, 0.12, 'square', 0.022 + (phraseStep - 13) * 0.006, 0.004, bus);
+      }
+    }
+  }
+
+  private playDrum(f1: number, f2: number, when: number, dur: number, gain: number, dest: AudioNode): void {
+    try {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f1, when);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), when + dur * 0.8);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(gain, when + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+      osc.connect(g).connect(dest);
+      osc.start(when);
+      osc.stop(when + dur + 0.02);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private playNoise(
+    when: number,
+    dur: number,
+    gain: number,
+    filterType: BiquadFilterType,
+    freq: number,
+    dest: AudioNode,
+    attackSec = 0.004,
+    q = 0.8
+  ): void {
+    if (!this.longNoise) return;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.longNoise;
+      src.loop = dur > this.longNoise.duration;
+      const f = this.ctx.createBiquadFilter();
+      f.type = filterType;
+      f.frequency.setValueAtTime(freq, when);
+      f.Q.value = q;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(gain, when + Math.max(0.002, attackSec));
+      g.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+      src.connect(f).connect(g).connect(dest);
+      src.start(when, Math.random() * 0.5);
+      src.stop(when + dur + 0.03);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private buildLongNoise(): AudioBuffer | null {
+    try {
+      const len = Math.floor(this.ctx.sampleRate * 2);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      return buf;
+    } catch {
+      return null;
+    }
   }
 
   private playVoice(
@@ -290,7 +486,8 @@ export class BgmPlayer {
     dur: number,
     type: OscillatorType,
     peakGain: number,
-    attackSec: number
+    attackSec: number,
+    dest: AudioNode = this.musicGain
   ): void {
     try {
       const osc = this.ctx.createOscillator();
@@ -300,7 +497,7 @@ export class BgmPlayer {
       g.gain.setValueAtTime(0.0001, when);
       g.gain.linearRampToValueAtTime(peakGain, when + attackSec);
       g.gain.exponentialRampToValueAtTime(0.0008, when + dur);
-      osc.connect(g).connect(this.musicGain);
+      osc.connect(g).connect(dest);
       osc.start(when);
       osc.stop(when + dur + 0.02);
     } catch {
@@ -330,6 +527,8 @@ export class BgmPlayer {
   public dispose(): void {
     this.stop();
     try {
+      this.melodyBus.disconnect();
+      for (const id of MUSIC_LAYER_IDS) this.layerBus[id].disconnect();
       this.musicGain.disconnect();
       this.lpFilter.disconnect();
     } catch {

@@ -26,6 +26,7 @@ import { disposeMeshBatchingMaterials, getSharedStructureOutlineMat } from './me
 import { InstancedPools } from './instancedPools.ts';
 import { ContactShadows } from './contactShadows.ts';
 import { AdjacencyPreview } from './adjacencyPreview.ts';
+import { UtilityPreview } from './utilityPreview.ts';
 import type { AdjacencyFxActor } from './adjacencyFx.ts';
 import type { CaptiveActor } from './captiveActors.ts';
 import { createDayCycleSample, sampleDayCycle, type DayCycleSample } from './dayCycle.ts';
@@ -44,6 +45,9 @@ import { createFloodDebris } from './floodDebris.ts';
 import { createUnderwaterRuins } from './underwaterRuins.ts';
 import { hashNoise } from './sceneConsts.ts';
 import * as cameraRig from './cameraRig.ts';
+import { CameraFocus } from './cameraFocus.ts';
+import { HitFlashMaterials, HitReactState, type HitReactSample } from './hitReact.ts';
+import type { CombatEvent } from '../net/combatEvents.ts';
 import * as worldOverlay from './worldOverlay.ts';
 import * as fxManager from './fxManager.ts';
 import * as shelterRenderer from './shelterRenderer.ts';
@@ -71,6 +75,16 @@ export class SceneRenderer {
   private skyMat: THREE.ShaderMaterial;
   public contactShadows: ContactShadows;
   public adjacencyPreview = new AdjacencyPreview();
+  /** Placement-time water/power reach cables (pooled). */
+  public utilityPreview = new UtilityPreview();
+  public utilityPreviewSig = '';
+  /** Placement-bar summary of the current reach preview ('' when none). */
+  public utilityReachHint = '';
+  /** Enemy hit flash + knockback (fed by `applyCombatEvents`). */
+  public readonly hitReact = new HitReactState();
+  public readonly hitFlash = new HitFlashMaterials();
+  public readonly hitSample: HitReactSample = { flash: 0, offX: 0, offZ: 0, punch: 0 };
+  private readonly hitFlashPrewarm: THREE.Mesh;
   /** Deck cell under the pointer while placing or relocating a facility. */
   public adjacencyHover: { gx: number; gz: number } | null = null;
   public adjacencyPreviewSig = '';
@@ -195,6 +209,10 @@ export class SceneRenderer {
   public cameraLookVelY = { value: 0 };
   public cameraLookVelZ = { value: 0 };
   public cameraFollowReady = false;
+  /** Alert-bar camera override (glide to a facility and back). */
+  public readonly cameraFocus = new CameraFocus();
+  private readonly focusPose = { x: 0, y: 0, z: 0 };
+  private readonly anchorVec = new THREE.Vector3();
   public aimReticleMesh: THREE.Mesh;
   public aimMarkerGroup: THREE.Group;
   public salvageReticle!: THREE.Group;
@@ -293,6 +311,13 @@ export class SceneRenderer {
       if (val instanceof THREE.Material) this.kitMaterials.add(val);
     }
     this.pools = new InstancedPools(this.kit);
+    this.pools.hitReact = this.hitReact;
+    // Hidden carrier so the warm-up compile builds the hit-flash program before the first hit
+    // (compile() walks invisible objects too); the first flash then never hitches.
+    this.hitFlashPrewarm = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), this.hitFlash.material);
+    this.hitFlashPrewarm.visible = false;
+    this.hitFlashPrewarm.name = 'hit-flash-prewarm';
+    this.scene.add(this.hitFlashPrewarm);
     this.contactShadows = new ContactShadows();
     this.floatingLabelLayer = document.createElement('div');
     this.floatingLabelLayer.className = 'floating-label-layer';
@@ -449,6 +474,7 @@ export class SceneRenderer {
       this.pools.shatterMesh,
       this.contactShadows.mesh,
       this.adjacencyPreview.group,
+      this.utilityPreview.group,
       this.shelterWorkshop,
       this.shelterBoat
     );
@@ -826,6 +852,36 @@ export class SceneRenderer {
     return { x: (p.x * 0.5 + 0.5) * w, y: (-p.y * 0.5 + 0.5) * h };
   }
 
+  /**
+   * World → NDC for HUD edge indicators. Unlike `worldToScreen` it never returns null: points
+   * behind the camera come back mirrored back into the right direction with `behind` set.
+   */
+  public projectNdc(x: number, y: number, z: number, out: { x: number; y: number; behind: boolean }): void {
+    const v = this.tmpVec.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
+    const behind = v.z > -0.05;
+    if (behind) v.z = Math.min(v.z, -0.05) - 2 * Math.max(0, v.z);
+    v.applyMatrix4(this.camera.projectionMatrix);
+    out.x = v.x;
+    out.y = v.y;
+    out.behind = behind;
+  }
+
+  /** Canvas size in CSS pixels (matches the projection helpers). */
+  public getViewSize(): { width: number; height: number } {
+    return {
+      width: this.lastCanvasW || window.innerWidth,
+      height: this.lastCanvasH || window.innerHeight
+    };
+  }
+
+  /** Smoothed on-screen position of a player model (raid or shelter), or null if not shown. */
+  public getPlayerAnchor(playerId: string): { x: number; y: number; z: number } | null {
+    const actor = this.playerActors.get(playerId);
+    if (!actor || !actor.root.visible || !actor.root.parent) return null;
+    const p = actor.root.getWorldPosition(this.anchorVec);
+    return p;
+  }
+
   public adjustZoom(delta: number): void {
     cameraRig.adjustZoom(this, delta);
   }
@@ -872,6 +928,7 @@ export class SceneRenderer {
     this.updateDynamicResolution();
     this.animTime += dt;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
+    this.hitReact.step(dt);
     if (!this.warmupDone) {
       this.warmupDone = true;
       // Prefer non-blocking parallel shader compilation so initial frame never hitches.
@@ -1127,6 +1184,7 @@ export class SceneRenderer {
         relocateUid
       );
       this.adjacencyPreview.update(this.animTime);
+      this.utilityPreview.update(this.animTime);
       this.syncLanternHalos(snap, daylight, storm);
       const def = snap.shelter.defense;
       if (def) {
@@ -1168,8 +1226,21 @@ export class SceneRenderer {
       this.camera.position
     );
 
-    const camPose = interpolator.getPredictedSelfPos();
-    cameraRig.updateCameraRig(this, camPose, inRaid, dt);
+    this.hitFlash.sweepDetached();
+    let camPose: { x: number; y: number; z: number } = interpolator.getPredictedSelfPos();
+    let zoomMul = 1;
+    if (inRaid) {
+      if (this.cameraFocus.engaged) this.cameraFocus.reset();
+    } else if (this.cameraFocus.engaged) {
+      camPose = this.cameraFocus.apply(camPose, dt, this.focusPose);
+      zoomMul = this.cameraFocus.zoomMul;
+      const pulse = this.cameraFocus.consumePulse(dt);
+      if (pulse) {
+        this.pools.spawnRing(pulse.x, 0.22, pulse.z, pulse.color, 2.6, 0.9);
+        this.pools.spawnRing(pulse.x, 0.2, pulse.z, 0xffffff, 1.6, 0.6);
+      }
+    }
+    cameraRig.updateCameraRig(this, camPose, inRaid, dt, zoomMul);
     this.updateShipHealthBars(snap, inRaid);
     this.updateWorldLabels(snap, inRaid);
     if (!inRaid) this.emitPowerFx(snap);
@@ -1296,6 +1367,37 @@ export class SceneRenderer {
     }
     if (this.adjacencyHover && this.adjacencyHover.gx === gx && this.adjacencyHover.gz === gz) return;
     this.adjacencyHover = { gx, gz };
+  }
+
+  /**
+   * Snapshot-diffed combat events: hits start the flash/knockback on the target model, kills
+   * get a small pop. Turret volleys are audio-only (their projectile models already render).
+   */
+  public applyCombatEvents(events: readonly CombatEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === 'hit' && ev.targetKey) {
+        const strength = 0.6 + Math.min(1, (ev.amount ?? 10) / 40);
+        this.hitReact.hit(ev.targetKey, ev.x, ev.z, ev.fromX ?? ev.x, ev.fromZ ?? ev.z - 1, strength);
+      } else if (ev.type === 'kill') {
+        const y = ev.targetKey?.startsWith('fish:') ? 0.55 : 0.4;
+        this.pools.spawnBurst(ev.x, y, ev.z, 0xffffff, ev.big ? 14 : 8, ev.big ? 1.3 : 1);
+        this.pools.spawnRing(ev.x, 0.16, ev.z, ev.big ? 0xfde047 : 0xe0f2fe, ev.big ? 3.4 : 2.2, ev.big ? 0.55 : 0.4);
+      }
+    }
+  }
+
+  /** Glides the shelter camera onto a world point (alert bar); pulse rings use `color`. */
+  public focusCameraOn(x: number, z: number, color?: number): void {
+    this.cameraFocus.focusOn(x, z, color);
+  }
+
+  /** Eases the camera back onto the captain. */
+  public releaseCameraFocus(): void {
+    this.cameraFocus.release();
+  }
+
+  public isCameraFocused(): boolean {
+    return this.cameraFocus.active;
   }
 
   /** Hides projected world labels while a HUD drawer would cover them. */
@@ -1594,6 +1696,11 @@ export class SceneRenderer {
     this.damageNumbers?.clear();
     this.contactShadows?.dispose();
     this.adjacencyPreview.dispose();
+    this.utilityPreview.dispose();
+    this.hitFlashPrewarm.removeFromParent();
+    this.hitFlashPrewarm.geometry.dispose();
+    this.hitFlash.dispose();
+    this.hitReact.clear();
     this.sonarRingMesh.geometry.dispose();
     this.sonarRingMat.dispose();
     this.haloWarmMat.dispose();

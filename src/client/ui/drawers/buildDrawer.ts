@@ -8,8 +8,49 @@ import { WALL_DEFS, WALL_ORDER } from '../../../shared/config/walls.ts';
 import { ITEMS } from '../../../shared/config/items.ts';
 import { countItemInStacks, hasRequiredItems } from '../../../shared/sim/inventory.ts';
 import { isAdjacentToRaft } from '../../../shared/sim/shelterSim.ts';
-import type { AuthoritativeWorldSnapshot } from '../../../shared/types.ts';
+import {
+  listWallBatchGroups,
+  planTileBatchReinforce,
+  type BatchUpgradePlan
+} from '../../../shared/sim/shelterOps.ts';
+import type { AuthoritativeWorldSnapshot, ItemStack } from '../../../shared/types.ts';
 import { RAFT_TILE_ICON_URLS, renderBuildingIconHtml, renderItemIconHtml, renderWallIconHtml, uiIcon } from '../comicIcons.ts';
+
+function costText(cost: readonly ItemStack[]): string {
+  return cost.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
+}
+
+/** One "upgrade every piece of this kind at this level" row with its affordable share. */
+function batchRow(params: {
+  icon: string;
+  title: string;
+  plan: BatchUpgradePlan<unknown>;
+  act: string;
+  data: string;
+  testId: string;
+}): string {
+  const { plan } = params;
+  const pct = Math.round((plan.affordable / Math.max(1, plan.total)) * 100);
+  const all = plan.affordable >= plan.total;
+  const label =
+    plan.affordable === 0
+      ? '材料不足'
+      : all
+        ? `全部升级 ×${plan.total}`
+        : `升级 ${plan.affordable}/${plan.total}`;
+  const spend = plan.affordable > 0 ? `本次消耗 ${costText(plan.costAffordable)}` : `每次 ${costText(plan.costEach)}`;
+  return `<div class="batch-row">
+      ${params.icon}
+      <div class="batch-main">
+        <div class="batch-title"><b>${params.title}</b><span class="batch-count">${plan.total} 处</span></div>
+        <div class="batch-meter" role="presentation"><i style="width:${pct}%"></i></div>
+        <div class="dim batch-cost">${spend}${all ? '' : ' · 先升耐久最低的'}</div>
+      </div>
+      <button type="button" class="btn btn-sm ${all ? 'btn-upgrade' : 'btn-warm'}" data-act="${params.act}" ${params.data} data-testid="${params.testId}" ${
+        plan.affordable === 0 ? 'disabled' : ''
+      }>${plan.affordable === 0 ? label : `${uiIcon('arrowUp', 13)} ${label}`}</button>
+    </div>`;
+}
 
 export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerRenderContext): string {
   let nextExpand: { gx: number; gz: number } | null = null;
@@ -108,6 +149,33 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       </div>
     </div>`;
   }).join('');
+
+  const wallBatchRows = listWallBatchGroups(snap.shelter)
+    .map((g) =>
+      batchRow({
+        icon: renderWallIconHtml(g.kind, 34),
+        title: `${WALL_DEFS[g.kind].name} Lv${g.fromLevel} ▸ Lv${g.fromLevel + 1}`,
+        plan: g.plan,
+        act: 'upgrade-walls-batch',
+        data: `data-kind="${g.kind}" data-level="${g.fromLevel}"`,
+        testId: `btn-batch-wall-${g.kind}-${g.fromLevel}`
+      })
+    )
+    .join('');
+  const tileBatchRows = ([1, 2] as const)
+    .map((tier) => {
+      const plan = planTileBatchReinforce(snap.shelter, tier);
+      if (plan.total === 0) return '';
+      return batchRow({
+        icon: `<img src="${RAFT_TILE_ICON_URLS[(tier + 1) as 2 | 3]}" width="34" height="34" loading="lazy" decoding="async" class="comic-sprite-icon" alt="" />`,
+        title: `甲板平台 Lv${tier} ▸ Lv${tier + 1}`,
+        plan,
+        act: 'reinforce-tiles-batch',
+        data: `data-level="${tier}"`,
+        testId: `btn-batch-tile-${tier}`
+      });
+    })
+    .join('');
 
   const wallRows = (snap.shelter.walls ?? [])
     .map((w) => {
@@ -264,6 +332,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
                 : ''
             }
           </div>
+          ${tileBatchRows ? `<div class="drawer-sec batch-sec"><b>${uiIcon('arrowUp', 14)} 同级甲板批量加固</b>${tileBatchRows}</div>` : ''}
           <div class="drawer-sec"><b>甲板规则</b>
             <div class="dim">甲板不再显示耐久。被鱼群/巨浪击碎后会整块消失，必须重新铺板才能在原位建造。</div>
             <div class="dim">有水上拒马/水雷等水面设施的格子不能铺甲板；先拆除水面设施。</div>
@@ -274,12 +343,14 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
     ${
       ctx.buildCategory === 'built'
         ? `<div class="drawer-sec"><b>已建设施（${snap.shelter.buildings.length} · 点击建筑可右键检查/升级/拆除）</b>${existingRows || '<div class="dim">暂无设施</div>'}</div>
+           ${wallBatchRows ? `<div class="drawer-sec batch-sec"><b>${uiIcon('arrowUp', 14)} 同类围墙批量升级</b>${wallBatchRows}</div>` : ''}
            <div class="drawer-sec"><b>${uiIcon('brick', 14)} 已建围墙（${(snap.shelter.walls ?? []).length} 座）</b>${wallRows || '<div class="dim">暂无围墙</div>'}</div>`
         : ''
     }
     ${
       ctx.buildCategory === 'defense'
         ? `<div class="drawer-sec"><b>${uiIcon('shield', 14)} 防御建筑</b>${buildingCards || '<div class="dim">此分类暂无可建造项目</div>'}</div>
+           ${wallBatchRows ? `<div class="drawer-sec batch-sec"><b>${uiIcon('arrowUp', 14)} 同类围墙批量升级</b>${wallBatchRows}</div>` : ''}
            <div class="drawer-sec"><b>${uiIcon('brick', 14)} 建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
            <div class="drawer-sec"><b>简易甲板边缘护板（旧式 · 不占甲板格）</b>
              <div class="drawer-row">

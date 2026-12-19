@@ -35,6 +35,11 @@ import { renderItemIconHtml } from './comicIcons.ts';
 import { HUD_ART_BUTTON_SKINS, preloadInGameArt } from './artPreload.ts';
 import { buildRadarFrame, SeaRadar } from './seaRadar.ts';
 import { buildRaidReport } from '../../shared/sim/raidReport.ts';
+import { BaseAlertBar, type BaseAlertAction } from './baseAlertBar.ts';
+import { OffscreenIndicators, type NdcPoint } from './offscreenIndicators.ts';
+import { QuickChatUi } from './quickChat.ts';
+import { NetStatusPill } from './netStatus.ts';
+import type { TransportStatus } from '../net/transport.ts';
 
 import * as lobbyView from './lobbyView.ts';
 import * as hudTopBar from './hudTopBar.ts';
@@ -94,6 +99,10 @@ export interface HudCallbacks {
   onShelterStrikeAction?: () => void;
   onToggleWireMode?: (active: boolean) => void;
   onToggleCampSleep?: () => void;
+  /** Alert bar: glide the shelter camera onto a facility / tile / wall. */
+  onFocusAlert?: (x: number, z: number, color: number) => void;
+  /** Alert bar closed: hand the camera back to the captain. */
+  onReleaseAlertFocus?: () => void;
 }
 
 
@@ -231,6 +240,8 @@ export class ClientHud {
   public buildPlacementBarEl!: HTMLElement;
   public buildPlacementTitleEl!: HTMLElement;
   public buildPlacementCostEl!: HTMLElement;
+  private buildPlacementUtilityEl!: HTMLElement;
+  private lastUtilityHint = '';
   public buildingMenuEl!: HTMLElement;
   public fishMenuEl!: HTMLElement;
   private upgradeTodoBtn!: HTMLButtonElement;
@@ -289,6 +300,10 @@ export class ClientHud {
   private campSleepBtn!: HTMLButtonElement;
   private lastModeRendered = '';
   public networkRttMs: number | null = null;
+  public baseAlertBar!: BaseAlertBar;
+  private offscreen!: OffscreenIndicators;
+  public quickChat!: QuickChatUi;
+  private netPill!: NetStatusPill;
 
   constructor(
     root: HTMLElement,
@@ -495,6 +510,7 @@ export class ClientHud {
     this.buildPlacementBarEl.innerHTML = `
       <span id="build-placement-title" class="build-placement-title">🔨 选位建造</span>
       <span id="build-placement-cost" class="build-placement-cost dim"></span>
+      <span id="build-placement-utility" class="build-placement-utility" style="display:none"></span>
       <select id="build-worker-select" class="build-worker-select" title="谁来完成建造">
         <option value="">玩家（立即）</option>
       </select>
@@ -527,6 +543,36 @@ export class ClientHud {
       this.tutorialEl,
       this.noticeEl
     );
+    this.baseAlertBar = new BaseAlertBar({
+      onFocus: (t, color) => this.cb.onFocusAlert?.(t.x, t.z, color),
+      onRelease: () => this.cb.onReleaseAlertFocus?.(),
+      onAction: (action) => this.runAlertAction(action),
+      playClick: () => {
+        this.audio.unlock();
+        this.audio.playUiClick();
+      }
+    });
+    this.hudWrap.append(this.baseAlertBar.el);
+    this.offscreen = new OffscreenIndicators();
+    this.quickChat = new QuickChatUi({
+      send: (phraseId) => {
+        this.audio.unlock();
+        this.audio.playChatPop(true);
+        this.cb.onSend({ type: 'QUICK_CHAT', protocolVersion: PROTOCOL_VERSION, phraseId });
+      },
+      playClick: () => {
+        this.audio.unlock();
+        this.audio.playUiClick();
+      },
+      playPop: () => this.audio.playChatPop(false)
+    });
+    this.netPill = new NetStatusPill();
+    // Bubbles + arrows sit under the panels; the chat wheel and the pill above them.
+    this.hudWrap.prepend(this.offscreen.el, this.quickChat.bubblesEl);
+    this.hudWrap.append(this.quickChat.buttonEl);
+    // Body level: the ship HP labels are a body-level fixed layer that would paint over
+    // anything inside the HUD wrapper.
+    document.body.append(this.quickChat.popoverEl, this.netPill.el);
     this.root.appendChild(this.hudWrap);
 
     this.resStripEl = this.topHudEl.querySelector('#hud-res-strip')!;
@@ -589,6 +635,7 @@ export class ClientHud {
     this.collectAllLabelEl = this.controlsEl.querySelector('#collect-all-label')!;
     this.buildPlacementTitleEl = this.topHudEl.querySelector('#build-placement-title')!;
     this.buildPlacementCostEl = this.topHudEl.querySelector('#build-placement-cost')!;
+    this.buildPlacementUtilityEl = this.topHudEl.querySelector('#build-placement-utility')!;
     this.upgradeTodoBtn = this.controlsEl.querySelector('#btn-upgrade-todo')!;
     this.upgradeTodoBadge = this.controlsEl.querySelector('#upgrade-todo-badge')!;
     this.upgradeTodoBtn?.addEventListener('click', () => {
@@ -1225,6 +1272,30 @@ export class ClientHud {
           gz: 0,
           uid: btn.dataset.uid
         });
+      } else if (act === 'upgrade-walls-batch') {
+        const kind = btn.dataset.kind as WallKind;
+        const level = Number(btn.dataset.level) === 2 ? 2 : 1;
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'UPGRADE_WALLS_BATCH',
+          gx: 0,
+          gz: 0,
+          wallKind: kind,
+          fromLevel: level
+        });
+      } else if (act === 'reinforce-tiles-batch') {
+        const level = Number(btn.dataset.level) === 2 ? 2 : 1;
+        this.audio.playBuild();
+        this.cb.onSend({
+          type: 'BUILD_ACTION',
+          protocolVersion: PROTOCOL_VERSION,
+          action: 'REINFORCE_TILES_BATCH',
+          gx: 0,
+          gz: 0,
+          fromLevel: level
+        });
       } else if (act === 'repair-wall') {
         this.audio.playBuild();
         this.cb.onSend({
@@ -1470,6 +1541,9 @@ export class ClientHud {
 
   /** Returns to the title/lobby screen while keeping the local save (used by pause menu). */
   public returnToLobby(): void {
+    this.quickChat.clear();
+    this.offscreen.clear();
+    this.netPill.reset();
     this.setPaused(false);
     this.inLobby = true;
     this.activeDrawer = 'none';
@@ -1746,6 +1820,9 @@ export class ClientHud {
     if (snap && snap.mode !== 'SEA_RAID' && this.hookArmed) this.setHookArmed(false);
     if (this.inLobby || !snap) {
       this.lastRenderedSnap = null;
+      this.baseAlertBar.hide();
+      this.quickChat.syncSnapshot(null);
+      this.offscreen.clear();
       this.lobbyEl.style.display = 'flex';
       this.hudWrap.style.display = 'none';
       this.refreshQualityDiagnostics();
@@ -2220,6 +2297,11 @@ export class ClientHud {
     }
 
     if (!inRaid) this.radarEl.style.display = 'none';
+    // Base anomaly strip (self-throttled to 4 Hz); the outage card holds the camera while the
+    // player is re-wiring that consumer.
+    this.baseAlertBar.setHold(this.wireMode && this.wireSourceUid !== null);
+    this.baseAlertBar.update(snap);
+    this.quickChat.syncSnapshot(snap);
     // One-click base maintenance estimate: throttled, the plan walks every tile and wall.
     const opsNow = performance.now();
     if (opsNow - this.lastOpsAtMs >= 400) {
@@ -2303,6 +2385,135 @@ export class ClientHud {
 
     if (this.activeDrawer !== 'none') {
       this.renderDrawer(snap);
+    }
+  }
+
+  /**
+   * Frame-rate world overlays: teammate edge arrows at sea and the quick-chat bubbles. Called by
+   * the main loop after the 3D frame so the projections match what is on screen.
+   */
+  public syncWorldOverlays(ctx: {
+    project: (x: number, y: number, z: number, out: NdcPoint) => void;
+    playerPos: (playerId: string) => { x: number; y: number; z: number } | null;
+    width: number;
+    height: number;
+    dt: number;
+  }): void {
+    this.netPill.update();
+    const snap = this.latestSnap;
+    if (this.inLobby || !snap) return;
+    this.offscreen.update({
+      snap,
+      project: ctx.project,
+      playerPos: ctx.playerPos,
+      width: ctx.width,
+      height: ctx.height,
+      dt: ctx.dt,
+      topClearance: this.measureTopClearance
+    });
+    this.quickChat.syncOverlay({
+      snap,
+      project: ctx.project,
+      speakerPos: (playerId) => {
+        const p = ctx.playerPos(playerId);
+        if (p) return { x: p.x, y: Math.max(p.y, 0) + 2.45, z: p.z };
+        const m = snap.members.find((it) => it.playerId === playerId);
+        if (m && snap.mode === 'SHELTER' && m.mode === 'SHELTER') return { x: m.shelterX, y: 2.6, z: m.shelterZ };
+        return null;
+      },
+      width: ctx.width,
+      height: ctx.height
+    });
+  }
+
+  /**
+   * Bottom of the contiguous run of wide panels at the top of the screen (vitals, compass,
+   * boat load…). Narrow side widgets such as the radar do not count.
+   */
+  private readonly measureTopClearance = (): number => {
+    const w = window.innerWidth;
+    const rects: DOMRect[] = [];
+    for (const el of Array.from(this.topHudEl.children) as HTMLElement[]) {
+      if (el.offsetParent === null) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.width >= w * 0.55) rects.push(r);
+    }
+    rects.sort((a, b) => a.top - b.top);
+    let bottom = 0;
+    for (const r of rects) {
+      if (r.top > bottom + 16) break;
+      bottom = Math.max(bottom, r.bottom);
+    }
+    return bottom;
+  };
+
+  /** Multiplayer connection health for the reconnect pill. */
+  public setNetStatus(status: TransportStatus): void {
+    this.netPill.setStatus(status);
+  }
+
+  /** T / 1–8 / Esc for the quick-chat wheel. Returns true when the key was consumed. */
+  public handleQuickChatKey(code: string, key: string): boolean {
+    if (this.inLobby || this.isOverlayOpen()) return false;
+    return this.quickChat.handleKey(code, key);
+  }
+
+  /** Water/power reach summary for the hovered placement cell ('' hides the line). */
+  public setPlacementUtilityHint(text: string): void {
+    if (text === this.lastUtilityHint) return;
+    this.lastUtilityHint = text;
+    this.buildPlacementUtilityEl.textContent = text;
+    this.buildPlacementUtilityEl.style.display = text ? '' : 'none';
+  }
+
+  /** Closes the alert focus card (Esc / movement). Returns whether one was open. */
+  public closeAlertFocus(): boolean {
+    return this.baseAlertBar.close();
+  }
+
+  private runAlertAction(action: BaseAlertAction): void {
+    this.audio.unlock();
+    if (action.kind === 'extinguish') {
+      this.audio.playBuild();
+      this.cb.onSend({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'EXTINGUISH_FIRE',
+        gx: 0,
+        gz: 0,
+        uid: action.uid
+      });
+    } else if (action.kind === 'repair-tile') {
+      this.audio.playBuild();
+      this.cb.onSend({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'REPAIR_TILE',
+        gx: action.gx,
+        gz: action.gz
+      });
+    } else if (action.kind === 'repair-wall') {
+      this.audio.playBuild();
+      this.cb.onSend({
+        type: 'BUILD_ACTION',
+        protocolVersion: PROTOCOL_VERSION,
+        action: 'REPAIR_WALL',
+        gx: 0,
+        gz: 0,
+        uid: action.uid
+      });
+    } else if (action.kind === 'rewire') {
+      this.audio.playUiClick();
+      // The cut-off consumer becomes the first endpoint; the next tap on a live generator
+      // re-links it. The card stays up (and holds the camera) until the outage clears.
+      this.setWireMode(true);
+      this.setWireSource(action.uid, action.label);
+    } else if (action.kind === 'maintain') {
+      this.audio.playUiClick();
+      this.baseAlertBar.close();
+      if (this.activeDrawer !== 'captives') {
+        (this.controlsEl.querySelector('#btn-tab-captives') as HTMLButtonElement | null)?.click();
+      }
     }
   }
 
@@ -2444,7 +2655,7 @@ export class ClientHud {
       b: snap.selfInventory.backpack,
       p: snap.selfInventory.securePod,
       st: snap.shelter.storage,
-      tiles: snap.shelter.tiles.length,
+      tiles: snap.shelter.tiles.reduce((n, t) => n + t.tier * 1000 + 1, 0),
       bld: snap.shelter.buildings.map(
         (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}`
       ),

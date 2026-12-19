@@ -14,6 +14,7 @@ import type {
   WorldLootNode
 } from '../../shared/types.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
+import type { HitReactSample, HitReactState } from './hitReact.ts';
 import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
 import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
 
@@ -323,6 +324,11 @@ export class InstancedPools {
       sway: Math.random() * Math.PI * 2
     };
   }
+
+  /** Enemy hit reaction shared with the renderer (flash + knockback for the fish blobs). */
+  public hitReact: HitReactState | null = null;
+  private readonly hitSample: HitReactSample = { flash: 0, offX: 0, offZ: 0, punch: 0 };
+  private readonly hitWhite = new THREE.Color(0xffffff);
 
   constructor(kit: MaterialKit) {
     const tileSize = RAFT_GRID_CONFIG.tileSizeMeters - 0.08;
@@ -1740,14 +1746,24 @@ export class InstancedPools {
       const lunge = fish.attackKind === 'lunge' ? Math.sin((1 - attackT) * Math.PI) * 0.55 : 0;
       const lungeX = Math.sin(render.angle) * lunge;
       const lungeZ = Math.cos(render.angle) * lunge;
-      this.dummy.position.set(render.x + lungeX, fish.y + bob + lunge * 0.12, render.z + lungeZ);
+      const hs = this.hitSample;
+      const hit = this.hitReact?.sample(`fish:${fish.uid}`, hs) ?? false;
+      this.dummy.position.set(
+        render.x + lungeX + (hit ? hs.offX : 0),
+        fish.y + bob + lunge * 0.12,
+        render.z + lungeZ + (hit ? hs.offZ : 0)
+      );
       this.dummy.rotation.set(0, render.angle, Math.sin(animTime * 2.6 + fishIdx) * 0.08);
       const attackPulse =
         1 + Math.sin((1 - attackT) * Math.PI) * (fish.attackKind === 'ranged' ? 0.12 : 0.08);
-      this.dummy.scale.setScalar(fish.scale * attackPulse * (1 + Math.sin(animTime * 4 + fishIdx) * 0.03));
+      this.dummy.scale.setScalar(
+        fish.scale * attackPulse * (1 + Math.sin(animTime * 4 + fishIdx) * 0.03) * (1 + (hit ? hs.punch : 0))
+      );
       this.dummy.updateMatrix();
       this.shelterFishMesh.setMatrixAt(fishIdx, this.dummy.matrix);
       this.tmpColor.setHex(SHELTER_FISH_COLORS[fish.kind] ?? 0x34d399);
+      // Hit flash: the instanced blob blends to white for the first ~0.1 s of the impact.
+      if (hit && hs.flash > 0) this.tmpColor.lerp(this.hitWhite, hs.flash * 0.9);
       this.shelterFishMesh.setColorAt(fishIdx, this.tmpColor);
       // Bite splash cue (visual only).
       if (fish.biteFlashSec > 0.28) {

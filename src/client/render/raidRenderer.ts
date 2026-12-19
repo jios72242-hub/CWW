@@ -38,6 +38,9 @@ export type RaidRendererHost = Pick<
   | 'disposeObject3D'
   | 'ensurePlayerActor'
   | 'ensureSharkActor'
+  | 'hitFlash'
+  | 'hitReact'
+  | 'hitSample'
   | 'hookSmoothPos'
   | 'kit'
   | 'lastRenderDt'
@@ -188,9 +191,18 @@ export function syncRaidScene(
     // Heavy fog hides distant pirate boats unless the team built the wok radar or pulsed sonar.
     const fogDist = Math.hypot(pir.x - snap.selfPos.x, pir.z - snap.selfPos.z);
     pm.visible = raid.radarOwned || selfSonarActive || raid.fogIntensity <= 0.5 || fogDist <= 42;
+    const hs = self.hitSample;
+    if (self.hitReact.sample(`pirate:${pir.uid}`, hs)) {
+      pm.position.x += hs.offX;
+      pm.position.z += hs.offZ;
+      // Boats rock on the impact instead of squashing.
+      pm.rotation.z += (hs.offX * Math.cos(pos.facingAngle) - hs.offZ * Math.sin(pos.facingAngle)) * 0.9;
+    }
+    self.hitFlash.set(pm, hs.flash > 0.02);
   }
   for (const [uid, pm] of self.pirateMeshes) {
     if (!activePirates.has(uid)) {
+      self.hitFlash.set(pm, false);
       self.raidGroup.remove(pm);
       self.disposeObject3D(pm);
       self.pirateMeshes.delete(uid);
@@ -211,6 +223,12 @@ export function syncRaidScene(
       actor.userData.tailFin = tailFin;
     }
     if (tailFin) tailFin.rotation.y = Math.sin(self.animTime * 9 + shark.x) * 0.35;
+    const hs = self.hitSample;
+    if (self.hitReact.sample(`shark:${shark.uid}`, hs)) {
+      actor.position.x += hs.offX;
+      actor.position.z += hs.offZ;
+    }
+    self.hitFlash.set(actor, hs.flash > 0.02);
     const prevState = self.prevSharkState.get(shark.uid);
     if (shark.state === 'FEED' && prevState !== 'FEED') {
       self.pools.spawnBurst(shark.feedX, 0.1, shark.feedZ, 0xef4444, 16);
@@ -228,6 +246,7 @@ export function syncRaidScene(
   }
   for (const [uid, actor] of self.sharkActors) {
     if (!seenSharks.has(uid)) {
+      self.hitFlash.set(actor, false);
       self.raidGroup.remove(actor);
       self.disposeObject3D(actor);
       self.sharkActors.delete(uid);

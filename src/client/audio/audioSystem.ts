@@ -1,4 +1,6 @@
 import { BGM_DURATION_SEC, BgmPlayer } from './bgmPlayer.ts';
+import { MusicLayerMixer, type MusicMood } from './musicLayers.ts';
+import { VoiceLimiter, type SpatialMix } from './sfxMath.ts';
 
 export { BGM_DURATION_SEC };
 
@@ -17,6 +19,9 @@ export class AudioSystem {
   private bgmPlayer: BgmPlayer | null = null;
   private muted = false;
   private underwater = false;
+  /** ≤ 2 voices of one combat sound per 100 ms, so big volleys stay readable. */
+  private readonly limiter = new VoiceLimiter(2, 100);
+  private readonly musicMixer = new MusicLayerMixer();
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -178,8 +183,142 @@ export class AudioSystem {
     this.noiseBurst(600, 'lowpass', 0.07, 0.08, 0.01);
   }
 
+  /** Soft two-note blip for a teammate's quick phrase (`self` = own send, quieter). */
+  public playChatPop(self: boolean): void {
+    if (!this.limiter.allow('chat', performance.now())) return;
+    const v = self ? 0.05 : 0.085;
+    this.tone(880, 990, 0.06, 'sine', v);
+    this.tone(1320, 1480, 0.08, 'triangle', v * 0.8, 0.055);
+  }
+
   public playAlert(): void {
     this.tone(860, 620, 0.16, 'square', 0.11);
+  }
+
+  /**
+   * Turret volley, distinct per level (docs/QOL_FEEDBACK_PLAN.md B2):
+   * Lv1 catapult creak + wooden "thump", Lv2 blower air sweep + whistle, Lv3 tesla crackle + hum.
+   */
+  public playTurretFire(level: 1 | 2 | 3, mix: SpatialMix): void {
+    if (!this.ctx || this.muted || !this.limiter.allow(`turret${level}`, performance.now())) return;
+    const out = this.voiceOut(mix, 0.6);
+    if (!out) return;
+    if (level === 1) {
+      this.tone(210, 128, 0.07, 'square', 0.03, 0, out);
+      this.tone(150, 118, 0.05, 'triangle', 0.035, 0.035, out);
+      this.tone(132, 44, 0.2, 'sine', 0.2, 0.05, out);
+      this.noiseBurst(620, 'lowpass', 0.1, 0.07, 0.05, out);
+    } else if (level === 2) {
+      this.noiseSweep(480, 2800, 0.26, 0.11, 0, out);
+      this.tone(1180, 2150, 0.2, 'sine', 0.045, 0.04, out);
+      this.tone(160, 82, 0.13, 'triangle', 0.08, 0, out);
+    } else {
+      for (let i = 0; i < 4; i++) {
+        this.noiseBurst(3000 + i * 950, 'highpass', 0.026, 0.085, i * 0.03 + Math.random() * 0.012, out);
+      }
+      this.tone(2000, 240, 0.09, 'square', 0.045, 0, out);
+      this.tone(96, 114, 0.26, 'sawtooth', 0.035, 0.01, out);
+    }
+  }
+
+  /** Short "啪" when a blow lands on an enemy; `heavy` adds a low knock. */
+  public playHitThud(mix: SpatialMix, heavy = false): void {
+    if (!this.ctx || this.muted || !this.limiter.allow('hit', performance.now())) return;
+    const out = this.voiceOut(mix, 0.3);
+    if (!out) return;
+    this.noiseBurst(1750, 'bandpass', 0.045, 0.1, 0, out);
+    this.tone(380, 190, 0.06, 'triangle', 0.07, 0, out);
+    if (heavy) this.tone(120, 60, 0.12, 'sine', 0.12, 0.005, out);
+  }
+
+  /** Soft "噗" pop when an enemy goes down; `big` adds a sub boom and a second sparkle. */
+  public playKillPop(mix: SpatialMix, big = false): void {
+    if (!this.ctx || this.muted || !this.limiter.allow('kill', performance.now())) return;
+    const out = this.voiceOut(mix, big ? 0.7 : 0.45);
+    if (!out) return;
+    this.tone(230, 58, 0.24, 'sine', 0.16, 0, out);
+    this.noiseBurst(520, 'lowpass', 0.2, 0.09, 0, out);
+    this.tone(990, 1480, 0.12, 'triangle', 0.05, 0.05, out);
+    if (big) {
+      this.tone(72, 30, 0.42, 'sine', 0.2, 0, out);
+      this.tone(1320, 1980, 0.16, 'triangle', 0.045, 0.14, out);
+    }
+  }
+
+  /**
+   * Situation-driven BGM layers: crossfades the storm / siege / naval stems toward `target`
+   * and fires the entrance stinger when a stem wakes up. Call once per frame.
+   */
+  public updateMusic(target: MusicMood, dt: number): void {
+    const rose = this.musicMixer.step(target, dt);
+    if (!this.bgmPlayer) return;
+    this.bgmPlayer.setLayerLevels(this.musicMixer.levels, this.musicMixer.melodyDuck());
+    if (rose) this.bgmPlayer.playStinger(rose);
+  }
+
+  public getMusicLevels(): Readonly<MusicMood> {
+    return this.musicMixer.levels;
+  }
+
+  /** Per-voice pan + gain stage feeding the SFX bus; torn down after `lifeSec`. */
+  private voiceOut(mix: SpatialMix, lifeSec: number): AudioNode | null {
+    if (!this.ctx || !this.sfxGain) return null;
+    try {
+      const g = this.ctx.createGain();
+      g.gain.value = Math.max(0, Math.min(1, mix.gain));
+      let panner: StereoPannerNode | null = null;
+      if (typeof this.ctx.createStereoPanner === 'function') {
+        panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-1, Math.min(1, mix.pan));
+        g.connect(panner);
+        panner.connect(this.sfxGain);
+      } else {
+        g.connect(this.sfxGain);
+      }
+      window.setTimeout(() => {
+        try {
+          g.disconnect();
+          panner?.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }, Math.ceil((lifeSec + 0.4) * 1000));
+      return g;
+    } catch {
+      return null;
+    }
+  }
+
+  private noiseSweep(f1: number, f2: number, dur: number, vol: number, delay = 0, dest?: AudioNode): void {
+    if (!this.ctx || !this.sfxGain || !this.sfxNoiseBuffer || this.muted) return;
+    try {
+      const t0 = this.ctx.currentTime + delay;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.sfxNoiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.6;
+      filter.frequency.setValueAtTime(f1, t0);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, f2), t0 + dur);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + dur * 0.35);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      src.connect(filter).connect(g).connect(dest ?? this.sfxGain);
+      src.onended = () => {
+        try {
+          src.disconnect();
+          filter.disconnect();
+          g.disconnect();
+        } catch {
+          /* ignore */
+        }
+      };
+      src.start(t0, Math.random() * 0.5);
+      src.stop(t0 + dur + 0.02);
+    } catch {
+      /* ignore audio errors */
+    }
   }
 
   private noiseBurst(
@@ -187,7 +326,8 @@ export class AudioSystem {
     filterType: BiquadFilterType,
     dur: number,
     vol: number,
-    delay = 0
+    delay = 0,
+    dest?: AudioNode
   ): void {
     if (!this.ctx || !this.sfxGain || !this.sfxNoiseBuffer || this.muted) return;
     try {
@@ -200,7 +340,7 @@ export class AudioSystem {
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(vol, t0);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-      src.connect(filter).connect(g).connect(this.sfxGain);
+      src.connect(filter).connect(g).connect(dest ?? this.sfxGain);
       src.onended = () => {
         try {
           src.disconnect();
@@ -229,7 +369,8 @@ export class AudioSystem {
     dur: number,
     type: OscillatorType,
     vol: number,
-    delay = 0
+    delay = 0,
+    dest?: AudioNode
   ): void {
     if (!this.ctx || !this.sfxGain || this.muted) return;
     try {
@@ -241,7 +382,7 @@ export class AudioSystem {
       osc.frequency.exponentialRampToValueAtTime(Math.max(25, f2), t0 + dur);
       g.gain.setValueAtTime(vol, t0);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-      osc.connect(g).connect(this.sfxGain);
+      osc.connect(g).connect(dest ?? this.sfxGain);
       osc.onended = () => {
         try {
           osc.disconnect();

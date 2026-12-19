@@ -1,4 +1,4 @@
-import type { SeaPoiState, WorldLootNode } from '../types.ts';
+import type { SeaPoiState, ShelterState, WorldLootNode } from '../types.ts';
 
 /**
  * Wire helpers shared by the authoritative core and the WebSocket server.
@@ -18,6 +18,55 @@ export const SHELTER_CLOCK_KEYS = new Set([
   'surgeTimerSec',
   'surgeWarnSec'
 ]);
+
+/**
+ * The per-tick shelter clocks that `shelterStructReplacer` strips from the shelter payload. They
+ * travel beside it on every delta snapshot so clients keep the day cycle, weather countdown and
+ * surge warning ticking (without this the shelter arrives with `worldTimeSec` undefined).
+ */
+export interface ShelterClockWire {
+  worldTimeSec: number;
+  weatherTimerSec: number;
+  nextFireSec?: number;
+  nextLightningSec?: number;
+  nextEventSec?: number;
+  surgeTimerSec?: number;
+  surgeWarnSec?: number;
+}
+
+const round3 = (v: number): number => Math.round(v * 1000) / 1000;
+
+export function pickShelterClock(s: ShelterState): ShelterClockWire {
+  const out: ShelterClockWire = {
+    worldTimeSec: round3(s.worldTimeSec ?? 0),
+    weatherTimerSec: round3(s.weatherTimerSec ?? 0)
+  };
+  if (s.power) {
+    out.nextFireSec = round3(s.power.nextFireSec ?? 0);
+    out.nextLightningSec = round3(s.power.nextLightningSec ?? 0);
+  }
+  if (s.npcEvents) out.nextEventSec = round3(s.npcEvents.nextEventSec ?? 0);
+  if (s.defense) {
+    out.surgeTimerSec = round3(s.defense.surgeTimerSec ?? 0);
+    out.surgeWarnSec = round3(s.defense.surgeWarnSec ?? 0);
+  }
+  return out;
+}
+
+/** Writes the clocks back onto a (cached or freshly parsed) client-side shelter. */
+export function applyShelterClock(s: ShelterState, c: ShelterClockWire): void {
+  s.worldTimeSec = c.worldTimeSec;
+  s.weatherTimerSec = c.weatherTimerSec;
+  if (s.power) {
+    if (c.nextFireSec !== undefined) s.power.nextFireSec = c.nextFireSec;
+    if (c.nextLightningSec !== undefined) s.power.nextLightningSec = c.nextLightningSec;
+  }
+  if (s.npcEvents && c.nextEventSec !== undefined) s.npcEvents.nextEventSec = c.nextEventSec;
+  if (s.defense) {
+    if (c.surgeTimerSec !== undefined) s.defense.surgeTimerSec = c.surgeTimerSec;
+    if (c.surgeWarnSec !== undefined) s.defense.surgeWarnSec = c.surgeWarnSec;
+  }
+}
 
 export function roundFloatReplacer(_key: string, value: unknown): unknown {
   if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {

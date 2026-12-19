@@ -94,10 +94,13 @@ import {
 import { placeBarricade, placeWall, repairWall, demolishWall, upgradeWall, wallPlacementSides } from '../shared/sim/shelterSim.ts';
 import {
   feedAllCaptives,
+  reinforceTilesBatch,
   repairAllShelter,
+  upgradeWallsBatch,
   sootheCaptives
 } from '../shared/sim/shelterOps.ts';
 import { WALL_DEFS, isWallKind } from '../shared/config/walls.ts';
+import { QUICK_CHAT_BY_ID, QUICK_CHAT_COOLDOWN_MS, QUICK_CHAT_TTL_SEC } from '../shared/config/quickChat.ts';
 import {
   setShelterFocusFish,
   startShelterDefenseWaveNow,
@@ -120,6 +123,17 @@ import { LagCompensationHistory } from './lagCompensation.ts';
 import { computeRaidStaticsSig, shelterStructReplacer } from '../shared/protocol/snapshotWire.ts';
 import { MemorySaveStore, type SaveStore } from '../shared/save/saveStore.ts';
 
+/** Snapshot view of a player's quick phrase while its bubble is still up. */
+function quickChatView(
+  chat: { phraseId: string; seq: number; atMs: number } | undefined,
+  nowMs: number
+): RoomMemberInfo['quickChat'] {
+  if (!chat) return undefined;
+  const ageSec = Math.max(0, (nowMs - chat.atMs) / 1000);
+  if (ageSec >= QUICK_CHAT_TTL_SEC) return undefined;
+  return { phraseId: chat.phraseId, seq: chat.seq, ageSec: Math.round(ageSec * 10) / 10 };
+}
+
 interface ConnectedPlayerSession {
   playerId: string;
   authToken: string;
@@ -138,6 +152,8 @@ interface ConnectedPlayerSession {
   /** Backpack quantity on the previous tick, used to emit authoritative SALVAGE_STORED events. */
   lastBackpackQty: number;
   profile: PlayerProfileSave;
+  /** Latest quick tactical phrase, relayed to the room through the member list. */
+  quickChat?: { phraseId: string; seq: number; atMs: number };
 }
 
 interface RoomRuntime {
@@ -600,6 +616,15 @@ export class AuthoritativeServerCore {
         });
         return;
       }
+      case 'QUICK_CHAT': {
+        const nowMs = this.nowMsFn();
+        const prev = session.quickChat;
+        if (prev && nowMs - prev.atMs < QUICK_CHAT_COOLDOWN_MS) return;
+        if (!QUICK_CHAT_BY_ID.has(msg.phraseId)) return;
+        session.quickChat = { phraseId: msg.phraseId, seq: (prev?.seq ?? 0) + 1, atMs: nowMs };
+        this.broadcastRoomSnapshot(room);
+        return;
+      }
       case 'INPUT_FRAME': {
         if (msg.input.seq >= session.lastAckSeq) {
           session.lastInput = msg.input;
@@ -845,6 +870,34 @@ export class AuthoritativeServerCore {
               }
             }
           }
+        } else if (msg.action === 'UPGRADE_WALLS_BATCH') {
+          const kind = msg.wallKind;
+          const fromLevel = msg.fromLevel ?? 1;
+          if (!kind || !isWallKind(kind)) {
+            ok = false;
+            resultMsg = '未知围墙类型';
+          } else {
+            // One message for a whole wall line: dozens of single UPGRADE_WALL packets would trip
+            // the per-connection flood guard on a big base.
+            const r = upgradeWallsBatch(sh, kind, fromLevel);
+            ok = r.ok;
+            const spent = r.cost.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join('、');
+            resultMsg = r.ok
+              ? `🧱 ${WALL_DEFS[kind].name} ${r.upgraded} 段升到 Lv${fromLevel + 1}${spent ? `（消耗 ${spent}）` : ''}${
+                  r.skipped > 0 ? `；材料不足，剩余 ${r.skipped} 段未升级` : ''
+                }`
+              : (r.reason ?? '批量升级失败');
+          }
+        } else if (msg.action === 'REINFORCE_TILES_BATCH') {
+          const fromTier = msg.fromLevel ?? 1;
+          const r = reinforceTilesBatch(sh, fromTier);
+          ok = r.ok;
+          const spent = r.cost.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join('、');
+          resultMsg = r.ok
+            ? `🪵 ${r.upgraded} 块甲板加固到 Lv${fromTier + 1}${spent ? `（消耗 ${spent}）` : ''}${
+                r.skipped > 0 ? `；材料不足，剩余 ${r.skipped} 块未加固` : ''
+              }`
+            : (r.reason ?? '批量加固失败');
         } else if (msg.action === 'REPAIR_WALL' && msg.uid) {
           const r = repairWall(sh, msg.uid);
           ok = r.ok;
@@ -2057,6 +2110,7 @@ export class AuthoritativeServerCore {
     if (!room) return null;
 
     const members: RoomMemberInfo[] = [];
+    const nowMs = this.nowMsFn();
     for (const pid of room.memberIds) {
       const m = this.sessionsByPlayerId.get(pid);
       if (m) {
@@ -2071,7 +2125,8 @@ export class AuthoritativeServerCore {
           shelterX: m.shelterPos.x,
           shelterZ: m.shelterPos.z,
           facingAngle: m.shelterPos.facingAngle,
-          weaponLevel: m.profile.gear.weaponLevel
+          weaponLevel: m.profile.gear.weaponLevel,
+          quickChat: quickChatView(m.quickChat, nowMs)
         });
       }
     }

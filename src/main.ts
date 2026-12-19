@@ -1,5 +1,8 @@
 import './style.css';
 import { AudioSystem } from './client/audio/audioSystem.ts';
+import { emptyMood, musicMoodFromSnapshot } from './client/audio/musicLayers.ts';
+import { spatialMix } from './client/audio/sfxMath.ts';
+import { CombatEventTracker, type CombatEvent } from './client/net/combatEvents.ts';
 import { SnapshotInterpolator } from './client/net/interpolator.ts';
 import {
   getOrCreateAuthToken,
@@ -219,6 +222,32 @@ ${message.replace(/</g, '&lt;')}</pre>
   hud.setRenderFailureMode(true);
 }
 
+const overlayProject = (x: number, y: number, z: number, out: { x: number; y: number; behind: boolean }): void => {
+  renderer?.projectNdc(x, y, z, out);
+};
+const overlayPlayerPos = (playerId: string): { x: number; y: number; z: number } | null =>
+  renderer?.getPlayerAnchor(playerId) ?? null;
+let unsubscribeStatus: (() => void) | null = null;
+
+/** Snapshot-diffed turret volleys / hits / kills for the audio-visual feedback layer. */
+const combatEvents = new CombatEventTracker();
+const musicMood = emptyMood();
+const combatCounts = { turret_fire: 0, hit: 0, kill: 0 };
+
+function playCombatSfx(events: readonly CombatEvent[], snap: AuthoritativeWorldSnapshot): void {
+  // Hear the fight from where the camera looks (the alert focus can park it away from the captain).
+  const listenerX = renderer?.cameraLook.x ?? snap.selfPos.x;
+  const listenerZ = renderer?.cameraLook.z ?? snap.selfPos.z;
+  for (const ev of events) {
+    combatCounts[ev.type]++;
+    const mix = spatialMix(ev.x, ev.z, listenerX, listenerZ);
+    if (!mix) continue;
+    if (ev.type === 'turret_fire') audio.playTurretFire(ev.level ?? 1, mix);
+    else if (ev.type === 'hit') audio.playHitThud(mix, (ev.amount ?? 0) >= 25);
+    else audio.playKillPop(mix, Boolean(ev.big));
+  }
+}
+
 function connectTransport(
   nextTransport: GameTransport,
   hello: {
@@ -240,6 +269,9 @@ function connectTransport(
   hud.setPaused(false);
 
   resetHapticTracking();
+  combatEvents.reset();
+  unsubscribeStatus?.();
+  unsubscribeStatus = nextTransport.onStatus?.((status) => hud.setNetStatus(status)) ?? null;
   unsubscribeMsg = nextTransport.onMessage((msg) => {
     if (msg.type === 'WORLD_SNAPSHOT') {
       // While paused, deliberately keep the last visible snapshot. This prevents a late
@@ -249,6 +281,11 @@ function connectTransport(
       latestSnap = msg.snapshot;
       trackHapticEvents(msg.snapshot);
       interpolator.pushSnapshot(msg.snapshot);
+      const combat = combatEvents.ingest(msg.snapshot);
+      if (combat.length > 0) {
+        renderer?.applyCombatEvents(combat);
+        playCombatSfx(combat, msg.snapshot);
+      }
       if (msg.snapshot.mode !== 'SEA_RAID') {
         extractLatchUntilMs = 0;
         disarmHook(false);
@@ -425,6 +462,12 @@ const hud = new ClientHud(
     onToggleWireMode: (active) => {
       if (!active) hud.setWireSource(null);
     },
+    onFocusAlert: (x, z, color) => {
+      renderer?.focusCameraOn(x, z, color);
+    },
+    onReleaseAlertFocus: () => {
+      renderer?.releaseCameraFocus();
+    },
     onToggleCampSleep: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SHELTER' || !transport || paused) return;
@@ -561,6 +604,10 @@ window.addEventListener('keydown', (e) => {
 
   if (code === 'Escape' || k === 'escape') {
     e.preventDefault();
+    if (hud.quickChat.isOpen) {
+      hud.quickChat.setOpen(false);
+      return;
+    }
     if (hud.isHelpOpen()) {
       hud.closeHelp();
       return;
@@ -571,6 +618,7 @@ window.addEventListener('keydown', (e) => {
     }
     if (hud.closeFishMenu()) return;
     if (hud.closeBuildingMenu()) return;
+    if (hud.closeAlertFocus()) return;
     if (hud.selectedBuildKind || hud.deckPlacementMode || hud.relocatingUid) {
       hud.cancelBuildPlacement();
       return;
@@ -594,6 +642,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (hud.isOverlayOpen()) return;
+  if (!e.repeat && hud.handleQuickChatKey(code, k)) {
+    e.preventDefault();
+    return;
+  }
 
   if (
     code === 'KeyW' ||
@@ -1309,6 +1361,10 @@ function frame(nowMs: number): void {
 
   const inp = buildCurrentInput();
   lastBuiltInput = inp;
+  // Steering the captain hands the camera back from an alert focus.
+  if (hud.baseAlertBar.focused && Math.abs(inp.moveX) + Math.abs(inp.moveZ) > 0.15) {
+    hud.closeAlertFocus();
+  }
   if (!paused) interpolator.stepLocalPrediction(inp, realDt);
 
   netSendAccum += realDt;
@@ -1342,6 +1398,18 @@ function frame(nowMs: number): void {
     hud.wireSourceUid,
     hud.relocatingUid
   );
+  hud.setPlacementUtilityHint(renderer?.utilityReachHint ?? '');
+  if (renderer) {
+    const view = renderer.getViewSize();
+    hud.syncWorldOverlays({
+      project: overlayProject,
+      playerPos: overlayPlayerPos,
+      width: view.width,
+      height: view.height,
+      dt: realDt
+    });
+  }
+  audio.updateMusic(musicMoodFromSnapshot(paused ? null : latestSnap, musicMood), realDt);
   const predPos = interpolator.getPredictedSelfPos();
   audio.setUnderwater(latestSnap?.mode === 'SEA_RAID' ? Math.max(0, -predPos.y) : 0);
   hud.update(latestSnap);
@@ -1489,6 +1557,15 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
     return {
       ...(renderer?.getDiagnostics() ?? { webglActive: false, drawCalls: 0 }),
       lastRenderError
+    };
+  },
+  /** QoL feedback layer: combat events seen, live hit reactions, BGM stem levels. */
+  get feedback() {
+    return {
+      combat: { ...combatCounts },
+      hitReacts: renderer?.hitReact.activeCount ?? 0,
+      music: { ...audio.getMusicLevels() },
+      cameraFocused: renderer?.isCameraFocused() ?? false
     };
   }
 };

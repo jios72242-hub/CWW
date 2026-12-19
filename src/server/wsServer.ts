@@ -4,7 +4,7 @@ import type net from 'node:net';
 import { TICK_DT, TICK_RATE } from '../shared/config/timeAndSurvival.ts';
 import type { ServerMessage } from '../shared/protocol/messages.ts';
 import type { SeaRaidSnapshot } from '../shared/types.ts';
-import { roundFloatReplacer } from '../shared/protocol/snapshotWire.ts';
+import { pickShelterClock, roundFloatReplacer } from '../shared/protocol/snapshotWire.ts';
 import type { SaveStore } from '../shared/save/saveStore.ts';
 import { AuthoritativeServerCore } from './authoritativeCore.ts';
 
@@ -363,7 +363,9 @@ export class SeaWsServer {
 
     let payloadStr: string;
     if (msg.type === 'WORLD_SNAPSHOT' && conn.supportsDeltaShelter) {
-      const snap = msg.snapshot;
+      // The shelter payload (spliced or omitted) never carries its per-tick clocks, so they
+      // ride along on every delta snapshot.
+      const snap = { ...msg.snapshot, shelterClock: pickShelterClock(msg.snapshot.shelter) };
       const now = Date.now();
       const refreshIntervalMs = snap.mode === 'SEA_RAID' ? 1500 : 500;
       // Structural changes are tracked by an integer version, so no per-player serialisation

@@ -4,8 +4,26 @@ import { migrateSaveData, type RoomSaveDataV2 } from '../../shared/save/saveMigr
 import type { SaveStore } from '../../shared/save/saveStore.ts';
 import type { AvatarStyleId, ShelterState } from '../../shared/types.ts';
 import { mergeRaidStatics, type RaidStaticsCache } from './snapshotMerge.ts';
+import { applyShelterClock } from '../../shared/protocol/snapshotWire.ts';
 
 export type ServerMsgListener = (msg: ServerMessage) => void;
+
+export type TransportLinkState = 'connecting' | 'online' | 'reconnecting' | 'offline';
+
+/** Connection health for the HUD's reconnect pill (times use `performance.now()`). */
+export interface TransportStatus {
+  state: TransportLinkState;
+  /** Reconnect attempt number (0 while online / first connect). */
+  attempt: number;
+  /** When the next reconnect try fires, or null while a socket is opening. */
+  nextRetryAtMs: number | null;
+  /** Player actions waiting for the socket to come back. */
+  queued: number;
+  /** True once this session reached the server at least once. */
+  everConnected: boolean;
+}
+
+export type TransportStatusListener = (status: TransportStatus) => void;
 
 export interface HelloConnectParams {
   authToken: string;
@@ -20,6 +38,8 @@ export interface GameTransport {
   connect(hello: HelloConnectParams): void;
   send(msg: ClientMessage): void;
   onMessage(listener: ServerMsgListener): () => void;
+  /** Multiplayer only: connection health changes (online / reconnecting / offline). */
+  onStatus?(listener: TransportStatusListener): () => void;
   stepLocal?(dt: number): void;
   /** Local single-player only: freezes the authoritative simulation while paused. */
   setPaused?(paused: boolean): void;
@@ -200,6 +220,14 @@ export class WebSocketTransport implements GameTransport {
   private notifiedReconnect = false;
   private lastShelter: ShelterState | null = null;
   private lastRaidStatics: RaidStaticsCache | null = null;
+  private statusListeners = new Set<TransportStatusListener>();
+  private status: TransportStatus = {
+    state: 'offline',
+    attempt: 0,
+    nextRetryAtMs: null,
+    queued: 0,
+    everConnected: false
+  };
 
   constructor(url: string) {
     this.url = url;
@@ -214,7 +242,30 @@ export class WebSocketTransport implements GameTransport {
     this.notifiedReconnect = false;
     this.lastShelter = null;
     this.lastRaidStatics = null;
+    this.setStatus({ state: 'connecting', attempt: 0, nextRetryAtMs: null, queued: 0, everConnected: false });
     this.openSocket();
+  }
+
+  public onStatus(listener: TransportStatusListener): () => void {
+    this.statusListeners.add(listener);
+    listener({ ...this.status });
+    return () => this.statusListeners.delete(listener);
+  }
+
+  private setStatus(patch: Partial<TransportStatus>): void {
+    const next = { ...this.status, ...patch };
+    const s = this.status;
+    if (
+      next.state === s.state &&
+      next.attempt === s.attempt &&
+      next.nextRetryAtMs === s.nextRetryAtMs &&
+      next.queued === s.queued &&
+      next.everConnected === s.everConnected
+    ) {
+      return;
+    }
+    this.status = next;
+    for (const l of this.statusListeners) l({ ...next });
   }
 
   private openSocket(): void {
@@ -232,6 +283,8 @@ export class WebSocketTransport implements GameTransport {
 
     const ws = new WebSocket(this.url);
     this.ws = ws;
+    // A retry is in flight now: drop the countdown, keep the attempt number.
+    if (this.status.state === 'reconnecting') this.setStatus({ nextRetryAtMs: null });
 
     ws.addEventListener('open', () => {
       if (ws !== this.ws || this.manuallyClosed) return;
@@ -276,6 +329,13 @@ export class WebSocketTransport implements GameTransport {
             const next = this.queuedActions.shift()!;
             this.ws.send(JSON.stringify(next));
           }
+          this.setStatus({
+            state: 'online',
+            attempt: 0,
+            nextRetryAtMs: null,
+            queued: this.queuedActions.length,
+            everConnected: true
+          });
           if (this.ws?.readyState === WebSocket.OPEN) {
             this.send({
               type: 'PING',
@@ -291,6 +351,7 @@ export class WebSocketTransport implements GameTransport {
           } else {
             return;
           }
+          if (msg.snapshot.shelterClock) applyShelterClock(msg.snapshot.shelter, msg.snapshot.shelterClock);
           this.lastRaidStatics = mergeRaidStatics(msg.snapshot, this.lastRaidStatics);
         }
         for (const l of this.listeners) l(msg);
@@ -322,7 +383,8 @@ export class WebSocketTransport implements GameTransport {
             text: `无法连接权威服务器 (${this.url})，请确认已运行 npm run dev:server`
           });
         }
-      } else if (!this.notifiedReconnect) {
+      } else if (!this.notifiedReconnect && !this.status.everConnected) {
+        // Before the first WELCOME there is no HUD pill yet: keep the plain notice.
         this.notifiedReconnect = true;
         for (const l of this.listeners) {
           l({
@@ -339,6 +401,12 @@ export class WebSocketTransport implements GameTransport {
   private scheduleReconnect(): void {
     if (this.manuallyClosed || this.reconnectTimer || !this.pendingHello) return;
     const delay = Math.min(3500, 600 * Math.pow(1.6, this.reconnectAttempts++));
+    this.setStatus({
+      state: this.status.everConnected ? 'reconnecting' : 'connecting',
+      attempt: this.reconnectAttempts,
+      nextRetryAtMs: performance.now() + delay,
+      queued: this.queuedActions.length
+    });
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (!this.manuallyClosed) {
@@ -360,7 +428,9 @@ export class WebSocketTransport implements GameTransport {
           this.queuedActions.push(msg);
           if (this.queuedActions.length > 8) this.queuedActions.shift();
         }
-        if (!this.notifiedReconnect) {
+        this.setStatus({ queued: this.queuedActions.length });
+        // After the first connect the HUD pill shows the queue; no toast spam.
+        if (!this.notifiedReconnect && !this.status.everConnected) {
           this.notifiedReconnect = true;
           for (const l of this.listeners) {
             l({
@@ -391,6 +461,7 @@ export class WebSocketTransport implements GameTransport {
     this.manuallyClosed = true;
     this.queuedActions = [];
     this.lastShelter = null;
+    this.setStatus({ state: 'offline', attempt: 0, nextRetryAtMs: null, queued: 0 });
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
