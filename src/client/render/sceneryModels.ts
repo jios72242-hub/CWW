@@ -3,6 +3,8 @@ import { buildBoatTierMesh } from './entityModels.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 import { disposeObject3D } from './geometryOwnership.ts';
 import { mergeStaticSubtree } from './meshBatching.ts';
+import { attachEntityGlbUpgrade, getMiniRaftEntityKey } from './entityGlb.ts';
+import { getActiveModelAssetManager, type ModelAssetManager } from './modelLoader.ts';
 
 const miniRaftProtoCache = new WeakMap<MaterialKit, THREE.Group>();
 
@@ -141,60 +143,79 @@ export function createMooredBoatModel(kit: MaterialKit, boatLevel: 1 | 2 | 3 | 4
  * A small lashed-log raft for captive salvage runs. It is deliberately its own model: the
  * moored salvage vessel is the player's boat and is never used to crew a captive trip.
  */
-export function createMiniRaftModel(kit: MaterialKit): THREE.Group {
-  const cached = miniRaftProtoCache.get(kit);
-  if (cached) return cached.clone(true);
-
-  const root = new THREE.Group();
-  const deck = new THREE.Group();
-  const logA = toon(kit, 0xc29563);
-  const logB = toon(kit, 0x9a6d3f);
-  // Five lashed logs, alternating tone so the deck reads as separate timbers.
-  for (let i = 0; i < 5; i++) {
-    part(
-      deck,
-      new THREE.CylinderGeometry(0.12, 0.13, 1.7, 8),
-      i % 2 === 0 ? logA : logB,
-      -0.5 + i * 0.25,
-      0.1,
-      0,
-      Math.PI / 2
-    );
+export function createMiniRaftModel(
+  kit: MaterialKit,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): THREE.Group {
+  const key = getMiniRaftEntityKey();
+  const cachedGlb = modelLoader?.getCachedTemplate(key);
+  if (cachedGlb) {
+    const wrapper = new THREE.Group();
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader, { preserveCargoVisibility: true });
+    const cargo = wrapper.getObjectByName('cargo');
+    if (cargo) cargo.visible = false;
+    return wrapper;
   }
-  // Two cross beams and rope lashings.
-  for (const z of [-0.55, 0.55]) {
-    part(deck, new THREE.BoxGeometry(1.32, 0.08, 0.14), kit.woodTrim, 0, 0.24, z);
+
+  let cached = miniRaftProtoCache.get(kit);
+  if (!cached) {
+    const root = new THREE.Group();
+    const deck = new THREE.Group();
+    const logA = toon(kit, 0xc29563);
+    const logB = toon(kit, 0x9a6d3f);
+    // Five lashed logs, alternating tone so the deck reads as separate timbers.
     for (let i = 0; i < 5; i++) {
       part(
         deck,
-        new THREE.TorusGeometry(0.13, 0.022, 5, 10),
-        kit.ropeTan,
+        new THREE.CylinderGeometry(0.12, 0.13, 1.7, 8),
+        i % 2 === 0 ? logA : logB,
         -0.5 + i * 0.25,
-        0.14,
-        z,
+        0.1,
         0,
-        Math.PI / 2,
-        0
+        Math.PI / 2
       );
     }
-  }
-  // Stub mast with a patched rag flag and a lashed paddle.
-  part(deck, new THREE.CylinderGeometry(0.035, 0.045, 1.25, 6), kit.woodTrim, 0, 0.85, -0.5);
-  part(deck, new THREE.BoxGeometry(0.5, 0.34, 0.03), kit.hullRed, 0.26, 1.2, -0.5);
-  part(deck, new THREE.BoxGeometry(0.18, 0.14, 0.035), kit.ceramicWhite, 0.36, 1.16, -0.48);
-  part(deck, new THREE.CylinderGeometry(0.03, 0.03, 1.25, 6), kit.woodTrim, -0.56, 0.32, 0.1, Math.PI / 2);
-  part(deck, new THREE.BoxGeometry(0.2, 0.03, 0.3), kit.woodDeck, -0.56, 0.32, 0.78);
-  root.add(finalizeStatic(deck, kit, true));
+    // Two cross beams and rope lashings.
+    for (const z of [-0.55, 0.55]) {
+      part(deck, new THREE.BoxGeometry(1.32, 0.08, 0.14), kit.woodTrim, 0, 0.24, z);
+      for (let i = 0; i < 5; i++) {
+        part(
+          deck,
+          new THREE.TorusGeometry(0.13, 0.022, 5, 10),
+          kit.ropeTan,
+          -0.5 + i * 0.25,
+          0.14,
+          z,
+          0,
+          Math.PI / 2,
+          0
+        );
+      }
+    }
+    // Stub mast with a patched rag flag and a lashed paddle.
+    part(deck, new THREE.CylinderGeometry(0.035, 0.045, 1.25, 6), kit.woodTrim, 0, 0.85, -0.5);
+    part(deck, new THREE.BoxGeometry(0.5, 0.34, 0.03), kit.hullRed, 0.26, 1.2, -0.5);
+    part(deck, new THREE.BoxGeometry(0.18, 0.14, 0.035), kit.ceramicWhite, 0.36, 1.16, -0.48);
+    part(deck, new THREE.CylinderGeometry(0.03, 0.03, 1.25, 6), kit.woodTrim, -0.56, 0.32, 0.1, Math.PI / 2);
+    part(deck, new THREE.BoxGeometry(0.2, 0.03, 0.3), kit.woodDeck, -0.56, 0.32, 0.78);
+    root.add(finalizeStatic(deck, kit, true));
 
-  // The haul: shown only on the way home.
-  const cargo = new THREE.Group();
-  part(cargo, new THREE.BoxGeometry(0.42, 0.32, 0.42), kit.woodTrim, 0.22, 0.42, 0.3, 0, 0.3, 0);
-  part(cargo, new THREE.BoxGeometry(0.46, 0.05, 0.46), kit.rustIron, 0.22, 0.6, 0.3, 0, 0.3, 0);
-  part(cargo, new THREE.SphereGeometry(0.2, 8, 6), kit.ropeTan, -0.2, 0.4, 0.36).scale.set(1, 0.8, 1);
-  const cargoBaked = finalizeStatic(cargo, kit, true);
-  cargoBaked.name = 'cargo';
-  cargoBaked.visible = false;
-  root.add(cargoBaked);
-  miniRaftProtoCache.set(kit, root);
-  return root.clone(true);
+    // The haul: shown only on the way home.
+    const cargo = new THREE.Group();
+    part(cargo, new THREE.BoxGeometry(0.42, 0.32, 0.42), kit.woodTrim, 0.22, 0.42, 0.3, 0, 0.3, 0);
+    part(cargo, new THREE.BoxGeometry(0.46, 0.05, 0.46), kit.rustIron, 0.22, 0.6, 0.3, 0, 0.3, 0);
+    part(cargo, new THREE.SphereGeometry(0.2, 8, 6), kit.ropeTan, -0.2, 0.4, 0.36).scale.set(1, 0.8, 1);
+    const cargoBaked = finalizeStatic(cargo, kit, true);
+    cargoBaked.name = 'cargo';
+    cargoBaked.visible = false;
+    root.add(cargoBaked);
+    miniRaftProtoCache.set(kit, root);
+    cached = root;
+  }
+
+  const inst = cached.clone(true);
+  if (modelLoader) {
+    attachEntityGlbUpgrade(inst, key, kit, modelLoader, { preserveCargoVisibility: true });
+  }
+  return inst;
 }

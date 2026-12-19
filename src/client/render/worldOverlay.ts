@@ -17,6 +17,16 @@ interface FloatingLabelCache {
 
 const labelRenderCache = new WeakMap<HTMLElement, FloatingLabelCache>();
 
+interface ShipHpBarStyleCache {
+  display: string;
+  transform: string;
+  isSelf: boolean;
+  isEnemy: boolean;
+  isLow: boolean;
+}
+
+const shipHpStyleCache = new WeakMap<HTMLElement, ShipHpBarStyleCache>();
+
 export type WorldOverlayHost = Pick<
   SceneRenderer,
   | 'adjacencyPreview'
@@ -83,20 +93,34 @@ export function updateShipHealthBars(
     }
     const { el, labelEl, fillEl, valueEl } = bar;
     const pct = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
-    el.style.display = 'block';
-    el.classList.toggle('self', isSelf);
-    el.classList.toggle('enemy', !isSelf);
-    el.classList.toggle('low', pct <= BOAT_DANGER_PCT);
+    let sc = shipHpStyleCache.get(el);
+    if (!sc) {
+      sc = { display: '', transform: '', isSelf: false, isEnemy: false, isLow: false };
+      shipHpStyleCache.set(el, sc);
+    }
+    const isEnemy = !isSelf;
+    const isLow = pct <= BOAT_DANGER_PCT;
     if (isSelf) {
       self.shipSmoothScreen.delete(key);
-      el.style.transform = 'translate3d(50vw, 56vh, 0) translate(-50%, -100%)';
+      if (sc.display !== 'block') {
+        sc.display = 'block';
+        el.style.display = 'block';
+      }
+      const tf = 'translate3d(50vw, 56vh, 0) translate(-50%, -100%)';
+      if (sc.transform !== tf) {
+        sc.transform = tf;
+        el.style.transform = tf;
+      }
     } else {
       const aboard = pl.aboardBoat !== false;
       const bx = aboard ? pl.x : (pl.boatX ?? pl.x);
       const bz = aboard ? pl.z : (pl.boatZ ?? pl.z);
       const screen = self.worldToScreen(bx, 2.9, bz);
       if (!screen || screen.x < -100 || screen.x > viewW + 100 || screen.y < -30 || screen.y > viewH + 60) {
-        el.style.display = 'none';
+        if (sc.display !== 'none') {
+          sc.display = 'none';
+          el.style.display = 'none';
+        }
         self.shipSmoothScreen.delete(key);
         continue;
       }
@@ -109,7 +133,27 @@ export function updateShipHealthBars(
         sy = prev.y + (screen.y - prev.y) * k;
       }
       self.shipSmoothScreen.set(key, { x: sx, y: sy });
-      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      if (sc.display !== 'block') {
+        sc.display = 'block';
+        el.style.display = 'block';
+      }
+      const tf = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      if (sc.transform !== tf) {
+        sc.transform = tf;
+        el.style.transform = tf;
+      }
+    }
+    if (sc.isSelf !== isSelf) {
+      sc.isSelf = isSelf;
+      el.classList.toggle('self', isSelf);
+    }
+    if (sc.isEnemy !== isEnemy) {
+      sc.isEnemy = isEnemy;
+      el.classList.toggle('enemy', isEnemy);
+    }
+    if (sc.isLow !== isLow) {
+      sc.isLow = isLow;
+      el.classList.toggle('low', isLow);
     }
     const labelText = isSelf ? '我方船' : (pl.isBot ? '敌船' : pl.name);
     if (labelText !== bar.lastLabel) {

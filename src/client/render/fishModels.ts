@@ -14,6 +14,8 @@ import {
   torus
 } from './primitiveHelpers.ts';
 import { markSharedGeometry, ownGeometry, releaseMergeInputs } from './geometryOwnership.ts';
+import { attachEntityGlbUpgrade, getHostileFishEntityKey } from './entityGlb.ts';
+import { getActiveModelAssetManager, type ModelAssetManager } from './modelLoader.ts';
 
 const templates = new Map<HostileFishId, THREE.Group>();
 
@@ -277,20 +279,44 @@ const HOSTILE_ATTACK_ANCHORS: Record<HostileFishId, { x: number; y: number; z: n
   frost_hail_whale: { x: 0, y: 0.15, z: 1.15 }
 };
 
-/** Distinct low-poly hostile-fish model, cached and merged per material. */
-export function createHostileFishModel(kit: MaterialKit, kind: HostileFishId): THREE.Group {
-  const cached = templates.get(kind);
-  if (cached) return cached.clone(true);
-  const root = new THREE.Group();
-  BUILDERS[kind](root, kit);
-  mergeByMaterial(root, kit);
-  // Instances are clones that share this template's geometry: teardown of one fish must not
-  // free the buffers every other fish of the same species still renders with.
-  root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) markSharedGeometry(obj.geometry);
-  });
-  root.userData.attackKind = HOSTILE_FISH[kind].attack;
-  root.userData.attackAnchor = HOSTILE_ATTACK_ANCHORS[kind];
-  templates.set(kind, root);
-  return root.clone(true);
+/** Distinct low-poly hostile-fish model, cached and merged per material, upgraded from GLB when available. */
+export function createHostileFishModel(
+  kit: MaterialKit,
+  kind: HostileFishId,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): THREE.Group {
+  const key = getHostileFishEntityKey(kind);
+  const wrapper = new THREE.Group();
+  wrapper.userData.attackKind = HOSTILE_FISH[kind].attack;
+  wrapper.userData.attackAnchor = HOSTILE_ATTACK_ANCHORS[kind];
+
+  const cachedGlb = modelLoader?.getCachedTemplate(key);
+  if (cachedGlb) {
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader, { preserveFrustumCulledFalse: true });
+    return wrapper;
+  }
+
+  let cached = templates.get(kind);
+  if (!cached) {
+    const root = new THREE.Group();
+    BUILDERS[kind](root, kit);
+    mergeByMaterial(root, kit);
+    // Instances are clones that share this template's geometry: teardown of one fish must not
+    // free the buffers every other fish of the same species still renders with.
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) markSharedGeometry(obj.geometry);
+    });
+    root.userData.attackKind = HOSTILE_FISH[kind].attack;
+    root.userData.attackAnchor = HOSTILE_ATTACK_ANCHORS[kind];
+    templates.set(kind, root);
+    cached = root;
+  }
+  const fallback = cached.clone(true);
+  for (const child of [...fallback.children]) {
+    wrapper.add(child);
+  }
+  if (modelLoader) {
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader, { preserveFrustumCulledFalse: true });
+  }
+  return wrapper;
 }

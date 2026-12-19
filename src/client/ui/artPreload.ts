@@ -71,6 +71,29 @@ export async function preload3DAssets(
 }
 
 /**
+ * Prewarms the sculpted Draco+WebP entity GLBs across idle slices after the core attack + building
+ * warm-up completes. Defaults to the 12 high-priority `LOBBY_PREWARM_ENTITY_KEYS` with concurrency 1
+ * so Draco WASM decoding never competes with active frame rendering.
+ */
+export async function preloadEntityAssets(
+  manager?: ModelAssetManager | null,
+  kit?: MaterialKit,
+  keys?: readonly string[]
+): Promise<{ loaded: number; skipped: number; failed: number }> {
+  const [{ LOBBY_PREWARM_ENTITY_KEYS }, { getActiveModelAssetManager }] =
+    await Promise.all([
+      import('../render/entityGlb.ts'),
+      import('../render/modelLoader.ts')
+    ]);
+  const target = manager === undefined ? getActiveModelAssetManager() : manager;
+  if (!target) {
+    return { loaded: 0, skipped: 0, failed: 0 };
+  }
+  const list = keys ?? LOBBY_PREWARM_ENTITY_KEYS;
+  return target.prewarmInIdle(list, { kit, concurrency: 1, timeoutMs: 1500 });
+}
+
+/**
  * Warm the image cache and 3D model/material cache while the player is still reading the lobby,
  * so the first drawer, shelter render, or attack does not hitch. Runs at most once and only after
  * the lobby went idle, so it never competes with the hero banner.
@@ -82,6 +105,8 @@ export function preloadInGameArt(): void {
     const base = import.meta.env.BASE_URL || './';
     const uiButtons = HUD_ART_BUTTON_SKINS.map(([, file]) => `${base}art/ui/${file}`);
     warmImages([...getInGameArtUrls(), ...uiButtons]);
-    void preload3DAssets().catch(() => {});
+    void preload3DAssets()
+      .then(() => preloadEntityAssets())
+      .catch(() => {});
   });
 }

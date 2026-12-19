@@ -50,8 +50,92 @@ export function sampleRaidWave(
   };
 }
 
+/**
+ * Generates a deterministic, seamless tileable 256×256 dual-octave ripple slope map.
+ * RG encodes medium-scale wave slopes `(dH/dx, dH/dz)` mapped from `[-1, 1]` to `[0, 255]`,
+ * and BA encodes fine capillary chop slopes. Mipmapping replaces the old per-pixel 6-octave
+ * Simplex-derivative loop with 2-3 cheap hardware texture lookups on mobile GPUs.
+ */
+export function createOceanRippleTexture(size = 256): THREE.DataTexture {
+  const n = Math.max(32, size | 0);
+  const hMed = new Float32Array(n * n);
+  const hFine = new Float32Array(n * n);
+  const tau = Math.PI * 2;
+
+  // Deterministic tileable integer-frequency wave sums (periodic on [0, n)).
+  const medWaves: ReadonlyArray<readonly [number, number, number, number]> = [
+    [2, 1, 0.36, 0.4],
+    [-1, 3, 0.28, 1.7],
+    [3, -2, 0.22, 2.9],
+    [-3, -2, 0.16, 4.1],
+    [4, 2, 0.12, 0.9],
+    [-2, 5, 0.09, 5.2]
+  ];
+  const fineWaves: ReadonlyArray<readonly [number, number, number, number]> = [
+    [5, -3, 0.30, 0.6],
+    [-4, 7, 0.24, 2.1],
+    [8, 3, 0.18, 3.8],
+    [-7, -5, 0.15, 1.3],
+    [11, -4, 0.11, 4.7],
+    [-6, 12, 0.09, 2.8]
+  ];
+
+  for (let y = 0; y < n; y++) {
+    const v = (y / n) * tau;
+    for (let x = 0; x < n; x++) {
+      const u = (x / n) * tau;
+      let m = 0;
+      for (let k = 0; k < medWaves.length; k++) {
+        const w = medWaves[k];
+        m += Math.sin(w[0] * u + w[1] * v + w[3]) * w[2];
+      }
+      let f = 0;
+      for (let k = 0; k < fineWaves.length; k++) {
+        const w = fineWaves[k];
+        f += Math.sin(w[0] * u + w[1] * v + w[3]) * w[2];
+      }
+      const idx = y * n + x;
+      hMed[idx] = m;
+      hFine[idx] = f;
+    }
+  }
+
+  const data = new Uint8Array(n * n * 4);
+  const scaleMed = 0.095 * (n / 64);
+  const scaleFine = 0.055 * (n / 64);
+  const toByte = (v: number): number => Math.max(0, Math.min(255, Math.round((v * 0.5 + 0.5) * 255)));
+
+  for (let y = 0; y < n; y++) {
+    const ym = (y - 1 + n) % n;
+    const yp = (y + 1) % n;
+    for (let x = 0; x < n; x++) {
+      const xm = (x - 1 + n) % n;
+      const xp = (x + 1) % n;
+      const dmx = (hMed[y * n + xp] - hMed[y * n + xm]) * 0.5 * scaleMed;
+      const dmz = (hMed[yp * n + x] - hMed[ym * n + x]) * 0.5 * scaleMed;
+      const dfx = (hFine[y * n + xp] - hFine[y * n + xm]) * 0.5 * scaleFine;
+      const dfz = (hFine[yp * n + x] - hFine[ym * n + x]) * 0.5 * scaleFine;
+      const o = (y * n + x) * 4;
+      data[o] = toByte(dmx);
+      data[o + 1] = toByte(dmz);
+      data[o + 2] = toByte(dfx);
+      data[o + 3] = toByte(dfz);
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapNearestFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  const rippleTex = createOceanRippleTexture(256);
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
@@ -74,7 +158,8 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
       uBoatWake: { value: new THREE.Vector4(0, 0, 0, 1) },
       uBoatSpeed: { value: 0 },
       uLightningFlash: { value: 0 },
-      uRainFactor: { value: 0 }
+      uRainFactor: { value: 0 },
+      uRippleTex: { value: rippleTex }
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -204,6 +289,7 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
       uniform float uBoatSpeed;
       uniform float uLightningFlash;
       uniform float uRainFactor;
+      uniform sampler2D uRippleTex;
       varying vec3 vWorldPos;
       varying float vWaveHeight;
       varying vec3 vWaveNormal;
@@ -232,95 +318,33 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
         return v;
       }
 
-      vec2 hash22(vec2 p) {
-        vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-        p3 += dot(p3, p3.yzx + 33.33);
-        vec2 h = fract((p3.xx + p3.yz) * p3.zy);
-        float ang = (h.x + h.y) * 3.14159265;
-        return vec2(cos(ang), sin(ang));
-      }
-
-      vec3 snoiseDeriv(vec2 v) {
-        const float K1 = 0.366025404;
-        const float K2 = 0.211324865;
-        vec2 i = floor(v + (v.x + v.y) * K1);
-        vec2 a = v - i + (i.x + i.y) * K2;
-        float m = step(a.y, a.x);
-        vec2 o = vec2(m, 1.0 - m);
-        vec2 b = a - o + K2;
-        vec2 c = a - 1.0 + 2.0 * K2;
-
-        vec3 h = max(0.5 - vec3(dot(a, a), dot(b, b), dot(c, c)), 0.0);
-        vec3 h3 = h * h * h;
-        vec3 h4 = h3 * h;
-
-        vec2 ga = hash22(i);
-        vec2 gb = hash22(i + o);
-        vec2 gc = hash22(i + 1.0);
-
-        vec3 p = vec3(dot(ga, a), dot(gb, b), dot(gc, c));
-        float val = 70.0 * dot(h4, p);
-        vec2 grad = 70.0 * (
-          h4.x * ga - 8.0 * h3.x * p.x * a +
-          h4.y * gb - 8.0 * h3.y * p.y * b +
-          h4.z * gc - 8.0 * h3.z * p.z * c
-        );
-        return vec3(val, grad);
-      }
-
       vec2 oceanRippleSlope(vec2 uv, float t, float camDist, float storm, float quality) {
-        vec2 total = vec2(0.0);
-        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-        mat2 invRot = mat2(0.80, 0.60, -0.60, 0.80);
-        vec2 stretch = vec2(0.82, 1.65);
+        // Hardware-mipmapped dual-channel ripple normal lookups replace the old 6-octave
+        // per-pixel Simplex derivative loop. RG = medium swells, BA = fine chop.
+        vec2 stretch = vec2(0.82, 1.55);
+        mat2 r1 = mat2(0.87, -0.49, 0.49, 0.87);
+        mat2 invR1 = mat2(0.87, 0.49, -0.49, 0.87);
+        mat2 r2 = mat2(0.46, 0.89, -0.89, 0.46);
+        mat2 invR2 = mat2(0.46, -0.89, 0.89, 0.46);
 
-        float freqs[6];
-        freqs[0] = 0.48;
-        freqs[1] = 1.05;
-        freqs[2] = 2.30;
-        freqs[3] = 4.90;
-        freqs[4] = 10.40;
-        freqs[5] = 21.00;
+        float fadeFar = smoothstep(260.0, 24.0, camDist);
+        float fadeMid = smoothstep(145.0, 14.0, camDist);
+        float fadeNear = smoothstep(68.0, 8.0, camDist);
 
-        float amps[6];
-        amps[0] = 0.068;
-        amps[1] = 0.060;
-        amps[2] = 0.050;
-        amps[3] = 0.040;
-        amps[4] = 0.032;
-        amps[5] = 0.024;
+        vec2 uv1 = stretch * ((r1 * uv) * 0.042) + vec2(t * 0.018, t * 0.011);
+        vec4 s1 = texture2D(uRippleTex, uv1) * 2.0 - 1.0;
+        vec2 total = invR1 * (s1.rg * (0.24 * fadeFar) + s1.ba * (0.14 * fadeMid));
 
-        float fadeFar[6];
-        fadeFar[0] = 260.0;
-        fadeFar[1] = 180.0;
-        fadeFar[2] = 125.0;
-        fadeFar[3] = 80.0;
-        fadeFar[4] = 50.0;
-        fadeFar[5] = 32.0;
+        vec2 uv2 = stretch * ((r2 * uv) * 0.088) + vec2(-t * 0.024, t * 0.016);
+        vec4 s2 = texture2D(uRippleTex, uv2) * 2.0 - 1.0;
+        total += invR2 * (s2.rg * (0.18 * fadeMid) + s2.ba * (0.12 * fadeNear));
 
-        float fadeNear[6];
-        fadeNear[0] = 24.0;
-        fadeNear[1] = 18.0;
-        fadeNear[2] = 14.0;
-        fadeNear[3] = 10.0;
-        fadeNear[4] = 8.0;
-        fadeNear[5] = 6.0;
-
-        mat2 curRot = mat2(0.87, -0.49, 0.49, 0.87);
-        mat2 curInvRot = mat2(0.87, 0.49, -0.49, 0.87);
-        for (int i = 0; i < 6; i++) {
-          if (i >= 4 && quality <= 0.5) break;
-          float fade = smoothstep(fadeFar[i], fadeNear[i], camDist);
-          if (fade > 0.004) {
-            float dirSign = (i == 1 || i == 3 || i == 5) ? -1.0 : 1.0;
-            vec2 drift = vec2(dirSign * t * (0.28 + float(i) * 0.11), t * (0.19 + float(i) * 0.07));
-            vec2 q = stretch * ((curRot * uv) * freqs[i]) + drift;
-            vec3 nd = snoiseDeriv(q);
-            vec2 g = curInvRot * (stretch * nd.yz);
-            total += g * (amps[i] * fade);
-          }
-          curRot = rot * curRot;
-          curInvRot = curInvRot * invRot;
+        if (quality > 0.5 && camDist < 82.0) {
+          mat2 r3 = mat2(-0.76, 0.65, -0.65, -0.76);
+          mat2 invR3 = mat2(-0.76, -0.65, 0.65, -0.76);
+          vec2 uv3 = stretch * ((r3 * uv) * 0.195) + vec2(t * 0.032, -t * 0.021);
+          vec4 s3 = texture2D(uRippleTex, uv3) * 2.0 - 1.0;
+          total += invR3 * (s3.rg * 0.11 + s3.ba * 0.08) * fadeNear;
         }
         return total * (1.0 + storm * 0.55);
       }
@@ -660,6 +684,16 @@ export function createOceanShaderMaterial(style = 1): THREE.ShaderMaterial {
       }
     `
   });
+  const origDispose = mat.dispose.bind(mat);
+  let rippleDisposed = false;
+  mat.dispose = () => {
+    if (!rippleDisposed) {
+      rippleDisposed = true;
+      rippleTex.dispose();
+    }
+    origDispose();
+  };
+  return mat;
 }
 
 export interface CloudSlot {

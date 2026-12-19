@@ -13,6 +13,9 @@ interface Batch {
   inst: THREE.InstancedMesh;
   capacity: number;
   count: number;
+  lastCount: number;
+  prevMatrices: Float32Array;
+  dirty: boolean;
 }
 
 interface Part {
@@ -85,7 +88,16 @@ export class PartBatcher {
     const key = `${mesh.geometry.uuid}|${material.uuid}`;
     let batch = this.batches.get(key);
     if (!batch) {
-      batch = { geometry: mesh.geometry, material, inst: this.makeInst(mesh.geometry, material, 8, mesh), capacity: 8, count: 0 };
+      batch = {
+        geometry: mesh.geometry,
+        material,
+        inst: this.makeInst(mesh.geometry, material, 8, mesh),
+        capacity: 8,
+        count: 0,
+        lastCount: -1,
+        prevMatrices: new Float32Array(8 * 16),
+        dirty: true
+      };
       this.batches.set(key, batch);
     }
     return batch;
@@ -119,18 +131,27 @@ export class PartBatcher {
     (inst.instanceMatrix.array as Float32Array).set(old.instanceMatrix.array as Float32Array);
     this.group.remove(old);
     old.dispose();
+    const nextPrev = new Float32Array(capacity * 16);
+    nextPrev.set(batch.prevMatrices);
+    batch.prevMatrices = nextPrev;
     batch.inst = inst;
     batch.capacity = capacity;
+    batch.dirty = true;
   }
 
   /**
    * Rebuilds every batch from the current building roots. World matrices must already be up to date.
+   * Skips GPU `instanceMatrix` uploads for batches whose visible instance count and matrices are
+   * unchanged from the previous frame.
    * @param roots  building model roots currently in the scene
    * @param camera when given, instances outside its frustum are skipped; pass null on frames that
    *               re-render the cached shadow map so off-screen casters still land in it
    */
   public sync(roots: Iterable<THREE.Object3D>, camera: THREE.Camera | null): void {
-    for (const b of this.batches.values()) b.count = 0;
+    for (const b of this.batches.values()) {
+      b.count = 0;
+      b.dirty = false;
+    }
     if (camera) {
       this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       this.frustum.setFromProjectionMatrix(this.projView);
@@ -147,17 +168,36 @@ export class PartBatcher {
           if (!this.frustum.intersectsSphere(tmpSphere)) continue;
         }
         if (batch.count >= batch.capacity) this.grow(batch);
-        batch.inst.setMatrixAt(batch.count++, mesh.matrixWorld);
+        const idx = batch.count++;
+        const offset = idx * 16;
+        const elems = mesh.matrixWorld.elements;
+        const prev = batch.prevMatrices;
+        if (!batch.dirty && idx < batch.lastCount) {
+          for (let i = 0; i < 16; i++) {
+            if (Math.abs(prev[offset + i] - elems[i]) > 1e-6) {
+              batch.dirty = true;
+              break;
+            }
+          }
+        } else {
+          batch.dirty = true;
+        }
+        if (batch.dirty) {
+          batch.inst.setMatrixAt(idx, mesh.matrixWorld);
+          for (let i = 0; i < 16; i++) prev[offset + i] = elems[i];
+        }
       }
     }
     for (const b of this.batches.values()) {
+      if (b.count !== b.lastCount) b.dirty = true;
       b.inst.count = b.count;
       b.inst.visible = b.count > 0;
-      if (b.count > 0) {
+      if (b.dirty && b.count > 0) {
         b.inst.instanceMatrix.clearUpdateRanges();
         b.inst.instanceMatrix.addUpdateRange(0, b.count * 16);
         b.inst.instanceMatrix.needsUpdate = true;
       }
+      b.lastCount = b.count;
     }
   }
 
