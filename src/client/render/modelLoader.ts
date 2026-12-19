@@ -38,7 +38,17 @@ const ANIMATED_PART_NAMES = new Set([
   'rider',
   'throwArm',
   'throwStone',
-  'swim'
+  'swim',
+  'boatRadar',
+  'boatFlags',
+  'tailFin',
+  'cargo',
+  'bodyGroup',
+  'headGroup',
+  'leftArmPivot',
+  'rightArmPivot',
+  'leftLegPivot',
+  'rightLegPivot'
 ]);
 
 const OUTLINE_THICKNESS_DEFAULT = 0.018;
@@ -490,9 +500,11 @@ export class ModelAssetManager {
   private inFlight = new Map<string, Promise<THREE.Group | null>>();
   private manifestPromise: Promise<Record<string, string>> | null = null;
   private attackManifestPromise: Promise<Record<string, string>> | null = null;
+  private entityManifestPromise: Promise<Record<string, string>> | null = null;
   private sharedAdaptedMats = new Map<string, THREE.Material>();
   private ownedMaterials = new Set<THREE.Material>();
   private ownedTextures = new Set<THREE.Texture>();
+  private warmupGeos: THREE.BufferGeometry[] = [];
   private surfaceNoise?: THREE.DataTexture;
   private prewarmKit: MaterialKit | null = null;
   private internalPrewarmKit: MaterialKit | null = null;
@@ -568,6 +580,24 @@ export class ModelAssetManager {
     return this.attackManifestPromise;
   }
 
+  private getEntityManifest(): Promise<Record<string, string>> {
+    if (this.entityManifestPromise) return this.entityManifestPromise;
+    if (typeof fetch !== 'function') {
+      this.entityManifestPromise = Promise.resolve({});
+      return this.entityManifestPromise;
+    }
+    this.entityManifestPromise = fetch(
+      THREE.DefaultLoadingManager.resolveURL(`${this.baseUrl}assets/models/entities/manifest.json`)
+    )
+      .then(async (res) => {
+        if (!res.ok) return {};
+        const parsed = (await res.json()) as ModelManifest;
+        return parsed.models ?? {};
+      })
+      .catch(() => ({}));
+    return this.entityManifestPromise;
+  }
+
   public hasCached(assetKey: string): boolean {
     return this.templateCache.has(assetKey);
   }
@@ -614,7 +644,7 @@ export class ModelAssetManager {
   ): Promise<{ loaded: number; skipped: number; failed: number }> {
     if (this.disposed) return { loaded: 0, skipped: keys.length, failed: 0 };
     const kit = this.prewarmMaterials(opts?.kit);
-    await Promise.all([this.getAttackManifest(), this.getManifest()]);
+    await Promise.all([this.getAttackManifest(), this.getEntityManifest(), this.getManifest()]);
     if (this.disposed) return { loaded: 0, skipped: keys.length, failed: 0 };
 
     const uniqueKeys = [...new Set(keys)];
@@ -669,17 +699,81 @@ export class ModelAssetManager {
     this.warmupCompileDone = true;
     const run = (): void => {
       if (this.disposed) return;
+      const noise = this.surfaceNoise;
+      const warmupGroup = new THREE.Group();
+      warmupGroup.name = '__entityPbrWarmup';
+      warmupGroup.position.set(0, -999, 0);
+      const vcGeo = new THREE.PlaneGeometry(0.01, 0.01);
+      vcGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
+      const plainGeo = new THREE.PlaneGeometry(0.01, 0.01);
+      const probeMats: THREE.MeshStandardMaterial[] = [];
+
+      if (noise) {
+        const hullVc = new THREE.MeshStandardMaterial({ map: noise, vertexColors: true });
+        finishSurface(hullVc, noise, 'hull');
+        const hullPlain = new THREE.MeshStandardMaterial({ map: noise });
+        finishSurface(hullPlain, noise, 'hull');
+        const glassMat = new THREE.MeshStandardMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.FrontSide
+        });
+        finishSurface(glassMat, noise, 'glass');
+        probeMats.push(hullVc, hullPlain, glassMat);
+
+        const m1 = new THREE.Mesh(vcGeo, hullVc);
+        const m2 = new THREE.Mesh(plainGeo, hullPlain);
+        const m3 = new THREE.Mesh(plainGeo, glassMat);
+        for (const m of [m1, m2, m3]) {
+          m.castShadow = false;
+          m.receiveShadow = false;
+          m.frustumCulled = false;
+          warmupGroup.add(m);
+        }
+      }
+
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: new THREE.Color(0x22d3ee),
+        emissiveIntensity: 0.64,
+        roughness: 0.39
+      });
+      probeMats.push(glowMat);
+      const m4 = new THREE.Mesh(plainGeo, glowMat);
+      m4.castShadow = false;
+      m4.receiveShadow = false;
+      m4.frustumCulled = false;
+      warmupGroup.add(m4);
+
+      for (const m of probeMats) {
+        m.userData.sharedMat = true;
+        this.ownedMaterials.add(m);
+      }
+      this.warmupGeos.push(vcGeo, plainGeo);
+
+      // Remove probe meshes from the scene once compilation finishes, but defer disposing
+      // probe materials/geometries until ModelAssetManager.dispose() so any concurrent
+      // renderer.compileAsync(scene, camera) never polls a disposed material's currentProgram.
+      const cleanup = (): void => {
+        scene.remove(warmupGroup);
+      };
+
+      scene.add(warmupGroup);
       try {
         const r = renderer as THREE.WebGLRenderer & {
           compileAsync?: (s: THREE.Scene, c: THREE.Camera) => Promise<unknown>;
         };
         if (typeof r.compileAsync === 'function') {
-          void r.compileAsync(scene, camera).catch(() => {});
+          void r.compileAsync(scene, camera).catch(() => {}).finally(cleanup);
         } else {
-          r.compile(scene, camera);
+          try {
+            r.compile(scene, camera);
+          } finally {
+            cleanup();
+          }
         }
       } catch {
-        /* best effort */
+        cleanup();
       }
     };
     if (typeof requestAnimationFrame === 'function') {
@@ -725,11 +819,20 @@ export class ModelAssetManager {
 
     const promise = (async () => {
       const isAttack = assetKey.startsWith('attack:');
-      const manifest = isAttack ? await this.getAttackManifest() : await this.getManifest();
+      const isEntity = assetKey.startsWith('entity:');
+      const manifest = isAttack
+        ? await this.getAttackManifest()
+        : isEntity
+          ? await this.getEntityManifest()
+          : await this.getManifest();
       if (this.disposed) return null;
       const relPath = manifest[assetKey];
       if (!relPath) return null;
-      const folder = isAttack ? 'assets/models/attacks/' : 'assets/models/';
+      const folder = isAttack
+        ? 'assets/models/attacks/'
+        : isEntity
+          ? 'assets/models/entities/'
+          : 'assets/models/';
       const url =
         relPath.startsWith('http') || relPath.startsWith('/')
           ? relPath
@@ -804,11 +907,54 @@ export class ModelAssetManager {
     });
   }
 
+  // Marine entity GLBs (boats, pirates, avatars, sharks, fish, NPCs, captives, props) reuse
+  // the exact same finishSurface shader patch as the 74 marine buildings (zero extra shader
+  // compiles) while disabling shadows on every mesh because entities move every frame.
+  private prepareEntityModel(root: THREE.Group): void {
+    this.surfaceNoise ??= makeSurfaceTexture();
+    const noise = this.surfaceNoise;
+    this.ownedTextures.add(noise);
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.userData.sharedGeo = true;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of materials) {
+        if (this.ownedMaterials.has(mat)) continue;
+        mat.userData.sharedMat = true;
+        this.ownedMaterials.add(mat);
+        if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+        if (mat.map) {
+          mat.map.anisotropy = 2;
+          this.ownedTextures.add(mat.map);
+        }
+        if (mat.name.startsWith('mat_glow_') || mat.name.startsWith('mat_port_')) {
+          mat.emissive.copy(mat.color);
+          mat.emissiveIntensity = 0.64;
+          mat.roughness = 0.39;
+          continue;
+        }
+        const glass = mat.name.startsWith('mat_glass_');
+        if (glass) {
+          mat.side = THREE.FrontSide;
+          mat.depthWrite = false;
+          mat.transparent = true;
+        }
+        finishSurface(mat, noise, glass ? 'glass' : 'hull');
+      }
+    });
+  }
+
   public adaptToCelShaded(root: THREE.Group, kit: MaterialKit, assetKey?: string): void {
     root.userData.isGlbAsset = true;
     if (root.userData.marineRevision === 1) {
       this.prepareMarineModel(root);
       if (assetKey?.startsWith('fishing_net:')) addShoreNet(root);
+      return;
+    }
+    if (root.userData.entityRevision === 1 || assetKey?.startsWith('entity:')) {
+      this.prepareEntityModel(root);
       return;
     }
     const outlineThickness = assetKey?.startsWith('camp_core')
@@ -1212,6 +1358,8 @@ export class ModelAssetManager {
       });
     }
     for (const g of geosToDispose) g.dispose();
+    for (const g of this.warmupGeos) g.dispose();
+    this.warmupGeos.length = 0;
     for (const m of this.ownedMaterials) m.dispose();
     for (const t of this.ownedTextures) t.dispose();
     this.internalPrewarmKit?.dispose();
@@ -1226,6 +1374,7 @@ export class ModelAssetManager {
     this.loadQueue.length = 0;
     this.manifestPromise = null;
     this.attackManifestPromise = null;
+    this.entityManifestPromise = null;
     this.dracoLoader?.dispose();
     this.dracoLoader = null;
   }

@@ -1036,6 +1036,12 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       sleepingInCamp: false
     });
 
+    const resolveDeferred = (key: string, tpl: THREE.Group | null) => {
+      const hit = deferreds.find((d) => d.assetKey === key);
+      expect(hit, `deferred for ${key}`).toBeDefined();
+      hit!.resolve(tpl);
+    };
+
     try {
       // 1. Upgrade Lv1 -> Lv2 while Lv1 fetch is in-flight
       const pur1 = { uid: 'u1', kind: 'water_purifier' as const, level: 1 as const, gx: 0, gz: 0, rotation: 0 as const, progressSec: 0, readyQty: 0, hp: 100, maxHp: 100 };
@@ -1045,13 +1051,13 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       const entry2 = host.buildingMeshes.get('u1')!;
       expect(entry2.mesh.userData.isGlbAsset).not.toBe(true);
 
-      deferreds[0].resolve(makeGlbMock('pur_lv1'));
+      resolveDeferred('water_purifier:lv1', makeGlbMock('pur_lv1'));
       await Promise.resolve();
       await Promise.resolve();
       expect(host.buildingMeshes.get('u1')).toBe(entry2);
       expect(entry2.mesh.userData.isGlbAsset).not.toBe(true);
 
-      deferreds[1].resolve(makeGlbMock('pur_lv2'));
+      resolveDeferred('water_purifier:lv2', makeGlbMock('pur_lv2'));
       await Promise.resolve();
       await Promise.resolve();
       expect(entry2.mesh.userData.isGlbAsset).toBe(true);
@@ -1061,7 +1067,7 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       syncShelterScene(host, makeSnap([pur2, chest]), interp, 0, { x: 0, y: 0, z: 0, facingAngle: 0 }, 0.016, false, false, null, false);
       syncShelterScene(host, makeSnap([pur2]), interp, 0, { x: 0, y: 0, z: 0, facingAngle: 0 }, 0.016, false, false, null, false);
       expect(host.buildingMeshes.has('u2')).toBe(false);
-      deferreds[2].resolve(makeGlbMock('chest_lv1'));
+      resolveDeferred('storage_chest:lv1', makeGlbMock('chest_lv1'));
       await Promise.resolve();
       await Promise.resolve();
       expect(host.buildingMeshes.has('u2')).toBe(false);
@@ -1069,7 +1075,7 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       // 3. Fish farm species switching on GLB-upgraded instance
       const ff = { uid: 'u_ff', kind: 'fish_farm' as const, level: 2 as const, gx: 0, gz: -1, rotation: 0 as const, progressSec: 0, readyQty: 0, hp: 100, maxHp: 100 };
       syncShelterScene(host, makeSnap([pur2, ff]), interp, 0, { x: 0, y: 0, z: 0, facingAngle: 0 }, 0.016, false, false, null, false);
-      deferreds[3].resolve(makeGlbMock('fish_farm_lv2'));
+      resolveDeferred('fish_farm:lv2', makeGlbMock('fish_farm_lv2'));
       await Promise.resolve();
       await Promise.resolve();
       const ffEntry = host.buildingMeshes.get('u_ff')!;

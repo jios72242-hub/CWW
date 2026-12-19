@@ -11,6 +11,15 @@ import {
   getHookAttackKey,
   getHookRopeStyle
 } from './attackModels.ts';
+import {
+  attachAvatarGlbUpgrade,
+  attachEntityGlbUpgrade,
+  getBoatEntityKey,
+  getLootBagEntityKey,
+  getPirateBoatEntityKey,
+  getPlayerAvatarEntityKey,
+  getSeaSharkEntityKey
+} from './entityGlb.ts';
 import { getActiveModelAssetManager, type ModelAssetManager } from './modelLoader.ts';
 
 export { getHookRopeStyle };
@@ -666,8 +675,21 @@ function createPointedHullGeo(
 export function buildBoatTierMesh(
   kit: MaterialKit,
   tier: 1 | 2 | 3 | 4,
-  isTeammate: boolean
+  isTeammate: boolean,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
 ): THREE.Group {
+  const key = getBoatEntityKey(tier);
+  if (modelLoader?.getCachedTemplate(key)) {
+    const wrapper = new THREE.Group();
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader, {
+      onAfterSwap: (w) => {
+        w.userData.mooredRadar = undefined;
+        w.userData.mooredFlags = undefined;
+      }
+    });
+    return wrapper;
+  }
+
   const cacheKey = `${tier}:${isTeammate ? 1 : 0}`;
   let byKey = boatProtoCache.get(kit);
   if (!byKey) {
@@ -675,7 +697,18 @@ export function buildBoatTierMesh(
     boatProtoCache.set(kit, byKey);
   }
   const cached = byKey.get(cacheKey);
-  if (cached) return cloneSharedModel(cached);
+  if (cached) {
+    const inst = cloneSharedModel(cached);
+    if (modelLoader) {
+      attachEntityGlbUpgrade(inst, key, kit, modelLoader, {
+        onAfterSwap: (w) => {
+          w.userData.mooredRadar = undefined;
+          w.userData.mooredFlags = undefined;
+        }
+      });
+    }
+    return inst;
+  }
 
   const g = new THREE.Group();
   const hullMat = isTeammate ? kit.hullRed : kit.pirateHull;
@@ -1099,7 +1132,16 @@ export function buildBoatTierMesh(
     skipSubtree: (obj) => obj.name === 'boatRadar' || obj.name === 'boatFlags'
   });
   byKey.set(cacheKey, g);
-  return cloneSharedModel(g);
+  const inst = cloneSharedModel(g);
+  if (modelLoader) {
+    attachEntityGlbUpgrade(inst, key, kit, modelLoader, {
+      onAfterSwap: (w) => {
+        w.userData.mooredRadar = undefined;
+        w.userData.mooredFlags = undefined;
+      }
+    });
+  }
+  return inst;
 }
 
 /**
@@ -1109,18 +1151,57 @@ export function buildBoatTierMesh(
 export function createPlayerRaftActor(
   kit: MaterialKit,
   avatar: AvatarStyleId,
-  isTeammate: boolean
+  isTeammate: boolean,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
 ): PlayerActorRig {
   const root = new THREE.Group();
   const pal = CHARACTER_COLORS[avatar];
 
   const boatGroup = new THREE.Group();
   const boatTierMeshes: Record<1 | 2 | 3 | 4, THREE.Group> = {
-    1: buildBoatTierMesh(kit, 1, isTeammate),
-    2: buildBoatTierMesh(kit, 2, isTeammate),
-    3: buildBoatTierMesh(kit, 3, isTeammate),
-    4: buildBoatTierMesh(kit, 4, isTeammate)
+    1: buildBoatTierMesh(kit, 1, isTeammate, modelLoader),
+    2: buildBoatTierMesh(
+      kit,
+      2,
+      isTeammate,
+      modelLoader?.hasCached(getBoatEntityKey(2)) ? modelLoader : null
+    ),
+    3: buildBoatTierMesh(
+      kit,
+      3,
+      isTeammate,
+      modelLoader?.hasCached(getBoatEntityKey(3)) ? modelLoader : null
+    ),
+    4: buildBoatTierMesh(
+      kit,
+      4,
+      isTeammate,
+      modelLoader?.hasCached(getBoatEntityKey(4)) ? modelLoader : null
+    )
   };
+  if (modelLoader) {
+    const scheduleIdleBoatUpgrade = (tier: 2 | 3 | 4): void => {
+      const key = getBoatEntityKey(tier);
+      if (modelLoader.hasCached(key)) return;
+      const run = (): void => {
+        attachEntityGlbUpgrade(boatTierMeshes[tier], key, kit, modelLoader, {
+          onAfterSwap: (w) => {
+            w.userData.mooredRadar = undefined;
+            w.userData.mooredFlags = undefined;
+          }
+        });
+      };
+      const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        ric(run, { timeout: 1200 });
+      } else {
+        globalThis.setTimeout(run, 800);
+      }
+    };
+    scheduleIdleBoatUpgrade(2);
+    scheduleIdleBoatUpgrade(3);
+    scheduleIdleBoatUpgrade(4);
+  }
   boatTierMeshes[2].visible = false;
   boatTierMeshes[3].visible = false;
   boatTierMeshes[4].visible = false;
@@ -1470,6 +1551,25 @@ export function createPlayerRaftActor(
   mergeStaticSubtree(leftLegPivot, kit, { outlineThickness: 0.014 });
   mergeStaticSubtree(rightLegPivot, kit, { outlineThickness: 0.014 });
 
+  // Flag visual-only children on each pivot so async/cached avatar GLBs swap them cleanly
+  // without touching runtime attachments (weaponHandMount, backTanks, mechanicWrench).
+  for (const pivot of [bodyGroup, headGroup, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot]) {
+    for (const child of pivot.children) {
+      if (child !== weaponHandMount && child !== backTanks && child !== mechanicWrench) {
+        child.userData.isAvatarVisual = true;
+      }
+    }
+  }
+  if (modelLoader) {
+    attachAvatarGlbUpgrade(
+      diverGroup,
+      { bodyGroup, headGroup, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot },
+      getPlayerAvatarEntityKey(avatar),
+      kit,
+      modelLoader
+    );
+  }
+
   diverGroup.add(bodyGroup, headGroup, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot);
 
   const teamRing = new THREE.Mesh(
@@ -1590,9 +1690,29 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
  * Builds a sleek comic-shaded deep-sea shark oriented strictly along +Z forward
  * (matching `shark.angle = Math.atan2(dx, dz)`), with a wagging `tailFin` pivot.
  */
-export function createSeaSharkModel(kit: MaterialKit): THREE.Group {
+export function createSeaSharkModel(
+  kit: MaterialKit,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): THREE.Group {
+  const key = getSeaSharkEntityKey();
+  if (modelLoader?.getCachedTemplate(key)) {
+    const wrapper = new THREE.Group();
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader);
+    return wrapper;
+  }
+
   const cached = sharkProtoCache.get(kit);
-  if (cached) return cloneSharedModel(cached);
+  if (cached) {
+    const inst = cloneSharedModel(cached);
+    if (modelLoader) {
+      attachEntityGlbUpgrade(inst, key, kit, modelLoader, {
+        onAfterSwap: (w) => {
+          w.scale.setScalar(1);
+        }
+      });
+    }
+    return inst;
+  }
 
   const g = new THREE.Group();
   const skin = toonColor(kit, 0x475569);
@@ -1670,7 +1790,15 @@ export function createSeaSharkModel(kit: MaterialKit): THREE.Group {
   });
   g.scale.setScalar(1.25);
   sharkProtoCache.set(kit, g);
-  return cloneSharedModel(g);
+  const inst = cloneSharedModel(g);
+  if (modelLoader) {
+    attachEntityGlbUpgrade(inst, key, kit, modelLoader, {
+      onAfterSwap: (w) => {
+        w.scale.setScalar(1);
+      }
+    });
+  }
+  return inst;
 }
 
 /**
@@ -1679,8 +1807,16 @@ export function createSeaSharkModel(kit: MaterialKit): THREE.Group {
 export function createPirateBoatModel(
   kit: MaterialKit,
   tier: PirateTier,
-  faction: PirateFaction = 'salt_crew'
+  faction: PirateFaction = 'salt_crew',
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
 ): THREE.Group {
+  const key = getPirateBoatEntityKey(tier, faction);
+  if (modelLoader?.getCachedTemplate(key)) {
+    const wrapper = new THREE.Group();
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader);
+    return wrapper;
+  }
+
   const cacheKey = `${tier}:${faction}`;
   let byKey = pirateProtoCache.get(kit);
   if (!byKey) {
@@ -1688,7 +1824,17 @@ export function createPirateBoatModel(
     pirateProtoCache.set(kit, byKey);
   }
   const cached = byKey.get(cacheKey);
-  if (cached) return cloneSharedModel(cached);
+  if (cached) {
+    const inst = cloneSharedModel(cached);
+    if (modelLoader) {
+      attachEntityGlbUpgrade(inst, key, kit, modelLoader, {
+        onAfterSwap: (w) => {
+          w.scale.setScalar(1);
+        }
+      });
+    }
+    return inst;
+  }
 
   const g = new THREE.Group();
   const scale = tier === 3 ? 1.44 : tier === 2 ? 1.2 : 1.0;
@@ -1775,7 +1921,15 @@ export function createPirateBoatModel(
   mergeStaticSubtree(g, kit, { outlineThickness: 0.024, shareGeometry: true });
   g.scale.setScalar(scale);
   byKey.set(cacheKey, g);
-  return cloneSharedModel(g);
+  const inst = cloneSharedModel(g);
+  if (modelLoader) {
+    attachEntityGlbUpgrade(inst, key, kit, modelLoader, {
+      onAfterSwap: (w) => {
+        w.scale.setScalar(1);
+      }
+    });
+  }
+  return inst;
 }
 
 export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THREE.Group {
@@ -1846,9 +2000,25 @@ export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THR
   return g;
 }
 
-export function createLootBagModel(kit: MaterialKit): THREE.Group {
+export function createLootBagModel(
+  kit: MaterialKit,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): THREE.Group {
+  const key = getLootBagEntityKey();
+  if (modelLoader?.getCachedTemplate(key)) {
+    const wrapper = new THREE.Group();
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader);
+    return wrapper;
+  }
+
   const cached = lootBagProtoCache.get(kit);
-  if (cached) return cloneSharedModel(cached);
+  if (cached) {
+    const inst = cloneSharedModel(cached);
+    if (modelLoader) {
+      attachEntityGlbUpgrade(inst, key, kit, modelLoader);
+    }
+    return inst;
+  }
 
   const g = new THREE.Group();
   const crate = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.84, 1.16), kit.hazard);
@@ -1870,5 +2040,9 @@ export function createLootBagModel(kit: MaterialKit): THREE.Group {
   g.add(crate, collar, pole, buoy, pennant);
   mergeStaticSubtree(g, kit, { outlineThickness: 0.02, shareGeometry: true });
   lootBagProtoCache.set(kit, g);
-  return cloneSharedModel(g);
+  const inst = cloneSharedModel(g);
+  if (modelLoader) {
+    attachEntityGlbUpgrade(inst, key, kit, modelLoader);
+  }
+  return inst;
 }

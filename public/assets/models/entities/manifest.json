@@ -1,0 +1,33 @@
+{
+  "models": {
+    "entity:boat:lv1": "boat_lv1.glb",
+    "entity:boat:lv2": "boat_lv2.glb",
+    "entity:boat:lv3": "boat_lv3.glb",
+    "entity:boat:lv4": "boat_lv4.glb",
+    "entity:pirate:t1:salt_crew": "pirate_t1_salt.glb",
+    "entity:pirate:t2:salt_crew": "pirate_t2_salt.glb",
+    "entity:pirate:t3:salt_crew": "pirate_t3_salt.glb",
+    "entity:pirate:t1:rust_fleet": "pirate_t1_rust.glb",
+    "entity:pirate:t2:rust_fleet": "pirate_t2_rust.glb",
+    "entity:pirate:t3:rust_fleet": "pirate_t3_rust.glb",
+    "entity:player:orange_diver": "player_orange_diver.glb",
+    "entity:player:cyan_ranger": "player_cyan_ranger.glb",
+    "entity:player:lime_tinker": "player_lime_tinker.glb",
+    "entity:shark:sea": "sea_shark.glb",
+    "entity:fish:chainsaw_sawfish": "fish_chainsaw_sawfish.glb",
+    "entity:fish:mine_puffer": "fish_mine_puffer.glb",
+    "entity:fish:acid_archerfish": "fish_acid_archerfish.glb",
+    "entity:fish:storm_manta": "fish_storm_manta.glb",
+    "entity:fish:vortex_swordfish": "fish_vortex_swordfish.glb",
+    "entity:fish:frost_hail_whale": "fish_frost_hail_whale.glb",
+    "entity:npc:lao_sui": "npc_lao_sui.glb",
+    "entity:npc:tao_shen": "npc_tao_shen.glb",
+    "entity:npc:cen_jie": "npc_cen_jie.glb",
+    "entity:npc:a_wei": "npc_a_wei.glb",
+    "entity:captive:t1": "captive_t1.glb",
+    "entity:captive:t2": "captive_t2.glb",
+    "entity:captive:t3": "captive_t3.glb",
+    "entity:prop:mini_raft": "mini_raft.glb",
+    "entity:prop:loot_bag": "loot_bag.glb"
+  }
+}

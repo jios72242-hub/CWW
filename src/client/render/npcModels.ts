@@ -4,6 +4,8 @@ import type { MaterialKit } from './proceduralTextures.ts';
 import { add, box, cone, cyl, sphere, toonColor, torus } from './primitiveHelpers.ts';
 import { cloneSharedModel, disposeObject3D } from './geometryOwnership.ts';
 import { mergeStaticSubtree } from './meshBatching.ts';
+import { attachEntityGlbUpgrade, getCaptiveEntityKey, getNpcEntityKey } from './entityGlb.ts';
+import { getActiveModelAssetManager, type ModelAssetManager } from './modelLoader.ts';
 
 const npcProtoCache = new WeakMap<MaterialKit, Map<NpcId, THREE.Group>>();
 const captiveProtoCache = new WeakMap<MaterialKit, Map<PirateTier, THREE.Group>>();
@@ -101,68 +103,107 @@ function baseActor(root: THREE.Group, kit: MaterialKit, look: NpcLook): THREE.Gr
   return root;
 }
 
+function makeGroundShadowDisc(): THREE.Mesh {
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.32, 16),
+    new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.28, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.015;
+  shadow.userData.noOutline = true;
+  shadow.userData.keepOnGlbUpgrade = true;
+  shadow.castShadow = false;
+  shadow.receiveShadow = false;
+  return shadow;
+}
+
 /**
  * Small 3D NPC crew for the raft. Each shares the player's comic ink-outline proportions
  * and carries signature props so they read immediately at a glance.
  */
-export function createNpcModel(kit: MaterialKit, npcId: NpcId): THREE.Group {
+export function createNpcModel(
+  kit: MaterialKit,
+  npcId: NpcId,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): THREE.Group {
+  const key = getNpcEntityKey(npcId);
+  const cachedGlb = modelLoader?.getCachedTemplate(key);
+  if (cachedGlb) {
+    const wrapper = new THREE.Group();
+    wrapper.add(makeGroundShadowDisc());
+    wrapper.scale.setScalar(1.08);
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader);
+    return wrapper;
+  }
+
   let byId = npcProtoCache.get(kit);
   if (!byId) {
     byId = new Map();
     npcProtoCache.set(kit, byId);
   }
-  const cached = byId.get(npcId);
-  if (cached) return cloneSharedModel(cached);
+  let cached = byId.get(npcId);
+  if (!cached) {
+    const root = new THREE.Group();
+    const look = LOOKS[npcId];
+    baseActor(root, kit, look);
+    const accent = toonColor(kit, look.accent);
+    const wood = kit.woodTrim;
+    const steel = kit.steel;
 
-  const root = new THREE.Group();
-  const look = LOOKS[npcId];
-  baseActor(root, kit, look);
-  const accent = toonColor(kit, look.accent);
-  const wood = kit.woodTrim;
-  const steel = kit.steel;
-
-  if (npcId === 'lao_sui') {
-    // Straw conical hat + bamboo fishing rod + bait bucket
-    add(root, cone(0.38, 0.17, 14), toonColor(kit, 0xeab308), 0, 1.4, 0);
-    add(root, torus(0.21, 0.022, 5, 12), toonColor(kit, 0xb45309), 0, 1.33, 0, Math.PI / 2);
-    add(root, cyl(0.022, 0.028, 1.22, 6), wood, 0.4, 1.05, 0.12, 0, 0, 0.35);
-    add(root, cyl(0.008, 0.008, 0.78, 4), steel, 0.54, 1.5, 0.16, 0, 0, 0.35);
-    add(root, cyl(0.14, 0.12, 0.24, 10), kit.rustIron, -0.36, 0.14, 0.18);
-    add(root, cyl(0.11, 0.12, 0.06, 8), kit.portBlue, -0.36, 0.26, 0.18);
-  } else if (npcId === 'tao_shen') {
-    // Red headscarf + cream apron + woven market basket with fresh greens
-    add(root, torus(0.21, 0.055, 6, 14), toonColor(kit, 0xef4444), 0, 1.34, 0, Math.PI / 2);
-    add(root, box(0.34, 0.36, 0.04), toonColor(kit, 0xfef3c7), 0, 0.68, 0.15);
-    add(root, box(0.4, 0.24, 0.3), toonColor(kit, 0xb45309), 0.4, 0.32, 0.16);
-    add(root, torus(0.16, 0.025, 5, 12), wood, 0.4, 0.48, 0.16, Math.PI / 2);
-    add(root, sphere(0.08, 6, 5), toonColor(kit, 0x22c55e), 0.36, 0.46, 0.16, 0, 0, 0, { noOutline: true });
-    add(root, sphere(0.06, 6, 5), accent, 0.46, 0.46, 0.18, 0, 0, 0, { noOutline: true });
-  } else if (npcId === 'cen_jie') {
-    // Black trench coat, purple-tinted shades & strapped contraband crate
-    add(root, box(0.48, 0.58, 0.3), toonColor(kit, 0x111827), 0, 0.68, 0);
-    add(root, box(0.3, 0.09, 0.05), toonColor(kit, 0x0f172a), 0, 1.25, 0.2);
-    add(root, box(0.12, 0.065, 0.03), accent, -0.075, 1.25, 0.22);
-    add(root, box(0.12, 0.065, 0.03), accent, 0.075, 1.25, 0.22);
-    add(root, box(0.4, 0.28, 0.28), toonColor(kit, 0xd97706), 0.42, 0.3, 0.18);
-    add(root, box(0.44, 0.06, 0.32), kit.hazard, 0.42, 0.42, 0.18);
-  } else {
-    // Mechanic goggles, utility belt, big steel wrench & toolbox
-    add(root, torus(0.205, 0.042, 6, 14), toonColor(kit, 0x22d3ee), 0, 1.32, 0.01, Math.PI / 2);
-    add(root, cyl(0.065, 0.065, 0.06, 8), kit.glassCyan, -0.075, 1.32, 0.2, Math.PI / 2);
-    add(root, cyl(0.065, 0.065, 0.06, 8), kit.glassCyan, 0.075, 1.32, 0.2, Math.PI / 2);
-    add(root, box(0.48, 0.12, 0.3), kit.hazard, 0, 0.56, 0);
-    add(root, cyl(0.032, 0.032, 0.55, 6), steel, 0.44, 0.8, 0.14, 0, 0, 0.28);
-    add(root, torus(0.09, 0.028, 5, 10), steel, 0.58, 1.03, 0.18, 0, 0, 0.28);
-    add(root, box(0.24, 0.18, 0.16), kit.portRed, -0.38, 0.12, 0.12);
+    if (npcId === 'lao_sui') {
+      // Straw conical hat + bamboo fishing rod + bait bucket
+      add(root, cone(0.38, 0.17, 14), toonColor(kit, 0xeab308), 0, 1.4, 0);
+      add(root, torus(0.21, 0.022, 5, 12), toonColor(kit, 0xb45309), 0, 1.33, 0, Math.PI / 2);
+      add(root, cyl(0.022, 0.028, 1.22, 6), wood, 0.4, 1.05, 0.12, 0, 0, 0.35);
+      add(root, cyl(0.008, 0.008, 0.78, 4), steel, 0.54, 1.5, 0.16, 0, 0, 0.35);
+      add(root, cyl(0.14, 0.12, 0.24, 10), kit.rustIron, -0.36, 0.14, 0.18);
+      add(root, cyl(0.11, 0.12, 0.06, 8), kit.portBlue, -0.36, 0.26, 0.18);
+    } else if (npcId === 'tao_shen') {
+      // Red headscarf + cream apron + woven market basket with fresh greens
+      add(root, torus(0.21, 0.055, 6, 14), toonColor(kit, 0xef4444), 0, 1.34, 0, Math.PI / 2);
+      add(root, box(0.34, 0.36, 0.04), toonColor(kit, 0xfef3c7), 0, 0.68, 0.15);
+      add(root, box(0.4, 0.24, 0.3), toonColor(kit, 0xb45309), 0.4, 0.32, 0.16);
+      add(root, torus(0.16, 0.025, 5, 12), wood, 0.4, 0.48, 0.16, Math.PI / 2);
+      add(root, sphere(0.08, 6, 5), toonColor(kit, 0x22c55e), 0.36, 0.46, 0.16, 0, 0, 0, { noOutline: true });
+      add(root, sphere(0.06, 6, 5), accent, 0.46, 0.46, 0.18, 0, 0, 0, { noOutline: true });
+    } else if (npcId === 'cen_jie') {
+      // Black trench coat, purple-tinted shades & strapped contraband crate
+      add(root, box(0.48, 0.58, 0.3), toonColor(kit, 0x111827), 0, 0.68, 0);
+      add(root, box(0.3, 0.09, 0.05), toonColor(kit, 0x0f172a), 0, 1.25, 0.2);
+      add(root, box(0.12, 0.065, 0.03), accent, -0.075, 1.25, 0.22);
+      add(root, box(0.12, 0.065, 0.03), accent, 0.075, 1.25, 0.22);
+      add(root, box(0.4, 0.28, 0.28), toonColor(kit, 0xd97706), 0.42, 0.3, 0.18);
+      add(root, box(0.44, 0.06, 0.32), kit.hazard, 0.42, 0.42, 0.18);
+    } else {
+      // Mechanic goggles, utility belt, big steel wrench & toolbox
+      add(root, torus(0.205, 0.042, 6, 14), toonColor(kit, 0x22d3ee), 0, 1.32, 0.01, Math.PI / 2);
+      add(root, cyl(0.065, 0.065, 0.06, 8), kit.glassCyan, -0.075, 1.32, 0.2, Math.PI / 2);
+      add(root, cyl(0.065, 0.065, 0.06, 8), kit.glassCyan, 0.075, 1.32, 0.2, Math.PI / 2);
+      add(root, box(0.48, 0.12, 0.3), kit.hazard, 0, 0.56, 0);
+      add(root, cyl(0.032, 0.032, 0.55, 6), steel, 0.44, 0.8, 0.14, 0, 0, 0.28);
+      add(root, torus(0.09, 0.028, 5, 10), steel, 0.58, 1.03, 0.18, 0, 0, 0.28);
+      add(root, box(0.24, 0.18, 0.16), kit.portRed, -0.38, 0.12, 0.12);
+    }
+    mergeStaticSubtree(root, kit, {
+      outlineThickness: 0.018,
+      shareGeometry: true,
+      skipSubtree: (obj) => obj instanceof THREE.Mesh && obj.geometry instanceof THREE.CircleGeometry
+    });
+    root.scale.setScalar(1.08);
+    byId.set(npcId, root);
+    cached = root;
   }
-  mergeStaticSubtree(root, kit, {
-    outlineThickness: 0.018,
-    shareGeometry: true,
-    skipSubtree: (obj) => obj instanceof THREE.Mesh && obj.geometry instanceof THREE.CircleGeometry
-  });
-  root.scale.setScalar(1.08);
-  byId.set(npcId, root);
-  return cloneSharedModel(root);
+
+  const inst = cloneSharedModel(cached);
+  for (const c of inst.children) {
+    if (c instanceof THREE.Mesh && c.geometry instanceof THREE.CircleGeometry) {
+      c.userData.keepOnGlbUpgrade = true;
+    }
+  }
+  if (modelLoader) {
+    attachEntityGlbUpgrade(inst, key, kit, modelLoader);
+  }
+  return inst;
 }
 
 const CAPTIVE_LOOKS: Record<PirateTier, NpcLook> = {
@@ -175,37 +216,62 @@ const CAPTIVE_LOOKS: Record<PirateTier, NpcLook> = {
  * A captured pirate put to work on the deck: jumpsuit, stripes, bandana by tier and a
  * ball-and-chain, so it reads as a prisoner at a glance.
  */
-export function createCaptiveModel(kit: MaterialKit, tier: PirateTier): THREE.Group {
+export function createCaptiveModel(
+  kit: MaterialKit,
+  tier: PirateTier,
+  modelLoader: ModelAssetManager | null = getActiveModelAssetManager()
+): THREE.Group {
+  const key = getCaptiveEntityKey(tier);
+  const cachedGlb = modelLoader?.getCachedTemplate(key);
+  if (cachedGlb) {
+    const wrapper = new THREE.Group();
+    wrapper.add(makeGroundShadowDisc());
+    wrapper.scale.setScalar(0.98);
+    attachEntityGlbUpgrade(wrapper, key, kit, modelLoader);
+    return wrapper;
+  }
+
   let byTier = captiveProtoCache.get(kit);
   if (!byTier) {
     byTier = new Map();
     captiveProtoCache.set(kit, byTier);
   }
-  const cached = byTier.get(tier);
-  if (cached) return cloneSharedModel(cached);
+  let cached = byTier.get(tier);
+  if (!cached) {
+    const root = new THREE.Group();
+    baseActor(root, kit, CAPTIVE_LOOKS[tier]);
+    const dark = kit.darkSteel;
+    add(root, box(0.46, 0.06, 0.28), dark, 0, 0.78, 0, 0, 0, 0, { noOutline: true });
+    add(root, box(0.46, 0.06, 0.28), dark, 0, 0.62, 0, 0, 0, 0, { noOutline: true });
+    add(
+      root,
+      torus(0.21, 0.05, 6, 14),
+      toonColor(kit, tier === 3 ? 0xfacc15 : 0x1e293b),
+      0,
+      1.34,
+      0,
+      Math.PI / 2
+    );
+    add(root, sphere(0.11, 8, 6), dark, 0.3, 0.11, 0.22);
+    add(root, cyl(0.012, 0.012, 0.22, 4), dark, 0.22, 0.2, 0.14, 0, 0, 0.6);
+    mergeStaticSubtree(root, kit, {
+      outlineThickness: 0.018,
+      shareGeometry: true,
+      skipSubtree: (obj) => obj instanceof THREE.Mesh && obj.geometry instanceof THREE.CircleGeometry
+    });
+    root.scale.setScalar(0.98);
+    byTier.set(tier, root);
+    cached = root;
+  }
 
-  const root = new THREE.Group();
-  baseActor(root, kit, CAPTIVE_LOOKS[tier]);
-  const dark = kit.darkSteel;
-  add(root, box(0.46, 0.06, 0.28), dark, 0, 0.78, 0, 0, 0, 0, { noOutline: true });
-  add(root, box(0.46, 0.06, 0.28), dark, 0, 0.62, 0, 0, 0, 0, { noOutline: true });
-  add(
-    root,
-    torus(0.21, 0.05, 6, 14),
-    toonColor(kit, tier === 3 ? 0xfacc15 : 0x1e293b),
-    0,
-    1.34,
-    0,
-    Math.PI / 2
-  );
-  add(root, sphere(0.11, 8, 6), dark, 0.3, 0.11, 0.22);
-  add(root, cyl(0.012, 0.012, 0.22, 4), dark, 0.22, 0.2, 0.14, 0, 0, 0.6);
-  mergeStaticSubtree(root, kit, {
-    outlineThickness: 0.018,
-    shareGeometry: true,
-    skipSubtree: (obj) => obj instanceof THREE.Mesh && obj.geometry instanceof THREE.CircleGeometry
-  });
-  root.scale.setScalar(0.98);
-  byTier.set(tier, root);
-  return cloneSharedModel(root);
+  const inst = cloneSharedModel(cached);
+  for (const c of inst.children) {
+    if (c instanceof THREE.Mesh && c.geometry instanceof THREE.CircleGeometry) {
+      c.userData.keepOnGlbUpgrade = true;
+    }
+  }
+  if (modelLoader) {
+    attachEntityGlbUpgrade(inst, key, kit, modelLoader);
+  }
+  return inst;
 }
