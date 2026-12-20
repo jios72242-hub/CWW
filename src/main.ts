@@ -14,7 +14,7 @@ import {
 import { SceneRenderer } from './client/render/sceneRenderer.ts';
 import { ClientHud } from './client/ui/clientHud.ts';
 import { vibrate } from './client/ui/haptics.ts';
-import { PROTOCOL_VERSION } from './shared/protocol/messages.ts';
+import { HELLO_REJECTION_CODES, PROTOCOL_VERSION } from './shared/protocol/messages.ts';
 import { migrateSaveData } from './shared/save/saveMigration.ts';
 import { RAFT_GRID_CONFIG, BUILDINGS, buildingCenter } from './shared/config/buildings.ts';
 import { GEAR_CONFIG, SALVAGE_CONFIG } from './shared/config/timeAndSurvival.ts';
@@ -197,22 +197,27 @@ function setPaused(next: boolean): void {
   if (next) clearInputs();
 }
 
-function showRenderFailurePanel(message: string): void {
+function showRenderFailurePanel(message: string, kind: 'webgl' | 'runtime' = 'webgl'): void {
   const panel = document.createElement('div');
   panel.className = 'render-failure-overlay';
+  const intro =
+    kind === 'webgl'
+      ? `<h2 style="margin:0 0 8px;color:#f87171">⚠ 无法初始化 3D 画面</h2>
+      <p>当前浏览器未能初始化 3D 画面（WebGL）。请启用硬件加速、更新浏览器，或尝试最新版 Chrome / Edge。</p>
+      <p class="dim">本阶段不会提供第二套 2D 渲染器；依赖点击画面的建造与瞄准操作已禁用。</p>`
+      : `<h2 style="margin:0 0 8px;color:#f87171">⚠ 游戏画面出错了</h2>
+      <p>画面连续出错，已停止响应点击。${isLocalMode() ? '单机进度已自动保存，' : ''}请重新加载页面。</p>
+      <p class="dim">如果反复出现，请展开「错误详情」截图发给开发者。</p>`;
   panel.innerHTML = `
     <div class="panel comic-panel modal-card render-failure-card">
-      <h2 style="margin:0 0 8px;color:#f87171">⚠ 无法初始化 3D 画面</h2>
-      <p>当前浏览器未能初始化 3D 画面（WebGL）。请启用硬件加速、更新浏览器，或尝试最新版 Chrome / Edge。</p>
-      <p class="dim">本阶段不会提供第二套 2D 渲染器；依赖点击画面的建造与瞄准操作已禁用。</p>
+      ${intro}
       <div class="pause-actions">
         <button type="button" id="btn-render-retry" class="btn btn-warm btn-lg">重新加载</button>
         <button type="button" id="btn-render-help" class="btn">查看操作说明</button>
       </div>
       <details class="render-failure-details">
         <summary>错误详情</summary>
-        <pre>webglActive: false
-${message.replace(/</g, '&lt;')}</pre>
+        <pre>${kind === 'webgl' ? 'webglActive: false\n' : ''}${message.replace(/</g, '&lt;')}</pre>
       </details>
     </div>
   `;
@@ -294,8 +299,17 @@ function connectTransport(
       hud.pushToast(msg.text, msg.level);
       if (msg.level === 'danger') audio.playAlert();
     } else if (msg.type === 'ERROR_NOTICE') {
-      hud.pushToast(msg.text, 'danger');
       audio.playAlert();
+      if (HELLO_REJECTION_CODES.has(msg.code)) {
+        // The server refused to seat us (unknown room, full, busy): leave the dangling
+        // connection instead of retrying forever, and say why on the lobby screen.
+        hud.returnToLobby();
+        hud.showLobbyMessage(msg.text);
+        return;
+      }
+      // Still on the lobby screen (e.g. the server cannot be reached): toasts are not visible there.
+      if (!latestSnap) hud.showLobbyMessage(msg.text, 'warn');
+      hud.pushToast(msg.text, 'danger');
     } else if (msg.type === 'RAID_RESULT') {
       lastResult = msg.summary;
       hud.showRaidResult(msg.summary);
@@ -577,6 +591,9 @@ window.addEventListener('orientationchange', () => {
 });
 window.visualViewport?.addEventListener('resize', handleViewportResize);
 window.addEventListener('pagehide', () => {
+  // Closing or reloading the tab: write the single-player save now rather than relying on the
+  // periodic autosave, which may be up to a minute old.
+  if (isLocalMode()) transport?.saveNow?.();
   audio.dispose();
 });
 window.addEventListener('blur', () => {
@@ -593,6 +610,8 @@ document.addEventListener('visibilitychange', () => {
   if (hidden) {
     clearInputs();
     if (isLocalMode() && !paused && !hud.isOverlayOpen()) setPaused(true);
+    // Mobile browsers may discard a background tab without another event: save on the way out.
+    if (isLocalMode()) transport?.saveNow?.();
   }
 });
 window.addEventListener('compositionend', () => keysDown.clear());
@@ -1357,7 +1376,34 @@ function buildCurrentInput(): ClientInputState {
   };
 }
 
+/** Consecutive frames that threw; reset by the first good frame. */
+let frameErrorStreak = 0;
+let frameFailurePanelShown = false;
+
+/** Frames that keep throwing this long (about 2 s at 60 fps) bring up the failure panel. */
+const FRAME_ERROR_PANEL_STREAK = 120;
+
 function frame(nowMs: number): void {
+  // Book the next frame first: one exception used to stop the loop for good (frozen screen,
+  // no input, no saves) with nothing on screen to say why.
+  requestAnimationFrame(frame);
+  try {
+    runFrame(nowMs);
+    frameErrorStreak = 0;
+  } catch (err) {
+    frameErrorStreak += 1;
+    if (frameErrorStreak <= 3 || frameErrorStreak % 600 === 0) {
+      console.error(`[sea-comeback] Frame failed (streak ${frameErrorStreak}):`, err);
+    }
+    if (frameErrorStreak >= FRAME_ERROR_PANEL_STREAK && !frameFailurePanelShown) {
+      frameFailurePanelShown = true;
+      if (isLocalMode()) transport?.saveNow?.();
+      showRenderFailurePanel(err instanceof Error ? err.stack ?? err.message : String(err), 'runtime');
+    }
+  }
+}
+
+function runFrame(nowMs: number): void {
   const realDt = Math.min(0.1, Math.max(0.001, (nowMs - prevFrameMs) / 1000));
   prevFrameMs = nowMs;
 
@@ -1421,8 +1467,6 @@ function frame(nowMs: number): void {
     lastHudUpdateMs = nowMs;
     hud.update(latestSnap);
   }
-
-  requestAnimationFrame(frame);
 }
 
 function buildPlaytestSnapshot(): PlaytestSnapshot {

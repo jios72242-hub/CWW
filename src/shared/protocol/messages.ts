@@ -21,7 +21,10 @@ export type ClientMessage =
       avatar: AvatarStyleId;
       roomCode?: string;
       createRoom?: boolean;
+      /** Legacy (clock-only) delta flag; the server now answers it with full snapshots. */
       supportsDeltaShelter?: boolean;
+      /** `2`: the client completes structural/hot shelter frames (see protocol/snapshotCodec.ts). */
+      shelterWire?: number;
     }
   | {
       type: 'INPUT_FRAME';
@@ -216,6 +219,24 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/**
+ * Canonical room code: upper-case letters and digits only, 3–8 characters. Spaces and hyphens a
+ * player may type are dropped first. Anything else is refused (null) instead of being trimmed,
+ * because two spellings that end up as the same save file must never become two live rooms.
+ */
+export function normalizeRoomCode(raw: string): string | null {
+  const code = raw.trim().toUpperCase().replace(/[\s-]+/g, '');
+  return /^[A-Z0-9]{3,8}$/.test(code) ? code : null;
+}
+
+/** HELLO refusals that leave the client without a room (shown on the lobby screen). */
+export const HELLO_REJECTION_CODES: ReadonlySet<string> = new Set([
+  'BAD_ROOM_CODE',
+  'ROOM_NOT_FOUND',
+  'ROOM_FULL',
+  'SERVER_BUSY'
+]);
+
 function isFiniteNum(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
@@ -244,10 +265,12 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
       const name = typeof raw.playerName === 'string' ? raw.playerName.trim().slice(0, 16) : '海员';
       const avatar =
         raw.avatar === 'cyan_ranger' || raw.avatar === 'lime_tinker' ? raw.avatar : 'orange_diver';
-      const roomCode =
-        typeof raw.roomCode === 'string' && raw.roomCode.trim().length > 0
-          ? raw.roomCode.trim().toUpperCase().slice(0, 8)
-          : undefined;
+      let roomCode: string | undefined;
+      if (typeof raw.roomCode === 'string' && raw.roomCode.trim().length > 0) {
+        const normalized = normalizeRoomCode(raw.roomCode);
+        if (!normalized) return { ok: false, reason: 'Invalid roomCode' };
+        roomCode = normalized;
+      }
       return {
         ok: true,
         msg: {
@@ -258,7 +281,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           avatar,
           roomCode,
           createRoom: Boolean(raw.createRoom),
-          supportsDeltaShelter: raw.supportsDeltaShelter === true ? true : undefined
+          supportsDeltaShelter: raw.supportsDeltaShelter === true ? true : undefined,
+          shelterWire: isFiniteNum(raw.shelterWire) ? Math.floor(raw.shelterWire) : undefined
         }
       };
     }

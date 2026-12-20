@@ -658,3 +658,29 @@
   .tm-arrow-ping .tm-arrow-tip,
   .net-pill-dot { animation: none; }
 }
+
+/* ---- lobby status line: refusals from the multiplayer server (unknown room, full, busy) ---- */
+.lobby-net-msg {
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  color: #7f1d1d;
+  background: rgba(254, 202, 202, 0.85);
+  border: 1px solid rgba(127, 29, 29, 0.35);
+}
+
+.lobby-net-msg[data-level='warn'] {
+  color: #78350f;
+  background: rgba(254, 243, 199, 0.9);
+  border-color: rgba(120, 53, 15, 0.35);
+}
+
+.lobby-net-msg[data-level='info'] {
+  color: #0f3a44;
+  background: rgba(207, 250, 254, 0.9);
+  border-color: rgba(15, 58, 68, 0.3);
+}

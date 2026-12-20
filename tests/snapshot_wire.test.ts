@@ -178,14 +178,14 @@ describe('snapshot wire (P1)', () => {
     core.stepTick(0.05);
     const second = core.getShelterWire(code)!;
     expect(second.version).toBe(first.version);
-    expect(second.json).toBe(first.json);
+    expect(second.structJson).toBe(first.structJson);
 
     // Structural change: one more deck tile.
     core.getRoomSave(code)!.shelter.tiles.push({ gx: 5, gz: 5, tier: 1, hp: 100, maxHp: 100 });
     core.stepTick(0.05);
     const third = core.getShelterWire(code)!;
     expect(third.version).toBe(first.version + 1);
-    expect(third.json).not.toBe(first.json);
+    expect(third.structJson).not.toBe(first.structJson);
     // Within one tick the payload is computed once and reused.
     expect(core.getShelterWire(code)).toEqual(third);
   });
@@ -205,7 +205,7 @@ describe('snapshot wire (P1)', () => {
         playerName: '差量客户端',
         avatar: 'orange_diver',
         createRoom: true,
-        supportsDeltaShelter: true
+        shelterWire: 2
       });
       await delta.waitFor(() => true);
       delta.send({

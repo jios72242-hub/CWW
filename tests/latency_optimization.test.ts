@@ -216,7 +216,7 @@ describe('Multiplayer latency optimizations', () => {
         playerName: '优化客户端',
         avatar: 'orange_diver',
         createRoom: true,
-        supportsDeltaShelter: true
+        shelterWire: 2
       });
       const w1 = (await deltaClient.waitFor((e) => e.msg.type === 'WELCOME')).msg as Extract<
         ServerMessage,

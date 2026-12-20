@@ -1539,6 +1539,11 @@ export class ClientHud {
     return this.helpVisible;
   }
 
+  /** Status line on the lobby screen (toasts are part of the in-game HUD and hidden there). */
+  public showLobbyMessage(text: string | null, level: 'info' | 'warn' | 'danger' = 'danger'): void {
+    lobbyView.showLobbyMessage(this, text, level);
+  }
+
   /** Returns to the title/lobby screen while keeping the local save (used by pause menu). */
   public returnToLobby(): void {
     this.quickChat.clear();

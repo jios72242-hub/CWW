@@ -1,23 +1,15 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type net from 'node:net';
+import zlib from 'node:zlib';
 import { TICK_DT, TICK_RATE } from '../shared/config/timeAndSurvival.ts';
-import type { ServerMessage } from '../shared/protocol/messages.ts';
-import type { SeaRaidSnapshot } from '../shared/types.ts';
-import { pickShelterClock, roundFloatReplacer } from '../shared/protocol/snapshotWire.ts';
+import { FixedStepLoop } from './fixedStepLoop.ts';
+import { PROTOCOL_VERSION, type ServerMessage } from '../shared/protocol/messages.ts';
+import { SnapshotEncoder } from '../shared/protocol/snapshotCodec.ts';
 import type { SaveStore } from '../shared/save/saveStore.ts';
 import { AuthoritativeServerCore } from './authoritativeCore.ts';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-
-/** Placeholder spliced out of a serialised frame and replaced with the shared shelter JSON. */
-const SHELTER_FRAGMENT_TOKEN = '__CWW_SHELTER_FRAGMENT__';
-
-/** Raid payload on the wire: the near-static lists may be omitted when their signature is unchanged. */
-type RaidWire = Omit<SeaRaidSnapshot, 'lootNodes' | 'pois'> & {
-  lootNodes?: SeaRaidSnapshot['lootNodes'];
-  pois?: SeaRaidSnapshot['pois'];
-};
 
 export interface SeaWsServerOptions {
   /** Drop connections that have sent nothing for this long (default 30s). */
@@ -32,6 +24,12 @@ export interface SeaWsServerOptions {
   killMessagesPerSec?: number;
   /** Ping connections that have sent nothing for this long (default 20s). */
   heartbeatPingMs?: number;
+  /** Minimum gap between two HELLOs on one connection (default 1s). */
+  helloMinIntervalMs?: number;
+  /** Refuse new rooms while this many are loaded (default 500). */
+  maxLoadedRooms?: number;
+  /** Server-wide budget of new rooms per minute (default 20). */
+  maxRoomCreatesPerMinute?: number;
 }
 
 interface WsClientConn {
@@ -40,36 +38,96 @@ interface WsClientConn {
   buffer: Buffer;
   playerId: string | null;
   closed: boolean;
-  supportsDeltaShelter: boolean;
-  lastShelterVersion: number | null;
-  lastShelterSentAtMs: number;
-  lastSnapshotMode: string | null;
-  lastRaidId: string | null;
-  lastStaticsSig: number | null;
+  /** Per-connection delta state: which shelter version / raid statics this peer already has. */
+  encoder: SnapshotEncoder;
+  /** permessage-deflate settings agreed in the handshake, or null for plain frames. */
+  deflate: DeflateParams | null;
+  lastHelloAtMs: number;
   lastSeenAtMs: number;
   msgWindowStartMs: number;
   msgCount: number;
 }
 
-function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
+function encodeWsFrame(opcode: number, payload: Buffer, compressed = false): Buffer {
   const len = payload.length;
+  const first = 0x80 | (compressed ? 0x40 : 0) | opcode;
   let header: Buffer;
   if (len < 126) {
     header = Buffer.alloc(2);
-    header[0] = 0x80 | opcode;
+    header[0] = first;
     header[1] = len;
   } else if (len < 65536) {
     header = Buffer.alloc(4);
-    header[0] = 0x80 | opcode;
+    header[0] = first;
     header[1] = 126;
     header.writeUInt16BE(len, 2);
   } else {
     header = Buffer.alloc(10);
-    header[0] = 0x80 | opcode;
+    header[0] = first;
     header[1] = 127;
     header.writeBigUInt64BE(BigInt(len), 2);
   }
   return Buffer.concat([header, payload]);
+}
+
+/** permessage-deflate (RFC 7692) parameters agreed with one peer. */
+export interface DeflateParams {
+  /** LZ77 window the server compresses with (the client may cap it). */
+  serverWindowBits: number;
+}
+
+/** Text frames smaller than this go out uncompressed: deflate would not pay for itself. */
+const DEFLATE_MIN_BYTES = 256;
+/** A compressed client message may not inflate beyond this (decompression-bomb guard). */
+const MAX_INFLATED_BYTES = 256 * 1024;
+/** Empty stored block that ends a sync-flushed deflate stream; stripped on the wire (RFC 7692 7.2.1). */
+const DEFLATE_TAIL = Buffer.from([0x00, 0x00, 0xff, 0xff]);
+
+/**
+ * Accepts the first usable `permessage-deflate` offer of a `Sec-WebSocket-Extensions` header.
+ * Both directions run without context takeover, so every message is (de)compressed on its own
+ * and no zlib state lives per connection. Offers with unknown parameters are declined.
+ */
+export function negotiatePermessageDeflate(
+  header: string | undefined
+): { response: string; params: DeflateParams } | null {
+  if (!header) return null;
+  for (const offer of header.split(',')) {
+    const [name, ...rawParams] = offer.split(';').map((p) => p.trim());
+    if (name !== 'permessage-deflate') continue;
+    let serverWindowBits: number | null = null;
+    let usable = true;
+    const seen = new Set<string>();
+    for (const rawParam of rawParams) {
+      if (!rawParam) continue;
+      const eq = rawParam.indexOf('=');
+      const key = (eq < 0 ? rawParam : rawParam.slice(0, eq)).trim();
+      const value = eq < 0 ? undefined : rawParam.slice(eq + 1).trim().replace(/^"|"$/g, '');
+      if (seen.has(key)) {
+        usable = false;
+        break;
+      }
+      seen.add(key);
+      if (key === 'server_no_context_takeover' || key === 'client_no_context_takeover') {
+        if (value !== undefined) usable = false;
+      } else if (key === 'client_max_window_bits') {
+        // We never cap the client's window: inflating with the default 15 bits reads any size.
+        if (value !== undefined && !/^(8|9|1[0-5])$/.test(value)) usable = false;
+      } else if (key === 'server_max_window_bits') {
+        // Node's raw deflate cannot go below a 9-bit window, so a cap of 8 is declined.
+        if (value === undefined || !/^(9|1[0-5])$/.test(value)) usable = false;
+        else serverWindowBits = Number(value);
+      } else {
+        usable = false;
+      }
+      if (!usable) break;
+    }
+    if (!usable) continue;
+    const parts = ['permessage-deflate', 'server_no_context_takeover', 'client_no_context_takeover'];
+    if (serverWindowBits !== null) parts.push(`server_max_window_bits=${serverWindowBits}`);
+    return { response: parts.join('; '), params: { serverWindowBits: serverWindowBits ?? 15 } };
+  }
+  return null;
 }
 
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
@@ -78,14 +136,21 @@ const MAX_SNAPSHOT_QUEUE_BYTES = 64 * 1024;
 
 function decodeWsFrames(
   buffer: Buffer
-): { frames: Array<{ opcode: number; payload: Buffer }>; remaining: Buffer; protocolError?: boolean } {
-  const frames: Array<{ opcode: number; payload: Buffer }> = [];
+): {
+  frames: Array<{ opcode: number; payload: Buffer; compressed: boolean }>;
+  remaining: Buffer;
+  protocolError?: boolean;
+} {
+  const frames: Array<{ opcode: number; payload: Buffer; compressed: boolean }> = [];
   let offset = 0;
 
   while (offset + 2 <= buffer.length) {
     const first = buffer[offset];
     const second = buffer[offset + 1];
     const opcode = first & 0x0f;
+    // RSV2/RSV3 belong to extensions we never negotiate.
+    if ((first & 0x30) !== 0) return { frames, remaining: Buffer.alloc(0), protocolError: true };
+    const compressed = (first & 0x40) !== 0;
     const masked = (second & 0x80) !== 0;
     let payloadLen = second & 0x7f;
     let cursor = offset + 2;
@@ -121,7 +186,7 @@ function decodeWsFrames(
       buffer.copy(payload, 0, cursor, cursor + payloadLen);
     }
 
-    frames.push({ opcode, payload });
+    frames.push({ opcode, payload, compressed });
     offset = cursor + payloadLen;
   }
 
@@ -141,7 +206,8 @@ export class SeaWsServer {
   private conns = new Map<number, WsClientConn>();
   private playerToConn = new Map<string, WsClientConn>();
   private nextConnId = 1;
-  private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private tickLoop: FixedStepLoop;
+  private tickFaults = 0;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private boundPort = 0;
   private heartbeatTimeoutMs: number;
@@ -150,6 +216,7 @@ export class SeaWsServer {
   private maxMessagesPerSec: number;
   private killMessagesPerSec: number;
   private heartbeatPingMs: number;
+  private helloMinIntervalMs: number;
 
   constructor(store?: SaveStore, options: SeaWsServerOptions = {}) {
     this.store = store;
@@ -159,9 +226,19 @@ export class SeaWsServer {
     this.maxMessagesPerSec = options.maxMessagesPerSec ?? 120;
     this.killMessagesPerSec = options.killMessagesPerSec ?? 400;
     this.heartbeatPingMs = options.heartbeatPingMs ?? 20_000;
+    this.helloMinIntervalMs = options.helloMinIntervalMs ?? 1000;
+    this.tickLoop = new FixedStepLoop(1000 / TICK_RATE, () => this.runTick(), {
+      onOverrun: (ms) =>
+        console.warn(`[sea-comeback] Tick loop fell ${Math.round(ms)}ms behind; skipping the backlog`)
+    });
     this.core = new AuthoritativeServerCore({
       store,
-      sender: (playerId, msg) => this.sendToPlayer(playerId, msg)
+      sender: (playerId, msg) => this.sendToPlayer(playerId, msg),
+      // Public server: joining an unknown code never creates it, and room creation is budgeted,
+      // so guessed or scripted codes cannot fill the disk or the tick loop.
+      createMissingRooms: false,
+      maxLoadedRooms: options.maxLoadedRooms ?? 500,
+      maxRoomCreatesPerMinute: options.maxRoomCreatesPerMinute ?? 20
     });
 
     this.httpServer = http.createServer((req, res) => {
@@ -193,12 +270,17 @@ export class SeaWsServer {
       tcp.setKeepAlive(true, 15_000);
 
       const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
+      const extensionHeader = req.headers['sec-websocket-extensions'];
+      const deflate = negotiatePermessageDeflate(
+        Array.isArray(extensionHeader) ? extensionHeader.join(', ') : extensionHeader
+      );
       socket.write(
         [
           'HTTP/1.1 101 Switching Protocols',
           'Upgrade: websocket',
           'Connection: Upgrade',
           `Sec-WebSocket-Accept: ${accept}`,
+          ...(deflate ? [`Sec-WebSocket-Extensions: ${deflate.response}`] : []),
           '',
           ''
         ].join('\r\n')
@@ -210,12 +292,9 @@ export class SeaWsServer {
         buffer: Buffer.alloc(0),
         playerId: null,
         closed: false,
-        supportsDeltaShelter: false,
-        lastShelterVersion: null,
-        lastShelterSentAtMs: 0,
-        lastSnapshotMode: null,
-        lastRaidId: null,
-        lastStaticsSig: null,
+        encoder: new SnapshotEncoder(),
+        deflate: deflate?.params ?? null,
+        lastHelloAtMs: Number.NEGATIVE_INFINITY,
         lastSeenAtMs: Date.now(),
         msgWindowStartMs: Date.now(),
         msgCount: 0
@@ -247,6 +326,12 @@ export class SeaWsServer {
       const verdict = this.judgeFrame(conn);
       if (verdict === 'kill') return;
       if (verdict === 'drop') continue;
+      // RSV1 marks a compressed message: only legal on data frames once deflate was agreed.
+      if (f.compressed && (f.opcode >= 0x8 || !conn.deflate)) {
+        conn.socket.destroy();
+        this.onSocketClose(conn);
+        return;
+      }
       if (f.opcode === 0x8) {
         try {
           conn.socket.end(encodeWsFrame(0x8, Buffer.alloc(0)));
@@ -268,28 +353,69 @@ export class SeaWsServer {
         continue;
       }
       if (f.opcode === 0x1) {
-        try {
-          const parsed = JSON.parse(f.payload.toString('utf8'));
-          if (parsed && typeof parsed === 'object' && parsed.type === 'HELLO') {
-            conn.supportsDeltaShelter = parsed.supportsDeltaShelter === true;
-            conn.lastShelterVersion = null;
-            conn.lastShelterSentAtMs = 0;
-            conn.lastSnapshotMode = null;
-            conn.lastRaidId = null;
-            conn.lastStaticsSig = null;
+        let payload = f.payload;
+        if (f.compressed) {
+          try {
+            payload = zlib.inflateRawSync(Buffer.concat([payload, DEFLATE_TAIL]), {
+              finishFlush: zlib.constants.Z_SYNC_FLUSH,
+              maxOutputLength: MAX_INFLATED_BYTES
+            });
+          } catch {
+            // Corrupt stream or decompression bomb.
+            conn.socket.destroy();
+            this.onSocketClose(conn);
+            return;
           }
-          this.core.handleRawPacket(conn.playerId, parsed, (boundId) => {
-            if (conn.playerId && conn.playerId !== boundId) {
-              const prev = this.playerToConn.get(conn.playerId);
-              if (prev?.id === conn.id) this.playerToConn.delete(conn.playerId);
-            }
-            conn.playerId = boundId;
-            this.playerToConn.set(boundId, conn);
-          });
-        } catch {
-          // Drop malformed JSON
         }
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(payload.toString('utf8'));
+        } catch {
+          continue; // Drop malformed JSON
+        }
+        this.handleClientPacket(conn, parsed);
+        if (conn.closed) return;
       }
+    }
+  }
+
+  /** Routes one parsed client packet into the core. Game-logic errors are logged, not fatal. */
+  private handleClientPacket(conn: WsClientConn, parsed: unknown): void {
+    const reply = (msg: ServerMessage): void => this.sendToConn(conn, msg);
+    try {
+      if (parsed && typeof parsed === 'object' && (parsed as { type?: unknown }).type === 'HELLO') {
+        const now = Date.now();
+        if (now - conn.lastHelloAtMs < this.helloMinIntervalMs) {
+          reply({
+            type: 'ERROR_NOTICE',
+            protocolVersion: PROTOCOL_VERSION,
+            code: 'RATE_LIMITED',
+            text: '操作太频繁，请稍等一秒再进房间'
+          });
+          return;
+        }
+        conn.lastHelloAtMs = now;
+        conn.encoder.onHello(parsed);
+      }
+      this.core.handleRawPacket(
+        conn.playerId,
+        parsed,
+        (boundId) => {
+          if (conn.playerId && conn.playerId !== boundId) {
+            const prev = this.playerToConn.get(conn.playerId);
+            if (prev?.id === conn.id) this.playerToConn.delete(conn.playerId);
+          }
+          conn.playerId = boundId;
+          this.playerToConn.set(boundId, conn);
+        },
+        reply
+      );
+    } catch (err) {
+      const type = (parsed as { type?: unknown } | null)?.type;
+      console.error(
+        `[sea-comeback] Error handling ${String(type)} from ${conn.playerId ?? `conn#${conn.id}`}:`,
+        err
+      );
     }
   }
 
@@ -349,91 +475,35 @@ export class SeaWsServer {
 
   private sendToPlayer(playerId: string, msg: ServerMessage): void {
     const conn = this.playerToConn.get(playerId);
-    if (!conn || conn.closed || conn.socket.destroyed) return;
+    if (conn) this.sendToConn(conn, msg);
+  }
+
+  private sendToConn(conn: WsClientConn, msg: ServerMessage): void {
+    if (conn.closed || conn.socket.destroyed) return;
     if (msg.type === 'WORLD_SNAPSHOT' && conn.socket.writableLength > MAX_SNAPSHOT_QUEUE_BYTES) {
       return;
     }
-    if (msg.type === 'WELCOME') {
-      conn.lastShelterVersion = null;
-      conn.lastShelterSentAtMs = 0;
-      conn.lastSnapshotMode = null;
-      conn.lastRaidId = null;
-      conn.lastStaticsSig = null;
-    }
-
-    let payloadStr: string;
-    if (msg.type === 'WORLD_SNAPSHOT' && conn.supportsDeltaShelter) {
-      // The shelter payload (spliced or omitted) never carries its per-tick clocks, so they
-      // ride along on every delta snapshot.
-      const snap = { ...msg.snapshot, shelterClock: pickShelterClock(msg.snapshot.shelter) };
-      const now = Date.now();
-      const refreshIntervalMs = snap.mode === 'SEA_RAID' ? 1500 : 500;
-      // Structural changes are tracked by an integer version, so no per-player serialisation
-      // is needed to decide whether the shelter has to travel again.
-      const version = snap.shelterVersion ?? null;
-      let omitShelter = false;
-      if (
-        snap.mode === 'SEA_RAID' &&
-        conn.lastSnapshotMode === 'SEA_RAID' &&
-        conn.lastShelterVersion !== null &&
-        now - conn.lastShelterSentAtMs < refreshIntervalMs
-      ) {
-        omitShelter = true;
-      } else if (
-        version !== null &&
-        conn.lastShelterVersion === version &&
-        conn.lastSnapshotMode === snap.mode &&
-        now - conn.lastShelterSentAtMs < refreshIntervalMs
-      ) {
-        omitShelter = true;
-      } else {
-        conn.lastShelterVersion = version;
-        conn.lastShelterSentAtMs = now;
-      }
-      conn.lastSnapshotMode = snap.mode;
-
-      // Near-static raid lists (loot nodes, POIs) only travel when their signature changed.
-      let raidForWire: RaidWire | null = snap.raid;
-      if (snap.raid) {
-        const sig = snap.raid.staticsSig ?? null;
-        if (conn.lastRaidId === snap.raid.raidId && sig !== null && conn.lastStaticsSig === sig) {
-          raidForWire = { ...snap.raid, lootNodes: undefined, pois: undefined };
-        } else {
-          conn.lastRaidId = snap.raid.raidId;
-          conn.lastStaticsSig = sig;
-        }
-      } else {
-        conn.lastRaidId = null;
-        conn.lastStaticsSig = null;
-      }
-
-      if (omitShelter) {
-        payloadStr = JSON.stringify(
-          { ...msg, snapshot: { ...snap, shelter: undefined, raid: raidForWire } },
-          roundFloatReplacer
-        );
-      } else {
-        const wire = this.core.getShelterWire(snap.roomCode);
-        if (wire && wire.version === version) {
-          // Splice in the shelter JSON that the core serialised once per room per tick.
-          const shell = JSON.stringify(
-            { ...msg, snapshot: { ...snap, shelter: SHELTER_FRAGMENT_TOKEN, raid: raidForWire } },
-            roundFloatReplacer
-          );
-          payloadStr = shell.replace(`"${SHELTER_FRAGMENT_TOKEN}"`, () => wire.json);
-        } else {
-          payloadStr = JSON.stringify({ ...msg, snapshot: { ...snap, raid: raidForWire } }, roundFloatReplacer);
-        }
-      }
-    } else {
-      payloadStr = JSON.stringify(msg, roundFloatReplacer);
-    }
-
     try {
-      conn.socket.write(encodeWsFrame(0x1, Buffer.from(payloadStr, 'utf8')));
+      const payloadStr = conn.encoder.encode(msg, (code) => this.core.getShelterWire(code), Date.now());
+      conn.socket.write(this.textFrame(conn, payloadStr));
     } catch {
       this.onSocketClose(conn);
     }
+  }
+
+  /** One text frame, deflated when the peer agreed to permessage-deflate and it pays off. */
+  private textFrame(conn: WsClientConn, text: string): Buffer {
+    const raw = Buffer.from(text, 'utf8');
+    if (!conn.deflate || raw.length < DEFLATE_MIN_BYTES) return encodeWsFrame(0x1, raw);
+    let packed = zlib.deflateRawSync(raw, {
+      level: 3,
+      windowBits: conn.deflate.serverWindowBits,
+      finishFlush: zlib.constants.Z_SYNC_FLUSH
+    });
+    if (packed.length >= 4 && packed.subarray(packed.length - 4).equals(DEFLATE_TAIL)) {
+      packed = packed.subarray(0, packed.length - 4);
+    }
+    return encodeWsFrame(0x1, packed, true);
   }
 
   public async start(port = 8787, host = '127.0.0.1'): Promise<number> {
@@ -446,9 +516,7 @@ export class SeaWsServer {
       });
     });
 
-    this.tickTimer = setInterval(() => {
-      this.core.stepTick(TICK_DT);
-    }, Math.round(1000 / TICK_RATE));
+    this.tickLoop.start();
 
     this.heartbeatTimer = setInterval(() => this.sweepIdleConnections(), this.heartbeatIntervalMs);
     if (typeof this.heartbeatTimer.unref === 'function') this.heartbeatTimer.unref();
@@ -460,11 +528,20 @@ export class SeaWsServer {
     return this.boundPort;
   }
 
-  public async stop(): Promise<void> {
-    if (this.tickTimer) {
-      clearInterval(this.tickTimer);
-      this.tickTimer = null;
+  /** One server tick. Room and raid failures are contained in the core; this is the last net. */
+  private runTick(): void {
+    try {
+      this.core.stepTick(TICK_DT);
+    } catch (err) {
+      this.tickFaults += 1;
+      if (this.tickFaults <= 3 || this.tickFaults % 200 === 0) {
+        console.error(`[sea-comeback] Server tick failed (x${this.tickFaults}):`, err);
+      }
     }
+  }
+
+  public async stop(): Promise<void> {
+    this.tickLoop.stop();
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;

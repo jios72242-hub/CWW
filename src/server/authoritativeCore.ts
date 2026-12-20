@@ -120,7 +120,8 @@ import type {
   TutorialEvent
 } from '../shared/types.ts';
 import { LagCompensationHistory } from './lagCompensation.ts';
-import { computeRaidStaticsSig, shelterStructReplacer } from '../shared/protocol/snapshotWire.ts';
+import { computeRaidStaticsSig, encodeShelterWire } from '../shared/protocol/snapshotWire.ts';
+import type { ShelterWireFrame } from '../shared/protocol/snapshotCodec.ts';
 import { MemorySaveStore, type SaveStore } from '../shared/save/saveStore.ts';
 
 /** Snapshot view of a player's quick phrase while its bubble is still up. */
@@ -170,16 +171,31 @@ interface RoomRuntime {
   shelterVersion?: number;
   /** Last serialised structural shelter JSON and the tick it was computed for. */
   shelterJson?: string;
+  /** Hot shelter payload (clocks, progress, HP, grid, wave) of `shelterJsonTick`. */
+  shelterHotJson?: string;
+  /** Tick the cached wire was computed for; cleared when an action changes the room mid-tick. */
   shelterJsonTick?: number;
+  /** Consecutive ticks whose simulation threw. */
+  faultStreak?: number;
+  /** Set after FAULT_TICK_LIMIT failing ticks: the room is no longer simulated. */
+  faulted?: boolean;
 }
 
 interface RaidContainer {
   runtime: SeaRaidRuntime;
   lagComp: LagCompensationHistory;
   recentShotTimes: Map<string, number>;
+  /** Consecutive ticks whose simulation threw. */
+  faultStreak?: number;
 }
 
+/** Failing ticks in a row (3 s at 20Hz) after which a room or raid is taken out of the loop. */
+const FAULT_TICK_LIMIT = 60;
+
 export type OutboundSender = (playerId: string, msg: ServerMessage) => void;
+
+/** Answers the connection a packet came from, even before it is bound to a player. */
+export type DirectReply = (msg: ServerMessage) => void;
 
 /**
  * Pure TypeScript Authoritative Game Server Core.
@@ -199,6 +215,13 @@ export class AuthoritativeServerCore {
   private evictAccumSec = 0;
   private idleRoomTtlMs: number;
   private nowMsFn: () => number;
+  private createMissingRooms: boolean;
+  private maxLoadedRooms: number;
+  private maxRoomCreatesPerMinute: number;
+  /** Creation times (ms) of the rooms made in the last minute, oldest first. */
+  private recentRoomCreates: number[] = [];
+  /** How often each failing tick step was seen (log throttling). */
+  private faultLogCounts = new Map<string, number>();
 
   constructor(options?: {
     store?: SaveStore;
@@ -206,11 +229,36 @@ export class AuthoritativeServerCore {
     nowMsFn?: () => number;
     /** How long a room without online members stays in memory (default 10 minutes). */
     idleRoomTtlMs?: number;
+    /**
+     * Whether joining an unknown room code creates that room (default true: the single-player
+     * loopback relies on it for SOLO01). The public server turns it off, so only an explicit
+     * "create room" makes a room and nobody can mint save files by guessing codes.
+     */
+    createMissingRooms?: boolean;
+    /** Refuse new rooms while this many are loaded (default unlimited). */
+    maxLoadedRooms?: number;
+    /** Server-wide budget of newly created rooms per minute (default unlimited). */
+    maxRoomCreatesPerMinute?: number;
   }) {
     this.store = options?.store ?? new MemorySaveStore();
     this.send = options?.sender ?? (() => undefined);
     this.nowMsFn = options?.nowMsFn ?? (() => Date.now());
     this.idleRoomTtlMs = options?.idleRoomTtlMs ?? 10 * 60 * 1000;
+    this.createMissingRooms = options?.createMissingRooms ?? true;
+    this.maxLoadedRooms = options?.maxLoadedRooms ?? Number.POSITIVE_INFINITY;
+    this.maxRoomCreatesPerMinute = options?.maxRoomCreatesPerMinute ?? Number.POSITIVE_INFINITY;
+  }
+
+  /** True while the room budgets still allow one more new room. */
+  private canCreateRoom(): boolean {
+    const now = this.nowMsFn();
+    while (this.recentRoomCreates.length > 0 && now - this.recentRoomCreates[0] >= 60_000) {
+      this.recentRoomCreates.shift();
+    }
+    return (
+      this.rooms.size < this.maxLoadedRooms &&
+      this.recentRoomCreates.length < this.maxRoomCreatesPerMinute
+    );
   }
 
   public getRoomSave(roomCode: string): RoomSaveDataV2 | null {
@@ -227,26 +275,29 @@ export class AuthoritativeServerCore {
 
   /**
    * Serialised shelter payload for a room, computed at most once per tick and reused by every
-   * player in that room. The version only changes when the structure does (clock-only ticks
-   * keep it), so transports can compare integers instead of re-serialising per player.
+   * player in that room. The structural part is versioned: the version only changes when the
+   * structure does (the per-tick fields travel in the hot payload, see snapshotWire.ts), so
+   * encoders compare integers instead of re-serialising per player.
    */
-  public getShelterWire(roomCode: string): { version: number; json: string } | null {
+  public getShelterWire(roomCode: string): ShelterWireFrame | null {
     const room = this.rooms.get(roomCode.toUpperCase());
     if (!room) return null;
     if (
       room.shelterJsonTick === this.globalTick &&
       room.shelterJson !== undefined &&
+      room.shelterHotJson !== undefined &&
       room.shelterVersion !== undefined
     ) {
-      return { version: room.shelterVersion, json: room.shelterJson };
+      return { version: room.shelterVersion, structJson: room.shelterJson, hotJson: room.shelterHotJson };
     }
-    const json = JSON.stringify(room.save.shelter, shelterStructReplacer);
-    if (json !== room.shelterJson) {
-      room.shelterJson = json;
+    const { structJson, hotJson } = encodeShelterWire(room.save.shelter);
+    if (structJson !== room.shelterJson) {
+      room.shelterJson = structJson;
       room.shelterVersion = (room.shelterVersion ?? 0) + 1;
     }
+    room.shelterHotJson = hotJson;
     room.shelterJsonTick = this.globalTick;
-    return { version: room.shelterVersion ?? 0, json };
+    return { version: room.shelterVersion ?? 0, structJson, hotJson };
   }
 
   private getOrLoadRoom(roomCode: string): RoomRuntime | null {
@@ -266,6 +317,7 @@ export class AuthoritativeServerCore {
   }
 
   private createUniqueRoom(preferredCode?: string): RoomRuntime {
+    this.recentRoomCreates.push(this.nowMsFn());
     let code = preferredCode?.toUpperCase() || '';
     while (!code || this.rooms.has(code) || this.store.loadRoom(code)) {
       code = generateRoomCode(this.nowMsFn() + this.roomSeq++ * 7919);
@@ -282,28 +334,45 @@ export class AuthoritativeServerCore {
     return rt;
   }
 
-  /** Handles raw untrusted JSON packet from a client transport. */
+  /**
+   * Handles raw untrusted JSON packet from a client transport. `reply` reaches the sending
+   * connection directly, which matters for refusals sent before a player is bound to it.
+   */
   public handleRawPacket(
     connectionPlayerId: string | null,
     raw: unknown,
-    onBindPlayer?: (playerId: string) => void
+    onBindPlayer?: (playerId: string) => void,
+    reply?: DirectReply
   ): string | null {
+    const answer = (msg: ServerMessage): void => {
+      if (reply) reply(msg);
+      else if (connectionPlayerId) this.send(connectionPlayerId, msg);
+    };
     const parsed = parseClientMessage(raw);
     if (!parsed.ok) {
-      if (connectionPlayerId) {
-        this.send(connectionPlayerId, {
-          type: 'ERROR_NOTICE',
-          protocolVersion: PROTOCOL_VERSION,
-          code: 'BAD_PACKET',
-          text: `非法协议包: ${parsed.reason}`
-        });
-      }
+      const isHello =
+        typeof raw === 'object' && raw !== null && (raw as { type?: unknown }).type === 'HELLO';
+      answer(
+        isHello && parsed.reason === 'Invalid roomCode'
+          ? {
+              type: 'ERROR_NOTICE',
+              protocolVersion: PROTOCOL_VERSION,
+              code: 'BAD_ROOM_CODE',
+              text: '房间码格式不对：只能是 3–8 位字母或数字'
+            }
+          : {
+              type: 'ERROR_NOTICE',
+              protocolVersion: PROTOCOL_VERSION,
+              code: 'BAD_PACKET',
+              text: `非法协议包: ${parsed.reason}`
+            }
+      );
       return connectionPlayerId;
     }
 
     const msg = parsed.msg;
     if (msg.type === 'HELLO') {
-      return this.handleHello(msg, onBindPlayer);
+      return this.handleHello(msg, onBindPlayer, answer) ?? connectionPlayerId;
     }
 
     if (!connectionPlayerId) return null;
@@ -470,12 +539,20 @@ export class AuthoritativeServerCore {
     }
   }
 
+  /** Returns the bound player id, or null when the HELLO was refused (the refusal is replied). */
   private handleHello(
     msg: Extract<ClientMessage, { type: 'HELLO' }>,
-    onBindPlayer?: (playerId: string) => void
-  ): string {
+    onBindPlayer: ((playerId: string) => void) | undefined,
+    reply: DirectReply
+  ): string | null {
     const token = msg.authToken;
     let playerId = this.tokenToPlayerId.get(token);
+    const refuse = (code: string, text: string): null => {
+      reply({ type: 'ERROR_NOTICE', protocolVersion: PROTOCOL_VERSION, code, text });
+      return null;
+    };
+    const busy = (): null =>
+      refuse('SERVER_BUSY', '服务器正忙，暂时不能新开房间，请稍后再试或加入已有房间');
 
     let room: RoomRuntime | null = null;
     if (msg.createRoom || !msg.roomCode) {
@@ -485,11 +562,19 @@ export class AuthoritativeServerCore {
         room = this.getOrLoadRoom(prevSession.roomCode);
       }
       if (!room) {
+        if (!this.canCreateRoom()) return busy();
         room = this.createUniqueRoom(msg.createRoom ? undefined : msg.roomCode);
       }
     } else {
       room = this.getOrLoadRoom(msg.roomCode);
       if (!room) {
+        if (!this.createMissingRooms) {
+          return refuse(
+            'ROOM_NOT_FOUND',
+            `房间 ${msg.roomCode} 不存在：请核对房间码，或点「创建房间」新开一间`
+          );
+        }
+        if (!this.canCreateRoom()) return busy();
         room = this.createUniqueRoom(msg.roomCode);
       }
     }
@@ -503,14 +588,12 @@ export class AuthoritativeServerCore {
       Boolean(room.save.profiles[token]) ||
       (playerId ? room.memberIds.has(playerId) : false);
     if (!isAlreadyInRoom && Object.keys(room.save.profiles).length >= MULTIPLAYER_CONFIG.maxPlayersPerShelter) {
-      const tempId = playerId ?? `rejected_${this.roomSeq++}`;
-      this.send(tempId, {
-        type: 'ERROR_NOTICE',
-        protocolVersion: PROTOCOL_VERSION,
-        code: 'ROOM_FULL',
-        text: `房间 ${room.roomCode} 已满（最多 ${MULTIPLAYER_CONFIG.maxPlayersPerShelter} 人共建庇护所）`
-      });
-      return tempId;
+      // Replied on the connection itself: the old code addressed an unbound temporary id,
+      // so a refused WebSocket client never saw why nothing happened.
+      return refuse(
+        'ROOM_FULL',
+        `房间 ${room.roomCode} 已满（最多 ${MULTIPLAYER_CONFIG.maxPlayersPerShelter} 人共建庇护所）`
+      );
     }
 
     // Move out of previous room if joining a new room code
@@ -603,8 +686,12 @@ export class AuthoritativeServerCore {
   private handleAuthorizedMessage(session: ConnectedPlayerSession, msg: ClientMessage): void {
     const room = this.rooms.get(session.roomCode);
     if (!room) return;
-    // Anything but the two keepalive messages may change the room save.
-    if (msg.type !== 'PING' && msg.type !== 'INPUT_FRAME') room.dirty = true;
+    // Anything but the two keepalive messages may change the room save. Dropping the cached
+    // shelter wire makes the snapshot sent right after the action carry the change.
+    if (msg.type !== 'PING' && msg.type !== 'INPUT_FRAME') {
+      room.dirty = true;
+      room.shelterJsonTick = undefined;
+    }
 
     switch (msg.type) {
       case 'PING': {
@@ -1620,352 +1707,40 @@ export class AuthoritativeServerCore {
     this.globalTick += 1;
     const nowMs = this.nowMsFn();
 
-    // 1. Step all rooms (shelter survival + shelter production + shelter walk movement)
+    // 1. Step all rooms (shelter survival + shelter production + shelter walk movement). Each
+    //    room is isolated: an exception is logged and, if it keeps failing, only that room stops.
     for (const room of this.rooms.values()) {
       // Frozen while its final snapshot is on the way to disk (see evictIdleRooms).
-      if (room.evicting) continue;
-      const hasShelterPlayer = Array.from(room.memberIds).some((pid) => {
-        const ps = this.sessionsByPlayerId.get(pid);
-        return Boolean(ps && ps.online && ps.mode === 'SHELTER');
-      });
-      const killsBefore = room.save.shelter.defense?.kills ?? 0;
-      stepShelterTick(room.save.shelter, dt, { defense: hasShelterPlayer });
-      // Production, weather and survival timers advanced: the room has state worth saving.
-      room.dirty = true;
-      const killDelta = (room.save.shelter.defense?.kills ?? 0) - killsBefore;
-      if (killDelta > 0) this.awardRoomXp(room, killDelta * XP_REWARD.fishKill);
-
-      for (const pid of room.memberIds) {
-        const s = this.sessionsByPlayerId.get(pid);
-        if (!s || !s.online || s.mode !== 'SHELTER') continue;
-
-        const inp = s.lastInput;
-        const mag = Math.hypot(inp.moveX, inp.moveZ);
-        const nx = mag > 1 ? inp.moveX / mag : inp.moveX;
-        const nz = mag > 1 ? inp.moveZ / mag : inp.moveZ;
-
-        const hasCamp = room.save.shelter.buildings.some(
-          (b) => b.kind === 'camp_core' && b.hp > 0 && (b.constructionSec ?? 0) <= 0
-        );
-        if (s.sleepingInCamp && (!hasCamp || mag > 0.12)) {
-          s.sleepingInCamp = false;
-        }
-
-        const vRes = stepPlayerVitals(s.profile.vitals, s.profile.gear, dt, {
-          inRaid: false,
-          submergedDepthMeters: 0,
-          wantsSprint: inp.sprint,
-          isMoving: mag > 0.05,
-          sleepingInCamp: s.sleepingInCamp
-        });
-        // Auto-wake once both stamina and HP are full so players aren't stuck in sleep state.
-        if (
-          s.sleepingInCamp &&
-          s.profile.vitals.stamina >= s.profile.vitals.maxStamina - 0.1 &&
-          s.profile.vitals.hp >= s.profile.vitals.maxHp - 0.1
-        ) {
-          s.sleepingInCamp = false;
-          this.sendNotice(s.playerId, 'success', '☀ 睡醒啦！体力与生命已完全恢复。');
-        }
-        // In shelter, prevent accidental death at 10 HP unless ignored? Plan says survival needs take effect in shelter too: if hp hits 0, revive gently at beacon!
-        if (vRes.diedFromSurvival) {
-          s.sleepingInCamp = false;
-          s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
-          s.profile.vitals.hunger = SURVIVAL_CONFIG.respawnHunger;
-          s.profile.vitals.thirst = SURVIVAL_CONFIG.respawnThirst;
-          this.sendNotice(s.playerId, 'warn', '你在庇护所因饥渴昏迷，已在复活信标旁醒来！');
-        }
-
-        if (s.sleepingInCamp) {
-          s.shelterPos.vx = 0;
-          s.shelterPos.vz = 0;
-        } else {
-          const spd = 7.5 * vRes.speedMultiplier;
-          const desiredX = s.shelterPos.x + nx * spd * dt;
-          const desiredZ = s.shelterPos.z + nz * spd * dt;
-          const moved = resolveShelterDeckMove(
-            room.save.shelter,
-            s.shelterPos.x,
-            s.shelterPos.z,
-            desiredX,
-            desiredZ
-          );
-          s.shelterPos.vx = (moved.x - s.shelterPos.x) / Math.max(1e-4, dt);
-          s.shelterPos.vz = (moved.z - s.shelterPos.z) / Math.max(1e-4, dt);
-          s.shelterPos.x = moved.x;
-          s.shelterPos.z = moved.z;
-          if (mag > 0.05) {
-            s.shelterPos.facingAngle = Math.atan2(nx, nz);
-          }
-        }
+      if (room.evicting || room.faulted) continue;
+      try {
+        this.stepRoom(room, dt);
+        room.faultStreak = 0;
+      } catch (err) {
+        this.onRoomFault(room, err);
       }
     }
 
-    // 2. Step all active sea raids
-    for (const [raidId, container] of this.raids.entries()) {
-      const rt = container.runtime;
-      container.lagComp.recordSnapshot(nowMs, rt.snapshot.players);
-
-      const res = stepSeaRaidTick(
-        rt,
-        dt,
-        (pid) => this.sessionsByPlayerId.get(pid)?.lastInput,
-        {
-          hitTestPlayerAt: (proj: ProjectileState, target: PlayerSimState): boolean => {
-            if (!proj.isPirate) {
-              const shotTime = container.recentShotTimes.get(proj.uid);
-              if (shotTime !== undefined) {
-                const lagPos = container.lagComp.getInterpolatedPos(target.playerId, shotTime, nowMs);
-                if (lagPos && Math.hypot(lagPos.x - proj.x, lagPos.y + 0.5 - proj.y, lagPos.z - proj.z) <= 2.1) {
-                  return true;
-                }
-              }
-            }
-            return Math.hypot(target.x - proj.x, target.y + 0.5 - proj.y, target.z - proj.z) <= 1.9;
-          }
-        }
-      );
-
-      // Keep every online session pointing at its authoritative raid avatar, so the HUD
-      // (snapshot.selfVitals) always reflects real damage/drowning and consumables never
-      // resurrect a stale vitals snapshot. Backpack growth is also the single authoritative
-      // source of the SALVAGE_STORED tutorial event (hook, E pickup and auto-scoop alike).
-      for (const p of rt.snapshot.players) {
-        if (p.isBot) continue;
-        const sess = this.sessionsByPlayerId.get(p.playerId);
-        if (!sess) continue;
-        sess.profile.vitals = p.vitals;
-        const ownerRoom = this.rooms.get(sess.roomCode);
-        if (ownerRoom) ownerRoom.dirty = true;
-        const backpackQty = p.inventory.backpack.reduce((n, st) => n + st.qty, 0);
-        if (backpackQty > sess.lastBackpackQty + 0.5) {
-          const room = this.rooms.get(sess.roomCode);
-          if (room) {
-            for (const text of this.advanceTutorial(room, {
-              type: 'SALVAGE_STORED',
-              itemId: '*',
-              qty: backpackQty - sess.lastBackpackQty,
-              source: 'HOOK'
-            })) {
-              this.sendRoomNotice(room, 'success', text);
-            }
-            this.awardRoomXp(
-              room,
-              Math.max(1, Math.round((backpackQty - sess.lastBackpackQty) * XP_REWARD.salvagePerItem))
-            );
-            room.dirty = true;
-          }
-        }
-        sess.lastBackpackQty = backpackQty;
-      }
-
-      // Hooked stunned pirates are converted into shelter labour immediately.
-      for (const cap of res.captures) {
-        const sess = this.sessionsByPlayerId.get(cap.playerId);
-        if (!sess) continue;
-        const room = this.rooms.get(sess.roomCode);
-        if (!room) continue;
-        const added = tryAddCaptive(room.save.shelter, cap.pirateName, cap.tier);
-        if (added.ok) {
-          this.sendRoomNotice(
-            room,
-            'success',
-            `俘虏 +1：${cap.pirateName} 已被押回甲板，可安排到脚踏发电机或净水器劳作。`
-          );
-          this.persistRoom(room);
-          this.broadcastRoomSnapshot(room);
-        } else {
-          this.sendNotice(
-            cap.playerId,
-            'warn',
-            `捞上来的海盗又溜了：${added.reason ?? '俘虏工位不足'}`
-          );
-        }
-      }
-
-      for (const n of res.notices) {
-        if (n.playerId) {
-          this.sendNotice(n.playerId, n.level, n.text);
-          if (n.text.includes('击沉') || n.text.includes('击退了一条深海鲨鱼')) {
-            const sess = this.sessionsByPlayerId.get(n.playerId);
-            const room = sess ? this.rooms.get(sess.roomCode) : undefined;
-            if (room) {
-              this.awardRoomXp(
-                room,
-                n.text.includes('鲨鱼') ? XP_REWARD.fishKill * 3 : XP_REWARD.pirateKillBase * 2
-              );
-            }
-          }
-        } else if (n.teamId) {
-          const room = this.rooms.get(n.teamId);
-          if (room) {
-            for (const pid of room.memberIds) {
-              this.sendNotice(pid, n.level, n.text);
-            }
-          }
-        } else {
-          for (const p of rt.snapshot.players) {
-            if (!p.isBot) this.sendNotice(p.playerId, n.level, n.text);
-          }
-        }
-      }
-
-      for (const comp of res.completions) {
-        const s = this.sessionsByPlayerId.get(comp.playerId);
-        if (!s) continue;
-        const room = this.rooms.get(s.roomCode);
-        let summaryExtracted = comp.extractedItems;
-        let summaryLost = comp.lostItems;
-        let summaryValue = comp.totalValue;
-        const bountyRewards: Array<{ title: string; itemId: ItemId; qty: number; xp: number }> = [];
-        if (room) {
-          if (comp.outcome === 'EXTRACTED') {
-            let banked = [...comp.extractedItems, ...comp.securedItems];
-            const captiveRisk = captiveExtractionFailureChance(room.save.shelter);
-            const failed = captiveRisk > 0 && Math.random() < captiveRisk;
-            if (failed) {
-              // Safe Pod items are always preserved even when captive drag loses cargo!
-              banked = [...comp.securedItems];
-              summaryLost = [...comp.lostItems, ...comp.extractedItems];
-              summaryExtracted = [];
-              summaryValue = calcStacksValue(comp.securedItems);
-              this.sendNotice(
-                s.playerId,
-                'danger',
-                `⚠ 撤离失误：打捞俘虏拖累返航（${Math.round(captiveRisk * 100)}% 风险），普通货舱物资散落，仅安全箱物资保住！`
-              );
-            }
-            for (const item of banked) {
-              addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
-            }
-            for (const b of rt.snapshot.bounties ?? []) {
-              if (!b.completed) continue;
-              addItemToUnlimitedStacks(room.save.shelter.storage, b.rewardItemId, b.rewardQty);
-              this.awardRoomXp(room, b.rewardXp);
-              bountyRewards.push({
-                title: b.title,
-                itemId: b.rewardItemId,
-                qty: b.rewardQty,
-                xp: b.rewardXp
-              });
-            }
-            if (bountyRewards.length > 0) {
-              const txt = bountyRewards
-                .map((br) => `${ITEMS[br.itemId].name}×${br.qty}`)
-                .join('、');
-              this.sendNotice(s.playerId, 'success', `📋 悬赏结算入库：${txt}！`);
-            }
-            if (!comp.emergency) room.save.shelter.totalRaidsCompleted += 1;
-            room.save.shelter.totalExtractedValue += summaryValue;
-            // An emergency evac is a stop-loss, not a finished run: it earns value XP only, so
-            // starting a raid and bailing out immediately cannot farm the extraction bonus.
-            this.awardRoomXp(
-              room,
-              (comp.emergency ? 0 : XP_REWARD.extractionBase) +
-                Math.floor(summaryValue / XP_REWARD.extractionValueDivisor)
-            );
-            const extractedQty = banked.reduce((n, it) => n + it.qty, 0);
-            for (const text of this.advanceTutorial(room, {
-              type: 'EXTRACTION_COMPLETED',
-              extractedQty
-            })) {
-              this.sendRoomNotice(room, 'success', text);
-            }
-            if (extractedQty > 0) {
-              this.sendNotice(
-                s.playerId,
-                'success',
-                `撤离成功，已真实入库 ${extractedQty} 份物资。`
-              );
-              const hasPolymer = banked.some((it) => it.itemId === 'polymer_scrap');
-              if (hasPolymer && !room.save.shelter.tutorial.completed) {
-                this.sendNotice(
-                  s.playerId,
-                  'info',
-                  '聚酯瓶捆已入库：打开「扩建/建造」，净水器只差最后一份关键材料！'
-                );
-              }
-            } else if (!room.save.shelter.tutorial.completed) {
-              this.sendNotice(s.playerId, 'warn', '本次未带回物资：还差一份打捞物。');
-            }
-            s.mode = 'SHELTER';
-            s.activeRaidId = null;
-            s.lastBackpackQty = 0;
-          } else {
-            // Return secured items to storage or keep in securePod on respawn
-            s.mode = 'SHELTER';
-            s.activeRaidId = null;
-            s.lastBackpackQty = 0;
-            s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
-            s.profile.vitals.hunger = Math.max(SURVIVAL_CONFIG.respawnHunger, s.profile.vitals.hunger);
-            s.profile.vitals.thirst = Math.max(SURVIVAL_CONFIG.respawnThirst, s.profile.vitals.thirst);
-            s.profile.vitals.oxygen = s.profile.vitals.maxOxygen;
-            if (!room.save.shelter.tutorial.completed) {
-              this.sendNotice(
-                s.playerId,
-                'info',
-                '教学保护：下次教学出航仍会重新生成保底物资（浮木板 / 聚酯瓶捆 / 锈蚀合金）。'
-              );
-            }
-          }
-          this.persistRoom(room);
-        }
-
-        const raidStats = rt.stats.get(comp.playerId) ?? {
-          pirates: 0,
-          sharks: 0,
-          salvageQty: 0
-        };
-        const lostValue = calcStacksValue(summaryLost);
-        const report = buildRaidReport({
-          outcome: comp.outcome,
-          emergency: comp.emergency,
-          bankedValue: summaryValue,
-          lostValue,
-          piratesKilled: raidStats.pirates,
-          sharksKilled: raidStats.sharks,
-          salvageQty: raidStats.salvageQty,
-          bountyCount: bountyRewards.length,
-          durationSec: comp.durationSec
-        });
-
-        this.send(s.playerId, {
-          type: 'RAID_RESULT',
-          protocolVersion: PROTOCOL_VERSION,
-          summary: {
-            raidId,
-            outcome: comp.outcome,
-            reason: comp.reason,
-            extractedItems: summaryExtracted,
-            securedItems: comp.securedItems,
-            lostItems: summaryLost,
-            totalValue: summaryValue,
-            durabilityLost: comp.durabilityLost,
-            durationSec: comp.durationSec,
-            bountyRewards: bountyRewards.length > 0 ? bountyRewards : undefined,
-            emergency: comp.emergency,
-            kills: { pirates: raidStats.pirates, sharks: raidStats.sharks },
-            salvageQty: raidStats.salvageQty,
-            lostValue,
-            netValue: report.netValue,
-            score: report.score,
-            rating: report.rating,
-            highlights: report.highlights
-          }
-        });
-      }
-
-      if (res.finished) {
-        container.lagComp.clear();
-        container.recentShotTimes.clear();
-        this.raids.delete(raidId);
+    // 2. Step all active sea raids, isolated the same way as rooms.
+    for (const [raidId, container] of [...this.raids.entries()]) {
+      // Skip a raid that an earlier one in this tick already closed.
+      if (this.raids.get(raidId) !== container) continue;
+      try {
+        this.stepRaid(raidId, container, dt, nowMs);
+        container.faultStreak = 0;
+      } catch (err) {
+        this.onRaidFault(raidId, container, err);
       }
     }
 
-    // 3. Broadcast authoritative snapshots to online players (AOI culled)
+    // 3. Broadcast authoritative snapshots to online players (AOI culled). Raid results above
+    // may have banked loot after an earlier mid-tick broadcast cached the shelter wire.
+    for (const room of this.rooms.values()) room.shelterJsonTick = undefined;
     for (const s of this.sessionsByPlayerId.values()) {
-      if (s.online) {
+      if (!s.online) continue;
+      try {
         this.sendSnapshotToPlayer(s);
+      } catch (err) {
+        this.logFault(`snapshot for ${s.playerId}`, err);
       }
     }
 
@@ -1974,8 +1749,11 @@ export class AuthoritativeServerCore {
     if (this.autosaveAccumSec >= 5) {
       this.autosaveAccumSec = 0;
       for (const room of this.rooms.values()) {
-        if (room.dirty) {
+        if (!room.dirty) continue;
+        try {
           this.persistRoom(room);
+        } catch (err) {
+          this.logFault(`autosave of ${room.roomCode}`, err);
         }
       }
     }
@@ -1984,7 +1762,399 @@ export class AuthoritativeServerCore {
     this.evictAccumSec += dt;
     if (this.evictAccumSec >= 1) {
       this.evictAccumSec = 0;
-      this.evictIdleRooms();
+      try {
+        this.evictIdleRooms();
+      } catch (err) {
+        this.logFault('idle room eviction', err);
+      }
+    }
+  }
+
+  /** One simulation step of a loaded room: shelter sim plus the walking of its online members. */
+  private stepRoom(room: RoomRuntime, dt: number): void {
+    const hasShelterPlayer = Array.from(room.memberIds).some((pid) => {
+      const ps = this.sessionsByPlayerId.get(pid);
+      return Boolean(ps && ps.online && ps.mode === 'SHELTER');
+    });
+    const killsBefore = room.save.shelter.defense?.kills ?? 0;
+    stepShelterTick(room.save.shelter, dt, { defense: hasShelterPlayer });
+    // Production, weather and survival timers advanced: the room has state worth saving.
+    room.dirty = true;
+    const killDelta = (room.save.shelter.defense?.kills ?? 0) - killsBefore;
+    if (killDelta > 0) this.awardRoomXp(room, killDelta * XP_REWARD.fishKill);
+
+    for (const pid of room.memberIds) {
+      const s = this.sessionsByPlayerId.get(pid);
+      if (!s || !s.online || s.mode !== 'SHELTER') continue;
+
+      const inp = s.lastInput;
+      const mag = Math.hypot(inp.moveX, inp.moveZ);
+      const nx = mag > 1 ? inp.moveX / mag : inp.moveX;
+      const nz = mag > 1 ? inp.moveZ / mag : inp.moveZ;
+
+      const hasCamp = room.save.shelter.buildings.some(
+        (b) => b.kind === 'camp_core' && b.hp > 0 && (b.constructionSec ?? 0) <= 0
+      );
+      if (s.sleepingInCamp && (!hasCamp || mag > 0.12)) {
+        s.sleepingInCamp = false;
+      }
+
+      const vRes = stepPlayerVitals(s.profile.vitals, s.profile.gear, dt, {
+        inRaid: false,
+        submergedDepthMeters: 0,
+        wantsSprint: inp.sprint,
+        isMoving: mag > 0.05,
+        sleepingInCamp: s.sleepingInCamp
+      });
+      // Auto-wake once both stamina and HP are full so players aren't stuck in sleep state.
+      if (
+        s.sleepingInCamp &&
+        s.profile.vitals.stamina >= s.profile.vitals.maxStamina - 0.1 &&
+        s.profile.vitals.hp >= s.profile.vitals.maxHp - 0.1
+      ) {
+        s.sleepingInCamp = false;
+        this.sendNotice(s.playerId, 'success', '☀ 睡醒啦！体力与生命已完全恢复。');
+      }
+      // In shelter, prevent accidental death at 10 HP unless ignored? Plan says survival needs take effect in shelter too: if hp hits 0, revive gently at beacon!
+      if (vRes.diedFromSurvival) {
+        s.sleepingInCamp = false;
+        s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
+        s.profile.vitals.hunger = SURVIVAL_CONFIG.respawnHunger;
+        s.profile.vitals.thirst = SURVIVAL_CONFIG.respawnThirst;
+        this.sendNotice(s.playerId, 'warn', '你在庇护所因饥渴昏迷，已在复活信标旁醒来！');
+      }
+
+      if (s.sleepingInCamp) {
+        s.shelterPos.vx = 0;
+        s.shelterPos.vz = 0;
+      } else {
+        const spd = 7.5 * vRes.speedMultiplier;
+        const desiredX = s.shelterPos.x + nx * spd * dt;
+        const desiredZ = s.shelterPos.z + nz * spd * dt;
+        const moved = resolveShelterDeckMove(
+          room.save.shelter,
+          s.shelterPos.x,
+          s.shelterPos.z,
+          desiredX,
+          desiredZ
+        );
+        s.shelterPos.vx = (moved.x - s.shelterPos.x) / Math.max(1e-4, dt);
+        s.shelterPos.vz = (moved.z - s.shelterPos.z) / Math.max(1e-4, dt);
+        s.shelterPos.x = moved.x;
+        s.shelterPos.z = moved.z;
+        if (mag > 0.05) {
+          s.shelterPos.facingAngle = Math.atan2(nx, nz);
+        }
+      }
+    }
+  }
+
+  /** One simulation step of an active sea raid plus everything its results feed back into rooms. */
+  private stepRaid(raidId: string, container: RaidContainer, dt: number, nowMs: number): void {
+    const rt = container.runtime;
+    container.lagComp.recordSnapshot(nowMs, rt.snapshot.players);
+
+    const res = stepSeaRaidTick(
+      rt,
+      dt,
+      (pid) => this.sessionsByPlayerId.get(pid)?.lastInput,
+      {
+        hitTestPlayerAt: (proj: ProjectileState, target: PlayerSimState): boolean => {
+          if (!proj.isPirate) {
+            const shotTime = container.recentShotTimes.get(proj.uid);
+            if (shotTime !== undefined) {
+              const lagPos = container.lagComp.getInterpolatedPos(target.playerId, shotTime, nowMs);
+              if (lagPos && Math.hypot(lagPos.x - proj.x, lagPos.y + 0.5 - proj.y, lagPos.z - proj.z) <= 2.1) {
+                return true;
+              }
+            }
+          }
+          return Math.hypot(target.x - proj.x, target.y + 0.5 - proj.y, target.z - proj.z) <= 1.9;
+        }
+      }
+    );
+
+    // Keep every online session pointing at its authoritative raid avatar, so the HUD
+    // (snapshot.selfVitals) always reflects real damage/drowning and consumables never
+    // resurrect a stale vitals snapshot. Backpack growth is also the single authoritative
+    // source of the SALVAGE_STORED tutorial event (hook, E pickup and auto-scoop alike).
+    for (const p of rt.snapshot.players) {
+      if (p.isBot) continue;
+      const sess = this.sessionsByPlayerId.get(p.playerId);
+      if (!sess) continue;
+      sess.profile.vitals = p.vitals;
+      const ownerRoom = this.rooms.get(sess.roomCode);
+      if (ownerRoom) ownerRoom.dirty = true;
+      const backpackQty = p.inventory.backpack.reduce((n, st) => n + st.qty, 0);
+      if (backpackQty > sess.lastBackpackQty + 0.5) {
+        const room = this.rooms.get(sess.roomCode);
+        if (room) {
+          for (const text of this.advanceTutorial(room, {
+            type: 'SALVAGE_STORED',
+            itemId: '*',
+            qty: backpackQty - sess.lastBackpackQty,
+            source: 'HOOK'
+          })) {
+            this.sendRoomNotice(room, 'success', text);
+          }
+          this.awardRoomXp(
+            room,
+            Math.max(1, Math.round((backpackQty - sess.lastBackpackQty) * XP_REWARD.salvagePerItem))
+          );
+          room.dirty = true;
+        }
+      }
+      sess.lastBackpackQty = backpackQty;
+    }
+
+    // Hooked stunned pirates are converted into shelter labour immediately.
+    for (const cap of res.captures) {
+      const sess = this.sessionsByPlayerId.get(cap.playerId);
+      if (!sess) continue;
+      const room = this.rooms.get(sess.roomCode);
+      if (!room) continue;
+      const added = tryAddCaptive(room.save.shelter, cap.pirateName, cap.tier);
+      if (added.ok) {
+        this.sendRoomNotice(
+          room,
+          'success',
+          `俘虏 +1：${cap.pirateName} 已被押回甲板，可安排到脚踏发电机或净水器劳作。`
+        );
+        this.persistRoom(room);
+        this.broadcastRoomSnapshot(room);
+      } else {
+        this.sendNotice(
+          cap.playerId,
+          'warn',
+          `捞上来的海盗又溜了：${added.reason ?? '俘虏工位不足'}`
+        );
+      }
+    }
+
+    for (const n of res.notices) {
+      if (n.playerId) {
+        this.sendNotice(n.playerId, n.level, n.text);
+        if (n.text.includes('击沉') || n.text.includes('击退了一条深海鲨鱼')) {
+          const sess = this.sessionsByPlayerId.get(n.playerId);
+          const room = sess ? this.rooms.get(sess.roomCode) : undefined;
+          if (room) {
+            this.awardRoomXp(
+              room,
+              n.text.includes('鲨鱼') ? XP_REWARD.fishKill * 3 : XP_REWARD.pirateKillBase * 2
+            );
+          }
+        }
+      } else if (n.teamId) {
+        const room = this.rooms.get(n.teamId);
+        if (room) {
+          for (const pid of room.memberIds) {
+            this.sendNotice(pid, n.level, n.text);
+          }
+        }
+      } else {
+        for (const p of rt.snapshot.players) {
+          if (!p.isBot) this.sendNotice(p.playerId, n.level, n.text);
+        }
+      }
+    }
+
+    for (const comp of res.completions) {
+      const s = this.sessionsByPlayerId.get(comp.playerId);
+      if (!s) continue;
+      const room = this.rooms.get(s.roomCode);
+      let summaryExtracted = comp.extractedItems;
+      let summaryLost = comp.lostItems;
+      let summaryValue = comp.totalValue;
+      const bountyRewards: Array<{ title: string; itemId: ItemId; qty: number; xp: number }> = [];
+      if (room) {
+        if (comp.outcome === 'EXTRACTED') {
+          let banked = [...comp.extractedItems, ...comp.securedItems];
+          const captiveRisk = captiveExtractionFailureChance(room.save.shelter);
+          const failed = captiveRisk > 0 && Math.random() < captiveRisk;
+          if (failed) {
+            // Safe Pod items are always preserved even when captive drag loses cargo!
+            banked = [...comp.securedItems];
+            summaryLost = [...comp.lostItems, ...comp.extractedItems];
+            summaryExtracted = [];
+            summaryValue = calcStacksValue(comp.securedItems);
+            this.sendNotice(
+              s.playerId,
+              'danger',
+              `⚠ 撤离失误：打捞俘虏拖累返航（${Math.round(captiveRisk * 100)}% 风险），普通货舱物资散落，仅安全箱物资保住！`
+            );
+          }
+          for (const item of banked) {
+            addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
+          }
+          for (const b of rt.snapshot.bounties ?? []) {
+            if (!b.completed) continue;
+            addItemToUnlimitedStacks(room.save.shelter.storage, b.rewardItemId, b.rewardQty);
+            this.awardRoomXp(room, b.rewardXp);
+            bountyRewards.push({
+              title: b.title,
+              itemId: b.rewardItemId,
+              qty: b.rewardQty,
+              xp: b.rewardXp
+            });
+          }
+          if (bountyRewards.length > 0) {
+            const txt = bountyRewards
+              .map((br) => `${ITEMS[br.itemId].name}×${br.qty}`)
+              .join('、');
+            this.sendNotice(s.playerId, 'success', `📋 悬赏结算入库：${txt}！`);
+          }
+          if (!comp.emergency) room.save.shelter.totalRaidsCompleted += 1;
+          room.save.shelter.totalExtractedValue += summaryValue;
+          // An emergency evac is a stop-loss, not a finished run: it earns value XP only, so
+          // starting a raid and bailing out immediately cannot farm the extraction bonus.
+          this.awardRoomXp(
+            room,
+            (comp.emergency ? 0 : XP_REWARD.extractionBase) +
+              Math.floor(summaryValue / XP_REWARD.extractionValueDivisor)
+          );
+          const extractedQty = banked.reduce((n, it) => n + it.qty, 0);
+          for (const text of this.advanceTutorial(room, {
+            type: 'EXTRACTION_COMPLETED',
+            extractedQty
+          })) {
+            this.sendRoomNotice(room, 'success', text);
+          }
+          if (extractedQty > 0) {
+            this.sendNotice(
+              s.playerId,
+              'success',
+              `撤离成功，已真实入库 ${extractedQty} 份物资。`
+            );
+            const hasPolymer = banked.some((it) => it.itemId === 'polymer_scrap');
+            if (hasPolymer && !room.save.shelter.tutorial.completed) {
+              this.sendNotice(
+                s.playerId,
+                'info',
+                '聚酯瓶捆已入库：打开「扩建/建造」，净水器只差最后一份关键材料！'
+              );
+            }
+          } else if (!room.save.shelter.tutorial.completed) {
+            this.sendNotice(s.playerId, 'warn', '本次未带回物资：还差一份打捞物。');
+          }
+          s.mode = 'SHELTER';
+          s.activeRaidId = null;
+          s.lastBackpackQty = 0;
+        } else {
+          // Return secured items to storage or keep in securePod on respawn
+          s.mode = 'SHELTER';
+          s.activeRaidId = null;
+          s.lastBackpackQty = 0;
+          s.profile.vitals.hp = SURVIVAL_CONFIG.respawnHp;
+          s.profile.vitals.hunger = Math.max(SURVIVAL_CONFIG.respawnHunger, s.profile.vitals.hunger);
+          s.profile.vitals.thirst = Math.max(SURVIVAL_CONFIG.respawnThirst, s.profile.vitals.thirst);
+          s.profile.vitals.oxygen = s.profile.vitals.maxOxygen;
+          if (!room.save.shelter.tutorial.completed) {
+            this.sendNotice(
+              s.playerId,
+              'info',
+              '教学保护：下次教学出航仍会重新生成保底物资（浮木板 / 聚酯瓶捆 / 锈蚀合金）。'
+            );
+          }
+        }
+        this.persistRoom(room);
+      }
+
+      const raidStats = rt.stats.get(comp.playerId) ?? {
+        pirates: 0,
+        sharks: 0,
+        salvageQty: 0
+      };
+      const lostValue = calcStacksValue(summaryLost);
+      const report = buildRaidReport({
+        outcome: comp.outcome,
+        emergency: comp.emergency,
+        bankedValue: summaryValue,
+        lostValue,
+        piratesKilled: raidStats.pirates,
+        sharksKilled: raidStats.sharks,
+        salvageQty: raidStats.salvageQty,
+        bountyCount: bountyRewards.length,
+        durationSec: comp.durationSec
+      });
+
+      this.send(s.playerId, {
+        type: 'RAID_RESULT',
+        protocolVersion: PROTOCOL_VERSION,
+        summary: {
+          raidId,
+          outcome: comp.outcome,
+          reason: comp.reason,
+          extractedItems: summaryExtracted,
+          securedItems: comp.securedItems,
+          lostItems: summaryLost,
+          totalValue: summaryValue,
+          durabilityLost: comp.durabilityLost,
+          durationSec: comp.durationSec,
+          bountyRewards: bountyRewards.length > 0 ? bountyRewards : undefined,
+          emergency: comp.emergency,
+          kills: { pirates: raidStats.pirates, sharks: raidStats.sharks },
+          salvageQty: raidStats.salvageQty,
+          lostValue,
+          netValue: report.netValue,
+          score: report.score,
+          rating: report.rating,
+          highlights: report.highlights
+        }
+      });
+    }
+
+    if (res.finished) {
+      container.lagComp.clear();
+      container.recentShotTimes.clear();
+      this.raids.delete(raidId);
+    }
+  }
+
+  /** Logs a tick failure without flooding the log at 20Hz: first three, then every 200th. */
+  private logFault(label: string, err: unknown): void {
+    const n = (this.faultLogCounts.get(label) ?? 0) + 1;
+    this.faultLogCounts.set(label, n);
+    if (n <= 3 || n % 200 === 0) console.error(`[sea-comeback] ${label} failed (x${n}):`, err);
+  }
+
+  /** A room that keeps throwing is frozen (not simulated) instead of taking the server down. */
+  private onRoomFault(room: RoomRuntime, err: unknown): void {
+    this.logFault(`room ${room.roomCode}`, err);
+    room.faultStreak = (room.faultStreak ?? 0) + 1;
+    if (room.faultStreak < FAULT_TICK_LIMIT) return;
+    room.faulted = true;
+    console.error(`[sea-comeback] room ${room.roomCode} keeps failing: its simulation is paused`);
+    try {
+      this.sendRoomNotice(room, 'danger', '⚠ 庇护所模拟出错，已暂停本房间的时间流动以保护存档，请截图联系开发者');
+    } catch {
+      // Notices are best effort here.
+    }
+  }
+
+  /**
+   * A raid that keeps throwing is dropped. Its players go back to the shelter keeping their
+   * backpack (it is the profile inventory), since the failure is the server's, not theirs.
+   */
+  private onRaidFault(raidId: string, container: RaidContainer, err: unknown): void {
+    this.logFault(`raid ${raidId}`, err);
+    container.faultStreak = (container.faultStreak ?? 0) + 1;
+    if (container.faultStreak < FAULT_TICK_LIMIT) return;
+    console.error(`[sea-comeback] raid ${raidId} keeps failing: returning its players to the shelter`);
+    this.raids.delete(raidId);
+    for (const p of container.runtime.snapshot.players) {
+      if (p.isBot) continue;
+      const s = this.sessionsByPlayerId.get(p.playerId);
+      if (!s || s.activeRaidId !== raidId) continue;
+      s.mode = 'SHELTER';
+      s.activeRaidId = null;
+      s.lastBackpackQty = 0;
+      s.profile.vitals.hp = Math.max(s.profile.vitals.hp, SURVIVAL_CONFIG.respawnHp);
+      s.profile.vitals.oxygen = s.profile.vitals.maxOxygen;
+      try {
+        this.sendNotice(s.playerId, 'danger', '⚠ 海域模拟出错，已把你送回庇护所（背包物资保留）');
+      } catch {
+        // Notices are best effort here.
+      }
     }
   }
 
@@ -2099,6 +2269,8 @@ export class AuthoritativeServerCore {
   }
 
   private broadcastRoomSnapshot(room: RoomRuntime): void {
+    // Called right after the room changed: the cached wire of this tick is stale.
+    room.shelterJsonTick = undefined;
     for (const pid of room.memberIds) {
       const s = this.sessionsByPlayerId.get(pid);
       if (s?.online) this.sendSnapshotToPlayer(s);

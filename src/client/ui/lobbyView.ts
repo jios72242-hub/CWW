@@ -1,4 +1,5 @@
 import type { ClientHud } from './clientHud.ts';
+import { normalizeRoomCode } from '../../shared/protocol/messages.ts';
 import { migrateSaveData } from '../../shared/save/saveMigration.ts';
 import type { AvatarStyleId } from '../../shared/types.ts';
 import { AVATAR_PORTRAIT_URLS, HERO_SCENE_URL, TUB_BOAT_ICON_URL } from './comicIcons.ts';
@@ -87,10 +88,11 @@ export function buildLobbyDom(self: LobbyViewHost): void {
       <div class="ws-actions">
         <button type="button" id="btn-create-room" class="btn btn-primary">创建房间（生成6位房间码）</button>
         <div class="join-group">
-          <input id="input-room-code" class="text-input code-input" maxlength="6" placeholder="输入房间码" />
+          <input id="input-room-code" class="text-input code-input" maxlength="10" placeholder="输入房间码" autocapitalize="characters" autocomplete="off" />
           <button type="button" id="btn-join-room" class="btn btn-ok">加入房间</button>
         </div>
       </div>
+      <p id="lobby-net-msg" class="lobby-net-msg" role="status" aria-live="polite" hidden></p>
     </div>
   `;
   self.root.appendChild(self.lobbyEl);
@@ -118,7 +120,7 @@ export function bindLobbyEvents(self: LobbyViewHost): void {
   const readWs = () =>
     (self.lobbyEl.querySelector('#input-ws-url') as HTMLInputElement).value.trim() || self.wsUrlDefault;
   const readCode = () =>
-    (self.lobbyEl.querySelector('#input-room-code') as HTMLInputElement).value.trim().toUpperCase();
+    (self.lobbyEl.querySelector('#input-room-code') as HTMLInputElement).value;
 
   const qualityButtons = [
     self.lobbyEl.querySelector('#btn-quality-hd') as HTMLButtonElement | null,
@@ -247,6 +249,7 @@ export function bindLobbyEvents(self: LobbyViewHost): void {
   self.lobbyEl.querySelector('#btn-create-room')?.addEventListener('click', () => {
     self.audio.unlock();
     self.audio.playUiClick();
+    showLobbyMessage(self, null);
     self.inLobby = false;
     self.cb.onConnectWs(readWs(), readName(), self.chosenAvatar, self.chosenSlot, true);
   });
@@ -254,15 +257,32 @@ export function bindLobbyEvents(self: LobbyViewHost): void {
   self.lobbyEl.querySelector('#btn-join-room')?.addEventListener('click', () => {
     self.audio.unlock();
     self.audio.playUiClick();
-    const code = readCode();
-    if (code.length < 3) {
-      self.pushToast('请输入有效的房间码', 'warn');
+    const code = normalizeRoomCode(readCode());
+    if (!code) {
+      showLobbyMessage(self, '房间码只能是 3–8 位字母或数字', 'warn');
       return;
     }
+    showLobbyMessage(self, null);
     self.inLobby = false;
     self.cb.onConnectWs(readWs(), readName(), self.chosenAvatar, self.chosenSlot, false, code);
   });
 
+}
+
+/**
+ * One status line under the multiplayer buttons. Toasts live in the in-game HUD, which is hidden
+ * on this screen, so refusals (unknown room, room full, server busy) are shown here instead.
+ */
+export function showLobbyMessage(
+  self: Pick<LobbyViewHost, 'lobbyEl'>,
+  text: string | null,
+  level: 'info' | 'warn' | 'danger' = 'danger'
+): void {
+  const el = self.lobbyEl?.querySelector<HTMLElement>('#lobby-net-msg');
+  if (!el) return;
+  el.hidden = !text;
+  el.textContent = text ?? '';
+  el.dataset.level = level;
 }
 
 export function highlightSelectedSlot(self: LobbyViewHost): void {

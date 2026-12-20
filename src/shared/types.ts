@@ -861,21 +861,11 @@ export interface AuthoritativeWorldSnapshot {
   lastAckInputSeq: number;
   members: RoomMemberInfo[];
   shelter: ShelterState;
-  /** Monotonic per-room counter of structural shelter changes (clock-only ticks do not bump it). */
-  shelterVersion?: number;
   /**
-   * WebSocket delta snapshots only: the shelter clocks stripped from the shelter payload
-   * (see `ShelterClockWire` in protocol/snapshotWire.ts); the transport merges them back.
+   * Monotonic per-room counter of structural shelter changes; the per-tick fields travel in the
+   * hot payload and never bump it (see protocol/snapshotWire.ts).
    */
-  shelterClock?: {
-    worldTimeSec: number;
-    weatherTimerSec: number;
-    nextFireSec?: number;
-    nextLightningSec?: number;
-    nextEventSec?: number;
-    surgeTimerSec?: number;
-    surgeWarnSec?: number;
-  };
+  shelterVersion?: number;
   selfGear: PlayerGear;
   /** Hook Lv.2 upgrade entry unlocked after the first purifier water is collected (P1-6). */
   unlockedHookLv2: boolean;

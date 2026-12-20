@@ -13,7 +13,8 @@ import type {
   PirateState,
   PlayerSimState,
   ProjectileState,
-  RoomMemberInfo
+  RoomMemberInfo,
+  SeaSharkState
 } from '../../shared/types.ts';
 
 export interface InterpolatedEntityPos {
@@ -21,6 +22,60 @@ export interface InterpolatedEntityPos {
   y: number;
   z: number;
   facingAngle: number;
+}
+
+/**
+ * Where an entity stood when a snapshot arrived. Copied at arrival, not referenced: when two
+ * snapshots share the entity object (the single-player loopback used to hand out live server
+ * state), the old snapshot already holds the new position and interpolation would do nothing.
+ */
+interface PrevPose {
+  x: number;
+  y: number;
+  z: number;
+  facingAngle: number;
+}
+
+function pose(x: number, y: number, z: number, facingAngle: number): PrevPose {
+  return { x, y, z, facingAngle };
+}
+
+/** Entity poses captured from one snapshot, keyed by player id / uid. */
+class PoseFrame {
+  readonly members = new Map<string, PrevPose>();
+  readonly players = new Map<string, PrevPose>();
+  readonly pirates = new Map<string, PrevPose>();
+  readonly projectiles = new Map<string, PrevPose>();
+  readonly sharks = new Map<string, PrevPose>();
+
+  clear(): void {
+    this.members.clear();
+    this.players.clear();
+    this.pirates.clear();
+    this.projectiles.clear();
+    this.sharks.clear();
+  }
+
+  capture(snap: AuthoritativeWorldSnapshot): void {
+    this.clear();
+    if (Array.isArray(snap.members)) {
+      for (const m of snap.members) this.members.set(m.playerId, pose(m.shelterX, 0, m.shelterZ, m.facingAngle));
+    }
+    const r = snap.raid;
+    if (!r) return;
+    if (Array.isArray(r.players)) {
+      for (const p of r.players) this.players.set(p.playerId, pose(p.x, p.y, p.z, p.facingAngle));
+    }
+    if (Array.isArray(r.pirates)) {
+      for (const pir of r.pirates) this.pirates.set(pir.uid, pose(pir.x, 0, pir.z, pir.facingAngle));
+    }
+    if (Array.isArray(r.projectiles)) {
+      for (const proj of r.projectiles) this.projectiles.set(proj.uid, pose(proj.x, proj.y, proj.z, 0));
+    }
+    if (Array.isArray(r.sharks)) {
+      for (const sh of r.sharks) this.sharks.set(sh.uid, pose(sh.x, 0, sh.z, sh.angle));
+    }
+  }
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -42,10 +97,9 @@ export class SnapshotInterpolator {
   private curr: AuthoritativeWorldSnapshot | null = null;
   private currReceivedAtMs = 0;
   private snapBuffer: Array<{ snap: AuthoritativeWorldSnapshot; receivedAt: number }> = [];
-  private prevMembersById = new Map<string, RoomMemberInfo>();
-  private prevPlayersById = new Map<string, PlayerSimState>();
-  private prevPiratesByUid = new Map<string, PirateState>();
-  private prevProjectilesByUid = new Map<string, ProjectileState>();
+  /** Poses of the previous snapshot (interpolation start) and of the current one. */
+  private prevPoses = new PoseFrame();
+  private currPoses = new PoseFrame();
 
   private predictedSelf = { x: 0, y: 0, z: 0, facingAngle: 0, initialized: false };
   /** Un-applied server reconciliation error, spread over subsequent frames instead of snapping. */
@@ -58,10 +112,8 @@ export class SnapshotInterpolator {
     this.curr = null;
     this.currReceivedAtMs = 0;
     this.snapBuffer.length = 0;
-    this.prevMembersById.clear();
-    this.prevPlayersById.clear();
-    this.prevPiratesByUid.clear();
-    this.prevProjectilesByUid.clear();
+    this.prevPoses.clear();
+    this.currPoses.clear();
     this.pendingInputs.length = 0;
     this.lastAckedSentAtMs = null;
     this.reconcile.x = 0;
@@ -94,27 +146,12 @@ export class SnapshotInterpolator {
     this.curr = snap;
     this.currReceivedAtMs = nowMs;
 
-    this.prevMembersById.clear();
-    this.prevPlayersById.clear();
-    this.prevPiratesByUid.clear();
-    this.prevProjectilesByUid.clear();
-    if (this.prev) {
-      if (Array.isArray(this.prev.members)) {
-        for (const m of this.prev.members) this.prevMembersById.set(m.playerId, m);
-      }
-      const r = this.prev.raid;
-      if (r) {
-        if (Array.isArray(r.players)) {
-          for (const p of r.players) this.prevPlayersById.set(p.playerId, p);
-        }
-        if (Array.isArray(r.pirates)) {
-          for (const pir of r.pirates) this.prevPiratesByUid.set(pir.uid, pir);
-        }
-        if (Array.isArray(r.projectiles)) {
-          for (const proj of r.projectiles) this.prevProjectilesByUid.set(proj.uid, proj);
-        }
-      }
-    }
+    // Swap frames: the poses captured when the previous snapshot arrived become the start.
+    const recycled = this.prevPoses;
+    this.prevPoses = this.prev ? this.currPoses : recycled;
+    if (!this.prev) this.prevPoses.clear();
+    this.currPoses = this.prev ? recycled : this.currPoses;
+    this.currPoses.capture(snap);
     if (modeChanged) {
       this.snapBuffer.length = 0;
       this.pendingInputs.length = 0;
@@ -405,20 +442,20 @@ export class SnapshotInterpolator {
   }
 
   public interpolateShelterMember(m: RoomMemberInfo, alpha: number): InterpolatedEntityPos {
-    const old = this.prevMembersById.get(m.playerId);
+    const old = this.prevPoses.members.get(m.playerId);
     if (!old) {
       return { x: m.shelterX, y: 0, z: m.shelterZ, facingAngle: m.facingAngle };
     }
     return {
-      x: lerp(old.shelterX, m.shelterX, alpha),
+      x: lerp(old.x, m.shelterX, alpha),
       y: 0,
-      z: lerp(old.shelterZ, m.shelterZ, alpha),
+      z: lerp(old.z, m.shelterZ, alpha),
       facingAngle: lerpAngle(old.facingAngle, m.facingAngle, alpha)
     };
   }
 
   public interpolateRemotePlayer(p: PlayerSimState, alpha: number): InterpolatedEntityPos {
-    const old = this.prevPlayersById.get(p.playerId);
+    const old = this.prevPoses.players.get(p.playerId);
     if (!old) {
       return { x: p.x, y: p.y, z: p.z, facingAngle: p.facingAngle };
     }
@@ -431,7 +468,7 @@ export class SnapshotInterpolator {
   }
 
   public interpolatePirate(p: PirateState, alpha: number): InterpolatedEntityPos {
-    const old = this.prevPiratesByUid.get(p.uid);
+    const old = this.prevPoses.pirates.get(p.uid);
     if (!old) return { x: p.x, y: 0, z: p.z, facingAngle: p.facingAngle };
     return {
       x: lerp(old.x, p.x, alpha),
@@ -442,12 +479,24 @@ export class SnapshotInterpolator {
   }
 
   public interpolateProjectile(p: ProjectileState, alpha: number): { x: number; y: number; z: number } {
-    const old = this.prevProjectilesByUid.get(p.uid);
+    const old = this.prevPoses.projectiles.get(p.uid);
     if (!old) return { x: p.x, y: p.y, z: p.z };
     return {
       x: lerp(old.x, p.x, alpha),
       y: lerp(old.y, p.y, alpha),
       z: lerp(old.z, p.z, alpha)
+    };
+  }
+
+  /** Sharks used to be drawn at their raw 20Hz position, which stepped visibly while chasing. */
+  public interpolateShark(s: SeaSharkState, alpha: number): InterpolatedEntityPos {
+    const old = this.prevPoses.sharks.get(s.uid);
+    if (!old) return { x: s.x, y: 0, z: s.z, facingAngle: s.angle };
+    return {
+      x: lerp(old.x, s.x, alpha),
+      y: 0,
+      z: lerp(old.z, s.z, alpha),
+      facingAngle: lerpAngle(old.facingAngle, s.angle, alpha)
     };
   }
 }

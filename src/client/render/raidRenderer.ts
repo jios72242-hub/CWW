@@ -214,9 +214,10 @@ export function syncRaidScene(
     seenSharks.add(shark.uid);
     const actor = self.ensureSharkActor(shark.uid);
     actor.visible = true;
-    const bob = Math.sin(self.animTime * 3.1 + shark.x * 0.08) * 0.05;
-    actor.position.set(shark.x, -0.14 + bob, shark.z);
-    actor.rotation.y = shark.angle;
+    const sharkPos = interpolator.interpolateShark(shark, alpha);
+    const bob = Math.sin(self.animTime * 3.1 + sharkPos.x * 0.08) * 0.05;
+    actor.position.set(sharkPos.x, -0.14 + bob, sharkPos.z);
+    actor.rotation.y = sharkPos.facingAngle;
     let tailFin = actor.userData.tailFin as THREE.Object3D | null | undefined;
     if (tailFin === undefined) {
       tailFin = actor.getObjectByName('tailFin') ?? null;

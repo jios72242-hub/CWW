@@ -1,71 +1,168 @@
-import type { SeaPoiState, ShelterState, WorldLootNode } from '../types.ts';
+import type {
+  SeaPoiState,
+  ShelterDefenseState,
+  ShelterPowerState,
+  ShelterState,
+  WorldLootNode
+} from '../types.ts';
 
 /**
- * Wire helpers shared by the authoritative core and the WebSocket server.
+ * Wire helpers shared by the authoritative core, the WebSocket server and the client transports.
  *
- * Snapshots go out at 20Hz, so both change detection and serialisation have to stay cheap:
- * structural shelter changes are tracked with a version number, and the near-static raid lists
- * (loot nodes, POIs) are only re-sent when their content signature changes.
+ * Snapshots go out at 20Hz, so both change detection and serialisation have to stay cheap. The
+ * shelter is split in two:
+ *
+ * - the **structural** part (deck tiles, buildings, walls, storage, links, progression...) only
+ *   changes when somebody builds, collects or a wave breaks something. It is versioned per room
+ *   and only re-sent when that version moves;
+ * - the **hot** part holds every field the simulation advances on (nearly) every tick: clocks,
+ *   production progress, captive needs, deck/building/wall HP, the power grid and the fish wave.
+ *   It is small and rides on every snapshot.
+ *
+ * Every per-tick field MUST be listed here. A field that keeps changing but is not hot makes the
+ * structural version move every tick, which silently re-sends the whole shelter at 20Hz (that
+ * is what `tests/arch_hardening.test.ts` guards against with real saves).
  */
 
-/** Shelter fields that advance every tick and never count as a structural change. */
-export const SHELTER_CLOCK_KEYS = new Set([
-  'worldTimeSec',
-  'weatherTimerSec',
-  'nextFireSec',
-  'nextLightningSec',
-  'nextEventSec',
-  'surgeTimerSec',
-  'surgeWarnSec'
-]);
+/** Per-element shelter fields that move every tick; they travel index-aligned in `hot.cols`. */
+export const SHELTER_HOT_COLUMNS = {
+  tiles: ['hp'],
+  buildings: ['progressSec', 'readyQty', 'hp', 'rustedSec', 'frozenSec', 'constructionSec'],
+  captives: ['morale', 'hunger', 'stamina', 'health', 'diseaseSec', 'salvageProgressSec'],
+  walls: ['hp'],
+  barricades: ['hp']
+} as const satisfies Partial<Record<keyof ShelterState, readonly string[]>>;
 
-/**
- * The per-tick shelter clocks that `shelterStructReplacer` strips from the shelter payload. They
- * travel beside it on every delta snapshot so clients keep the day cycle, weather countdown and
- * surge warning ticking (without this the shelter arrives with `worldTimeSec` undefined).
- */
-export interface ShelterClockWire {
-  worldTimeSec: number;
-  weatherTimerSec: number;
-  nextFireSec?: number;
-  nextLightningSec?: number;
-  nextEventSec?: number;
-  surgeTimerSec?: number;
-  surgeWarnSec?: number;
+export type ShelterHotListKey = keyof typeof SHELTER_HOT_COLUMNS;
+
+/** Top-level clocks that advance every tick. */
+const HOT_CLOCK_KEYS = ['worldTimeSec', 'weatherTimerSec'] as const;
+/** Whole sub-objects that change every tick (grid charge and fire ages, the fish wave). */
+const HOT_SUBTREE_KEYS = ['power', 'defense'] as const;
+/** NPC countdowns inside `npcEvents`. */
+const HOT_NPC_KEYS = ['nextEventSec', 'activeRemainingSec'] as const;
+
+const HOT_TOP_LEVEL = new Set<string>([...HOT_CLOCK_KEYS, ...HOT_SUBTREE_KEYS]);
+
+export interface ShelterHotWire {
+  clock: { worldTimeSec: number; weatherTimerSec: number };
+  npc?: { nextEventSec?: number; activeRemainingSec?: number };
+  power?: ShelterPowerState;
+  defense?: ShelterDefenseState;
+  /**
+   * Column-major per-list values in structural element order: `cols.buildings.hp[i]` is the HP
+   * of `buildings[i]`. `null` stands for a field the element does not have; a column that is
+   * null for every element is left out.
+   */
+  cols: Partial<Record<ShelterHotListKey, Record<string, Array<number | null>>>>;
 }
 
-const round3 = (v: number): number => Math.round(v * 1000) / 1000;
-
-export function pickShelterClock(s: ShelterState): ShelterClockWire {
-  const out: ShelterClockWire = {
-    worldTimeSec: round3(s.worldTimeSec ?? 0),
-    weatherTimerSec: round3(s.weatherTimerSec ?? 0)
-  };
-  if (s.power) {
-    out.nextFireSec = round3(s.power.nextFireSec ?? 0);
-    out.nextLightningSec = round3(s.power.nextLightningSec ?? 0);
-  }
-  if (s.npcEvents) out.nextEventSec = round3(s.npcEvents.nextEventSec ?? 0);
-  if (s.defense) {
-    out.surgeTimerSec = round3(s.defense.surgeTimerSec ?? 0);
-    out.surgeWarnSec = round3(s.defense.surgeWarnSec ?? 0);
+function withoutKeys(obj: object, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!keys.includes(k)) out[k] = v;
   }
   return out;
 }
 
-/** Writes the clocks back onto a (cached or freshly parsed) client-side shelter. */
-export function applyShelterClock(s: ShelterState, c: ShelterClockWire): void {
-  s.worldTimeSec = c.worldTimeSec;
-  s.weatherTimerSec = c.weatherTimerSec;
-  if (s.power) {
-    if (c.nextFireSec !== undefined) s.power.nextFireSec = c.nextFireSec;
-    if (c.nextLightningSec !== undefined) s.power.nextLightningSec = c.nextLightningSec;
+/**
+ * Splits a shelter into its structural view (plain object, safe to stringify) and its hot
+ * payload. Neither result shares mutable state with the shelter beyond read-only references.
+ */
+export function splitShelterForWire(s: ShelterState): {
+  struct: Record<string, unknown>;
+  hot: ShelterHotWire;
+} {
+  const struct: Record<string, unknown> = {};
+  const cols: ShelterHotWire['cols'] = {};
+  for (const [key, value] of Object.entries(s)) {
+    if (HOT_TOP_LEVEL.has(key)) continue;
+    if (key === 'npcEvents' && value && typeof value === 'object') {
+      struct[key] = withoutKeys(value, HOT_NPC_KEYS);
+      continue;
+    }
+    const columns = (SHELTER_HOT_COLUMNS as Record<string, readonly string[]>)[key];
+    if (columns && Array.isArray(value)) {
+      struct[key] = value.map((el: object) => withoutKeys(el, columns));
+      const listCols: Record<string, Array<number | null>> = {};
+      for (const c of columns) {
+        let any = false;
+        const column = value.map((el: Record<string, unknown>) => {
+          const v = el[c];
+          if (typeof v !== 'number') return null;
+          any = true;
+          return v;
+        });
+        if (any) listCols[c] = column;
+      }
+      cols[key as ShelterHotListKey] = listCols;
+      continue;
+    }
+    struct[key] = value;
   }
-  if (s.npcEvents && c.nextEventSec !== undefined) s.npcEvents.nextEventSec = c.nextEventSec;
-  if (s.defense) {
-    if (c.surgeTimerSec !== undefined) s.defense.surgeTimerSec = c.surgeTimerSec;
-    if (c.surgeWarnSec !== undefined) s.defense.surgeWarnSec = c.surgeWarnSec;
+  const hot: ShelterHotWire = {
+    clock: { worldTimeSec: s.worldTimeSec ?? 0, weatherTimerSec: s.weatherTimerSec ?? 0 },
+    cols
+  };
+  if (s.npcEvents) {
+    hot.npc = {
+      nextEventSec: s.npcEvents.nextEventSec,
+      activeRemainingSec: s.npcEvents.activeRemainingSec
+    };
   }
+  if (s.power) hot.power = s.power;
+  if (s.defense) hot.defense = s.defense;
+  return { struct, hot };
+}
+
+/** Structural shelter JSON plus hot JSON, as computed once per room per tick by the core. */
+export function encodeShelterWire(s: ShelterState): { structJson: string; hotJson: string } {
+  const { struct, hot } = splitShelterForWire(s);
+  return {
+    structJson: JSON.stringify(struct, roundFloatReplacer),
+    hotJson: JSON.stringify(hot, roundHotReplacer)
+  };
+}
+
+/**
+ * Writes a hot payload onto a (cached or freshly parsed) client-side shelter. Returns false when
+ * a list no longer lines up with the structural copy; that list is left untouched.
+ */
+export function applyShelterHot(s: ShelterState, hot: ShelterHotWire): boolean {
+  let aligned = true;
+  s.worldTimeSec = hot.clock.worldTimeSec;
+  s.weatherTimerSec = hot.clock.weatherTimerSec;
+  if (hot.npc && s.npcEvents) {
+    if (hot.npc.nextEventSec !== undefined) s.npcEvents.nextEventSec = hot.npc.nextEventSec;
+    if (hot.npc.activeRemainingSec !== undefined) {
+      s.npcEvents.activeRemainingSec = hot.npc.activeRemainingSec;
+    }
+  }
+  if (hot.power) s.power = hot.power;
+  if (hot.defense) s.defense = hot.defense;
+  for (const [key, listCols] of Object.entries(hot.cols) as Array<
+    [ShelterHotListKey, Record<string, Array<number | null>>]
+  >) {
+    const list = s[key] as unknown as Array<Record<string, unknown>> | undefined;
+    const columns = SHELTER_HOT_COLUMNS[key] as readonly string[] | undefined;
+    if (!Array.isArray(list) || !columns) {
+      aligned = false;
+      continue;
+    }
+    if (Object.values(listCols).some((column) => column.length !== list.length)) {
+      aligned = false;
+      continue;
+    }
+    for (const c of columns) {
+      const column = listCols[c];
+      for (let i = 0; i < list.length; i++) {
+        const v = column?.[i];
+        if (v === null || v === undefined) delete list[i][c];
+        else list[i][c] = v;
+      }
+    }
+  }
+  return aligned;
 }
 
 export function roundFloatReplacer(_key: string, value: unknown): unknown {
@@ -75,9 +172,12 @@ export function roundFloatReplacer(_key: string, value: unknown): unknown {
   return value;
 }
 
-export function shelterStructReplacer(key: string, value: unknown): unknown {
-  if (SHELTER_CLOCK_KEYS.has(key)) return undefined;
-  return roundFloatReplacer(key, value);
+/** The hot payload only feeds HUD bars, timers and 20Hz positions: centimetre precision is plenty. */
+export function roundHotReplacer(_key: string, value: unknown): unknown {
+  if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
+    return Math.round(value * 100) / 100;
+  }
+  return value;
 }
 
 /** FNV-1a string hash, used to fold identifiers into a numeric signature. */

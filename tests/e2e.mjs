@@ -180,8 +180,12 @@ async function main() {
     assert.equal(pausedSnap.tick, tickAtPause, 'PAUSE-01: tick must not advance while paused');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__GAME__.paused === false, null, { timeout: 5000 });
-    await sleep(600);
-    assert.ok((await snapshot(page)).tick > tickBeforePause, 'PAUSE-01: simulation must resume');
+    // Wait for the next tick instead of a fixed 600ms: headless software rendering can run at
+    // ~1.5 fps here, so a fixed window sometimes contains no frame at all (flaked on HEAD too).
+    const resumed = await page
+      .waitForFunction((t) => (window.__GAME__?.snapshot?.tick ?? 0) > t, tickBeforePause, { timeout: 5000 })
+      .then(() => true, () => false);
+    assert.ok(resumed, 'PAUSE-01: simulation must resume');
     step('PAUSE-01 pause/resume', { tickBeforePause });
 
     // INPUT-03: losing window focus clears held movement (no sticky keys).

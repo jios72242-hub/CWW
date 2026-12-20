@@ -2,9 +2,12 @@ import { AuthoritativeServerCore } from '../../server/authoritativeCore.ts';
 import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../../shared/protocol/messages.ts';
 import { migrateSaveData, type RoomSaveDataV2 } from '../../shared/save/saveMigration.ts';
 import type { SaveStore } from '../../shared/save/saveStore.ts';
-import type { AvatarStyleId, ShelterState } from '../../shared/types.ts';
-import { mergeRaidStatics, type RaidStaticsCache } from './snapshotMerge.ts';
-import { applyShelterClock } from '../../shared/protocol/snapshotWire.ts';
+import type { AvatarStyleId } from '../../shared/types.ts';
+import {
+  SHELTER_WIRE_VERSION,
+  SnapshotDecoder,
+  SnapshotEncoder
+} from '../../shared/protocol/snapshotCodec.ts';
 
 export type ServerMsgListener = (msg: ServerMessage) => void;
 
@@ -131,6 +134,12 @@ class BrowserLocalStorageSaveStore implements SaveStore {
 
 /**
  * Single-player offline transport running the exact same shared AuthoritativeServerCore locally.
+ *
+ * Messages cross the same text boundary as multiplayer: server messages go through the
+ * per-connection SnapshotEncoder and the client SnapshotDecoder, client messages through JSON.
+ * So solo play never hands the UI a live reference into the authoritative state (a stray client
+ * mutation cannot edit the save, and snapshots differ object-wise like online ones), and every
+ * solo session and e2e run exercises the multiplayer wire format.
  */
 export class LocalLoopbackTransport implements GameTransport {
   public readonly kind = 'local' as const;
@@ -140,12 +149,17 @@ export class LocalLoopbackTransport implements GameTransport {
   private currentRoomCode = 'SOLO01';
   private accumSec = 0;
   private paused = false;
+  private encoder = new SnapshotEncoder(true);
+  private decoder = new SnapshotDecoder();
 
   constructor() {
     this.core = new AuthoritativeServerCore({
       store: new BrowserLocalStorageSaveStore(),
       sender: (_pid, msg) => {
-        for (const l of this.listeners) l(msg);
+        const text = this.encoder.encode(msg, (code) => this.core.getShelterWire(code), Date.now());
+        const decoded = this.decoder.decode(text);
+        if (!decoded) return;
+        for (const l of this.listeners) l(decoded);
       }
     });
   }
@@ -165,6 +179,8 @@ export class LocalLoopbackTransport implements GameTransport {
 
   public connect(hello: HelloConnectParams): void {
     this.currentRoomCode = (hello.roomCode ?? 'SOLO01').toUpperCase();
+    this.encoder.reset();
+    this.decoder.reset();
     this.boundPlayerId = this.core.handleRawPacket(null, {
       type: 'HELLO',
       protocolVersion: PROTOCOL_VERSION,
@@ -178,7 +194,7 @@ export class LocalLoopbackTransport implements GameTransport {
 
   public send(msg: ClientMessage): void {
     if (this.paused && msg.type !== 'HELLO') return;
-    this.boundPlayerId = this.core.handleRawPacket(this.boundPlayerId, msg);
+    this.boundPlayerId = this.core.handleRawPacket(this.boundPlayerId, JSON.parse(JSON.stringify(msg)));
   }
 
   public stepLocal(dt: number): void {
@@ -218,8 +234,7 @@ export class WebSocketTransport implements GameTransport {
   private manuallyClosed = false;
   private queuedActions: ClientMessage[] = [];
   private notifiedReconnect = false;
-  private lastShelter: ShelterState | null = null;
-  private lastRaidStatics: RaidStaticsCache | null = null;
+  private decoder = new SnapshotDecoder();
   private statusListeners = new Set<TransportStatusListener>();
   private status: TransportStatus = {
     state: 'offline',
@@ -240,8 +255,7 @@ export class WebSocketTransport implements GameTransport {
     this.currentRoomCode = hello.roomCode;
     this.reconnectAttempts = 0;
     this.notifiedReconnect = false;
-    this.lastShelter = null;
-    this.lastRaidStatics = null;
+    this.decoder.reset();
     this.setStatus({ state: 'connecting', attempt: 0, nextRetryAtMs: null, queued: 0, everConnected: false });
     this.openSocket();
   }
@@ -270,8 +284,7 @@ export class WebSocketTransport implements GameTransport {
 
   private openSocket(): void {
     if (this.manuallyClosed || !this.pendingHello) return;
-    this.lastShelter = null;
-    this.lastRaidStatics = null;
+    this.decoder.reset();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -300,7 +313,7 @@ export class WebSocketTransport implements GameTransport {
             avatar: this.pendingHello.avatar,
             roomCode,
             createRoom,
-            supportsDeltaShelter: true
+            shelterWire: SHELTER_WIRE_VERSION
           } satisfies ClientMessage)
         );
       }
@@ -317,47 +330,37 @@ export class WebSocketTransport implements GameTransport {
 
     ws.addEventListener('message', (ev) => {
       if (ws !== this.ws || typeof ev.data !== 'string') return;
+      let msg: ServerMessage | null;
       try {
-        const msg = JSON.parse(ev.data) as ServerMessage;
-        if (msg.type === 'WELCOME') {
-          this.currentRoomCode = msg.roomCode;
-          this.reconnectAttempts = 0;
-          this.notifiedReconnect = false;
-          this.lastShelter = null;
-          this.lastRaidStatics = null;
-          while (this.queuedActions.length > 0 && this.ws?.readyState === WebSocket.OPEN) {
-            const next = this.queuedActions.shift()!;
-            this.ws.send(JSON.stringify(next));
-          }
-          this.setStatus({
-            state: 'online',
-            attempt: 0,
-            nextRetryAtMs: null,
-            queued: this.queuedActions.length,
-            everConnected: true
-          });
-          if (this.ws?.readyState === WebSocket.OPEN) {
-            this.send({
-              type: 'PING',
-              protocolVersion: PROTOCOL_VERSION,
-              clientTimeMs: Date.now()
-            });
-          }
-        } else if (msg.type === 'WORLD_SNAPSHOT') {
-          if (msg.snapshot.shelter) {
-            this.lastShelter = msg.snapshot.shelter;
-          } else if (this.lastShelter) {
-            msg.snapshot.shelter = this.lastShelter;
-          } else {
-            return;
-          }
-          if (msg.snapshot.shelterClock) applyShelterClock(msg.snapshot.shelter, msg.snapshot.shelterClock);
-          this.lastRaidStatics = mergeRaidStatics(msg.snapshot, this.lastRaidStatics);
-        }
-        for (const l of this.listeners) l(msg);
+        msg = this.decoder.decode(ev.data);
       } catch {
-        // Ignore bad frame
+        return; // Ignore bad frame
       }
+      if (!msg) return;
+      if (msg.type === 'WELCOME') {
+        this.currentRoomCode = msg.roomCode;
+        this.reconnectAttempts = 0;
+        this.notifiedReconnect = false;
+        while (this.queuedActions.length > 0 && this.ws?.readyState === WebSocket.OPEN) {
+          const next = this.queuedActions.shift()!;
+          this.ws.send(JSON.stringify(next));
+        }
+        this.setStatus({
+          state: 'online',
+          attempt: 0,
+          nextRetryAtMs: null,
+          queued: this.queuedActions.length,
+          everConnected: true
+        });
+        if (this.ws?.readyState === WebSocket.OPEN) {
+          this.send({
+            type: 'PING',
+            protocolVersion: PROTOCOL_VERSION,
+            clientTimeMs: Date.now()
+          });
+        }
+      }
+      for (const l of this.listeners) l(msg);
     });
 
     ws.addEventListener('close', () => {
@@ -460,7 +463,7 @@ export class WebSocketTransport implements GameTransport {
   public disconnect(): void {
     this.manuallyClosed = true;
     this.queuedActions = [];
-    this.lastShelter = null;
+    this.decoder.reset();
     this.setStatus({ state: 'offline', attempt: 0, nextRetryAtMs: null, queued: 0 });
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
