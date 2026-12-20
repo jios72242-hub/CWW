@@ -11,6 +11,18 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
     fish.userData.baseZ = fish.position.z;
   }
   return {
+    oxygen: kind === 'puffer_oxygen' && mesh.userData.oxygenRevision === 2 ? {
+      dial: mesh.getObjectByName('needle'),
+      fins: [mesh.getObjectByName('fin_L'), mesh.getObjectByName('fin_R')],
+      eyes: [mesh.getObjectByName('eye_L'), mesh.getObjectByName('eye_R')],
+      tail: mesh.getObjectByName('tail'),
+      plumes: ['air0','air1','air2','air3'].map(name => {
+        const node = mesh.getObjectByName(name);
+        return node ? { node, y: node.position.y } : undefined;
+      }),
+      centre: mesh.getObjectByName('pulse')?.position.y ?? 1.138,
+      dialAxis: new THREE.Vector3(0,.283,.959).normalize()
+    } : undefined,
     spin: mesh.getObjectByName('spinner'),
     pulse: mesh.getObjectByName('pulse'),
     jaw: mesh.getObjectByName('jaw'),
@@ -93,6 +105,30 @@ export function syncFacilityMotion(
     arc.scale.setScalar(0.85 + Math.abs(Math.sin(t * 11)) * 0.35);
   }
   if (a.turbine) a.turbine.rotation.z = -t * 4.6;
+  if (a.oxygen && pulse) {
+    const inflate = Math.sin(t * Math.PI - .85);
+    pulse.scale.set(1+.061*inflate,1+.077*inflate,1+.052*inflate);
+    pulse.position.y = a.oxygen.centre + .017*Math.sin(t*Math.PI+.96);
+    pulse.rotation.set(.038*Math.sin(t*1.57),.062*Math.sin(t*1.57-.3),-.021*Math.sin(t*2.356));
+    const wave = .208*Math.sin(9.425*t);
+    if (a.oxygen.fins[0]) a.oxygen.fins[0].rotation.y = wave;
+    if (a.oxygen.fins[1]) a.oxygen.fins[1].rotation.y = -wave;
+    const blinkTime = t % 4 - 1.42;
+    const eyelid = 1-.945*Math.exp(-120*blinkTime*blinkTime);
+    for (const eye of a.oxygen.eyes) if (eye) eye.scale.y = eyelid;
+    if (a.oxygen.tail) a.oxygen.tail.rotation.y = .34*Math.sin(7.07*t);
+    for (let i=0; i<a.oxygen.plumes.length; i++) {
+      const p = a.oxygen.plumes[i];
+      if (!p) continue;
+      const f = (t*1.1+i*.27) % 1;
+      p.node.visible = running;
+      p.node.position.y = p.y+(f-.5)*.083;
+      p.node.scale.y = .968+.032*Math.sin(f*2*Math.PI);
+    }
+    const period = BUILDINGS[b.kind].levels[b.level].productionIntervalSec ?? 1;
+    const progress = THREE.MathUtils.clamp(b.progressSec / period,0,1);
+    a.oxygen.dial?.quaternion.setFromAxisAngle(a.oxygen.dialAxis,2.18-4.36*progress+.04*inflate);
+  }
   if (radar) radar.rotation.y = t * 1.45;
   const wheelAngle = -t * (rider ? 7 : 1.4);
   if (a.pedalWheel) a.pedalWheel.rotation.z = wheelAngle;

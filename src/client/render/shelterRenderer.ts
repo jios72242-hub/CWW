@@ -99,6 +99,7 @@ export type ShelterRendererHost = Pick<
   | 'attackRangeGroup'
   | 'buildingFxNext'
   | 'buildingMeshes'
+  | 'oxygenFocus'
   | 'captiveActors'
   | 'captiveRafts'
   | 'focusMarker'
@@ -411,6 +412,24 @@ export function syncShelterScene(
       self.buildingMeshes.set(b.uid, createdEntry);
     }
     const entry = self.buildingMeshes.get(b.uid)!;
+    if (b.kind === 'puffer_oxygen' && entry.mesh.userData.oxygenRevision === 2) {
+      const closeup = self.oxygenFocus === b.uid;
+      if (closeup !== entry.mesh.userData.closeup) {
+        const next = self.modelLoader.oxygenVariant(visualLevel, closeup, self.kit);
+        if (next) {
+          const old = entry.mesh;
+          next.rotation.copy(old.rotation);
+          next.add(entry.demolishRing, entry.constructionFrame);
+          const phase = entry.anim.phase;
+          entry.anim = bindBuildingAnim(b.kind, next);
+          entry.anim.phase = phase;
+          self.shelterGroup.remove(old);
+          self.shelterGroup.add(next);
+          entry.mesh = next;
+          self.disposeObject3D(old);
+        }
+      }
+    }
     const bc = buildingCenter(b.gx, b.gz, b.kind, step);
     entry.mesh.position.set(bc.x, 0.29, bc.z);
     const remBuild = b.constructionSec ?? 0;

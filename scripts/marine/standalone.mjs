@@ -30,7 +30,7 @@ async function pack(gallery) {
           const uris=JSON.parse(document.getElementById('files').textContent)
           document.getElementById('files').remove()
           const lookup=url=>{
-            const key=url.startsWith('./')?url.slice(2):url
+            const key=(url.startsWith('./')?url.slice(2):url).split('?o2=')[0]
             return uris[key]||uris[key.replace('legacy/assets/draco/','assets/draco/')]||url
           }
           DefaultLoadingManager.setURLModifier(lookup)

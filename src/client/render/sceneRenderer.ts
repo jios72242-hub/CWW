@@ -51,6 +51,7 @@ import type { CombatEvent } from '../net/combatEvents.ts';
 import * as worldOverlay from './worldOverlay.ts';
 import * as fxManager from './fxManager.ts';
 import * as shelterRenderer from './shelterRenderer.ts';
+import { chooseOxygenFocus } from './pufferOxygen.ts';
 import * as raidRenderer from './raidRenderer.ts';
 
 export class SceneRenderer {
@@ -228,6 +229,7 @@ export class SceneRenderer {
   public haloFireMat!: THREE.SpriteMaterial;
   public lanternSprites = new Map<string, THREE.Sprite>();
   public scaffoldMat: THREE.MeshBasicMaterial | null = null;
+  public oxygenFocus?: string;
   public buildingMeshes = new Map<
     string,
     {
@@ -1510,6 +1512,10 @@ export class SceneRenderer {
     wireSourceUid: string | null = null,
     relocateUid: string | null = null
   ): void {
+    this.oxygenFocus = this.qualityMode === 'hd'
+      ? chooseOxygenFocus(snap.shelter.buildings, this.cameraLook,
+          RAFT_GRID_CONFIG.tileSizeMeters, this.zoomFactor, this.oxygenFocus)
+      : undefined;
     shelterRenderer.syncShelterScene(
       this,
       snap,

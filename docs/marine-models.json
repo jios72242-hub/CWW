@@ -265,21 +265,21 @@
   },
   "puffer_oxygen:lv1": {
     "file": "puffer_oxygen_lv1.glb",
-    "bytes": 43292,
-    "tris": 2267,
-    "sha256": "2abc60a52833a4f60449ae91901a0471608bfa812cb7b1fa951ce271fb8018fc"
+    "bytes": 41376,
+    "tris": 3823,
+    "sha256": "ae99babeb20c3644547664f7f947fdcd1af586941be135617dfd9ed10a7df231"
   },
   "puffer_oxygen:lv2": {
     "file": "puffer_oxygen_lv2.glb",
-    "bytes": 45668,
-    "tris": 2610,
-    "sha256": "965332a9ba40489b9c63f7fdf1249e15abeebfa210cd4b41c2e2d51ba53656f0"
+    "bytes": 44952,
+    "tris": 4313,
+    "sha256": "d8a67700e8785bb985950a4372f1d8713a028b123e7130e66e6e984ae0c84a28"
   },
   "puffer_oxygen:lv3": {
     "file": "puffer_oxygen_lv3.glb",
-    "bytes": 51256,
-    "tris": 2964,
-    "sha256": "4445b5afde382cfacbdb5cdc30cb48b3fd9ab3ec163f06bf70ab727848b25710"
+    "bytes": 47396,
+    "tris": 4645,
+    "sha256": "8cc889e24fa5b53e7ec9afecb635dac20e8f09269187fe6aaad59bb0c1045fc3"
   },
   "respawn_beacon:lv1": {
     "file": "respawn_beacon_lv1.glb",

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishOxygenMaterial } from './pufferOxygen.ts';
 import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
 import { addShoreNet } from './shoreNet.ts';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -497,6 +498,7 @@ export class ModelAssetManager {
   private loader = new GLTFLoader();
   private dracoLoader: DRACOLoader | null = null;
   private templateCache = new Map<string, THREE.Group>();
+  private detailRetryAfter = new Map<string, number>();
   private inFlight = new Map<string, Promise<THREE.Group | null>>();
   private manifestPromise: Promise<Record<string, string>> | null = null;
   private attackManifestPromise: Promise<Record<string, string>> | null = null;
@@ -809,6 +811,19 @@ export class ModelAssetManager {
     return fallbackBuilder();
   }
 
+  /** Never remove the visible model while the other resolution is decoding. */
+  public oxygenVariant(level: 1 | 2 | 3, closeup: boolean, kit: MaterialKit): THREE.Group | undefined {
+    if (this.disposed) return;
+    const key = `${closeup ? 'detail:' : ''}puffer_oxygen:lv${level}`;
+    const template = this.templateCache.get(key);
+    if (template) return template.clone(true);
+    if (!this.inFlight.has(key) && Date.now() >= (this.detailRetryAfter.get(key) ?? 0)) {
+      this.detailRetryAfter.set(key, Date.now() + 30000);
+      void this.tryLoadGlb(key,kit);
+    }
+    return;
+  }
+
   public async tryLoadGlb(assetKey: string, kit: MaterialKit): Promise<THREE.Group | null> {
     if (this.disposed) return null;
     const cached = this.templateCache.get(assetKey);
@@ -826,9 +841,10 @@ export class ModelAssetManager {
           ? await this.getEntityManifest()
           : await this.getManifest();
       if (this.disposed) return null;
-      const relPath = manifest[assetKey];
+      const detail = assetKey.startsWith('detail:puffer_oxygen:');
+      const relPath = manifest[detail ? assetKey.slice(7) : assetKey];
       if (!relPath) return null;
-      const folder = isAttack
+      const folder = detail ? 'assets/detail/' : isAttack
         ? 'assets/models/attacks/'
         : isEntity
           ? 'assets/models/entities/'
@@ -842,7 +858,8 @@ export class ModelAssetManager {
         await this.acquireLoadSlot();
         acquired = true;
         if (this.disposed) return null;
-        const gltf = await this.loader.loadAsync(url);
+        const version = assetKey.startsWith('puffer_oxygen:') ? '?o2=2' : '';
+        const gltf = await this.loader.loadAsync(url + version);
         const root = gltf.scene;
         if (this.disposed) {
           this.disposeGroupFully(root, kit);
@@ -890,7 +907,12 @@ export class ModelAssetManager {
           mat.map.anisotropy = 2;
           this.ownedTextures.add(mat.map);
         }
-        if (mat.name.startsWith('mat_glow_') || mat.name.startsWith('mat_port_')) {
+          if (root.userData.oxygenRevision === 2) {
+            finishOxygenMaterial(mat);
+            if (obj.name === 'bellGlass') obj.renderOrder = 2;
+            continue;
+          }
+          if (mat.name.startsWith('mat_glow_') || mat.name.startsWith('mat_port_')) {
           mat.emissive.copy(mat.color);
           mat.emissiveIntensity = 0.64;
           mat.roughness = 0.39;
