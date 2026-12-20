@@ -3,6 +3,7 @@ import { GEAR_CONFIG, SALVAGE_CONFIG, boatTierConfig } from '../../shared/config
 import { calcBoatLoad } from '../../shared/sim/inventory.ts';
 import type {
   AuthoritativeWorldSnapshot,
+  ProjectileState,
   RaidPingKind,
   SeaPoiKind,
   SeaRaidSnapshot
@@ -22,6 +23,66 @@ import { addComicOutline } from './proceduralTextures.ts';
 import { classifyEnemyHit, type DamageNumberKind } from './damageFeedback.ts';
 import { sampleRaidWave } from './oceanShader.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
+
+const scratchLatchedUids = new Set<string>();
+const scratchActiveBeacons = new Set<string>();
+const scratchActiveBags = new Set<string>();
+const scratchActivePirates = new Set<string>();
+const scratchSeenSharks = new Set<string>();
+const scratchSeenPlayers = new Set<string>();
+const scratchActivePois = new Set<string>();
+const scratchActivePings = new Set<string>();
+const scratchSmoothProjectiles: ProjectileState[] = [];
+const projectileViewPool: ProjectileState[] = [];
+
+/** Copies a projectile into a pooled scratch slot without leaking optional fields. */
+export function fillPooledProjectile(
+  pool: ProjectileState[],
+  out: ProjectileState[],
+  index: number,
+  src: ProjectileState,
+  x: number,
+  y: number,
+  z: number
+): ProjectileState {
+  let slot = pool[index];
+  if (!slot) {
+    slot = {
+      uid: src.uid,
+      ownerId: src.ownerId,
+      teamId: src.teamId,
+      isPirate: src.isPirate,
+      faction: src.faction,
+      x,
+      y,
+      z,
+      vx: src.vx,
+      vy: src.vy,
+      vz: src.vz,
+      damage: src.damage,
+      ttlSec: src.ttlSec,
+      level: src.level
+    };
+    pool[index] = slot;
+  } else {
+    slot.uid = src.uid;
+    slot.ownerId = src.ownerId;
+    slot.teamId = src.teamId;
+    slot.isPirate = src.isPirate;
+    slot.faction = src.faction;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.vx = src.vx;
+    slot.vy = src.vy;
+    slot.vz = src.vz;
+    slot.damage = src.damage;
+    slot.ttlSec = src.ttlSec;
+    slot.level = src.level;
+  }
+  out[index] = slot;
+  return slot;
+}
 
 export type RaidRendererHost = Pick<
   SceneRenderer,
@@ -76,18 +137,22 @@ export function syncRaidScene(
 ): void {
   const raid = snap.raid!;
   const storm = raid.stormIntensity ?? 0;
-  const latchedUids = new Set<string>();
+  const latchedUids = scratchLatchedUids;
+  latchedUids.clear();
   for (const pl of raid.players) {
     if (pl.hook.active && pl.hook.latchedNodeUid) {
       latchedUids.add(pl.hook.latchedNodeUid);
     }
   }
   self.pools.syncLootNodes(raid.lootNodes, self.animTime, latchedUids, self.camera.quaternion);
-  // Smooth 20Hz projectile positions and add per-shot muzzle/impact effects.
-  const smoothProjectiles = raid.projectiles.map((p) => {
+  // Smooth 20Hz projectile positions into pooled scratch objects (zero per-frame allocations).
+  const smoothProjectiles = scratchSmoothProjectiles;
+  smoothProjectiles.length = 0;
+  for (let i = 0; i < raid.projectiles.length; i++) {
+    const p = raid.projectiles[i];
     const pos = interpolator.interpolateProjectile(p, alpha);
-    return { ...p, x: pos.x, y: pos.y, z: pos.z };
-  });
+    fillPooledProjectile(projectileViewPool, smoothProjectiles, i, p, pos.x, pos.y, pos.z);
+  }
   self.pools.syncProjectiles(smoothProjectiles, snap.selfGear.weaponLevel);
   self.attackRendering.pushProjectiles(smoothProjectiles, snap.selfGear.weaponLevel, self.animTime);
 
@@ -124,7 +189,8 @@ export function syncRaidScene(
     self.aimMarkerGroup.visible = false;
   }
 
-  const activeBeacons = new Set<string>();
+  const activeBeacons = scratchActiveBeacons;
+  activeBeacons.clear();
   for (const b of raid.beacons) {
     activeBeacons.add(b.teamId);
     let bm = self.beaconMeshes.get(b.teamId);
@@ -143,7 +209,8 @@ export function syncRaidScene(
     }
   }
 
-  const activeBags = new Set<string>();
+  const activeBags = scratchActiveBags;
+  activeBags.clear();
   for (const bag of raid.lootBags) {
     activeBags.add(bag.uid);
     let bm = self.bagMeshes.get(bag.uid);
@@ -168,7 +235,8 @@ export function syncRaidScene(
   const selfSonarActive = (selfPlayer?.sonarPulseSec ?? 0) > 0;
   self.syncSonarRing(selfPlayer, selfPos);
 
-  const activePirates = new Set<string>();
+  const activePirates = scratchActivePirates;
+  activePirates.clear();
   for (const pir of raid.pirates) {
     activePirates.add(pir.uid);
     let pm = self.pirateMeshes.get(pir.uid);
@@ -209,7 +277,8 @@ export function syncRaidScene(
     }
   }
 
-  const seenSharks = new Set<string>();
+  const seenSharks = scratchSeenSharks;
+  seenSharks.clear();
   for (const shark of raid.sharks ?? []) {
     seenSharks.add(shark.uid);
     const actor = self.ensureSharkActor(shark.uid);
@@ -256,7 +325,8 @@ export function syncRaidScene(
     }
   }
 
-  const seenPlayers = new Set<string>();
+  const seenPlayers = scratchSeenPlayers;
+  seenPlayers.clear();
   for (const pl of raid.players) {
     if (!pl.alive || pl.extracted) continue;
     seenPlayers.add(pl.playerId);
@@ -557,7 +627,8 @@ export function createPoiMesh(
 }
 
 export function syncSeaPois(self: RaidRendererHost, raid: SeaRaidSnapshot): void {
-  const active = new Set<string>();
+  const active = scratchActivePois;
+  active.clear();
   for (const poi of raid.pois ?? []) {
     active.add(poi.uid);
     let entry = self.poiMeshes.get(poi.uid);
@@ -609,7 +680,8 @@ export function syncRaidPings(self: RaidRendererHost, raid: SeaRaidSnapshot): vo
     extract: 0x22c55e,
     help: 0x38bdf8
   };
-  const active = new Set<string>();
+  const active = scratchActivePings;
+  active.clear();
   for (const ping of raid.pings ?? []) {
     active.add(ping.uid);
     let entry = self.pingMeshes.get(ping.uid);

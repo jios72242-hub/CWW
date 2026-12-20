@@ -1680,3 +1680,21 @@ body.hook-aiming .toast { opacity: 1 !important; }
 .dmg-crab {
   color: #f87171;
 }
+
+.webgl-context-banner {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(2, 6, 23, 0.45);
+}

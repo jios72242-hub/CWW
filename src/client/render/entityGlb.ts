@@ -128,6 +128,22 @@ export const AVATAR_PIVOT_NAMES = [
 
 export type AvatarPivotName = (typeof AVATAR_PIVOT_NAMES)[number];
 
+const NON_FLASH_NAME_RE = /shadow|wake|ring|aura|glow|halo/i;
+
+function isTransparentOverlayMaterial(mat: THREE.Material | THREE.Material[]): boolean {
+  if (Array.isArray(mat)) return mat.some((m) => m.transparent && m.depthWrite === false);
+  return mat.transparent && mat.depthWrite === false;
+}
+
+export function markNonFlashOverlaysDeep(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (NON_FLASH_NAME_RE.test(obj.name) || isTransparentOverlayMaterial(obj.material)) {
+      obj.userData.noHitFlash = true;
+    }
+  });
+}
+
 function disableShadowsDeep(root: THREE.Object3D): void {
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -157,6 +173,7 @@ export function replaceWrapperWithGlb(
 
   const cloned = cloneSharedModel(template);
   disableShadowsDeep(cloned);
+  markNonFlashOverlaysDeep(cloned);
   if (opts?.preserveFrustumCulledFalse) {
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.frustumCulled = false;

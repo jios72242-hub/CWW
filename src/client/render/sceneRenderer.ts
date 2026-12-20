@@ -184,6 +184,10 @@ export class SceneRenderer {
   public hookSmoothPos = new Map<string, { x: number; y: number; z: number }>();
   public lastRenderDt = 1 / 60;
   private warmupDone = false;
+  private contextLost = false;
+  public onContextStateChange: ((lost: boolean) => void) | null = null;
+  private readonly boundOnContextLost: (e: Event) => void;
+  private readonly boundOnContextRestored: () => void;
   private targetPixelRatio = 1.5;
   /** Pixel ratio currently applied to the drawing buffer (target minus dynamic-resolution steps). */
   private effectivePixelRatio = 1.5;
@@ -307,6 +311,16 @@ export class SceneRenderer {
     } catch {
       this.renderer = null;
     }
+
+    this.boundOnContextLost = (e: Event) => {
+      e.preventDefault();
+      this.handleContextLost();
+    };
+    this.boundOnContextRestored = () => {
+      this.handleContextRestored();
+    };
+    this.canvas.addEventListener('webglcontextlost', this.boundOnContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this.boundOnContextRestored, false);
 
     this.kit = createMaterialKit();
     for (const val of Object.values(this.kit)) {
@@ -888,8 +902,36 @@ export class SceneRenderer {
     cameraRig.adjustZoom(this, delta);
   }
 
+  public isContextLost(): boolean {
+    return this.contextLost;
+  }
+
+  private handleContextLost(): void {
+    if (this.contextLost) return;
+    this.contextLost = true;
+    this.hitFlash.restoreAll();
+    this.onContextStateChange?.(true);
+  }
+
+  private handleContextRestored(): void {
+    this.contextLost = false;
+    if (this.renderer) {
+      this.applyRenderPixelRatio();
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.shadowLayout = Number.NaN;
+      const rippleTex = this.oceanMat.uniforms.uRippleTex?.value as THREE.Texture | undefined;
+      if (rippleTex) rippleTex.needsUpdate = true;
+      if (this.haloTexture) this.haloTexture.needsUpdate = true;
+      this.warmupDone = false;
+    }
+    this.onContextStateChange?.(false);
+  }
+
   public getDiagnostics(): {
     webglActive: boolean;
+    contextLost: boolean;
     drawCalls: number;
     triangles: number;
     camera: { x: number; y: number; z: number };
@@ -897,7 +939,8 @@ export class SceneRenderer {
     fps: number;
   } {
     return {
-      webglActive: this.renderer !== null,
+      webglActive: this.renderer !== null && !this.contextLost,
+      contextLost: this.contextLost,
       drawCalls: this.lastDrawCalls,
       triangles: this.lastTriangles,
       camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
@@ -935,7 +978,7 @@ export class SceneRenderer {
       this.warmupDone = true;
       // Prefer non-blocking parallel shader compilation so initial frame never hitches.
       requestAnimationFrame(() => {
-        if (this.isDisposed || !this.renderer) return;
+        if (this.isDisposed || this.contextLost || !this.renderer) return;
         try {
           const r = this.renderer as THREE.WebGLRenderer & {
             compileAsync?: (s: THREE.Scene, c: THREE.Camera) => Promise<unknown>;
@@ -987,7 +1030,7 @@ export class SceneRenderer {
       this.cameraFollowReady = false;
       this.camera.position.set(Math.sin(this.animTime * 0.14) * 16, 19, 21);
       this.camera.lookAt(0, 0.5, 0);
-      if (this.renderer) {
+      if (this.renderer && !this.contextLost) {
         this.renderer.render(this.scene, this.camera);
         this.lastDrawCalls = this.renderer.info.render.calls;
         this.lastTriangles = this.renderer.info.render.triangles;
@@ -1250,7 +1293,7 @@ export class SceneRenderer {
     this.attackPool.stepEffects(dt);
     this.attackPool.endFrame();
 
-    if (this.renderer) {
+    if (this.renderer && !this.contextLost) {
       this.syncStaticShadows(inRaid);
       // Batched building parts need this frame's world matrices before the draw, so update the
       // graph once here and keep render() from walking all ~2k nodes a second time.
@@ -1720,6 +1763,8 @@ export class SceneRenderer {
     this.sunLight.shadow.dispose();
     this.partBatcher.dispose();
     this.attackPool.dispose();
+    this.canvas.removeEventListener('webglcontextlost', this.boundOnContextLost, false);
+    this.canvas.removeEventListener('webglcontextrestored', this.boundOnContextRestored, false);
     this.renderer?.dispose();
   }
 }

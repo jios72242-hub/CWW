@@ -4,6 +4,7 @@ import { emptyMood, musicMoodFromSnapshot } from './client/audio/musicLayers.ts'
 import { spatialMix } from './client/audio/sfxMath.ts';
 import { CombatEventTracker, type CombatEvent } from './client/net/combatEvents.ts';
 import { SnapshotInterpolator } from './client/net/interpolator.ts';
+import { registerAssetServiceWorker } from './client/net/swRegister.ts';
 import {
   getOrCreateAuthToken,
   LocalLoopbackTransport,
@@ -39,6 +40,8 @@ import type {
   WallKind
 } from './shared/types.ts';
 
+registerAssetServiceWorker();
+
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
@@ -66,6 +69,22 @@ try {
   const forcedFailure = import.meta.env.DEV && urlParams.get('forceWebglFail') === '1';
   if (forcedFailure) throw new Error('Injected WebGL failure (dev-only test hook)');
   renderer = new SceneRenderer(canvas);
+  let contextBannerEl: HTMLDivElement | null = null;
+  renderer.onContextStateChange = (lost) => {
+    if (lost) {
+      if (isLocalMode()) transport?.saveNow?.();
+      if (!contextBannerEl) {
+        contextBannerEl = document.createElement('div');
+        contextBannerEl.id = 'webgl-context-banner';
+        contextBannerEl.className = 'webgl-context-banner';
+        contextBannerEl.textContent = '画面正在恢复，进度已自动保存…';
+        document.body.appendChild(contextBannerEl);
+      }
+      contextBannerEl.style.display = 'block';
+    } else if (contextBannerEl) {
+      contextBannerEl.style.display = 'none';
+    }
+  };
 } catch (err) {
   lastRenderError = err instanceof Error ? err.message : String(err);
   renderer = null;

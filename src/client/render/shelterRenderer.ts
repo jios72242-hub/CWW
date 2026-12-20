@@ -198,6 +198,15 @@ function applyGhostWallMaterial(model: THREE.Group, ghostMat: THREE.Material): v
   model.userData.isGhost = true;
 }
 
+const scratchActiveBuildings = new Set<string>();
+const scratchSeenPlayers = new Set<string>();
+const scratchWallHitAges = new Map<string, number>();
+const scratchActiveWallUids = new Set<string>();
+const scratchWallGroupsBySig = new Map<string, RaftWallState[]>();
+const scratchWallGroupListPool: RaftWallState[][] = [];
+const scratchSeenHostileFish = new Set<string>();
+const scratchSeenMicroWeather = new Set<string>();
+
 export function syncShelterScene(
   self: ShelterRendererHost,
   snap: AuthoritativeWorldSnapshot,
@@ -309,7 +318,8 @@ export function syncShelterScene(
     if (mooredFlags) mooredFlags.rotation.y = Math.sin(self.animTime * 5.2) * 0.08;
   }
 
-  const activeB = new Set<string>();
+  const activeB = scratchActiveBuildings;
+  activeB.clear();
   for (const b of snap.shelter.buildings) {
     activeB.add(b.uid);
     const worker =
@@ -634,7 +644,8 @@ export function syncShelterScene(
     }
   }
 
-  const seenPlayers = new Set<string>();
+  const seenPlayers = scratchSeenPlayers;
+  seenPlayers.clear();
   for (const m of snap.members) {
     if (!m.online || m.mode !== 'SHELTER') continue;
     seenPlayers.add(m.playerId);
@@ -816,7 +827,8 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
   const wallHits = shelter.defense?.wallHits;
   let hitAges: Map<string, number> | null = null;
   if (wallHits && wallHits.length > 0) {
-    hitAges = new Map<string, number>();
+    hitAges = scratchWallHitAges;
+    hitAges.clear();
     for (const hit of wallHits) hitAges.set(hit.uid, hit.ageSec);
   }
 
@@ -826,14 +838,20 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
     wallBatchesByHost.set(self, batches);
   }
 
-  const activeUids = new Set<string>();
-  const groupsBySig = new Map<string, RaftWallState[]>();
+  const activeUids = scratchActiveWallUids;
+  activeUids.clear();
+  const groupsBySig = scratchWallGroupsBySig;
+  for (const prevList of groupsBySig.values()) {
+    prevList.length = 0;
+    scratchWallGroupListPool.push(prevList);
+  }
+  groupsBySig.clear();
   for (const w of walls) {
     activeUids.add(w.uid);
     const sig = `${w.kind}:${w.level}`;
     let list = groupsBySig.get(sig);
     if (!list) {
-      list = [];
+      list = scratchWallGroupListPool.pop() ?? [];
       groupsBySig.set(sig, list);
     }
     list.push(w);
@@ -1439,7 +1457,8 @@ export function syncHostileFishModels(
   def: ShelterState['defense'],
   dt: number
 ): void {
-  const seen = new Set<string>();
+  const seen = scratchSeenHostileFish;
+  seen.clear();
   for (const fish of def.fish) {
     if (!isHostileFishKind(fish.kind)) continue;
     seen.add(fish.uid);
@@ -1559,7 +1578,8 @@ export function syncMicroWeather(
   self: ShelterRendererHost,
   def: ShelterState['defense']
 ): void {
-  const seen = new Set<string>();
+  const seen = scratchSeenMicroWeather;
+  seen.clear();
   for (const zone of def.microWeather ?? []) {
     seen.add(zone.id);
     let group = self.microWeatherActors.get(zone.id);

@@ -1228,6 +1228,7 @@ export function createPlayerRaftActor(
   const sternFoam = markNoOutline(
     new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 24, 1, 0.15, Math.PI - 0.3), wakeMat)
   );
+  sternFoam.userData.noHitFlash = true;
   sternFoam.rotation.x = -Math.PI / 2;
   sternFoam.position.set(0, 0.085, -1.72);
   boatGroup.add(sternFoam);
@@ -1236,6 +1237,7 @@ export function createPlayerRaftActor(
   const flameMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
   for (const fx of [-0.4, 0.4]) {
     const jet = markNoOutline(new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.3, 8), flameMat));
+    jet.userData.noHitFlash = true;
     jet.rotation.x = -Math.PI / 2;
     jet.position.set(fx, 0.36, 0);
     boatBoostFlame.add(jet);
@@ -1257,6 +1259,7 @@ export function createPlayerRaftActor(
       })
     )
   );
+  parkRing.userData.noHitFlash = true;
   parkRing.rotation.x = -Math.PI / 2;
   parkRing.position.y = 0.14;
   const parkPillar = markNoOutline(
@@ -1271,6 +1274,7 @@ export function createPlayerRaftActor(
       })
     )
   );
+  parkPillar.userData.noHitFlash = true;
   parkPillar.position.y = 3.8;
   boatMarkerRing.add(parkRing, parkPillar);
   boatMarkerRing.visible = false;
@@ -1299,6 +1303,7 @@ export function createPlayerRaftActor(
       })
     )
   );
+  shadowDisc.userData.noHitFlash = true;
   shadowDisc.rotation.x = -Math.PI / 2;
   shadowDisc.position.y = 0.015;
   diverGroup.add(shadowDisc);
@@ -1582,6 +1587,7 @@ export function createPlayerRaftActor(
     })
   );
   teamRing.userData.noOutline = true;
+  teamRing.userData.noHitFlash = true;
   teamRing.rotation.x = -Math.PI / 2;
   teamRing.position.y = 0.07;
 
@@ -1946,6 +1952,7 @@ export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THR
     })
   );
   ring.userData.noOutline = true;
+  ring.userData.noHitFlash = true;
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.12;
 
@@ -1994,6 +2001,7 @@ export function createReturnBeaconModel(colorCss: string, kit: MaterialKit): THR
     })
   );
   beam.userData.noOutline = true;
+  beam.userData.noHitFlash = true;
   beam.position.y = 14;
 
   g.add(ring, beam);
