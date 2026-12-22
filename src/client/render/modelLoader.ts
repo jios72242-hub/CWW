@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishLodgeMaterial } from './lodgeSurface.ts';
 import { finishOxygenMaterial } from './pufferOxygen.ts';
 import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
 import { addShoreNet } from './shoreNet.ts';
@@ -506,6 +507,7 @@ export class ModelAssetManager {
   private sharedAdaptedMats = new Map<string, THREE.Material>();
   private ownedMaterials = new Set<THREE.Material>();
   private ownedTextures = new Set<THREE.Texture>();
+  private lodgeTextures = new Map<string, THREE.DataTexture>();
   private warmupGeos: THREE.BufferGeometry[] = [];
   private surfaceNoise?: THREE.DataTexture;
   private prewarmKit: MaterialKit | null = null;
@@ -833,6 +835,17 @@ export class ModelAssetManager {
     if (existingFlight) return existingFlight;
 
     const promise = (async () => {
+      // The HD mesh is identical at every stage. Reuse the prewarmed copy,
+      // but still look up the correct legacy stage if the HD file is unavailable.
+      if (assetKey.startsWith('camp_core:stage') && assetKey !== 'camp_core:stage1') {
+        const shell = await this.tryLoadGlb('camp_core:stage1', kit);
+        if (this.disposed) return null;
+        if (shell?.userData.lodge === 'shell') {
+          this.templateCache.set(assetKey, shell);
+          this.inFlight.delete(assetKey);
+          return shell;
+        }
+      }
       const isAttack = assetKey.startsWith('attack:');
       const isEntity = assetKey.startsWith('entity:');
       const manifest = isAttack
@@ -842,7 +855,8 @@ export class ModelAssetManager {
           : await this.getManifest();
       if (this.disposed) return null;
       const detail = assetKey.startsWith('detail:puffer_oxygen:');
-      const relPath = manifest[detail ? assetKey.slice(7) : assetKey];
+      const relPath = assetKey === 'lodge:room' || assetKey === 'lodge:items'
+        ? assetKey : manifest[detail ? assetKey.slice(7) : assetKey];
       if (!relPath) return null;
       const folder = detail ? 'assets/detail/' : isAttack
         ? 'assets/models/attacks/'
@@ -859,13 +873,40 @@ export class ModelAssetManager {
         acquired = true;
         if (this.disposed) return null;
         const version = assetKey.startsWith('puffer_oxygen:') ? '?o2=2' : '';
-        const gltf = await this.loader.loadAsync(url + version);
+        // Keep the old staged GLB as a fallback when an older offline cache has no lodge.
+        const lodgePart = assetKey === 'camp_core:stage1' ? 'shell' :
+          assetKey === 'lodge:room' ? 'room' : assetKey === 'lodge:items' ? 'items' : null;
+        const gltf = lodgePart
+          ? await this.loader.loadAsync(this.baseUrl + 'assets/lodge/' + lodgePart + '-v1.glb')
+              .catch(error => {
+                if (lodgePart === 'shell') return this.loader.loadAsync(url);
+                throw error;
+              })
+          : await this.loader.loadAsync(url + version);
         const root = gltf.scene;
         if (this.disposed) {
           this.disposeGroupFully(root, kit);
           return null;
         }
-        this.adaptToCelShaded(root, kit, assetKey);
+        if (lodgePart && (lodgePart !== 'shell' || root.getObjectByName('FrontDoor'))) {
+          root.userData.isGlbAsset = true;
+          root.userData.lodge = lodgePart;
+          root.traverse(node => {
+            if (!(node instanceof THREE.Mesh)) return;
+            node.geometry.userData.sharedGeo = true;
+            const mat = node.material as THREE.MeshStandardMaterial;
+            if (!this.ownedMaterials.has(mat)) {
+              finishLodgeMaterial(mat, this.lodgeTextures);
+              mat.userData.sharedMat = true;
+              this.ownedMaterials.add(mat);
+              if (mat.map) this.ownedTextures.add(mat.map);
+            }
+            node.castShadow = mat.name !== 'light';
+            node.receiveShadow = true;
+          });
+        } else {
+          this.adaptToCelShaded(root, kit, assetKey);
+        }
         this.templateCache.set(assetKey, root);
         return root;
       } catch {
@@ -1393,6 +1434,7 @@ export class ModelAssetManager {
     this.sharedAdaptedMats.clear();
     this.ownedMaterials.clear();
     this.ownedTextures.clear();
+    this.lodgeTextures.clear();
     this.loadQueue.length = 0;
     this.manifestPromise = null;
     this.attackManifestPromise = null;

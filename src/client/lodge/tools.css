@@ -1,0 +1,60 @@
+body.lodge-active #ui-root,
+body.lodge-active .floating-label-layer,
+body.lodge-active .ship-hp-layer,
+body.lodge-active #sky-rain,
+body.lodge-active #lightning-flash,
+body.lodge-active #underwater-overlay {
+  display: none !important;
+}
+#shelter-camera-tools {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  left: max(15px, env(safe-area-inset-left));
+  bottom: calc(180px + env(safe-area-inset-bottom));
+  pointer-events: auto;
+  z-index: 9;
+}
+#shelter-camera-tools[hidden],
+#shelter-camera-tools button[hidden] {
+  display: none;
+}
+#shelter-camera-tools button {
+  font:
+    bold 13px/1.25 'Microsoft YaHei',
+    sans-serif;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: 37px;
+  border: 1px solid #ffe2a49c;
+  border-radius: 12px;
+  padding: 0 12px;
+  color: #ffe4a2;
+  background: linear-gradient(135deg, #102d40f7, #174651e8);
+  box-shadow: 0 3px 9px #10263940;
+}
+#shelter-camera-tools svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linejoin: round;
+}
+#shelter-camera-tools button:hover {
+  background: #235e66;
+}
+@media (max-height: 600px) {
+  #shelter-camera-tools {
+    bottom: calc(122px + env(safe-area-inset-bottom));
+    left: 10px;
+  }
+}
+@media (max-width: 650px) {
+  #shelter-camera-tools {
+    bottom: calc(158px + env(safe-area-inset-bottom));
+    left: 10px;
+  }
+}

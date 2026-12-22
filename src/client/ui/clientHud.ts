@@ -99,6 +99,7 @@ export interface HudCallbacks {
   onShelterStrikeAction?: () => void;
   onToggleWireMode?: (active: boolean) => void;
   onToggleCampSleep?: () => void;
+  onVisitLodge?: () => void;
   /** Alert bar: glide the shelter camera onto a facility / tile / wall. */
   onFocusAlert?: (x: number, z: number, color: number) => void;
   /** Alert bar closed: hand the camera back to the captain. */

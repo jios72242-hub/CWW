@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { deckSurface, makeSurfaceTexture } from './marineMaterials.ts';
+import { lodgeGrain } from './lodgeSurface.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RAFT_GRID_CONFIG, buildingCells } from '../../shared/config/buildings.ts';
 import { WALL_DEFS } from '../../shared/config/walls.ts';
@@ -333,162 +333,55 @@ export class InstancedPools {
   constructor(kit: MaterialKit) {
     const tileSize = RAFT_GRID_CONFIG.tileSizeMeters - 0.08;
 
-    // 1. Raft deck tiles: painted teal planks with cream/red accents, like the reference's
-    // hand-drawn floating junk-town rafts.
-    const plankParts: Array<[THREE.BufferGeometry, number]> = [];
-    const base = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
-    base.translate(0, -0.08, 0);
-    plankParts.push([base, 0x4f8278]);
-    const plankCount = 6;
-    for (let i = 0; i < plankCount; i++) {
-      const depth = tileSize / plankCount - 0.028;
-      const plankZ = -tileSize / 2 + (i + 0.5) * (tileSize / plankCount);
-      const plank = new THREE.BoxGeometry(tileSize * 0.995, 0.095, depth);
-      plank.translate(0, 0.125, plankZ);
-      const tint =
-        i % 4 === 0 ? 0x93cbbb : i % 4 === 1 ? 0xacdac8 : i % 4 === 2 ? 0x7fb8a7 : 0xe4d6b4;
-      plankParts.push([plank, tint]);
-      // Single grain groove per plank instead of a dark multiplying texture map.
-      const grain = new THREE.BoxGeometry(tileSize * 0.8, 0.008, 0.014);
-      grain.translate(0, 0.176, plankZ);
-      plankParts.push([grain, 0x4b746a]);
-    }
-    for (const z of [-tileSize * 0.33, tileSize * 0.33]) {
-      const rope = new THREE.CylinderGeometry(0.035, 0.035, tileSize * 0.99, 6);
-      rope.rotateZ(Math.PI / 2);
-      rope.translate(0, 0.19, z);
-      plankParts.push([rope, 0x3e6b61]);
-    }
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const bolt = new THREE.CylinderGeometry(0.04, 0.045, 0.035, 5);
-        bolt.translate(sx * (tileSize / 2 - 0.09), 0.185, sz * (tileSize / 2 - 0.09));
-        plankParts.push([bolt, 0xf2c14e]);
-      }
-    }
-    const tileGeo = mergedColored(plankParts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
-    const deckGrain = makeSurfaceTexture();
-    const tileMat = deckSurface('paint', deckGrain);
-    tileMat.addEventListener('dispose', () => deckGrain.dispose());
-    this.shelterTilesMesh = new THREE.InstancedMesh(tileGeo, tileMat, 256);
-    this.shelterTilesMesh.count = 0;
-    this.shelterTilesMesh.frustumCulled = false;
-
-    // 1c-1e. Three more deck looks so the raft reads as a hand-built junk raft instead of one
-    // repeated tile: raw driftwood, a scrap patchwork plate and lashed logs. Every variant keeps
-    // the walkable top surface at the same height as the painted plank tile.
-    const deckTop = 0.1725;
-    const variantSpecs: Array<Array<[THREE.BufferGeometry, number]>> = [];
-
-    // Driftwood: uneven warm planks running along Z with nail heads at the corners.
-    {
-      const parts: Array<[THREE.BufferGeometry, number]> = [];
-      const baseGeo = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
-      baseGeo.translate(0, -0.08, 0);
-      parts.push([baseGeo, 0x6b4a2b]);
-      const planks = 5;
-      for (let i = 0; i < planks; i++) {
-        const width = tileSize / planks - 0.04;
-        const px = -tileSize / 2 + (i + 0.5) * (tileSize / planks);
-        const len = tileSize * (0.84 + ((i * 37) % 5) * 0.03);
-        const plank = new THREE.BoxGeometry(width, 0.095, len);
-        plank.translate(px, 0.125, ((i * 13) % 5 - 2) * 0.035);
-        parts.push([plank, i % 3 === 0 ? 0xc08a52 : i % 3 === 1 ? 0xa8703f : 0xd9a05b]);
-        const grain = new THREE.BoxGeometry(0.014, 0.008, len * 0.76);
-        grain.translate(px, deckTop + 0.004, 0);
-        parts.push([grain, 0x7a5230]);
-      }
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          const nail = new THREE.CylinderGeometry(0.035, 0.035, 0.03, 6);
-          nail.translate(sx * (tileSize / 2 - 0.12), deckTop + 0.012, sz * (tileSize / 2 - 0.12));
-          parts.push([nail, 0x3b3f45]);
+    // Keep the gameplay deck at 0.5125 m. Each tile is still a single instance.
+    const deckGrain = lodgeGrain('wood');
+    const oak = [0xb07c49, 0xb88653, 0xc28852, 0xb87d48, 0xd19355, 0xc99159, 0xbb7945];
+    type Parts = Array<[THREE.BufferGeometry, number]>;
+    const piece = (parts: Parts, x: number, y: number, z: number, w: number, h: number, depth: number, tint: number) => {
+      const block = new THREE.BoxGeometry(w, h, depth);
+      block.translate(x, y, z);
+      parts.push([block, tint]);
+    };
+    const buildTile = (variant: number) => {
+      const parts: Parts = [];
+      piece(parts, 0, -0.035, 0, 2.994, 0.209, 2.994, 0x663e28);
+      for (let row = 0; row < 8; row++) {
+        const z = (row - 3.5) * 0.375;
+        const edge = row === 0 || row === 7;
+        const color = variant === 3
+          ? (edge ? 0xc7955b : row % 2 ? 0x44777b : 0x528988)
+          : oak[(row * 3 + variant + (row % 3 === 0 ? 1 : 0)) % oak.length];
+        piece(parts, 0, 0.121, z, 2.968, 0.103, 0.36, color);
+        for (const side of [-1, 1]) {
+          if (row % 2 || edge) piece(parts, side * 1.343, 0.176, z, 0.043, 0.012, 0.041, 0x674427);
         }
       }
-      variantSpecs.push(parts);
-    }
-
-    // Scrap patchwork: corrugated sheet on one half, planks on the other, rust + hazard stripe.
-    {
-      const parts: Array<[THREE.BufferGeometry, number]> = [];
-      const baseGeo = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
-      baseGeo.translate(0, -0.08, 0);
-      parts.push([baseGeo, 0x475569]);
-      const sheet = new THREE.BoxGeometry(tileSize * 0.5, 0.09, tileSize * 0.96);
-      sheet.translate(-tileSize * 0.25, 0.125, 0);
-      parts.push([sheet, 0x94a3b8]);
-      for (let i = 0; i < 6; i++) {
-        const ridge = new THREE.BoxGeometry(0.05, 0.02, tileSize * 0.94);
-        ridge.translate(-tileSize * 0.5 + (i + 0.5) * ((tileSize * 0.5) / 6), deckTop + 0.004, 0);
-        parts.push([ridge, 0xcbd5e1]);
-      }
-      for (let i = 0; i < 3; i++) {
-        const depth = tileSize / 3 - 0.03;
-        const pz = -tileSize / 2 + (i + 0.5) * (tileSize / 3);
-        const plank = new THREE.BoxGeometry(tileSize * 0.48, 0.095, depth);
-        plank.translate(tileSize * 0.25, 0.125, pz);
-        parts.push([plank, i === 1 ? 0xb45309 : 0xc08a52]);
-      }
-      const rust = new THREE.BoxGeometry(tileSize * 0.24, 0.012, tileSize * 0.3);
-      rust.translate(-tileSize * 0.28, deckTop + 0.006, tileSize * 0.2);
-      parts.push([rust, 0xb45309]);
-      const hazard = new THREE.BoxGeometry(tileSize * 0.46, 0.014, 0.09);
-      hazard.translate(tileSize * 0.25, deckTop + 0.006, -tileSize * 0.36);
-      parts.push([hazard, 0xfacc15]);
-      variantSpecs.push(parts);
-    }
-
-    // Lashed logs: five round logs bound by two rope bands.
-    {
-      const parts: Array<[THREE.BufferGeometry, number]> = [];
-      const baseGeo = new THREE.BoxGeometry(tileSize, 0.2, tileSize);
-      baseGeo.translate(0, -0.08, 0);
-      parts.push([baseGeo, 0x5a3e22]);
-      const logs = 5;
-      const radius = tileSize / logs / 2 - 0.012;
-      for (let i = 0; i < logs; i++) {
-        const log = new THREE.CylinderGeometry(radius, radius, tileSize * 0.97, 8);
-        log.rotateZ(Math.PI / 2);
-        log.translate(0, deckTop - radius, -tileSize / 2 + (i + 0.5) * (tileSize / logs));
-        parts.push([log, i % 2 === 0 ? 0xa8703f : 0x8a5a33]);
-      }
-      for (const x of [-tileSize * 0.3, tileSize * 0.3]) {
-        const band = new THREE.BoxGeometry(0.11, 0.03, tileSize * 0.97);
-        band.translate(x, deckTop + 0.006, 0);
-        parts.push([band, 0xe2d6b4]);
-      }
-      variantSpecs.push(parts);
-    }
-
-    const finishes = ['planks', 'metal', 'deck'] as const;
-    for (const [idx, parts] of variantSpecs.entries()) {
-      const variantMat = deckSurface(finishes[idx], deckGrain);
-      const geo = mergedColored(parts) ?? new THREE.BoxGeometry(tileSize, 0.34, tileSize);
-      const mesh = new THREE.InstancedMesh(geo, variantMat, 256);
+      const geo = mergedColored(parts)!;
+      const material = new THREE.MeshStandardMaterial({
+        vertexColors: true, map: deckGrain, roughness: 0.72, color: 0xffffff
+      });
+      if (variant === 0) material.addEventListener('dispose', () => deckGrain.dispose());
+      const mesh = new THREE.InstancedMesh(geo, material, 256);
       mesh.count = 0;
       mesh.frustumCulled = false;
-      this.shelterTileVariants.push(mesh);
-    }
+      return mesh;
+    };
+    this.shelterTilesMesh = buildTile(0);
+    for (let i = 1; i < 4; i++) this.shelterTileVariants.push(buildTile(i));
 
-    // 1b. Perimeter wooden fence: posts + two rails + rope lashings (asset sheet construction).
-    const railLength = RAFT_GRID_CONFIG.tileSizeMeters * 0.94;
-    const railParts: Array<[THREE.BufferGeometry, number]> = [];
-    for (const x of [-railLength / 2 + 0.05, railLength / 2 - 0.05]) {
-      const post = new THREE.BoxGeometry(0.12, 0.62, 0.12);
-      post.translate(x, 0.02, 0);
-      railParts.push([post, 0x4b7f75]);
-      const wrap = new THREE.TorusGeometry(0.085, 0.024, 4, 6);
-      wrap.rotateX(Math.PI / 2);
-      wrap.translate(x, 0.22, 0);
-      railParts.push([wrap, 0xf2c14e]);
+    // Low cap rail, brass straps and the blue float below the waterline.
+    const railParts: Parts = [];
+    piece(railParts, 0, -0.16, 0, 3.01, 0.29, 0.163, 0x7b5234);
+    piece(railParts, 0, 0.575, 0, 2.82, 0.063, 0.068, 0xe4bb78);
+    for (const side of [-1, 1]) {
+      piece(railParts, side * 1.373, 0.277, 0, 0.095, 0.66, 0.095, 0x704326);
+      piece(railParts, side * 1.373, 0.613, 0, 0.119, 0.044, 0.119, 0xc29452);
+      piece(railParts, side * 1.133, -0.157, 0, 0.175, 0.308, 0.236, 0x375663);
+      piece(railParts, side * 1.133, 0.002, 0, 0.178, 0.034, 0.245, 0xd49746);
+      piece(railParts, side * 0.702, -0.425, 0, 1.267, 0.281, 0.367, 0x267481);
     }
-    for (const y of [0.05, 0.24]) {
-      const plank = new THREE.BoxGeometry(railLength, 0.11, 0.07);
-      plank.translate(0, y, 0.02);
-      railParts.push([plank, y < 0.1 ? 0x6fa599 : 0x9ed0c0]);
-    }
-    const railGeo = mergedColored(railParts) ?? new THREE.BoxGeometry(railLength, 0.36, 0.14);
-    const railMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: kit.toonGradient });
+    const railGeo = mergedColored(railParts)!;
+    const railMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
     this.shelterRailsMesh = new THREE.InstancedMesh(railGeo, railMat, 600);
     this.shelterRailsMesh.count = 0;
     this.shelterRailsMesh.frustumCulled = false;
@@ -1098,7 +991,7 @@ export class InstancedPools {
       const wx = t.gx * step;
       const wz = t.gz * step;
 
-      const variant = deckRegionIndex(t.gx, t.gz);
+      const variant = t.tier >= 2 ? 3 : (deckRegionIndex(t.gx, t.gz) + Math.abs(t.gz)) % 3;
       const tileMesh =
         variant === 0 ? this.shelterTilesMesh : this.shelterTileVariants[variant - 1];
       const slot = variantCounts[variant]++;
@@ -1110,17 +1003,9 @@ export class InstancedPools {
       tileMesh.setMatrixAt(slot, this.dummy.matrix);
 
       const hpRatio = Math.max(0.3, t.hp / t.maxHp);
-      const cellHash = Math.abs(Math.sin(t.gx * 127.1 + t.gz * 311.7) * 43758.5453) % 1;
-      if (variant === 0 && (t.tier >= 2 || cellHash < 0.22)) {
-        this.tmpColor.setRGB(0.76 * hpRatio, 0.8 * hpRatio, 0.82 * hpRatio);
-      } else if (variant === 0 && t.tier === 2) {
-        this.tmpColor.setRGB(0.68 * hpRatio, 0.9 * hpRatio, 0.9 * hpRatio);
-      } else if (t.tier >= 2) {
-        // Reinforced variants keep their own material colour and only get a cool brightening.
-        this.tmpColor.setRGB(0.95 * hpRatio, 0.98 * hpRatio, 1.0 * hpRatio);
-      } else {
-        this.tmpColor.setRGB(1.02 * hpRatio, 0.98 * hpRatio, 0.88 * hpRatio);
-      }
+      const warmth = 0.945 + cellHash(t.gx, t.gz, 29) * 0.11;
+      const tone = warmth * hpRatio;
+      this.tmpColor.setRGB(tone, tone, tone);
       tileMesh.setColorAt(slot, this.tmpColor);
 
       // Pair of colorful tied barrels underneath
@@ -1239,7 +1124,7 @@ export class InstancedPools {
       if (WALL_DEFS[w.kind]?.footprint === 'water_cell') continue;
       wallByCell.set(`${w.gx},${w.gz}`, w);
     }
-    const edgeOffset = step * 0.5 - 0.09;
+    const edgeOffset = step * 0.5 - 0.008;
     const edgeDirs: Array<[number, number, number]> = [
       [0, -1, 0],
       [0, 1, 0],

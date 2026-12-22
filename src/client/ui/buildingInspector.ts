@@ -59,6 +59,8 @@ export function bindBuildingMenuEvents(self: BuildingInspectorHost): void {
       self.cb.onSelectBuildKind(null);
       self.relocatingUid = uid;
       self.syncBuildPlacementBar();
+    } else if (act === 'visit') {
+      self.cb.onVisitLodge?.();
     } else if (act === 'sleep') {
       self.cb.onToggleCampSleep?.();
     }
@@ -124,6 +126,7 @@ export function openBuildingMenu(self: BuildingInspectorHost, uid: string, scree
     ${!levelUnlocked && nextLv ? `<div class="bcm-warn">${uiIcon('lock', 12)} 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}
     ${missing.length ? `<div class="bcm-warn">还差 ${missing.map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(ownedStacks, c.itemId)}`).join('、')}</div>` : ''}
     <div class="bcm-actions">
+      ${b.kind === 'camp_core' && b.hp > 0 && (b.constructionSec ?? 0) <= 0 ? '<button type="button" class="btn btn-sm btn-primary" data-menu-act="visit" data-uid="camp">参观大本营</button>' : ''}
       ${b.kind === 'camp_core' ? `<button type="button" class="btn btn-sm btn-ok" data-menu-act="sleep" data-uid="${b.uid}">${snap.sleepingInCamp ? `${uiIcon('sun', 14)} 起床` : `${uiIcon('bed', 14)} 进屋睡觉`}</button>` : ''}
       ${hasUtilityPorts ? `<button type="button" class="btn btn-sm comic-tab" data-menu-act="wire" data-uid="${b.uid}">${uiIcon('plug', 14)} 连线</button>` : ''}
       <button type="button" class="btn btn-sm btn-primary" data-menu-act="relocate" data-uid="${b.uid}" data-testid="btn-relocate" ${(b.constructionSec ?? 0) > 0 ? 'disabled' : ''}>${uiIcon('truck', 14)} 搬迁</button>

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { createAnchorage } from './anchorage.ts';
+import { ShelterCamera } from './shelterCamera.ts';
+import type { LodgeSite, LodgeVisit } from '../lodge/visit.mjs';
 import type { BuildingAnim } from './facilityMotion.ts';
 import { shelterShadowSignature } from './shadowSignature.ts';
 import { PartBatcher } from './partBatcher.ts';
@@ -112,6 +115,12 @@ export class SceneRenderer {
   private cloudDummy = new THREE.Object3D();
 
   public shelterGroup = new THREE.Group();
+  public readonly shelterCamera = new ShelterCamera();
+  private readonly anchorage = createAnchorage();
+  private readonly rimLight = new THREE.DirectionalLight(0x8fe3ff, 0.32);
+  private readonly porchLight = new THREE.PointLight(0xffb465, 0, 5, 1.6);
+  private readonly galleryLight = this.porchLight.clone();
+  public lodge?: LodgeVisit;
   public raidGroup = new THREE.Group();
   private floodDebris: THREE.Group | null = null;
   private underwaterRuins: THREE.Group | null = null;
@@ -350,7 +359,7 @@ export class SceneRenderer {
     this.sunLight.position.set(28, 48, 22);
     const shadow = this.sunLight.shadow;
     shadow.autoUpdate = false;
-    shadow.mapSize.set(1024, 1024);
+    shadow.mapSize.set(2048, 2048);
     shadow.bias = -0.00045;
     shadow.normalBias = 0.025;
     Object.assign(shadow.camera, { left: -23, right: 23, top: 23, bottom: -23, near: 20, far: 100 });
@@ -358,9 +367,8 @@ export class SceneRenderer {
     for (const deck of [this.pools.shelterTilesMesh, ...this.pools.shelterTileVariants]) {
       deck.receiveShadow = true;
     }
-    const rimLight = new THREE.DirectionalLight(0x8fe3ff, 0.32);
-    rimLight.position.set(-30, 16, -26);
-    this.scene.add(this.hemiLight, this.sunLight, rimLight, this.partBatcher.group);
+    this.rimLight.position.set(-30, 16, -26);
+    this.scene.add(this.hemiLight, this.sunLight, this.rimLight, this.partBatcher.group);
     // Attack models (Antigravity, 2504310): pooled instances for shots in flight and attack cues.
     this.attackGroup.name = 'attackModels';
     this.scene.add(this.attackGroup);
@@ -478,6 +486,7 @@ export class SceneRenderer {
 
     const sunkenCity = createSunkenCityScenery(this.kit);
     this.shelterGroup.add(
+      this.anchorage.sea, this.porchLight, this.galleryLight,
       sunkenCity,
       this.pools.shelterTilesMesh,
       ...this.pools.shelterTileVariants,
@@ -816,6 +825,67 @@ export class SceneRenderer {
     disposeModelTree(root, this.kitMaterials);
   }
 
+  public async prepareLodge(
+    loadVisit: () => Promise<typeof import('../lodge/visit.mjs')>,
+    leave: () => void
+  ): Promise<LodgeVisit> {
+    if (this.lodge) return this.lodge;
+    if (!this.renderer || this.isDisposed) throw new Error('WebGL unavailable');
+    const [module, room, items] = await Promise.all([
+      loadVisit(),
+      this.modelLoader.tryLoadGlb('lodge:room', this.kit),
+      this.modelLoader.tryLoadGlb('lodge:items', this.kit)
+    ]);
+    if (!room || !items || this.isDisposed) throw new Error('Cabin assets unavailable');
+    this.lodge = module.createVisit({
+      renderer: this.renderer, sky: this.skyGroup, ocean: this.oceanMesh, islands: this.anchorage.sea,
+      room: room.clone(true), items: items.clone(true), leave
+    });
+    return this.lodge;
+  }
+
+  public lodgeSite(shelter: ShelterState): LodgeSite | undefined {
+    const core = shelter.buildings.find(b => b.kind === 'camp_core' && b.hp > 0 && (b.constructionSec ?? 0) <= 0);
+    if (!core || !shelter.tiles.length) return;
+    const building = this.buildingMeshes.get(core.uid)?.mesh;
+    if (!building) return;
+    const step = RAFT_GRID_CONFIG.tileSizeMeters;
+    let xMin=Infinity, xMax=-Infinity, zMin=Infinity, zMax=-Infinity;
+    for (const t of shelter.tiles) {
+      xMin=Math.min(xMin,t.gx); xMax=Math.max(xMax,t.gx);
+      zMin=Math.min(zMin,t.gz); zMax=Math.max(zMax,t.gz);
+    }
+    return {
+      x: (core.gx + 0.5)*step, z:(core.gz+0.5)*step, building,
+      level:Math.max(core.level, shelter.progression?.campLevel ?? 1),
+      extent:{ x:(xMin+xMax)*step/2, z:(zMin+zMax)*step/2,
+        size:step*(1+Math.max(xMax-xMin,zMax-zMin)) }
+    };
+  }
+
+  /** Use the actual roof, balcony and walls for clicks, including batched source meshes. */
+  public pickFacility(clientX: number, clientY: number): string | null {
+    this.screenToSeaPoint(clientX, clientY, 0.51);
+    let uid: string | null = null;
+    let best = Infinity;
+    const mask = this.raycaster.layers.mask;
+    this.raycaster.layers.enableAll();
+    try {
+      for (const [id,entry] of this.buildingMeshes) {
+        for (const hit of this.raycaster.intersectObject(entry.mesh,true)) {
+          if (!hit.object.visible || hit.object === entry.demolishRing || hit.distance >= best) continue;
+          let parent:THREE.Object3D|null=hit.object.parent;
+          while (parent && parent.visible && parent!==entry.mesh) parent=parent.parent;
+          if (parent!==entry.mesh) continue;
+          best=hit.distance;
+          uid=id;
+          break;
+        }
+      }
+      return uid;
+    } finally { this.raycaster.layers.mask = mask; }
+  }
+
   public screenToSeaPoint(clientX: number, clientY: number, planeY: number): THREE.Vector3 | null {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
@@ -1039,6 +1109,11 @@ export class SceneRenderer {
     }
 
     const inRaid = snap.mode === 'SEA_RAID' && snap.raid !== null;
+    const visit = !inRaid && this.lodge?.active ? this.lodge : undefined;
+    if (!visit && this.camera.near !== 0.5) {
+      this.camera.near = 0.5;
+      this.camera.updateProjectionMatrix();
+    }
     this.shelterGroup.visible = !inRaid;
     this.raidGroup.visible = inRaid;
     if (inRaid) {
@@ -1106,6 +1181,7 @@ export class SceneRenderer {
 
     const storm = this.smoothedStorm;
     const effectiveWorldTimeSec =
+      visit ? (visit.dusk ? 0.768 : 0.47) * TIME_CONFIG.dayLengthGameSeconds :
       this.debugSeaPhase !== null
         ? this.debugSeaPhase * TIME_CONFIG.dayLengthGameSeconds
         : snap.raid
@@ -1115,6 +1191,38 @@ export class SceneRenderer {
     const daylight = cycle.daylight;
 
     this.applySkyAndOceanAtmosphere(cycle, storm, this.smoothedRain, flash);
+    if (!inRaid) {
+      const cutter=this.anchorage.cutter;
+      cutter.position.y=0.085*Math.sin(this.animTime*1.13);
+      cutter.rotation.z=0.049*Math.sin(this.animTime*0.917);
+      cutter.rotation.x=0.046*Math.cos(this.animTime*0.8);
+      const core = snap.shelter.buildings.find(b=>b.kind==='camp_core' && b.hp>0 && (b.constructionSec??0)<=0);
+      if (core) {
+        const x=(core.gx+0.5)*RAFT_GRID_CONFIG.tileSizeMeters;
+        const z=(core.gz+0.5)*RAFT_GRID_CONFIG.tileSizeMeters;
+        this.porchLight.position.set(x,2.723,z+2.07);
+        this.galleryLight.position.set(x-1.11,5.303,z+2.29);
+      }
+      const late = visit?.dusk;
+      this.porchLight.intensity = core ? (late ? 8 : 1.6 + 6.4 * (1 - daylight)) : 0;
+      this.galleryLight.intensity = core ? (late ? 7 : 1.5 + 5.5 * (1 - daylight)) : 0;
+      // Gallery lighting only. The shared ocean continues to use the live shader,
+      // and the next frame outside the visit restores the game day cycle.
+      if (visit) {
+        this.hemiLight.color.setHex(late ? 0x9bbbf7 : 0xfffcf8);
+        this.hemiLight.groundColor.setHex(late ? 0x927686 : 0xc7c5ba);
+        this.hemiLight.intensity = late ? 1.082 : 1.878;
+        this.sunLight.color.setHex(late ? 0xffa182 : 0xffeac3);
+        this.sunLight.intensity = late ? 1.166 : 2.435;
+      }
+      if (visit?.inside && this.renderer && !this.contextLost) {
+        this.oceanMat.uniforms.uShowRaftFoam.value = 0;
+        visit.drawRoom(dt);
+        this.lastDrawCalls=this.renderer.info.render.calls;
+        this.lastTriangles=this.renderer.info.render.triangles;
+        return;
+      }
+    }
 
     const selfPos = interpolator.getPredictedSelfPos();
     this.skyGroup.position.set(selfPos.x, 0, selfPos.z);
@@ -1285,7 +1393,19 @@ export class SceneRenderer {
         this.pools.spawnRing(pulse.x, 0.2, pulse.z, 0xffffff, 1.6, 0.6);
       }
     }
-    cameraRig.updateCameraRig(this, camPose, inRaid, dt, zoomMul);
+    if (visit) {
+      const site=this.lodgeSite(snap.shelter);
+      if(site) visit.update(site);
+      const view=visit.frame(dt);
+      this.camera.position.copy(view.position);
+      this.camera.quaternion.copy(view.quaternion);
+      this.camera.fov=view.fov;
+      this.camera.near=view.near;
+      this.camera.updateProjectionMatrix();
+    } else {
+      cameraRig.updateCameraRig(this, camPose, inRaid, dt, zoomMul);
+      if (!inRaid && !this.cameraFocus.engaged) this.shelterCamera.apply(this.camera, this.cameraLook);
+    }
     this.updateShipHealthBars(snap, inRaid);
     this.updateWorldLabels(snap, inRaid);
     if (!inRaid) this.emitPowerFx(snap);
@@ -1304,9 +1424,20 @@ export class SceneRenderer {
       // A frame that re-renders the cached shadow map needs off-screen casters too.
       this.partBatcher.sync(this.batchRoots, this.sunLight.shadow.needsUpdate ? null : this.camera);
       this.scene.matrixWorldAutoUpdate = false;
+      const tone = this.renderer.toneMapping;
       try {
+        if (visit) {
+          this.rimLight.color.setHex(visit.dusk ? 0xff9655 : 0xffefd3);
+          this.rimLight.intensity = visit.dusk ? 1.051 : 1.35;
+          this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        }
         this.renderer.render(this.scene, this.camera);
       } finally {
+        this.renderer.toneMapping = tone;
+        if (visit) {
+          this.rimLight.color.setHex(0x8fe3ff);
+          this.rimLight.intensity = 0.32;
+        }
         this.scene.matrixWorldAutoUpdate = true;
       }
       this.lastDrawCalls = this.renderer.info.render.calls;
@@ -1556,8 +1687,8 @@ export class SceneRenderer {
     relocateUid: string | null = null
   ): void {
     this.oxygenFocus = this.qualityMode === 'hd'
-      ? chooseOxygenFocus(snap.shelter.buildings, this.cameraLook,
-          RAFT_GRID_CONFIG.tileSizeMeters, this.zoomFactor, this.oxygenFocus)
+      ? chooseOxygenFocus(snap.shelter.buildings, this.cameraFocus.engaged ? this.cameraLook : this.shelterCamera.target,
+          RAFT_GRID_CONFIG.tileSizeMeters, this.zoomFactor * this.shelterCamera.zoom, this.oxygenFocus)
       : undefined;
     shelterRenderer.syncShelterScene(
       this,
@@ -1663,6 +1794,11 @@ export class SceneRenderer {
   }
 
   public dispose(): void {
+    this.lodge?.close();
+    this.anchorage.sea.traverse(obj => {
+      if (obj instanceof THREE.InstancedMesh) obj.dispose();
+    });
+    this.disposeObject3D(this.anchorage.sea);
     this.isDisposed = true;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

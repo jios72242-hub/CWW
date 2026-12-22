@@ -1,4 +1,6 @@
 import './style.css';
+import './client/lodge/tools.css';
+import { bindShelterDrag } from './client/render/shelterCamera.ts';
 import { AudioSystem } from './client/audio/audioSystem.ts';
 import { emptyMood, musicMoodFromSnapshot } from './client/audio/musicLayers.ts';
 import { spatialMix } from './client/audio/sfxMath.ts';
@@ -282,6 +284,7 @@ function connectTransport(
     createRoom?: boolean;
   }
 ): void {
+  leaveLodge();
   unsubscribeMsg?.();
   transport?.disconnect();
   transport = nextTransport;
@@ -303,6 +306,7 @@ function connectTransport(
       // pause overlay. Resuming accepts the next snapshot normally.
       if (paused) return;
       latestSnap = msg.snapshot;
+      if (visiting() && !builtLodge()) leaveLodge();
       trackHapticEvents(msg.snapshot);
       interpolator.pushSnapshot(msg.snapshot);
       const combat = combatEvents.ingest(msg.snapshot);
@@ -482,6 +486,7 @@ const hud = new ClientHud(
       if (!kind) renderer?.setWallGhost(null);
     },
     onDisconnect: () => {
+      leaveLodge();
       unsubscribeMsg?.();
       transport?.disconnect();
       transport = null;
@@ -501,6 +506,7 @@ const hud = new ClientHud(
     onReleaseAlertFocus: () => {
       renderer?.releaseCameraFocus();
     },
+    onVisitLodge: () => void visitLodge(),
     onToggleCampSleep: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SHELTER' || !transport || paused) return;
@@ -628,14 +634,109 @@ document.addEventListener('visibilitychange', () => {
   audio.setSuspended(hidden);
   if (hidden) {
     clearInputs();
-    if (isLocalMode() && !paused && !hud.isOverlayOpen()) setPaused(true);
+    if (isLocalMode() && !paused && !visiting() && !hud.isOverlayOpen()) setPaused(true);
     // Mobile browsers may discard a background tab without another event: save on the way out.
     if (isLocalMode()) transport?.saveNow?.();
   }
 });
 window.addEventListener('compositionend', () => keysDown.clear());
 
+// A walk-through consumes local input only. The authoritative save and protocol are unchanged.
+const viewTools = document.createElement('div');
+viewTools.id='shelter-camera-tools';
+viewTools.hidden=true;
+viewTools.innerHTML = `<button type="button" id="btn-lodge" title="参观大本营 (G) · 左键环视，按住右键平移，滚轮缩放">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 11 12 3l10 8M5 10v11h14V10M10 21v-7h4v7"/></svg><span>大本营</span></button>
+<button type="button" id="btn-camera-reset" title="复位镜头 (Home)" hidden>复位</button>`;
+uiRoot.append(viewTools);
+const tourBtn = viewTools.querySelector<HTMLButtonElement>('#btn-lodge')!;
+const resetBtn = viewTools.querySelector<HTMLButtonElement>('#btn-camera-reset')!;
+let loadingLodge=false;
+function visiting():boolean { return renderer?.lodge?.active ?? false; }
+function builtLodge():boolean {
+  return latestSnap?.mode==='SHELTER' && latestSnap.shelter.buildings.some(
+    b=>b.kind==='camp_core' && b.hp>0 && (b.constructionSec??0)<=0
+  );
+}
+function hasTool():boolean {
+  return !!(hud.wireMode || hud.demolishMode || hud.deckPlacementMode || hud.relocatingUid || hud.selectedBuildKind);
+}
+function resetView():void {
+  renderer?.shelterCamera.reset();
+  resetBtn.hidden=true;
+  hud.closeAlertFocus();
+}
+function leaveLodge():void {
+  if(!visiting()) return;
+  renderer?.lodge?.close();
+  if(isLocalMode()) transport?.setPaused?.(paused);
+  clearInputs();
+  focusCanvas();
+}
+async function visitLodge():Promise<void>{
+  if(!renderer || !transport || paused || visiting() || loadingLodge || hud.isOverlayOpen()) return;
+  if(!builtLodge()){
+    hud.pushToast('先建好大本营，就能进屋布置房间', 'info');
+    return;
+  }
+  if(hasTool()){
+    hud.pushToast('请先完成或取消当前操作，再参观大本营','info');
+    return;
+  }
+  const session=transport;
+  loadingLodge=true;
+  tourBtn.disabled=true;
+  tourBtn.querySelector('span')!.textContent='载入中';
+  hud.closeBuildingMenu(); hud.closeFishMenu(); hud.closeAlertFocus();
+  audio.playUiClick();
+  try{
+    const lodge = await renderer.prepareLodge(() => import('./client/lodge/visit.mjs'), leaveLodge);
+    if(session!==transport || paused || !latestSnap || !builtLodge() || hud.isOverlayOpen() || hasTool())return;
+    const site=renderer.lodgeSite(latestSnap.shelter);
+    if(!site) return;
+    shelterDrag.reset();
+    clearInputs();
+    flushInputFrame(buildCurrentInput());
+    const scope = isLocalMode() ? 'solo' : 'online.'+latestSnap.roomCode+'.'+latestSnap.youPlayerId;
+    lodge.open(site,scope,!isLocalMode());
+    if(isLocalMode())session.setPaused?.(true);
+  }catch(err){
+    leaveLodge();
+    console.error('[CWW] Lodge unavailable',err);
+    hud.pushToast('大本营资源没有载入，请检查网络后重试','warn');
+  }finally{
+    loadingLodge=false;
+    tourBtn.disabled=false;
+    tourBtn.querySelector('span')!.textContent='大本营';
+  }
+}
+tourBtn.addEventListener('click',()=>void visitLodge());
+resetBtn.addEventListener('click',resetView);
+function syncViewTools():void {
+  const visible=latestSnap?.mode==='SHELTER' && !hud.isOverlayOpen() && !hud.isDrawerOpen() && !hasTool();
+  tourBtn.hidden=!builtLodge();
+  viewTools.hidden=!visible || (tourBtn.hidden && resetBtn.hidden);
+}
+const shelterDrag=bindShelterDrag(canvas,{
+  available:()=>Boolean(renderer && !paused && !visiting() && latestSnap?.mode==='SHELTER' && !hud.isOverlayOpen()),
+  canOrbit:()=>!hasTool(),
+  drag(pan,dx,dy){
+    if(!renderer)return;
+    if(hud.baseAlertBar.focused) hud.closeAlertFocus();
+    if(pan) renderer.shelterCamera.pan(dx,dy,canvas.clientHeight,renderer.camera.fov);
+    else renderer.shelterCamera.orbit(dx,dy);
+    resetBtn.hidden=false;
+  },
+  tap(event){
+    if(!renderer || !latestSnap || !builtLodge())return;
+    const uid=renderer.pickFacility(event.clientX,event.clientY);
+    if(latestSnap.shelter.buildings.some(b=>b.uid===uid && b.kind==='camp_core'))void visitLodge();
+  },
+  menu: inspectShelter
+});
+
 window.addEventListener('keydown', (e) => {
+  if (visiting()) return;
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   const code = e.code || '';
   const k = (e.key || '').toLowerCase();
@@ -708,6 +809,15 @@ window.addEventListener('keydown', (e) => {
   if (k && k !== 'process' && k !== 'unidentified') keysDown.add(k);
 
   if (latestSnap?.mode === 'SHELTER') {
+    if (code === 'KeyG' || k === 'g') {
+      if (!e.repeat) void visitLodge();
+      return;
+    }
+    if (code === 'Home') {
+      e.preventDefault();
+      resetView();
+      return;
+    }
     if (code === 'KeyF' || k === 'f') {
       if (e.repeat) return;
       (document.getElementById('btn-shelter-strike') as HTMLButtonElement | null)?.click();
@@ -844,7 +954,7 @@ function castSalvageAt(clientX: number, clientY: number): boolean {
   return true;
 }
 
-window.addEventListener('contextmenu', (e) => {
+function inspectShelter(e:MouseEvent): void {
   if (latestSnap?.mode === 'SHELTER' && e.target === canvas && !hud.isOverlayOpen() && renderer) {
     e.preventDefault();
     const hitBody = renderer.screenToSeaPoint(e.clientX, e.clientY, 0.85);
@@ -870,8 +980,8 @@ window.addEventListener('contextmenu', (e) => {
       return;
     }
     const step = RAFT_GRID_CONFIG.tileSizeMeters;
-    let target: string | null = null;
-    let best = 1.9;
+    let target = renderer.pickFacility(e.clientX, e.clientY);
+    let best = target ? 0 : 1.9;
     for (const h of [hitBody, hitDeck]) {
       if (!h) continue;
       for (const b of latestSnap.shelter.buildings) {
@@ -914,6 +1024,8 @@ window.addEventListener('contextmenu', (e) => {
     }
     return;
   }
+}
+window.addEventListener('contextmenu', (e) => {
   if (hookArmed && latestSnap?.mode === 'SEA_RAID') {
     e.preventDefault();
     disarmHook(true);
@@ -1345,7 +1457,12 @@ canvas.addEventListener(
   (e) => {
     if (!renderer) return;
     e.preventDefault();
-    renderer.adjustZoom(e.deltaY * 0.0008);
+    if (latestSnap?.mode === 'SHELTER') {
+      renderer.shelterCamera.dolly(e.deltaY * 0.001);
+      resetBtn.hidden = false;
+    } else {
+      renderer.adjustZoom(e.deltaY * 0.0008);
+    }
   },
   { passive: false }
 );
@@ -1356,7 +1473,7 @@ let lastHudSnapRef: AuthoritativeWorldSnapshot | null | undefined = undefined;
 let lastHudUpdateMs = 0;
 
 function buildCurrentInput(): ClientInputState {
-  if (paused) {
+  if (paused || visiting() || shelterDrag.dragging) {
     hud.extractHoldInput = false;
     return {
       seq: inputSeq,
@@ -1432,7 +1549,8 @@ function runFrame(nowMs: number): void {
   if (hud.baseAlertBar.focused && Math.abs(inp.moveX) + Math.abs(inp.moveZ) > 0.15) {
     hud.closeAlertFocus();
   }
-  if (!paused) interpolator.stepLocalPrediction(inp, realDt);
+  const frozen = paused || (isLocalMode() && visiting());
+  if (!frozen) interpolator.stepLocalPrediction(inp, realDt);
 
   netSendAccum += realDt;
   const inputChanged =
@@ -1442,7 +1560,7 @@ function runFrame(nowMs: number): void {
     Math.abs(inp.diveDelta - lastSentInput.diveDelta) > 0.04 ||
     inp.sprint !== lastSentInput.sprint ||
     inp.extractHold !== lastSentInput.extractHold;
-  if (!paused && transport && (netSendAccum >= 0.05 || (inputChanged && netSendAccum >= 0.016))) {
+  if (!frozen && transport && (netSendAccum >= 0.05 || (inputChanged && netSendAccum >= 0.016))) {
     flushInputFrame(inp, nowMs);
   }
 
@@ -1485,6 +1603,7 @@ function runFrame(nowMs: number): void {
     lastHudSnapRef = latestSnap;
     lastHudUpdateMs = nowMs;
     hud.update(latestSnap);
+    syncViewTools();
   }
 }
 
@@ -1635,6 +1754,7 @@ function buildPlaytestSnapshot(): PlaytestSnapshot {
     return {
       combat: { ...combatCounts },
       hitReacts: renderer?.hitReact.activeCount ?? 0,
+      lodgeView: renderer?.lodge?.active ? renderer.lodge.place : null,
       music: { ...audio.getMusicLevels() },
       cameraFocused: renderer?.isCameraFocused() ?? false
     };

@@ -1,0 +1,66 @@
+
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="i-port" viewBox="0 0 24 24"><path d="M4 21h16M6 21V5h12v16M7 5l8-2v18l-8-2zM11 12h.5M19 12h4m-2-2 2 2-2 2"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M2 11 12 3l10 8M5 10v11h14V10M9.5 21v-7h5v7"/></symbol>
+<symbol id="i-chair" viewBox="0 0 24 24"><path d="M5 12V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v6M4 10a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-2-2ZM5 19v2m14-2v2"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7h18v14H3zM2 3h20v4H2zM9 11h6"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 3a9.4 9.4 0 1 0 11 12Z"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="m2 5 7-2 6 2 7-2v16l-7 2-6-2-7 2zM9 3v16m6-14v16"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m8-8-8 8 8 8"/></symbol>
+<symbol id="i-turn" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></symbol>
+<symbol id="i-look" viewBox="0 0 24 24"><path d="M2 10q10-13 20 0M2 14q10 13 20 0"/><circle cx="12" cy="12" r="4.3"/></symbol>
+<symbol id="i-rotate" viewBox="0 0 24 24"><path d="M8 7C4 8 2 9 2 12c0 3 4 5 10 5s10-2 10-5c0-2-3-4-6-5M8 14l4 3-4 3"/><path d="M12 3v8"/></symbol>
+<symbol id="i-fit" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 3c-.7.4-1 .6-1 1.8M12 17h.01"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M2 19h6v-5h5V9h5V4h4M3 11l7-7M3 4h7v7"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+</defs></svg>
+<main id="view"><div id="scene" tabindex="0" aria-label="大本营三维场景"></div><div id="lens" aria-hidden="true"><b></b></div></main>
+<div id="fade"></div>
+<div id="hud">
+<header>
+<div class="identity glass"><svg class="crest" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle cx="22" cy="22" r="14" stroke-dasharray="1 3"/><path fill="currentColor" stroke="none" d="M22 4 25 19 39 22 25 25 22 40 19 25 5 22 19 19Z"/><circle cx="22" cy="22" r="3.6" fill="#132a30"/></svg><div><div class="over">CWW <span>·</span> 海上翻身</div><h1 id="title">大本营</h1></div><span id="tag">Lv. 3</span></div>
+<div class="toolbar glass"><button id="sun" title="切换日光和黄昏" aria-label="切换光照"><svg><use href="#i-sun"/></svg><span>日光</span></button><i></i><button id="saves" title="布局存档" aria-label="布局存档"><svg><use href="#i-box"/></svg><span>存档</span></button><i></i><button id="help" title="操作说明" aria-label="操作说明"><svg><use href="#i-info"/></svg></button><i></i><button id="returnGame" title="回到游戏" aria-label="回到游戏"><svg><use href="#i-back"/></svg><span>回游戏</span></button></div>
+</header>
+<section class="only-yard">
+<div class="vert glass"><button id="focus" title="大本营" aria-label="聚焦大本营" aria-pressed="true"><svg><use href="#i-home"/></svg>主楼</button><button id="all" title="俯瞰建筑群" aria-label="查看全筏"><svg><use href="#i-map"/></svg>全筏</button><i></i><button id="spin" aria-label="自动环视"><svg><use href="#i-rotate"/></svg>环视</button></div>
+<div class="bottom"><span class="tip" id="outerHint">左键环视　·　长按右键平移　·　滚轮缩放</span>
+<button class="major" id="enter"><svg><use href="#i-port"/></svg>进入大本营<kbd>E</kbd></button></div>
+</section>
+<section class="only-walk">
+<div class="cross"></div>
+<div id="joy"><b></b></div><div class="navtip">WASD 移动　·　拖动环顾</div>
+<div class="bottom" id="walkdock"><span id="neartip" class="tip"></span><div class="row glass">
+<button id="exit" title="离开室内"><svg><use href="#i-back"/></svg>外景</button>
+<button id="stair"><svg><use href="#i-up"/></svg><span>上楼</span></button>
+<button class="major" id="decorate"><svg><use href="#i-chair"/></svg>布置<kbd>B</kbd></button>
+<button id="deck" class="secondary"><svg><use href="#i-look"/></svg>去阳台</button></div></div>
+</section>
+<section class="only-balcony">
+<div id="railStick"><button id="left" aria-label="向左走">‹</button><button id="right" aria-label="向右走">›</button></div>
+<div class="bottom"><span class="tip">拖动环顾　·　左右移步　·　滚轮拉近</span><div class="row glass">
+<button id="backHome"><svg><use href="#i-back"/></svg>回二楼</button>
+<button id="scope" class="major"><svg><use href="#i-look"/></svg>望远镜</button>
+<button id="look"><svg><use href="#i-turn"/></svg>复位</button>
+</div></div></section>
+</div>
+<section id="designer" class="only-plan">
+<aside><div class="edtitle"><h2>布置房间</h2><button id="done"><svg><use href="#i-ok"/></svg>完成</button></div>
+<div id="floor" class="switch"><button data-f="0">一楼</button><button data-f="1">二楼</button></div>
+<div id="categories"><button data-cat="全部">全部</button><button data-cat="坐具">坐具</button><button data-cat="桌柜">桌柜</button><button data-cat="装饰">装饰</button></div>
+<div id="shelf"></div><div id="saved">保存在此浏览器</div></aside>
+<div id="commands"><div class="row glass"><button id="undo">↶　撤销</button><button id="redo">↷　重做</button><button id="resetFloor">还原本层</button></div></div>
+<div id="edfoot"><div class="tip" id="message">点选家具或从目录添加，拖动改变位置</div>
+<div class="row glass" id="actions" hidden><button id="cancel" aria-label="取消" title="取消"><svg><use href="#i-x"/></svg></button><button id="rotate"><svg><use href="#i-turn"/></svg>旋转</button><button id="storeIt">收起</button><button class="major" id="put">放好</button></div>
+</div>
+</section>
+<div id="toast" role="status"></div>
+<dialog id="dialog"><div class="edtitle"><h2 id="dialogTitle">存档</h2><button id="dismiss" aria-label="关闭"><svg><use href="#i-x"/></svg></button></div>
+<div id="manage"><h3>房间布置</h3><p id="saveState"></p><div class="file-row"><button id="export">导出布局</button><button id="import">导入布局</button></div>
+<p class="storage-tip">房间布置保存在本机，与游戏存档分开。可以导入试玩版导出的房间布局。</p>
+</div><div id="helptext"><h3>外景</h3><p>主角留在原位。拖动环视，滚轮或双指缩放。按住右键拖动可平移。按 Esc 或右上角返回游戏。点主楼或按 E 进门。</p>
+<h3>室内</h3><p>用 WASD、方向键或左下摇杆移动，拖动画面转身。楼梯靠右舷，沿楼梯可上下楼。靠近门按 E，或用下方按钮直接前往。</p>
+<h3>布置</h3><p>按 B 或点布置，选择房间和家具。拖动或点地面定位，按 R 旋转，点击放好或按回车确认。收起的物品可从目录重新摆放。地毯上可以放桌椅。</p><h3>阳台</h3><p>切换望远镜观察同一片木筏。用 A、D 或左右按钮移动，拖动环顾。按 Esc 回到上一视角。</p></div></dialog>
+<input type="file" accept=".json,application/json,text/plain" id="file" hidden>

@@ -1,3 +1,4 @@
+import { sailFlag } from './lodgeSurface.ts';
 import * as THREE from 'three';
 import { bindBuildingAnim, syncFacilityMotion } from './facilityMotion.ts';
 import { netSide } from './shoreNet.ts';
@@ -441,7 +442,9 @@ export function syncShelterScene(
       }
     }
     const bc = buildingCenter(b.gx, b.gz, b.kind, step);
-    entry.mesh.position.set(bc.x, 0.29, bc.z);
+    const lodge = entry.mesh.userData.lodge === 'shell';
+    entry.mesh.position.set(bc.x, lodge ? 0.513 : 0.29, bc.z);
+    if (lodge) sailFlag(entry.mesh, self.animTime);
     const remBuild = b.constructionSec ?? 0;
     if (remBuild > 0) {
       const total = Math.max(1, b.constructionTotalSec ?? 6);
@@ -1332,7 +1335,7 @@ export function syncNpcActors(
   for (const t of shelter.tiles) gridSig += `${t.gx},${t.gz};`;
   gridSig += '|';
   for (const b of shelter.buildings) {
-    if (b.kind !== 'camp_core') gridSig += `${b.kind}:${b.gx},${b.gz};`;
+    gridSig += `${b.kind}:${b.gx},${b.gz};`;
   }
   gridSig += '|';
   for (const w of walls) {
@@ -1343,8 +1346,7 @@ export function syncNpcActors(
     const tileKeys = new Set(shelter.tiles.map((t) => `${t.gx},${t.gz}`));
     const buildingCellOccupancy = new Set<string>();
     for (const b of shelter.buildings) {
-      // NPCs may wander into the camp's 2x2 interior; all other facilities block them.
-      if (b.kind === 'camp_core') continue;
+      // The lodge now has solid exterior walls. Keep wandering NPCs on the open deck.
       for (const cell of buildingCells(b.gx, b.gz, b.kind)) {
         buildingCellOccupancy.add(`${cell.gx},${cell.gz}`);
       }
@@ -1421,6 +1423,11 @@ export function syncNpcActors(
         wander.tz = c.z;
       }
       wander.timer = 2.0 + Math.random() * 3.5;
+    }
+    // A new structure can land on a wander target before the next step.
+    if (!freeCell(Math.round(wander.tx / step), Math.round(wander.tz / step))) {
+      wander.tx = wander.x;
+      wander.tz = wander.z;
     }
     const dx = wander.tx - wander.x;
     const dz = wander.tz - wander.z;
