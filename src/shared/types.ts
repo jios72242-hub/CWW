@@ -349,6 +349,11 @@ export interface ShelterFishState {
   chargeSec?: number;
   /** Target building for acid/lightning, when applicable. */
   targetUid?: string | null;
+  /**
+   * Lv2 turret gust: `sec` > 0 while the fish is being blown back at (vx, vz) m/s. It ignores
+   * further gusts until `immuneSec` has run out.
+   */
+  shove?: { vx: number; vz: number; sec: number; immuneSec: number };
   scale: number;
 }
 
@@ -381,6 +386,8 @@ export interface ShelterDefenseShot {
   pendingDamage?: number;
   /** True once the stone has touched down and its payload was resolved. */
   landed?: boolean;
+  /** Lv3 bolt: the fish it jumped to after its mark, in order. Set when it lands. */
+  chain?: Array<{ x: number; y: number; z: number }>;
 }
 
 export interface ShelterDefenseEvent {

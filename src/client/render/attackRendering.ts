@@ -4,6 +4,7 @@ import { getEnemyAttackKey, getWeaponAttackKey, type AttackModelPool } from './a
 import { emitEnemyAttackCue, emitWeaponAttackModelFx } from './fxManager.ts';
 import type { InstancedPools } from './instancedPools.ts';
 import { getTurretProjectileSpec } from './turretThrow.ts';
+import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 
 type FishAttackKind = ShelterFishState['attackKind'];
 
@@ -11,6 +12,9 @@ type FishAttackKind = ShelterFishState['attackKind'];
 const SHOT_ATTACKS: ReadonlySet<FishAttackKind> = new Set<FishAttackKind>(['acid', 'ranged']);
 /** Attacks that land on the targeted deck tile rather than at the fish's mouth. */
 const AREA_ATTACKS: ReadonlySet<FishAttackKind> = new Set<FishAttackKind>(['lightning', 'waterspout', 'frost']);
+
+/** Time the gust takes to cross the stretch behind its mark. */
+const GUST_CARRY_SEC = 0.34;
 
 /**
  * Puts Antigravity's attack models (AttackModelPool) into the live game: turret stones / gusts /
@@ -64,6 +68,22 @@ export class AttackRendering {
         spec.scale
       );
     }
+  }
+
+  /** The Lv2 gust does not stop at its mark: the same vortex blows on down the lane, widening. */
+  public continueGust(x: number, y: number, z: number, yaw: number): void {
+    const spec = getTurretProjectileSpec(2);
+    this.pool.spawnEffect(spec.assetKey, {
+      x,
+      y,
+      z,
+      yaw,
+      scale: spec.scale,
+      endScale: spec.scale * 1.9,
+      durationSec: GUST_CARRY_SEC,
+      spinSpeed: spec.spinSpeed,
+      forwardSpeed: SHELTER_DEFENSE_CONFIG.turretGustPierceMeters / GUST_CARRY_SEC
+    });
   }
 
   /** One 3D cue per enemy attack, fired on the snapshot where its attack animation restarts. */

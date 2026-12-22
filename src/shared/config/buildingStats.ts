@@ -45,6 +45,20 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
     const range = SHELTER_DEFENSE_CONFIG.turretRangeBase + (level - 1) * SHELTER_DEFENSE_CONFIG.turretRangePerLevel;
     const dmg = SHELTER_DEFENSE_CONFIG.turretDamageBase + (level - 1) * SHELTER_DEFENSE_CONFIG.turretDamagePerLevel;
     lines.push({ label: '射程', value: `${range}m` }, { label: '伤害', value: `${dmg}` });
+    const pct = (mult: number) => `${Math.round(mult * 100)}%`;
+    if (level >= 3) {
+      lines.push({
+        label: '连锁闪电',
+        value: `跳${SHELTER_DEFENSE_CONFIG.turretChainJumps}次 / 每跳${pct(SHELTER_DEFENSE_CONFIG.turretChainMult)}`
+      });
+    } else if (level === 2) {
+      lines.push({ label: '吹退贯穿', value: `后方${pct(SHELTER_DEFENSE_CONFIG.turretGustPierceMult)}伤害` });
+    } else {
+      lines.push({
+        label: '落点溅射',
+        value: `${SHELTER_DEFENSE_CONFIG.turretSplashRadius}m / ${pct(SHELTER_DEFENSE_CONFIG.turretSplashMult)}`
+      });
+    }
   } else if (kind === 'pedal_generator') {
     lines.push(
       { label: '空转发电', value: `${spec.powerPerSec ?? 0}/s` },

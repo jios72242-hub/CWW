@@ -17,6 +17,21 @@ import type { MaterialKit } from './proceduralTextures.ts';
 import type { HitReactSample, HitReactState } from './hitReact.ts';
 import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
 import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
+import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
+import { TeslaArcs } from './teslaArcs.ts';
+
+/** What the impact effects need to know about a shot after the server has dropped it. */
+interface TrackedShot {
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toY: number;
+  toZ: number;
+  hostile: boolean;
+  level: number;
+  impacted: boolean;
+  chained: boolean;
+}
 
 interface BurstParticle {
   scale?: number;
@@ -217,6 +232,9 @@ export class InstancedPools {
    * tesla sparks and impact FX so nothing is drawn twice.
    */
   public attackModelsActive = false;
+  /** Lets the attack models carry a Lv2 gust on past the fish it just hit. */
+  public onGustImpact: ((x: number, y: number, z: number, yaw: number) => void) | null = null;
+  private readonly teslaArcs: TeslaArcs;
   public readonly rainMesh: THREE.InstancedMesh;
   public readonly burstMesh: THREE.InstancedMesh;
   /** Pooled splinters of shattered deck tiles and walls. */
@@ -278,10 +296,7 @@ export class InstancedPools {
   private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
   private lastShelterTilesSig = '';
   /** In-flight stones we have already seen, so muzzle/impact FX fire exactly once each. */
-  private shotState = new Map<
-    number,
-    { toX: number; toY: number; toZ: number; hostile: boolean; level: number; impacted: boolean }
-  >();
+  private shotState = new Map<number, TrackedShot>();
   private lastBarricadesSig = '';
   private lastBuildHintsSig = '';
   private prevActiveBursts = 0;
@@ -483,9 +498,22 @@ export class InstancedPools {
     this.projectileTrailMesh.count = 0;
     this.projectileTrailMesh.frustumCulled = false;
 
-    const ringGeo = new THREE.TorusGeometry(1, 0.06, 4, 20);
+    const ringGeo = new THREE.TorusGeometry(1, 0.06, 4, 36);
     ringGeo.rotateX(Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 });
+    // The instance's y scale is the thickness of the band, separate from its radius: a 16 m swell
+    // ring stays a line on the water instead of swelling into a metre-thick hoop.
+    ringMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec2 ringLine = normalize(position.xz);
+          float band = length(instanceMatrix[1].xyz) / length(instanceMatrix[0].xyz);
+          transformed.xz = ringLine + (position.xz - ringLine) * band;
+        #endif`
+      );
+    };
     this.ringMesh = new THREE.InstancedMesh(ringGeo, ringMat, 32);
     this.ringMesh.count = 0;
     this.ringMesh.frustumCulled = false;
@@ -581,6 +609,7 @@ export class InstancedPools {
     this.shelterStoneMesh.count = 0;
     this.shelterStoneMesh.frustumCulled = false;
     this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
+    this.teslaArcs = new TeslaArcs(this.shelterAmbientGroup);
 
     // 6. Storm rain streaks (delicate wind-slanted rain streaks)
     const rainGeo = new THREE.CylinderGeometry(0.006, 0.008, 1.15, 3);
@@ -1638,7 +1667,9 @@ export class InstancedPools {
         fish.y + bob + lunge * 0.12,
         render.z + lungeZ + (hit ? hs.offZ : 0)
       );
-      this.dummy.rotation.set(0, render.angle, Math.sin(animTime * 2.6 + fishIdx) * 0.08);
+      // Blown back by a gust: the fish rolls over sideways until the shove runs out.
+      const tumble = (fish.shove?.sec ?? 0) > 0 ? Math.sin(animTime * 24) * 0.55 : 0;
+      this.dummy.rotation.set(0, render.angle, Math.sin(animTime * 2.6 + fishIdx) * 0.08 + tumble);
       const attackPulse =
         1 + Math.sin((1 - attackT) * Math.PI) * (fish.attackKind === 'ranged' ? 0.12 : 0.08);
       this.dummy.scale.setScalar(
@@ -1667,6 +1698,7 @@ export class InstancedPools {
     }
 
     let stoneIdx = 0;
+    this.teslaArcs.begin();
     const dir = this.tmpDir;
     const quat = this.tmpQuat;
     const euler = this.tmpEuler;
@@ -1684,12 +1716,15 @@ export class InstancedPools {
       let st = this.shotState.get(shot.id);
       if (!st) {
         st = {
+          fromX: shot.fromX,
+          fromZ: shot.fromZ,
           toX: shot.toX,
           toY: shot.toY,
           toZ: shot.toZ,
           hostile: Boolean(shot.hostile),
           level,
-          impacted: false
+          impacted: false,
+          chained: false
         };
         this.shotState.set(shot.id, st);
         // Muzzle puff: the first frame a shot is seen is when it leaves the turret. Lv2/Lv3
@@ -1708,31 +1743,36 @@ export class InstancedPools {
         this.spawnShotImpact(st);
       }
       if (level === 3) {
-        // Tesla bolt: a jittering chain of sparks from the electrode down to the mark.
-        const reach = Math.max(0.05, t);
-        const segLen = (len * reach) / 6;
-        dir.normalize();
-        euler.set(Math.acos(Math.max(-1, Math.min(1, dir.y))), Math.atan2(dir.x, dir.z), 0, 'YXZ');
-        quat.setFromEuler(euler);
-        for (let s = 0; s < 6; s++) {
-          if (stoneIdx >= 96) break;
-          const ts = (reach * (s + 0.5)) / 6;
-          const jitter = Math.sin(shot.id * 12.9898 + s * 78.233 + animTime * 47) * 0.14;
-          const px = shot.fromX + (shot.toX - shot.fromX) * ts + dir.z * jitter;
-          const py =
-            shot.fromY + (shot.toY - shot.fromY) * ts + Math.sin(ts * Math.PI) * arc + jitter * 0.5;
-          const pz = shot.fromZ + (shot.toZ - shot.fromZ) * ts - dir.x * jitter;
-          this.dummy.position.set(px, py, pz);
-          this.dummy.quaternion.copy(quat);
-          this.dummy.scale.set(0.3, Math.max(0.5, segLen * 2.4), 0.3);
-          this.dummy.updateMatrix();
-          this.shelterStoneMesh.setMatrixAt(stoneIdx, this.dummy.matrix);
-          this.tmpColor.setHex(s % 3 === 0 ? 0xffffff : s % 3 === 1 ? 0x67e8f9 : 0xfde047);
-          this.shelterStoneMesh.setColorAt(stoneIdx, this.tmpColor);
-          stoneIdx++;
+        // Tesla bolt: jagged lightning from the electrode down to the mark, then on from fish to
+        // fish. The whole chain fades together once it has landed.
+        const fade = 1 - Math.max(0, shot.ageSec - flight) / SHELTER_DEFENSE_CONFIG.turretChainShowSec;
+        this.teslaArcs.bolt(
+          shot.fromX, shot.fromY, shot.fromZ,
+          shot.toX, Math.max(0.35, shot.toY), shot.toZ,
+          shot.id, animTime, t, fade
+        );
+        if (shot.chain) {
+          let px = shot.toX;
+          let py = Math.max(0.35, shot.toY);
+          let pz = shot.toZ;
+          for (let j = 0; j < shot.chain.length; j++) {
+            const hop = shot.chain[j];
+            const hy = Math.max(0.35, hop.y);
+            this.teslaArcs.bolt(px, py, pz, hop.x, hy, hop.z, shot.id + (j + 1) * 101, animTime, 1, fade);
+            if (!st.chained) {
+              this.spawnBurst(hop.x, hy, hop.z, 0x67e8f9, 6);
+              this.spawnRing(hop.x, 0.3, hop.z, 0x22d3ee, 1.5, 0.32);
+            }
+            px = hop.x;
+            py = hy;
+            pz = hop.z;
+          }
+          st.chained = true;
         }
         continue;
       }
+      // The gust model drags its own streamers; rock ghosts behind it would read as gravel.
+      if (level === 2 && this.attackModelsActive) continue;
       // The stone itself plus two shrinking ghosts: reads as a thrown rock with a motion trail.
       // With attack models on, the model is the stone and only the ghosts stay here.
       for (let g = this.attackModelsActive ? 1 : 0; g < 3; g++) {
@@ -1777,6 +1817,7 @@ export class InstancedPools {
         this.shotState.delete(id);
       }
     }
+    this.teslaArcs.end();
     this.shelterTracerMesh.count = 0;
     if (stoneIdx > 0 || this.shelterStoneMesh.count > 0) {
       this.shelterStoneMesh.count = stoneIdx;
@@ -1786,13 +1827,7 @@ export class InstancedPools {
   }
 
   /** Splash + ring where a shot lands; the look follows the module that fired it. */
-  private spawnShotImpact(st: {
-    toX: number;
-    toY: number;
-    toZ: number;
-    hostile: boolean;
-    level: number;
-  }): void {
+  private spawnShotImpact(st: TrackedShot): void {
     const y = Math.max(0.3, st.toY);
     if (st.hostile) {
       this.spawnBurst(st.toX, y, st.toZ, 0xfca5a5, 9);
@@ -1802,16 +1837,21 @@ export class InstancedPools {
     if (st.level === 3) {
       this.spawnBurst(st.toX, y, st.toZ, 0xfde047, 10);
       this.spawnBurst(st.toX, y, st.toZ, 0x67e8f9, 6);
-      this.spawnRing(st.toX, 0.3, st.toZ, 0x22d3ee, 2.6, 0.45);
+      this.spawnRing(st.toX, 0.3, st.toZ, 0x22d3ee, 1.7, 0.36);
       return;
     }
     if (st.level === 2) {
       this.spawnBurst(st.toX, y, st.toZ, 0xffffff, 8);
-      this.spawnRing(st.toX, 0.3, st.toZ, 0xe0f2fe, 3.0, 0.5);
+      this.spawnRing(st.toX, 0.3, st.toZ, 0xe0f2fe, 1.3, 0.34);
+      this.onGustImpact?.(st.toX, Math.max(0.7, st.toY), st.toZ, Math.atan2(st.toX - st.fromX, st.toZ - st.fromZ));
       return;
     }
-    this.spawnBurst(st.toX, y, st.toZ, 0xe0f2fe, 9);
-    this.spawnRing(st.toX, 0.3, st.toZ, 0x7dd3fc, 2.4, 0.42);
+    // The outer ring stops exactly where the splash damage stops, so players can read its reach.
+    const reach = SHELTER_DEFENSE_CONFIG.turretSplashRadius;
+    this.spawnRing(st.toX, 0.3, st.toZ, 0x7dd3fc, reach, 0.45);
+    this.spawnRing(st.toX, 0.34, st.toZ, 0xffffff, reach * 0.55, 0.34);
+    this.spawnBurst(st.toX, y, st.toZ, 0xe0f2fe, 12, 1.25);
+    this.spawnShatterDebris(st.toX, y, st.toZ, 0x9a6b45, 4);
   }
 
   /** Spawns an expanding flat ring (splash / electric pulse / sonic wave). */
@@ -1937,7 +1977,8 @@ export class InstancedPools {
         const scale = 0.4 + (ring.r1 - 0.4) * (1 - (1 - t) * (1 - t));
         this.dummy.position.set(ring.x, ring.y, ring.z);
         this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.setScalar(scale);
+        // Thins out towards the end of its life instead of popping off at full width.
+        this.dummy.scale.set(scale, Math.max(0.02, Math.min(2.2, scale) * (1 - t * t)), scale);
         this.dummy.updateMatrix();
         this.ringMesh.setMatrixAt(writeIdx, this.dummy.matrix);
         this.tmpColor.setHex(ring.color);

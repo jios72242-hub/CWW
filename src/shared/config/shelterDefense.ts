@@ -35,6 +35,28 @@ export const SHELTER_DEFENSE_CONFIG = {
   turretDamagePerLevel: 8,
   turretCooldownSec: 1.0,
 
+  // Every turret level adds one trait on top of the damage its mark takes. The extra damage is a
+  // share of that shot's own damage, so power, gunner and focus-fire bonuses carry over.
+  /** Lv1 junk stone: the landing splash hurts everything else this close to the mark. */
+  turretSplashRadius: 2.2,
+  turretSplashMult: 0.4,
+  /** Lv2 gust: blows on past its mark, hurting and shoving whatever is in the lane. */
+  turretGustHalfWidth: 1.2,
+  turretGustPierceMeters: 5,
+  turretGustPierceMult: 0.5,
+  /** Shove distance for a mutant-sized fish or smaller; bigger bodies move less. */
+  turretGustPushMeters: 1.8,
+  turretGustPushRefRadius: 0.62,
+  turretGustPushSec: 0.3,
+  /** A shoved fish shrugs off further shoves for this long, so gusts can never pin it at sea. */
+  turretGustImmuneSec: 2.5,
+  /** Lv3 bolt: jumps on to the nearest fish, losing strength with every jump. */
+  turretChainJumps: 2,
+  turretChainRange: 4.5,
+  turretChainMult: 0.5,
+  /** How long a jumping bolt stays in the shot list, so every client gets to draw it. */
+  turretChainShowSec: 0.28,
+
   /** Player-marked focus target: turrets always prefer it in range and hit it harder. */
   focusDamageMult: 1.5,
   focusScoreBias: 1000,

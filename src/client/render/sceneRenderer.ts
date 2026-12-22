@@ -375,6 +375,7 @@ export class SceneRenderer {
     this.attackPool = new AttackModelPool(this.attackGroup, this.kit);
     this.attackRendering = new AttackRendering(this.attackPool, this.pools);
     this.pools.attackModelsActive = true;
+    this.pools.onGustImpact = (x, y, z, yaw) => this.attackRendering.continueGust(x, y, z, yaw);
     // Hand the real kit to the lobby prewarm before it runs; otherwise it builds the cached
     // templates with a stand-in kit and the game would reuse those materials.
     this.modelLoader.attachWarmupContext(this.kit, this.renderer, this.scene, this.camera);
@@ -606,7 +607,6 @@ export class SceneRenderer {
       this.pools.lootIconGroup,
       this.pools.projectilesMesh,
       this.pools.projectileTrailMesh,
-      this.pools.ringMesh,
       this.aimReticleMesh,
       this.aimMarkerGroup
     );
@@ -625,7 +625,14 @@ export class SceneRenderer {
     this.shelterGroup.add(this.wireLinksGroup, this.wirePortsGroup);
     this.underwaterRuins = createUnderwaterRuins(this.kit);
     this.scene.add(this.underwaterRuins);
-    this.scene.add(this.shelterGroup, this.raidGroup, this.pools.burstMesh, this.pools.rainMesh);
+    // Rings too: turret splashes, gusts and swells spawn them at the base as well as at sea.
+    this.scene.add(
+      this.shelterGroup,
+      this.raidGroup,
+      this.pools.burstMesh,
+      this.pools.ringMesh,
+      this.pools.rainMesh
+    );
   }
 
   private applyDetailLevel(): void {
