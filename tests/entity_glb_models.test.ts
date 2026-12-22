@@ -43,8 +43,9 @@ const ROOT = process.cwd();
 const ENTITIES_DIR = path.join(ROOT, 'public', 'assets', 'models', 'entities');
 const ENTITIES_MANIFEST_PATH = path.join(ENTITIES_DIR, 'manifest.json');
 
-const MAX_GLB_BYTES = 45 * 1024;
-const MAX_TOTAL_BYTES = 950 * 1024;
+// No modelling budget any more: these only catch a raw, uncompressed export slipping in.
+const MAX_GLB_BYTES = 512 * 1024;
+const MAX_TOTAL_BYTES = 6 * 1024 * 1024;
 
 function makeMockKit(): MaterialKit {
   const toonGradient = new THREE.DataTexture(new Uint8Array([92, 165, 224, 255]), 4, 1, THREE.RedFormat);
@@ -150,7 +151,7 @@ describe('entity GLB asset pack & manifest', () => {
       const fullPath = path.join(ENTITIES_DIR, rel);
       expect(fs.existsSync(fullPath), `${key} -> ${rel}`).toBe(true);
       const buf = fs.readFileSync(fullPath);
-      expect(buf.length, `${rel} exceeds 45KB`).toBeLessThanOrEqual(MAX_GLB_BYTES);
+      expect(buf.length, `${rel} looks like a raw export`).toBeLessThanOrEqual(MAX_GLB_BYTES);
       totalBytes += buf.length;
 
       const gltf = parseGlb(buf);
