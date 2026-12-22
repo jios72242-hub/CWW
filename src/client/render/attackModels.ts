@@ -330,6 +330,8 @@ interface TransientEffectSlot {
   durationSec: number;
   spinSpeed: number;
   riseSpeed: number;
+  /** Travel speed along `yaw`, for effects that keep flying. */
+  forwardSpeed: number;
 }
 
 export interface AttackEffectSpawnOpts {
@@ -344,6 +346,7 @@ export interface AttackEffectSpawnOpts {
   durationSec?: number;
   spinSpeed?: number;
   riseSpeed?: number;
+  forwardSpeed?: number;
 }
 
 export interface AttackModelPoolOptions {
@@ -393,7 +396,8 @@ export class AttackModelPool {
       ageSec: 0,
       durationSec: 0.4,
       spinSpeed: 0,
-      riseSpeed: 0
+      riseSpeed: 0,
+      forwardSpeed: 0
     }));
 
     for (const key of ATTACK_ASSET_KEYS) {
@@ -543,6 +547,7 @@ export class AttackModelPool {
     slot.durationSec = Math.max(0.05, opts.durationSec ?? 0.42);
     slot.spinSpeed = opts.spinSpeed ?? 0;
     slot.riseSpeed = opts.riseSpeed ?? 0;
+    slot.forwardSpeed = opts.forwardSpeed ?? 0;
   }
 
   public stepEffects(dt: number): void {
@@ -559,6 +564,8 @@ export class AttackModelPool {
       const scale = slot.baseScale + (slot.endScale - slot.baseScale) * t;
       slot.roll += slot.spinSpeed * stepDt;
       slot.y += slot.riseSpeed * stepDt;
+      slot.x += Math.sin(slot.yaw) * slot.forwardSpeed * stepDt;
+      slot.z += Math.cos(slot.yaw) * slot.forwardSpeed * stepDt;
       this.pushInstance(
         slot.key,
         slot.x,

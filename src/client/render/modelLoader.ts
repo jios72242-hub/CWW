@@ -94,6 +94,21 @@ export function getBuildingAssetKey(
 /**
  * Returns the canonical manifest asset key for a defensive wall variant.
  */
+/**
+ * The service worker serves GLBs cache-first, so a remodelled file needs a new URL or returning
+ * players would keep the old one. Bump the number whenever the files behind a prefix change.
+ */
+const ASSET_VERSION_QUERIES: ReadonlyArray<readonly [prefix: string, query: string]> = [
+  ['puffer_oxygen:', '?o2=2'],
+  ['defense_turret:', '?v=2'],
+  ['attack:turret:', '?v=2'],
+  ['entity:boat:', '?v=2']
+];
+
+export function assetVersionQuery(assetKey: string): string {
+  return ASSET_VERSION_QUERIES.find(([prefix]) => assetKey.startsWith(prefix))?.[1] ?? '';
+}
+
 export function getWallAssetKey(kind: WallKind, level: number): string {
   const lv = Math.max(1, Math.min(3, Math.round(level)));
   return `${kind}:lv${lv}`;
@@ -872,7 +887,7 @@ export class ModelAssetManager {
         await this.acquireLoadSlot();
         acquired = true;
         if (this.disposed) return null;
-        const version = assetKey.startsWith('puffer_oxygen:') ? '?o2=2' : '';
+        const version = assetVersionQuery(assetKey);
         // Keep the old staged GLB as a fallback when an older offline cache has no lodge.
         const lodgePart = assetKey === 'camp_core:stage1' ? 'shell' :
           assetKey === 'lodge:room' ? 'room' : assetKey === 'lodge:items' ? 'items' : null;

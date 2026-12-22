@@ -105,7 +105,8 @@ export const TURRET_PROJECTILE_SPECS: Record<TurretAttackKind, TurretProjectileS
     assetKey: getTurretAttackKey('blower'),
     scale: 1.08,
     spinSpeed: 18.0,
-    tumbleSpeed: 10.0,
+    // The vortex points where it blows: it spins around its own axis but never tumbles.
+    tumbleSpeed: 0,
     trailColorHex: 0x7dd3fc,
     impactColorHex: 0xe0f2fe
   },

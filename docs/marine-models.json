@@ -67,21 +67,21 @@
   },
   "defense_turret:lv1": {
     "file": "defense_turret_lv1.glb",
-    "bytes": 32376,
-    "tris": 1689,
-    "sha256": "3f5e98d3445279970b4395e6d17d8617474ec73eea69942f2f54aa1eec30ba7c"
+    "bytes": 62008,
+    "tris": 8110,
+    "sha256": "557ad13a028f628552341f0b1c7fb8b3d709e1ff94fa52d261473af65b10f0bb"
   },
   "defense_turret:lv2": {
     "file": "defense_turret_lv2.glb",
-    "bytes": 38836,
-    "tris": 2040,
-    "sha256": "01b22d6516ca53ae457b314524d8c18739a98a83b16298618a6216c1187644f9"
+    "bytes": 57992,
+    "tris": 6920,
+    "sha256": "22f69abb4ac67151ac03f823ef507031b5f3fadf22cea58849ef00d7f2e4f1c0"
   },
   "defense_turret:lv3": {
     "file": "defense_turret_lv3.glb",
-    "bytes": 41804,
-    "tris": 2129,
-    "sha256": "0c7bca751fe7222d9360969aae50d45c1250ad2fe62ab9f9e7544c6abeb29e22"
+    "bytes": 67204,
+    "tris": 8838,
+    "sha256": "97843877e01ea8f177e5f6ca32323b654cc76b0f70592d164ed8631cd15783c5"
   },
   "dormitory:lv1": {
     "file": "dormitory_lv1.glb",

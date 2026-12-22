@@ -740,10 +740,90 @@ function pushDefenseShot(def: ShelterDefenseState, shot: ShelterDefenseShot): vo
   }
 }
 
+/** Lv2 gust: blows the fish along the gust's heading. Heavy bodies give way less. */
+function shoveFish(fish: ShelterFishState, dirX: number, dirZ: number): void {
+  const cfg = SHELTER_DEFENSE_CONFIG;
+  if ((fish.shove?.immuneSec ?? 0) > 0) return;
+  const meters =
+    cfg.turretGustPushMeters *
+    Math.min(1, cfg.turretGustPushRefRadius / Math.max(0.1, fish.collisionRadius));
+  const speed = meters / cfg.turretGustPushSec;
+  fish.shove = {
+    vx: dirX * speed,
+    vz: dirZ * speed,
+    sec: cfg.turretGustPushSec,
+    immuneSec: cfg.turretGustImmuneSec
+  };
+}
+
+/**
+ * The trait each turret level adds when its shot lands. `mark` is the fish that just took the
+ * full hit, or undefined when it was already gone: a stone still splashes and a gust still blows
+ * through, but a bolt with nothing to strike has nothing to jump from.
+ */
+function applyTurretTrait(
+  def: ShelterDefenseState,
+  shot: ShelterDefenseShot,
+  mark: ShelterFishState | undefined
+): void {
+  const cfg = SHELTER_DEFENSE_CONFIG;
+  const damage = shot.pendingDamage ?? 0;
+  if (shot.level === 3) {
+    if (!mark) return;
+    const struck = new Set<string>([mark.uid]);
+    let from = mark;
+    let jumpDamage = damage;
+    for (let jump = 0; jump < cfg.turretChainJumps; jump++) {
+      let next: ShelterFishState | undefined;
+      let nextDist: number = cfg.turretChainRange;
+      for (const f of def.fish) {
+        if (f.hp <= 0 || struck.has(f.uid)) continue;
+        const d = Math.hypot(f.x - from.x, f.z - from.z);
+        if (d > nextDist) continue;
+        nextDist = d;
+        next = f;
+      }
+      if (!next) break;
+      jumpDamage *= cfg.turretChainMult;
+      next.hp -= jumpDamage;
+      struck.add(next.uid);
+      (shot.chain ??= []).push({ x: next.x, y: next.y, z: next.z });
+      from = next;
+    }
+    return;
+  }
+  if (shot.level === 2) {
+    const dx = shot.toX - shot.fromX;
+    const dz = shot.toZ - shot.fromZ;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) return;
+    const ux = dx / len;
+    const uz = dz / len;
+    for (const f of def.fish) {
+      if (f.hp <= 0) continue;
+      if (f !== mark) {
+        const rx = f.x - shot.fromX;
+        const rz = f.z - shot.fromZ;
+        const along = rx * ux + rz * uz;
+        if (along < 0 || along > len + cfg.turretGustPierceMeters) continue;
+        if (Math.abs(rx * uz - rz * ux) > cfg.turretGustHalfWidth) continue;
+        f.hp -= damage * cfg.turretGustPierceMult;
+      }
+      shoveFish(f, ux, uz);
+    }
+    return;
+  }
+  for (const f of def.fish) {
+    if (f === mark || f.hp <= 0) continue;
+    if (Math.hypot(f.x - shot.toX, f.z - shot.toZ) > cfg.turretSplashRadius) continue;
+    f.hp -= damage * cfg.turretSplashMult;
+  }
+}
+
 /**
  * Ages every shot and settles the stones that reached the end of their flight.
  * A lobbed stone homes in on its mark while it flies, so the splash, the damage and the
- * kill all happen at one spot; a mark that died or slipped away first only gets a splash.
+ * kill all happen at one spot. The level's own trait then plays out around that spot.
  */
 function resolveLandedShots(def: ShelterDefenseState, dt: number): void {
   for (const shot of def.shots) {
@@ -757,8 +837,12 @@ function resolveLandedShots(def: ShelterDefenseState, dt: number): void {
     }
     if (shot.ageSec < (shot.flightSec ?? 0.4)) continue;
     shot.landed = true;
-    if (!target || target.hp <= 0) continue;
+    if (!target || target.hp <= 0) {
+      applyTurretTrait(def, shot, undefined);
+      continue;
+    }
     target.hp -= shot.pendingDamage;
+    applyTurretTrait(def, shot, target);
     if (target.kind === 'vortex_swordfish' && target.aiState === 'TELEGRAPH') {
       target.aiState = 'STUNNED';
       target.stateTimerSec = 4;
@@ -766,7 +850,11 @@ function resolveLandedShots(def: ShelterDefenseState, dt: number): void {
       pushDefenseEvent(def, 'success', '💥 声波/电击打断了龙卷剑鱼的蓄力，它眩晕 4 秒！');
     }
   }
-  def.shots = def.shots.filter((s) => s.ageSec < (s.flightSec ?? 0.4) + 0.06);
+  def.shots = def.shots.filter(
+    (s) =>
+      s.ageSec <
+      (s.flightSec ?? 0.4) + (s.chain ? SHELTER_DEFENSE_CONFIG.turretChainShowSec : 0.06)
+  );
 }
 
 /** Lobbed-stone flight time: a long throw hangs in the air longer, so the arc reads as a real throw. */
@@ -946,7 +1034,22 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       continue;
     }
     const targetIsEdge = isEdgeTile(shelter.tiles, tile);
-    if (targetIsEdge) clampFishOutsideRaft(fish, shelter, collisionRadius);
+    const shove = fish.shove;
+    const shoved = shove !== undefined && shove.sec > 0;
+    if (shove) {
+      const push = Math.min(dt, shove.sec);
+      fish.x += shove.vx * push;
+      fish.z += shove.vz * push;
+      shove.sec -= push;
+      shove.immuneSec -= dt;
+      if (shove.immuneSec <= 0) delete fish.shove;
+    }
+    if (targetIsEdge || shoved) clampFishOutsideRaft(fish, shelter, collisionRadius);
+    if (shoved) {
+      // Tumbling in the gust: no swimming, biting or charging until it finds its fins again.
+      survivors.push(fish);
+      continue;
+    }
     const tx = fish.targetGx * step;
     const tz = fish.targetGz * step;
     const dx = tx - fish.x;

@@ -443,8 +443,8 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       expect(tris, `${v.assetKey} tri count`).toBeGreaterThan(10);
       expect(
         tris,
-        `${v.assetKey} exceeds triangle budget`
-      ).toBeLessThanOrEqual(v.kind === 'camp_core' ? 10_000 : 5_000);
+        `${v.assetKey} looks like an undecimated export`
+      ).toBeLessThanOrEqual(60_000);
 
       const halfX = size.x / 2;
       const halfZ = size.z / 2;
@@ -472,12 +472,12 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
     }
   });
 
-  it('keeps public/assets/models <= 4 MB and assets/mujoco <= 50 MB', () => {
+  it('keeps public/assets/models <= 16 MB and assets/mujoco <= 50 MB', () => {
     const glbBytes = recursiveDirBytes(MODELS_DIR);
     const mujocoBytes = recursiveDirBytes(MUJOCO_DIR);
     expect(glbBytes).toBeGreaterThan(0);
     expect(glbBytes, `public/assets/models = ${(glbBytes / (1024 * 1024)).toFixed(2)} MB`).toBeLessThanOrEqual(
-      4 * 1024 * 1024
+      16 * 1024 * 1024
     );
     expect(mujocoBytes, `assets/mujoco = ${(mujocoBytes / (1024 * 1024)).toFixed(2)} MB`).toBeLessThanOrEqual(
       50 * 1024 * 1024

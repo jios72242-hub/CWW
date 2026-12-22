@@ -508,7 +508,6 @@ export function syncShelterScene(
         if (attack === 'catapult') {
           self.pools.spawnBurst(bc.x, 0.62, bc.z, 0xe7e5e4, 4);
         } else if (attack === 'blower') {
-          self.pools.spawnRing(muzzleX, 0.29 + 1.28, muzzleZ, 0xe0f2fe, 1.9, 0.38);
           self.pools.spawnBurst(muzzleX, 0.29 + 1.28, muzzleZ, 0x7dd3fc, 6);
         } else {
           self.pools.spawnBurst(bc.x, 0.29 + 2.98, bc.z, 0x22d3ee, 8);
@@ -1517,7 +1516,9 @@ export function syncHostileFishModels(
     const bank = currentBank + (targetBank - currentBank) * Math.min(1, dt * 10);
     actor.group.userData.bank = bank;
     actor.group.rotation.y = fish.angle;
-    actor.group.rotation.z = bank;
+    // Blown back by a gust: roll over sideways until the shove runs out.
+    const tumble = (fish.shove?.sec ?? 0) > 0 ? Math.sin(self.animTime * 24) * 0.45 : 0;
+    actor.group.rotation.z = bank + tumble;
     const chomp =
       fish.attackKind === 'bite' && attackT > 0
         ? Math.sin((1 - attackT) * Math.PI * 3) * 0.16
