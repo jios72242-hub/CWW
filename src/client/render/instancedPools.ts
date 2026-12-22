@@ -19,6 +19,7 @@ import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
 import { isHostileFishKind } from '../../shared/config/hostileFish.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import { TeslaArcs } from './teslaArcs.ts';
+import { FishSchool, jawAngle } from './fishSchool.ts';
 
 /** What the impact effects need to know about a shot after the server has dropped it. */
 interface TrackedShot {
@@ -70,6 +71,10 @@ function coloredGeo(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometr
   return g;
 }
 
+/** Most ordinary raid fish drawn at once. */
+const MAX_SHELTER_FISH = 36;
+
+/** Tints of the stand-in blob. */
 const SHELTER_FISH_COLORS: Record<ShelterFishKind, number> = {
   darter: 0x67e8f9,
   mutant: 0x34d399,
@@ -291,7 +296,12 @@ export class InstancedPools {
   public readonly shelterFishMesh: THREE.InstancedMesh;
   public readonly shelterTracerMesh: THREE.InstancedMesh;
   public readonly shelterStoneMesh: THREE.InstancedMesh;
-  private fishRender = new Map<string, { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind }>();
+  /** The modelled raid fish; the blob mesh above only stands in while a species is loading. */
+  public readonly fishSchool = new FishSchool(MAX_SHELTER_FISH);
+  private fishRender = new Map<
+    string,
+    { x: number; z: number; angle: number; biteFlash: number; kind: ShelterFishKind; swim: number }
+  >();
   private lastProjectiles = new Map<string, { x: number; y: number; z: number; color: number }>();
   private rings: Array<{ x: number; y: number; z: number; r1: number; life: number; maxLife: number; color: number }> = [];
   private lastShelterTilesSig = '';
@@ -563,7 +573,7 @@ export class InstancedPools {
       vertexColors: true,
       gradientMap: kit.toonGradient
     });
-    this.shelterFishMesh = new THREE.InstancedMesh(fishGeo, fishMat, 36);
+    this.shelterFishMesh = new THREE.InstancedMesh(fishGeo, fishMat, MAX_SHELTER_FISH);
     this.shelterFishMesh.count = 0;
     this.shelterFishMesh.frustumCulled = false;
 
@@ -608,7 +618,12 @@ export class InstancedPools {
     this.shelterStoneMesh = new THREE.InstancedMesh(stoneGeo, stoneMat, 96);
     this.shelterStoneMesh.count = 0;
     this.shelterStoneMesh.frustumCulled = false;
-    this.shelterAmbientGroup.add(this.shelterFishMesh, this.shelterTracerMesh, this.shelterStoneMesh);
+    this.shelterAmbientGroup.add(
+      this.shelterFishMesh,
+      this.fishSchool.group,
+      this.shelterTracerMesh,
+      this.shelterStoneMesh
+    );
     this.teslaArcs = new TeslaArcs(this.shelterAmbientGroup);
 
     // 6. Storm rain streaks (delicate wind-slanted rain streaks)
@@ -1637,15 +1652,24 @@ export class InstancedPools {
     const seen = this.tmpSeen;
     seen.clear();
     let fishIdx = 0;
+    let blobIdx = 0;
+    this.fishSchool.begin();
     const k = 1 - Math.exp(-Math.max(0.001, dt) * 12);
     for (const fish of def.fish) {
-      if (fishIdx >= 36) break;
+      if (fishIdx >= MAX_SHELTER_FISH) break;
       // Hostile elites/bosses use distinct merged 3D models, not the shared fish blob.
       if (isHostileFishKind(fish.kind)) continue;
       seen.add(fish.uid);
       let render = this.fishRender.get(fish.uid);
       if (!render) {
-        render = { x: fish.x, z: fish.z, angle: fish.angle, biteFlash: fish.biteFlashSec, kind: fish.kind };
+        render = {
+          x: fish.x,
+          z: fish.z,
+          angle: fish.angle,
+          biteFlash: fish.biteFlashSec,
+          kind: fish.kind,
+          swim: fishIdx * 1.7
+        };
         this.fishRender.set(fish.uid, render);
       } else {
         render.x += (fish.x - render.x) * k;
@@ -1669,18 +1693,29 @@ export class InstancedPools {
       );
       // Blown back by a gust: the fish rolls over sideways until the shove runs out.
       const tumble = (fish.shove?.sec ?? 0) > 0 ? Math.sin(animTime * 24) * 0.55 : 0;
-      this.dummy.rotation.set(0, render.angle, Math.sin(animTime * 2.6 + fishIdx) * 0.08 + tumble);
+      // The tail beats faster the faster it swims, and the nose swings against the tail.
+      render.swim += dt * this.fishSchool.swimRate(fish.kind) * (0.7 + fish.speed * 0.12 + attackT * 0.8);
+      this.dummy.rotation.set(
+        0,
+        render.angle - Math.sin(render.swim) * 0.05,
+        Math.sin(animTime * 2.6 + fishIdx) * 0.08 + tumble
+      );
       const attackPulse =
         1 + Math.sin((1 - attackT) * Math.PI) * (fish.attackKind === 'ranged' ? 0.12 : 0.08);
       this.dummy.scale.setScalar(
-        fish.scale * attackPulse * (1 + Math.sin(animTime * 4 + fishIdx) * 0.03) * (1 + (hit ? hs.punch : 0))
+        fish.scale * attackPulse * (1 + (hit ? hs.punch : 0))
       );
       this.dummy.updateMatrix();
-      this.shelterFishMesh.setMatrixAt(fishIdx, this.dummy.matrix);
-      this.tmpColor.setHex(SHELTER_FISH_COLORS[fish.kind] ?? 0x34d399);
-      // Hit flash: the instanced blob blends to white for the first ~0.1 s of the impact.
-      if (hit && hs.flash > 0) this.tmpColor.lerp(this.hitWhite, hs.flash * 0.9);
-      this.shelterFishMesh.setColorAt(fishIdx, this.tmpColor);
+      // Hit flash: the fish blends to white for the first ~0.1 s of the impact.
+      const flash = hit ? hs.flash * 0.9 : 0;
+      const jaw = jawAngle(attackT > 0 ? 1 - attackT : 0, render.swim);
+      if (!this.fishSchool.place(fish.kind, this.dummy.matrix, render.swim, flash, jaw)) {
+        this.shelterFishMesh.setMatrixAt(blobIdx, this.dummy.matrix);
+        this.tmpColor.setHex(SHELTER_FISH_COLORS[fish.kind] ?? 0x34d399);
+        if (flash > 0) this.tmpColor.lerp(this.hitWhite, flash);
+        this.shelterFishMesh.setColorAt(blobIdx, this.tmpColor);
+        blobIdx++;
+      }
       // Bite splash cue (visual only).
       if (fish.biteFlashSec > 0.28) {
         const splashColor = fish.kind === 'storm_eel' ? 0xfde047 : fish.kind === 'fog_angler' ? 0xc4b5fd : 0x7dd3fc;
@@ -1691,8 +1726,9 @@ export class InstancedPools {
     for (const uid of this.fishRender.keys()) {
       if (!seen.has(uid)) this.fishRender.delete(uid);
     }
-    if (fishIdx > 0 || this.shelterFishMesh.count > 0) {
-      this.shelterFishMesh.count = fishIdx;
+    this.fishSchool.end();
+    if (blobIdx > 0 || this.shelterFishMesh.count > 0) {
+      this.shelterFishMesh.count = blobIdx;
       this.shelterFishMesh.instanceMatrix.needsUpdate = true;
       if (this.shelterFishMesh.instanceColor) this.shelterFishMesh.instanceColor.needsUpdate = true;
     }

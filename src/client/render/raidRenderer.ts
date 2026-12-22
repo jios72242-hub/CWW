@@ -22,6 +22,8 @@ import { toonColor } from './primitiveHelpers.ts';
 import { addComicOutline } from './proceduralTextures.ts';
 import { classifyEnemyHit, type DamageNumberKind } from './damageFeedback.ts';
 import { sampleRaidWave } from './oceanShader.ts';
+import { jawAngle } from './fishSchool.ts';
+import { getFishSwimStyle, swimSwayAt } from './fishSwim.ts';
 import type { SceneRenderer } from './sceneRenderer.ts';
 
 const scratchLatchedUids = new Set<string>();
@@ -287,12 +289,23 @@ export function syncRaidScene(
     const bob = Math.sin(self.animTime * 3.1 + sharkPos.x * 0.08) * 0.05;
     actor.position.set(sharkPos.x, -0.14 + bob, sharkPos.z);
     actor.rotation.y = sharkPos.facingAngle;
-    let tailFin = actor.userData.tailFin as THREE.Object3D | null | undefined;
-    if (tailFin === undefined) {
-      tailFin = actor.getObjectByName('tailFin') ?? null;
-      actor.userData.tailFin = tailFin;
+    // Looked up every frame: the parts are replaced when the GLB arrives after the stand-in.
+    const tailFin = actor.getObjectByName('tailFin');
+    const jaw = actor.getObjectByName('jaw');
+    const swim = getFishSwimStyle('entity:shark:sea');
+    if (tailFin && !actor.userData.entityGlbUpgraded) {
+      tailFin.rotation.y = Math.sin(self.animTime * 9 + shark.x) * 0.35;
+    } else if (tailFin && swim) {
+      // The body is bent in the shader; hang the tail fin on the end of that bend.
+      const root = swimSwayAt(swim, tailFin.position.z, actor.position.x, actor.position.z);
+      const ahead = swimSwayAt(swim, tailFin.position.z + 0.3, actor.position.x, actor.position.z);
+      tailFin.position.x = root;
+      tailFin.rotation.y = Math.atan2(ahead - root, 0.3) * 1.4;
     }
-    if (tailFin) tailFin.rotation.y = Math.sin(self.animTime * 9 + shark.x) * 0.35;
+    if (jaw) {
+      const bite = shark.state === 'FEED' ? (self.animTime * 1.6) % 1 : 0;
+      jaw.rotation.x = jawAngle(bite, self.animTime * 6) + (shark.state === 'CHASE' ? 0.1 : 0);
+    }
     const hs = self.hitSample;
     if (self.hitReact.sample(`shark:${shark.uid}`, hs)) {
       actor.position.x += hs.offX;

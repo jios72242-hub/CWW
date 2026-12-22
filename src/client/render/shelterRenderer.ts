@@ -48,6 +48,7 @@ import { createNpcModel } from './npcModels.ts';
 import { animateAdjacencyFx, syncAdjacencyFx } from './adjacencyFx.ts';
 import { syncCaptiveActors } from './captiveActors.ts';
 import { createHostileFishModel } from './fishModels.ts';
+import { getFishSwimStyle, swimSwayAt } from './fishSwim.ts';
 import { disposeObject3D as disposeModelTree } from './geometryOwnership.ts';
 import {
   attachFishFarmSpeciesVisuals,
@@ -1538,6 +1539,16 @@ export function syncHostileFishModels(
       actor.group.scale.multiplyScalar(1 + hs.punch);
     }
     self.hitFlash.set(actor.group, hs.flash > 0.02);
+    if (fish.kind === 'vortex_swordfish') {
+      // The ducted screw spins, riding along with the bend of the tail it sits on.
+      const screw = actor.group.getObjectByName('screw');
+      const style = getFishSwimStyle('entity:fish:vortex_swordfish');
+      if (screw && style) {
+        const at = actor.group.position;
+        screw.rotation.z = self.animTime * (attackT > 0 || telegraph ? 30 : 12);
+        screw.position.x = swimSwayAt(style, screw.position.z, at.x, at.z);
+      }
+    }
     self.hostileFishLastPos.set(fish.uid, { x: fish.x, z: fish.z, kind: fish.kind });
 
     const attackAnim = fish.attackAnimSec ?? 0;
