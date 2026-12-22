@@ -14,12 +14,14 @@ import {
 import {
   attachAvatarGlbUpgrade,
   attachEntityGlbUpgrade,
+  getAttachedHero,
   getBoatEntityKey,
   getLootBagEntityKey,
   getPirateBoatEntityKey,
   getPlayerAvatarEntityKey,
   getSeaSharkEntityKey
 } from './entityGlb.ts';
+import { updateHeroPose } from './heroRig.ts';
 import { getActiveModelAssetManager, type ModelAssetManager } from './modelLoader.ts';
 
 export { getHookRopeStyle };
@@ -1303,6 +1305,7 @@ export function createPlayerRaftActor(
       })
     )
   );
+  shadowDisc.name = 'contactShadow';
   shadowDisc.userData.noHitFlash = true;
   shadowDisc.rotation.x = -Math.PI / 2;
   shadowDisc.position.y = 0.015;
@@ -1571,7 +1574,8 @@ export function createPlayerRaftActor(
       { bodyGroup, headGroup, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot },
       getPlayerAvatarEntityKey(avatar),
       kit,
-      modelLoader
+      modelLoader,
+      { weaponHandMount, backTanks }
     );
   }
 
@@ -1615,6 +1619,14 @@ export function createPlayerRaftActor(
   };
 }
 
+/** Where the pilot's feet stand on each vessel tier. */
+const HELM_DECK_POS: Record<1 | 2 | 3 | 4, readonly [number, number, number]> = {
+  1: [0, 0.12, -0.18],
+  2: [0, 0.28, -0.42],
+  3: [0, 0.42, 0.62],
+  4: [0, 0.48, 0.25]
+};
+
 /**
  * Updates character limbs, weapon attachments, and diving/walking/piloting pose.
  */
@@ -1629,6 +1641,12 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
   rig.backTanks.visible = inRaid && weaponLevel === 1;
   if (rig.mechanicWrench) {
     rig.mechanicWrench.visible = !inRaid;
+  }
+
+  const hero = getAttachedHero(rig.diverGroup);
+  if (hero) {
+    updateHeroPose(hero, rig.diverGroup, opts, HELM_DECK_POS[opts.boatLevel ?? 1]);
+    return;
   }
 
   if (submerged) {
@@ -1659,15 +1677,7 @@ export function updatePlayerActorPose(rig: PlayerActorRig, opts: PlayerPoseOptio
   if (inRaid && inBoat) {
     // Braced pilot stance matched to the vessel tier's deck height & helm location
     const sway = Math.sin(animTime * 3.0) * 0.04;
-    const lv = opts.boatLevel ?? 1;
-    const deckPos =
-      lv === 4
-        ? ([0, 0.48, 0.25] as const)
-        : lv === 3
-          ? ([0, 0.42, 0.62] as const)
-          : lv === 2
-            ? ([0, 0.28, -0.42] as const)
-            : ([0, 0.12, -0.18] as const);
+    const deckPos = HELM_DECK_POS[opts.boatLevel ?? 1];
     rig.diverGroup.position.set(deckPos[0], deckPos[1], deckPos[2]);
     rig.diverGroup.rotation.set(0, 0, sway);
     rig.leftLegPivot.rotation.set(-0.08, 0, -0.06);

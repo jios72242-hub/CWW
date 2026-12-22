@@ -4,6 +4,7 @@ import { finishOxygenMaterial } from './pufferOxygen.ts';
 import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
 import { addShoreNet } from './shoreNet.ts';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { createHeroWarmupProbe, isHeroTemplate, prepareHeroTemplate } from './heroRig.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FISH_CATALOG } from '../../shared/config/fishCatalog.ts';
@@ -710,7 +711,7 @@ export class ModelAssetManager {
       const vcGeo = new THREE.PlaneGeometry(0.01, 0.01);
       vcGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
       const plainGeo = new THREE.PlaneGeometry(0.01, 0.01);
-      const probeMats: THREE.MeshStandardMaterial[] = [];
+      const probeMats: THREE.Material[] = [];
 
       if (noise) {
         const hullVc = new THREE.MeshStandardMaterial({ map: noise, vertexColors: true });
@@ -748,6 +749,14 @@ export class ModelAssetManager {
       m4.receiveShadow = false;
       m4.frustumCulled = false;
       warmupGroup.add(m4);
+
+      if (noise) {
+        for (const probe of createHeroWarmupProbe(kit, noise)) {
+          probeMats.push(probe.material as THREE.Material);
+          this.warmupGeos.push(probe.geometry);
+          warmupGroup.add(probe);
+        }
+      }
 
       for (const m of probeMats) {
         m.userData.sharedMat = true;
@@ -872,7 +881,10 @@ export class ModelAssetManager {
         await this.acquireLoadSlot();
         acquired = true;
         if (this.disposed) return null;
-        const version = assetKey.startsWith('puffer_oxygen:') ? '?o2=2' : '';
+        // Model files are served cache-first by the service worker; a new query string is what gets
+        // a reworked GLB with an unchanged name to returning players.
+        const version = assetKey.startsWith('puffer_oxygen:') ? '?o2=2' :
+          assetKey === 'entity:player:orange_diver' ? '?hero=1' : '';
         // Keep the old staged GLB as a fallback when an older offline cache has no lodge.
         const lodgePart = assetKey === 'camp_core:stage1' ? 'shell' :
           assetKey === 'lodge:room' ? 'room' : assetKey === 'lodge:items' ? 'items' : null;
@@ -973,7 +985,14 @@ export class ModelAssetManager {
   // Marine entity GLBs (boats, pirates, avatars, sharks, fish, NPCs, captives, props) reuse
   // the exact same finishSurface shader patch as the 74 marine buildings (zero extra shader
   // compiles) while disabling shadows on every mesh because entities move every frame.
-  private prepareEntityModel(root: THREE.Group): void {
+  private prepareEntityModel(root: THREE.Group, kit: MaterialKit): void {
+    if (isHeroTemplate(root)) {
+      // The skinned protagonist is cel shaded: hull grain and rust do not belong on skin.
+      const owned = prepareHeroTemplate(root, kit);
+      for (const mat of owned.materials) this.ownedMaterials.add(mat);
+      for (const tex of owned.textures) this.ownedTextures.add(tex);
+      return;
+    }
     this.surfaceNoise ??= makeSurfaceTexture();
     const noise = this.surfaceNoise;
     this.ownedTextures.add(noise);
@@ -1017,7 +1036,7 @@ export class ModelAssetManager {
       return;
     }
     if (root.userData.entityRevision === 1 || assetKey?.startsWith('entity:')) {
-      this.prepareEntityModel(root);
+      this.prepareEntityModel(root, kit);
       return;
     }
     const outlineThickness = assetKey?.startsWith('camp_core')

@@ -7,6 +7,7 @@ import type {
   PirateTier
 } from '../../shared/types.ts';
 import { cloneSharedModel } from './geometryOwnership.ts';
+import { instantiateHero, isHeroTemplate, mountOnBone, type HeroInstance } from './heroRig.ts';
 import type { ModelAssetManager } from './modelLoader.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 
@@ -261,6 +262,61 @@ export function attachEntityGlbUpgrade(
   return false;
 }
 
+/** Runtime attachments that follow the skinned hero's bones instead of the rigid pivots. */
+export interface AvatarAttachments {
+  weaponHandMount: THREE.Group;
+  backTanks: THREE.Group;
+}
+
+const attachedHeroes = new WeakMap<THREE.Group, HeroInstance>();
+
+/** The skinned hero driving `diverGroup`, or null while the avatar still uses rigid pivots. */
+export function getAttachedHero(diverGroup: THREE.Group): HeroInstance | null {
+  return attachedHeroes.get(diverGroup) ?? null;
+}
+
+/** Replaces the pivot visuals with a skinned hero and hands weapon and tanks to its bones. */
+function installHero(
+  diverGroup: THREE.Group,
+  pivots: Record<AvatarPivotName, THREE.Group>,
+  template: THREE.Group,
+  attachments: AvatarAttachments | undefined
+): boolean {
+  const hero = instantiateHero(template);
+  if (!hero) return false;
+  for (const pivotName of AVATAR_PIVOT_NAMES) {
+    const pivot = pivots[pivotName];
+    for (const child of [...pivot.children]) {
+      if (child.userData?.isAvatarVisual) pivot.remove(child);
+    }
+  }
+  markNonFlashOverlaysDeep(hero.armature);
+  diverGroup.add(hero.armature);
+  hero.contactShadow = diverGroup.getObjectByName('contactShadow') ?? null;
+  if (attachments) {
+    // Grip in the palm with the muzzle along the forearm; the tanks keep their authored height,
+    // pushed back to clear the vest.
+    mountOnBone(hero, 'rightHand', attachments.weaponHandMount, 0.01, -0.06, 0.03);
+    attachments.weaponHandMount.rotation.x = 1.42;
+    mountOnBone(hero, 'spine', attachments.backTanks, 0, -0.9, -0.03);
+  }
+  attachedHeroes.set(diverGroup, hero);
+  return true;
+}
+
+function upgradeAvatar(
+  diverGroup: THREE.Group,
+  pivots: Record<AvatarPivotName, THREE.Group>,
+  template: THREE.Group,
+  attachments: AvatarAttachments | undefined
+): boolean {
+  const ok = isHeroTemplate(template)
+    ? installHero(diverGroup, pivots, template, attachments)
+    : upgradePlayerRigParts(pivots, template);
+  if (ok) diverGroup.userData.entityGlbUpgraded = true;
+  return ok;
+}
+
 /**
  * Upgrades an articulated player avatar rig immediately if cached or asynchronously once loaded.
  */
@@ -269,25 +325,20 @@ export function attachAvatarGlbUpgrade(
   pivots: Record<AvatarPivotName, THREE.Group>,
   key: EntityModelKey,
   kit: MaterialKit,
-  modelLoader: ModelAssetManager | null
+  modelLoader: ModelAssetManager | null,
+  attachments?: AvatarAttachments
 ): boolean {
   diverGroup.userData.entityAssetKey = key;
   if (!modelLoader) return false;
 
   const cached = modelLoader.getCachedTemplate(key);
-  if (cached) {
-    const ok = upgradePlayerRigParts(pivots, cached);
-    if (ok) diverGroup.userData.entityGlbUpgraded = true;
-    return ok;
-  }
+  if (cached) return upgradeAvatar(diverGroup, pivots, cached, attachments);
 
   if (diverGroup.userData.entityLoadingKey === key) return false;
   diverGroup.userData.entityLoadingKey = key;
   void modelLoader.tryLoadGlb(key, kit).then((tpl) => {
     if (!tpl || diverGroup.userData.entityAssetKey !== key) return;
-    if (upgradePlayerRigParts(pivots, tpl)) {
-      diverGroup.userData.entityGlbUpgraded = true;
-    }
+    upgradeAvatar(diverGroup, pivots, tpl, attachments);
   });
   return false;
 }
