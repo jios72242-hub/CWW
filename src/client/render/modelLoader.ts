@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { finishLodgeMaterial } from './lodgeSurface.ts';
 import { finishOxygenMaterial } from './pufferOxygen.ts';
 import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
+import { addSwim, createFishWarmupProbes, getFishSwimStyle } from './fishSwim.ts';
 import { addShoreNet } from './shoreNet.ts';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { createHeroWarmupProbe, isHeroTemplate, prepareHeroTemplate } from './heroRig.ts';
@@ -104,6 +105,8 @@ const ASSET_VERSION_QUERIES: ReadonlyArray<readonly [prefix: string, query: stri
   ['defense_turret:', '?v=2'],
   ['attack:turret:', '?v=2'],
   ['entity:boat:', '?v=2'],
+  ['entity:fish:', '?v=2'],
+  ['entity:shark:', '?v=2'],
   ['entity:player:orange_diver', '?hero=1']
 ];
 
@@ -751,6 +754,11 @@ export class ModelAssetManager {
           m.frustumCulled = false;
           warmupGroup.add(m);
         }
+        for (const m of createFishWarmupProbes(noise)) {
+          probeMats.push(m.material as THREE.MeshStandardMaterial);
+          this.warmupGeos.push(m.geometry);
+          warmupGroup.add(m);
+        }
       }
 
       const glowMat = new THREE.MeshStandardMaterial({
@@ -998,7 +1006,7 @@ export class ModelAssetManager {
   // Marine entity GLBs (boats, pirates, avatars, sharks, fish, NPCs, captives, props) reuse
   // the exact same finishSurface shader patch as the 74 marine buildings (zero extra shader
   // compiles) while disabling shadows on every mesh because entities move every frame.
-  private prepareEntityModel(root: THREE.Group, kit: MaterialKit): void {
+  private prepareEntityModel(root: THREE.Group, kit: MaterialKit, assetKey?: string): void {
     if (isHeroTemplate(root)) {
       // The skinned protagonist is cel shaded: hull grain and rust do not belong on skin.
       const owned = prepareHeroTemplate(root, kit);
@@ -1006,6 +1014,7 @@ export class ModelAssetManager {
       for (const tex of owned.textures) this.ownedTextures.add(tex);
       return;
     }
+    const swim = getFishSwimStyle(assetKey);
     this.surfaceNoise ??= makeSurfaceTexture();
     const noise = this.surfaceNoise;
     this.ownedTextures.add(noise);
@@ -1028,6 +1037,7 @@ export class ModelAssetManager {
           mat.emissive.copy(mat.color);
           mat.emissiveIntensity = 0.64;
           mat.roughness = 0.39;
+          if (swim) addSwim(mat, swim);
           continue;
         }
         const glass = mat.name.startsWith('mat_glass_');
@@ -1036,7 +1046,8 @@ export class ModelAssetManager {
           mat.depthWrite = false;
           mat.transparent = true;
         }
-        finishSurface(mat, noise, glass ? 'glass' : 'hull');
+        finishSurface(mat, noise, glass ? 'glass' : mat.name.startsWith('mat_skin_') ? 'skin' : 'hull');
+        if (swim) addSwim(mat, swim);
       }
     });
   }
@@ -1049,7 +1060,7 @@ export class ModelAssetManager {
       return;
     }
     if (root.userData.entityRevision === 1 || assetKey?.startsWith('entity:')) {
-      this.prepareEntityModel(root, kit);
+      this.prepareEntityModel(root, kit, assetKey);
       return;
     }
     const outlineThickness = assetKey?.startsWith('camp_core')

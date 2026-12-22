@@ -43,6 +43,7 @@ import {
 } from './oceanShader.ts';
 import { createMaterialKit, type MaterialKit } from './proceduralTextures.ts';
 import { ModelAssetManager } from './modelLoader.ts';
+import { swimClock } from './fishSwim.ts';
 import { disposeObject3D as disposeModelTree } from './geometryOwnership.ts';
 import { createFloodDebris } from './floodDebris.ts';
 import { createUnderwaterRuins } from './underwaterRuins.ts';
@@ -378,8 +379,12 @@ export class SceneRenderer {
     this.pools.onGustImpact = (x, y, z, yaw) => this.attackRendering.continueGust(x, y, z, yaw);
     // Hand the real kit to the lobby prewarm before it runs; otherwise it builds the cached
     // templates with a stand-in kit and the game would reuse those materials.
+    // Settle the shadow state first: it is part of every shader key, so warming up without it
+    // would compile programs the game never uses.
+    this.syncStaticShadows(true);
     this.modelLoader.attachWarmupContext(this.kit, this.renderer, this.scene, this.camera);
     this.attackPool.upgradeFromModelLoader(this.modelLoader);
+    this.pools.fishSchool.attach(this.modelLoader, this.kit);
     const boltGeo = new THREE.BufferGeometry().setFromPoints(
       Array.from({ length: 9 }, () => new THREE.Vector3())
     );
@@ -1049,6 +1054,7 @@ export class SceneRenderer {
     }
     this.updateDynamicResolution();
     this.animTime += dt;
+    swimClock.value = this.animTime;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
     this.hitReact.step(dt);
     if (!this.warmupDone) {
@@ -1853,6 +1859,7 @@ export class SceneRenderer {
       this.ghostWallKind = null;
     }
     disposeSceneryPrototypes(this.kit);
+    this.pools.fishSchool.dispose();
     this.modelLoader.dispose();
     disposeMeshBatchingMaterials(this.kit);
     for (const [, actor] of this.hostileFishActors) {

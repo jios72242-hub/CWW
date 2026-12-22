@@ -4,7 +4,8 @@ import type {
   HostileFishId,
   NpcId,
   PirateFaction,
-  PirateTier
+  PirateTier,
+  ShelterFishKind
 } from '../../shared/types.ts';
 import { cloneSharedModel } from './geometryOwnership.ts';
 import { instantiateHero, isHeroTemplate, mountOnBone, type HeroInstance } from './heroRig.ts';
@@ -26,7 +27,7 @@ export type EntityModelKey =
   | 'entity:player:cyan_ranger'
   | 'entity:player:lime_tinker'
   | 'entity:shark:sea'
-  | `entity:fish:${HostileFishId}`
+  | `entity:fish:${ShelterFishKind}`
   | `entity:npc:${NpcId}`
   | 'entity:captive:t1'
   | 'entity:captive:t2'
@@ -49,6 +50,13 @@ export const ENTITY_ASSET_KEYS: readonly EntityModelKey[] = [
   'entity:player:cyan_ranger',
   'entity:player:lime_tinker',
   'entity:shark:sea',
+  'entity:fish:darter',
+  'entity:fish:mutant',
+  'entity:fish:puffer',
+  'entity:fish:armor',
+  'entity:fish:shark',
+  'entity:fish:storm_eel',
+  'entity:fish:fog_angler',
   'entity:fish:chainsaw_sawfish',
   'entity:fish:mine_puffer',
   'entity:fish:acid_archerfish',
@@ -78,6 +86,8 @@ export const LOBBY_PREWARM_ENTITY_KEYS: readonly EntityModelKey[] = [
   'entity:prop:mini_raft',
   'entity:npc:lao_sui',
   'entity:npc:a_wei',
+  'entity:fish:darter',
+  'entity:fish:mutant',
   'entity:fish:chainsaw_sawfish',
   'entity:fish:mine_puffer'
 ] as const;
@@ -96,6 +106,10 @@ export function getPlayerAvatarEntityKey(avatar: AvatarStyleId): EntityModelKey 
 
 export function getSeaSharkEntityKey(): EntityModelKey {
   return 'entity:shark:sea';
+}
+
+export function getFishEntityKey(kind: ShelterFishKind): EntityModelKey {
+  return `entity:fish:${kind}`;
 }
 
 export function getHostileFishEntityKey(kind: HostileFishId): EntityModelKey {

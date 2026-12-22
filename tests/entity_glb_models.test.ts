@@ -136,14 +136,14 @@ function makeFakeEntityTemplate(opts?: { namedNodes?: string[] }): THREE.Group {
 }
 
 describe('entity GLB asset pack & manifest', () => {
-  it('ships all 29 Draco+WebP GLBs within per-file and total size budgets with required nodes', () => {
+  it('ships all 36 Draco+WebP GLBs within per-file and total size budgets with required nodes', () => {
     expect(fs.existsSync(ENTITIES_MANIFEST_PATH)).toBe(true);
     const manifest = JSON.parse(fs.readFileSync(ENTITIES_MANIFEST_PATH, 'utf8')) as {
       models: Record<string, string>;
     };
     const keys = Object.keys(manifest.models);
     expect(keys.sort()).toEqual([...ENTITY_ASSET_KEYS].sort());
-    expect(ENTITY_ASSET_KEYS.length).toBe(29);
+    expect(ENTITY_ASSET_KEYS.length).toBe(36);
 
     let totalBytes = 0;
     for (const key of ENTITY_ASSET_KEYS) {
@@ -169,6 +169,10 @@ describe('entity GLB asset pack & manifest', () => {
       }
       if (key === 'entity:shark:sea') {
         expect(nodeNames.has('tailFin'), 'sea_shark needs tailFin').toBe(true);
+        expect(nodeNames.has('jaw'), 'sea_shark needs jaw').toBe(true);
+      }
+      if (key === 'entity:fish:vortex_swordfish') {
+        expect(nodeNames.has('screw'), 'the swordfish needs its screw').toBe(true);
       }
       if (key === 'entity:prop:mini_raft') {
         expect(nodeNames.has('cargo'), 'mini_raft needs cargo').toBe(true);

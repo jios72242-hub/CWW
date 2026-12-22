@@ -38,7 +38,7 @@ export function makeSurfaceTexture(): THREE.DataTexture {
   return tex;
 }
 
-type Surface = 'deck' | 'planks' | 'metal' | 'paint' | 'hull' | 'glass';
+type Surface = 'deck' | 'planks' | 'metal' | 'paint' | 'hull' | 'glass' | 'skin';
 export function finishSurface(mat: THREE.MeshStandardMaterial, tex: THREE.Texture, type: Surface): void {
   const deck = type === 'deck' || type === 'metal' || type === 'planks' || type === 'paint';
   const glass = type === 'glass';
@@ -68,6 +68,29 @@ export function finishSurface(mat: THREE.MeshStandardMaterial, tex: THREE.Textur
         outgoingLight += vec3(0.41,0.75,0.89) * (0.08 + 0.47*fresnel + 0.13*sky);
         diffuseColor.a = clamp(0.32 + 0.51*fresnel,0.0,0.87);
         #include <opaque_fragment>`);
+      return;
+    }
+    if (type === 'skin') {
+      // Wet hide: soft blotches and a sea-sky sheen, none of the hull's rust, grain or tar line.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 st = surfaceP.xz + surfaceP.y * vec2(0.53,0.83);
+        vec3 blotch = texture2D(marineNoise, st * 0.61).rgb - 0.5;
+        float mottle = blotch.g*.30 + blotch.r*.22;
+        diffuseColor.rgb *= (1.0 + mottle) * 1.5;
+      `).replace('#include <metalnessmap_fragment>', `
+        #include <metalnessmap_fragment>
+        roughnessFactor = clamp(.44 + mottle*.5, .28, .7);
+        metalnessFactor = 0.0;
+      `).replace('#include <opaque_fragment>', `
+        vec3 R = reflect(-normalize(vViewPosition), normal);
+        float horizon = smoothstep(-.22,.29,inverseTransformDirection(R,viewMatrix).y);
+        float grazing = pow(1.0-max(dot(normal,normalize(vViewPosition)),0.0),3.0);
+        vec3 environment = mix(vec3(.11,.28,.32),vec3(.68,.84,.94),horizon);
+        float brightness = clamp(dot(totalDiffuse,vec3(.52,1.52,.32)),.09,.79);
+        outgoingLight += environment * (.05 + .3*grazing) * brightness;
+        #include <opaque_fragment>
+      `);
       return;
     }
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
