@@ -191,43 +191,88 @@ export function pushShatter(
   if (def.shatters.length > 24) def.shatters.splice(0, def.shatters.length - 24);
 }
 
+/** True when at least one of the four neighbouring cells is water. Runs per fish per tick. */
 function isEdgeTile(tiles: readonly RaftTile[], tile: RaftTile): boolean {
-  const set = new Set(tiles.map((t) => key(t.gx, t.gz)));
-  return EDGE_DIRS.some(([dx, dz]) => !set.has(key(tile.gx + dx, tile.gz + dz)));
+  let neighbours = 0;
+  for (const t of tiles) {
+    if (Math.abs(t.gx - tile.gx) + Math.abs(t.gz - tile.gz) === 1) neighbours += 1;
+  }
+  return neighbours < EDGE_DIRS.length;
+}
+
+/** Slack that keeps a fish resting exactly against the hull from counting as inside it. */
+const HULL_CONTACT_EPS = 0.001;
+
+/** True when a body of this clearance at (x, z) would overlap a deck tile. */
+function deckBlocks(shelter: ShelterState, x: number, z: number, clearance: number): boolean {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const reach = step * 0.5 + clearance - HULL_CONTACT_EPS;
+  for (const t of shelter.tiles) {
+    if (Math.abs(x - t.gx * step) < reach && Math.abs(z - t.gz * step) < reach) return true;
+  }
+  return false;
 }
 
 /**
- * Hard union-of-tiles collision volume. The per-target-tile stop distance alone let a fish
- * slip through the seam between two deck tiles (and therefore nose into the raft); this
- * clamps every fish outside the whole raft footprint with a model-aware clearance.
+ * Hard collision with the deck itself (the union of its tiles, so bays and missing plates are
+ * open water). A fish that just moved from (fromX, fromZ) into the deck slides along the hull
+ * instead; one that is already inside (a plate was laid over it, old saves) is put back into the
+ * open sea on the nearest side. Returns true when the deck was in the way.
  */
-function clampFishOutsideRaft(fish: ShelterFishState, shelter: ShelterState, clearance: number): void {
-  if (shelter.tiles.length === 0) return;
-  const step = RAFT_GRID_CONFIG.tileSizeMeters;
-  let minGx = Number.POSITIVE_INFINITY;
-  let maxGx = Number.NEGATIVE_INFINITY;
-  let minGz = Number.POSITIVE_INFINITY;
-  let maxGz = Number.NEGATIVE_INFINITY;
-  for (const t of shelter.tiles) {
-    if (t.gx < minGx) minGx = t.gx;
-    if (t.gx > maxGx) maxGx = t.gx;
-    if (t.gz < minGz) minGz = t.gz;
-    if (t.gz > maxGz) maxGz = t.gz;
+function keepFishOffDeck(
+  fish: ShelterFishState,
+  shelter: ShelterState,
+  clearance: number,
+  fromX: number,
+  fromZ: number
+): boolean {
+  if (!deckBlocks(shelter, fish.x, fish.z, clearance)) return false;
+  if (!deckBlocks(shelter, fromX, fromZ, clearance)) {
+    if (!deckBlocks(shelter, fish.x, fromZ, clearance)) fish.z = fromZ;
+    else if (!deckBlocks(shelter, fromX, fish.z, clearance)) fish.x = fromX;
+    else {
+      fish.x = fromX;
+      fish.z = fromZ;
+    }
+    return true;
   }
-  const minX = minGx * step - step * 0.5 - clearance;
-  const maxX = maxGx * step + step * 0.5 + clearance;
-  const minZ = minGz * step - step * 0.5 - clearance;
-  const maxZ = maxGz * step + step * 0.5 + clearance;
-  if (fish.x <= minX || fish.x >= maxX || fish.z <= minZ || fish.z >= maxZ) return;
-  const dl = fish.x - minX;
-  const dr = maxX - fish.x;
-  const dn = fish.z - minZ;
-  const ds = maxZ - fish.z;
-  const closest = Math.min(dl, dr, dn, ds);
-  if (closest === dl) fish.x = minX - 0.002;
-  else if (closest === dr) fish.x = maxX + 0.002;
-  else if (closest === dn) fish.z = minZ - 0.002;
-  else fish.z = maxZ + 0.002;
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  const reach = step * 0.5 + clearance;
+  let west = Number.POSITIVE_INFINITY;
+  let east = Number.NEGATIVE_INFINITY;
+  let north = Number.POSITIVE_INFINITY;
+  let south = Number.NEGATIVE_INFINITY;
+  for (const t of shelter.tiles) {
+    const tx = t.gx * step;
+    const tz = t.gz * step;
+    if (Math.abs(fish.z - tz) < reach) {
+      west = Math.min(west, tx - reach);
+      east = Math.max(east, tx + reach);
+    }
+    if (Math.abs(fish.x - tx) < reach) {
+      north = Math.min(north, tz - reach);
+      south = Math.max(south, tz + reach);
+    }
+  }
+  const nearest = Math.min(fish.x - west, east - fish.x, fish.z - north, south - fish.z);
+  if (nearest === fish.x - west) fish.x = west;
+  else if (nearest === east - fish.x) fish.x = east;
+  else if (nearest === fish.z - north) fish.z = north;
+  else fish.z = south;
+  return true;
+}
+
+/** Sends a fish after the exposed plate closest to it. */
+function retargetNearestPlate(fish: ShelterFishState, shelter: ShelterState): void {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const tile of edgeTiles(shelter)) {
+    const d = Math.hypot(tile.gx * step - fish.x, tile.gz * step - fish.z);
+    if (d >= bestDist) continue;
+    bestDist = d;
+    fish.targetGx = tile.gx;
+    fish.targetGz = tile.gz;
+  }
 }
 
 function raftCenter(shelter: ShelterState): { x: number; z: number; radius: number } {
@@ -247,7 +292,10 @@ function raftCenter(shelter: ShelterState): { x: number; z: number; radius: numb
 }
 
 function edgeTiles(shelter: ShelterState): RaftTile[] {
-  const edges = shelter.tiles.filter((t) => isEdgeTile(shelter.tiles, t));
+  const cells = new Set(shelter.tiles.map((t) => key(t.gx, t.gz)));
+  const edges = shelter.tiles.filter((t) =>
+    EDGE_DIRS.some(([dx, dz]) => !cells.has(key(t.gx + dx, t.gz + dz)))
+  );
   return edges.length > 0 ? edges : shelter.tiles;
 }
 
@@ -352,6 +400,8 @@ function destroyWall(shelter: ShelterState, wall: RaftWallState): void {
 /**
  * Damage flows: floating obstacle -> modular wall -> legacy barricade -> deck tile.
  * Spiked walls reflect a share of everything they absorb back onto the attacker.
+ * `hits` is how many bites this call stands for: an attack that grinds on every tick passes a
+ * fraction, so the flat part of the reflection stays per bite and not per tick.
  */
 function damageTileAndBuilding(
   shelter: ShelterState,
@@ -359,7 +409,8 @@ function damageTileAndBuilding(
   damage: number,
   source: 'fish' | 'surge',
   attacker?: { x: number; z: number },
-  attackerFish?: ShelterFishState
+  attackerFish?: ShelterFishState,
+  hits = 1
 ): void {
   const def = shelter.defense;
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
@@ -380,9 +431,9 @@ function damageTileAndBuilding(
     const absorbed = Math.min(wall.hp, remaining);
     wall.hp = Math.max(0, wall.hp - absorbed);
     remaining -= absorbed;
-    reflected += absorbed * spec.reflectRatio + spec.reflectFlat;
+    reflected += absorbed * spec.reflectRatio + spec.reflectFlat * hits;
     // Lv3 reinforced barrel walls weld the barbed wire to the base grid: a nasty shock.
-    if (spec.contactDps && attackerFish) reflected += spec.contactDps * 1.2;
+    if (spec.contactDps && attackerFish) reflected += spec.contactDps * 1.2 * hits;
     pushWallHit(shelter, wall);
     pushTileHit(shelter, tile);
     if (wall.hp <= 0) destroyWall(shelter, wall);
@@ -644,11 +695,10 @@ function beginWave(shelter: ShelterState): void {
     pushDefenseEvent(def, 'danger', `${defector.name} 士气崩溃，趁鱼群来袭跳海逃回海盗阵营！`);
   }
   spawnFish(shelter, def.wave);
-  const surge = def.wave >= cfg.surgeFromWave && (def.wave - cfg.surgeFromWave) % cfg.surgeEveryWaves === 0;
   pushDefenseEvent(
     def,
     'danger',
-    `第 ${def.wave} 波鱼群来袭：${def.fish.length} 条${surge ? '，探测到巨浪正在靠近！' : ''}`
+    `第 ${def.wave} 波鱼群来袭：${def.fish.length} 条${surgesActive(shelter) ? '，探测到巨浪正在靠近！' : ''}`
   );
 }
 
@@ -692,10 +742,15 @@ export function setShelterFocusFish(
   return { ok: true };
 }
 
+/** Tied to the captain level and not to `def.wave`, which old saves can carry far ahead of it. */
+function surgesActive(shelter: ShelterState): boolean {
+  return (shelter.progression?.level ?? 1) >= SHELTER_DEFENSE_CONFIG.surgeFromLevel;
+}
+
 function stepSurge(shelter: ShelterState, dt: number): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const def = shelter.defense;
-  if (def.wave < cfg.surgeFromWave || def.wave % cfg.surgeEveryWaves !== 0) return;
+  if (!surgesActive(shelter)) return;
   if (def.surgeWarnSec > 0) {
     def.surgeWarnSec -= dt;
     if (def.surgeWarnSec <= 0) {
@@ -1014,20 +1069,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     if (!tile) {
       // The target plate was destroyed. Do not keep attacking the empty water where it used
       // to be: swim to the closest remaining exposed plate before resuming attacks.
-      const candidates = edgeTiles(shelter);
-      if (candidates.length > 0) {
-        let bestTile = candidates[0];
-        let bestDist = Number.POSITIVE_INFINITY;
-        for (const candidate of candidates) {
-          const d = Math.hypot(candidate.gx * step - fish.x, candidate.gz * step - fish.z);
-          if (d < bestDist) {
-            bestDist = d;
-            bestTile = candidate;
-          }
-        }
-        fish.targetGx = bestTile.gx;
-        fish.targetGz = bestTile.gz;
-      }
+      retargetNearestPlate(fish, shelter);
       fish.aiState = 'APPROACH';
       fish.biteCooldownSec = Math.max(fish.biteCooldownSec, 0.45);
       survivors.push(fish);
@@ -1036,6 +1078,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
     const targetIsEdge = isEdgeTile(shelter.tiles, tile);
     const shove = fish.shove;
     const shoved = shove !== undefined && shove.sec > 0;
+    const fromX = fish.x;
+    const fromZ = fish.z;
     if (shove) {
       const push = Math.min(dt, shove.sec);
       fish.x += shove.vx * push;
@@ -1044,7 +1088,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       shove.immuneSec -= dt;
       if (shove.immuneSec <= 0) delete fish.shove;
     }
-    if (targetIsEdge || shoved) clampFishOutsideRaft(fish, shelter, collisionRadius);
+    if (targetIsEdge || shoved) keepFishOffDeck(fish, shelter, collisionRadius, fromX, fromZ);
     if (shoved) {
       // Tumbling in the gust: no swimming, biting or charging until it finds its fins again.
       survivors.push(fish);
@@ -1105,7 +1149,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       fish.chargeSec = Math.max(0, (fish.chargeSec ?? 0) - dt);
       fish.attackAnimSec = 0.4;
       if (fish.chargeSec <= 0) {
-        spawnMicroWeather(shelter, 'waterspout', tx, tz, 3.2, 8, Math.cos(fish.angle) * 2.4, Math.sin(fish.angle) * 2.4);
+        spawnMicroWeather(shelter, 'waterspout', tx, tz, 3.2, 8, Math.sin(fish.angle) * 2.4, Math.cos(fish.angle) * 2.4);
         pushDefenseEvent(def, 'danger', '🌪 龙卷剑鱼完成蓄力，水龙卷正在基地上移动！');
         fish.aiState = 'APPROACH';
         fish.biteCooldownSec = stats.attackCooldownSec * 2;
@@ -1180,13 +1224,21 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         const dirX = ax + az * weave * orbitDir;
         const dirZ = az - ax * weave * orbitDir;
         const dirLen = Math.hypot(dirX, dirZ) || 1;
+        const startX = fish.x;
+        const startZ = fish.z;
         fish.x += (dirX / dirLen) * move;
         fish.z += (dirZ / dirLen) * move;
         // Face the actual curved travel direction, not the target centre; this is what
         // makes the chase read as a flanking run instead of a straight-line torpedo.
         fish.angle = Math.atan2(dirX, dirZ);
         fish.aiState = 'CHASE';
-        if (targetIsEdge) clampFishOutsideRaft(fish, shelter, collisionRadius);
+        if (targetIsEdge && keepFishOffDeck(fish, shelter, collisionRadius, startX, startZ)) {
+          // The hull is in the way. Sliding around a corner is fine, but a fish that gets no
+          // closer (its plate is across the raft, or in a gap too narrow for it) used to press
+          // against the deck forever: it goes for the plate in front of it instead.
+          const gained = dist - Math.hypot(tx - fish.x, tz - fish.z);
+          if (gained < move * 0.2) retargetNearestPlate(fish, shelter);
+        }
       }
       fish.biteCooldownSec = Math.min(fish.biteCooldownSec, stats.attackCooldownSec);
       survivors.push(fish);
@@ -1206,7 +1258,10 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       const strafe = fish.speed * dt * 0.22 * orbitDir;
       const nx = fish.x + (dz / dist) * strafe;
       const nz = fish.z - (dx / dist) * strafe;
-      if (Math.hypot(nx - tx, nz - tz) >= deckEdge - 0.05) {
+      if (
+        Math.hypot(nx - tx, nz - tz) >= deckEdge - 0.05 &&
+        !deckBlocks(shelter, nx, nz, collisionRadius)
+      ) {
         fish.x = nx;
         fish.z = nz;
       }
@@ -1221,7 +1276,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
         damage * dt,
         'fish',
         { x: fish.x, z: fish.z },
-        fish
+        fish,
+        dt
       );
       survivors.push(fish);
       continue;
@@ -1522,6 +1578,11 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
     def.prepSec = base * (0.9 + Math.random() * 0.25);
   }
   recalcIntegrity(shelter);
+}
+
+/** Pause between two manual strikes: the weapon's own cooldown. */
+export function shelterStrikeCooldownMs(weaponLevel: 1 | 2 | 3): number {
+  return GEAR_CONFIG.weaponByLevel[weaponLevel].cooldownSec * 1000;
 }
 
 /**

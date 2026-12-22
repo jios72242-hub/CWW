@@ -2,7 +2,8 @@ import { migrateSaveData, type RoomSaveDataV2 } from './saveMigration.ts';
 
 export interface SaveStore {
   loadRoom(roomCode: string): RoomSaveDataV2 | null;
-  saveRoom(data: RoomSaveDataV2): void;
+  /** Blocking write. Returns false when the snapshot could not be stored (anything else is success). */
+  saveRoom(data: RoomSaveDataV2): boolean | void;
   deleteRoom?(roomCode: string): void;
   /**
    * Optional non-blocking save. Implementations may coalesce bursts for the same room and write

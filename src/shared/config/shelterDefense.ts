@@ -61,9 +61,8 @@ export const SHELTER_DEFENSE_CONFIG = {
   focusDamageMult: 1.5,
   focusScoreBias: 1000,
 
-  /** Rogue-wave events start from this wave onward. */
-  surgeFromWave: 2,
-  surgeEveryWaves: 2,
+  /** Rogue swells hit the base from this captain level onward, one after another. */
+  surgeFromLevel: 6,
   surgeIntervalSec: 36,
   surgeWarnSec: 6.5,
   surgeDamage: 22,

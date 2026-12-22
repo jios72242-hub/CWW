@@ -609,7 +609,18 @@ export function createSeaRaidRuntime(params: {  raidId: string;
   return runtime;
 }
 
+/**
+ * Puts a player on the water at their beacon. A raid holds one avatar per player: somebody who
+ * died or extracted and sets sail again while teammates are still out replaces the old one.
+ */
 export function spawnPlayerInRaid(runtime: SeaRaidRuntime, player: PlayerSimState): void {
+  const avatars = runtime.snapshot.players;
+  for (let i = avatars.length - 1; i >= 0; i--) {
+    if (avatars[i].playerId === player.playerId) avatars.splice(i, 1);
+  }
+  runtime.pendingEvac.delete(player.playerId);
+  // The raid report counts one trip, not everything this player did in the raid before.
+  runtime.stats.delete(player.playerId);
   const beacon =
     runtime.snapshot.beacons.find((b) => b.teamId === player.teamId) ??
     runtime.snapshot.beacons[0];

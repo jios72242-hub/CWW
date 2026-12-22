@@ -403,7 +403,11 @@ export class SeaWsServer {
         (boundId) => {
           if (conn.playerId && conn.playerId !== boundId) {
             const prev = this.playerToConn.get(conn.playerId);
-            if (prev?.id === conn.id) this.playerToConn.delete(conn.playerId);
+            if (prev?.id === conn.id) {
+              this.playerToConn.delete(conn.playerId);
+              // This connection now seats somebody else: its previous player has left.
+              this.core.handleDisconnect(conn.playerId);
+            }
           }
           conn.playerId = boundId;
           this.playerToConn.set(boundId, conn);

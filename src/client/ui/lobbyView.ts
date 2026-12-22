@@ -297,18 +297,21 @@ export function refreshLobbySaveSummary(self: LobbyViewHost): void {
   const delBtn = self.lobbyEl.querySelector<HTMLButtonElement>('#btn-delete-save-lobby');
   const exportBtn = self.lobbyEl.querySelector<HTMLButtonElement>('#btn-export-save');
   let save = null;
+  let raw: string | null = null;
   try {
-    const raw = window.localStorage.getItem('sea_comeback_save_v2');
+    raw = window.localStorage.getItem('sea_comeback_save_v2');
     if (raw) save = migrateSaveData(JSON.parse(raw), 'SOLO01');
   } catch {
     save = null;
   }
   if (!info || !loadBtn || !delBtn) return;
   if (!save) {
-    info.textContent = '本地存档：暂无（开始单人游戏会自动创建）';
+    info.textContent = raw
+      ? '本地存档：已损坏，无法读取（可先导出原文件；开始单人游戏会另存备份并新开一局）'
+      : '本地存档：暂无（开始单人游戏会自动创建）';
     loadBtn.disabled = true;
-    delBtn.disabled = true;
-    if (exportBtn) exportBtn.disabled = true;
+    delBtn.disabled = !raw;
+    if (exportBtn) exportBtn.disabled = !raw;
     return;
   }
   const p = save.shelter.progression;

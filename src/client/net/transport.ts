@@ -55,6 +55,13 @@ export interface GameTransport {
 
 const LOCAL_SAVE_V2_KEY = 'sea_comeback_save_v2';
 const LEGACY_SAVE_V1_KEY = 'sea_comeback_save_v1';
+/**
+ * Ticks (2 s) the world has to run before save problems are shown. A toast lives about 3 s, and
+ * the first frames of a game (models, shaders) can take longer than that.
+ */
+const SAVE_ISSUE_DELAY_TICKS = 40;
+/** Untouched copy of a save that could not be read, made before a new game takes its place. */
+export const DAMAGED_SAVE_KEY = 'sea_comeback_save_v2_damaged';
 
 /** True for saves produced by the removed Lv.10 playtest-account button. */
 export function isLegacyLevel10TestSave(raw: string | null): boolean {
@@ -91,16 +98,41 @@ export function purgeLegacyLevel10TestSave(): boolean {
 }
 
 class BrowserLocalStorageSaveStore implements SaveStore {
+  private onIssue: (text: string) => void;
+  /** The last write failed and the player has been told; cleared by the next good write. */
+  private writeFailing = false;
+
+  constructor(onIssue: (text: string) => void) {
+    this.onIssue = onIssue;
+  }
+
+  /** The caller starts a new game over an unreadable save, so keep the original aside first. */
+  private keepDamagedSave(raw: string): void {
+    try {
+      if (window.localStorage.getItem(DAMAGED_SAVE_KEY) === raw) return;
+      window.localStorage.setItem(DAMAGED_SAVE_KEY, raw);
+      this.onIssue('⚠ 本地存档已损坏，无法读取：原文件已另存备份，现在开始的是新的一局');
+    } catch {
+      this.onIssue('⚠ 本地存档已损坏，无法读取，备份也没有写成功；现在开始的是新的一局');
+    }
+  }
+
   public loadRoom(roomCode: string): RoomSaveDataV2 | null {
     if (typeof window === 'undefined' || !window.localStorage) return null;
     try {
       purgeLegacyLevel10TestSave();
       const rawV2 = window.localStorage.getItem(LOCAL_SAVE_V2_KEY);
       if (rawV2) {
-        const parsed = migrateSaveData(JSON.parse(rawV2), roomCode);
+        let parsed: RoomSaveDataV2 | null = null;
+        try {
+          parsed = migrateSaveData(JSON.parse(rawV2), roomCode);
+        } catch {
+          // Not JSON, or a structure the migration cannot walk
+        }
         if (parsed && (!roomCode || parsed.roomCode === roomCode.toUpperCase())) {
           return parsed;
         }
+        this.keepDamagedSave(rawV2);
       }
       const rawV1 = window.localStorage.getItem(LEGACY_SAVE_V1_KEY);
       if (rawV1) {
@@ -116,12 +148,19 @@ class BrowserLocalStorageSaveStore implements SaveStore {
     return null;
   }
 
-  public saveRoom(data: RoomSaveDataV2): void {
-    if (typeof window === 'undefined' || !window.localStorage) return;
+  public saveRoom(data: RoomSaveDataV2): boolean {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
     try {
       window.localStorage.setItem(LOCAL_SAVE_V2_KEY, JSON.stringify(data));
+      this.writeFailing = false;
+      return true;
     } catch {
-      // Ignore quota errors
+      // Storage full or blocked. Autosaves run every few seconds: say it once, not every time.
+      if (!this.writeFailing) {
+        this.writeFailing = true;
+        this.onIssue('⚠ 存档写入失败（浏览器存储已满或被禁用），新的进度暂时没有保存');
+      }
+      return false;
     }
   }
 
@@ -151,10 +190,13 @@ export class LocalLoopbackTransport implements GameTransport {
   private paused = false;
   private encoder = new SnapshotEncoder(true);
   private decoder = new SnapshotDecoder();
+  /** Save problems raised inside the core, waiting to be shown (see SAVE_ISSUE_DELAY_TICKS). */
+  private saveIssues: string[] = [];
+  private ticksRun = 0;
 
   constructor() {
     this.core = new AuthoritativeServerCore({
-      store: new BrowserLocalStorageSaveStore(),
+      store: new BrowserLocalStorageSaveStore((text) => this.saveIssues.push(text)),
       sender: (_pid, msg) => {
         const text = this.encoder.encode(msg, (code) => this.core.getShelterWire(code), Date.now());
         const decoded = this.decoder.decode(text);
@@ -162,6 +204,14 @@ export class LocalLoopbackTransport implements GameTransport {
         for (const l of this.listeners) l(decoded);
       }
     });
+  }
+
+  private reportSaveIssues(): void {
+    for (const text of this.saveIssues.splice(0)) {
+      for (const l of this.listeners) {
+        l({ type: 'EVENT_NOTICE', protocolVersion: PROTOCOL_VERSION, level: 'danger', text });
+      }
+    }
   }
 
   /** Freezes the local authoritative simulation (single-player pause, P0-5). */
@@ -203,7 +253,9 @@ export class LocalLoopbackTransport implements GameTransport {
     while (this.accumSec >= 0.05) {
       this.core.stepTick(0.05);
       this.accumSec -= 0.05;
+      this.ticksRun += 1;
     }
+    if (this.ticksRun >= SAVE_ISSUE_DELAY_TICKS) this.reportSaveIssues();
   }
 
   public onMessage(listener: ServerMsgListener): () => void {

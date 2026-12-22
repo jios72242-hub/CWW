@@ -104,6 +104,7 @@ import { QUICK_CHAT_BY_ID, QUICK_CHAT_COOLDOWN_MS, QUICK_CHAT_TTL_SEC } from '..
 import {
   setShelterFocusFish,
   startShelterDefenseWaveNow,
+  shelterStrikeCooldownMs,
   strikeShelterFish
 } from '../shared/sim/shelterDefense.ts';
 import { stepPlayerVitals, useConsumableItem } from '../shared/sim/survivalSim.ts';
@@ -150,6 +151,8 @@ interface ConnectedPlayerSession {
   lastInput: ClientInputState;
   lastAckSeq: number;
   lastActionMs: number;
+  /** Earliest time the next manual strike at the base may land. */
+  nextStrikeAtMs: number;
   /** Backpack quantity on the previous tick, used to emit authoritative SALVAGE_STORED events. */
   lastBackpackQty: number;
   profile: PlayerProfileSave;
@@ -185,9 +188,14 @@ interface RaidContainer {
   runtime: SeaRaidRuntime;
   lagComp: LagCompensationHistory;
   recentShotTimes: Map<string, number>;
+  /** Bounties already paid out, as `roomCode:bountyId`: each one pays a room once per raid. */
+  paidBounties: Set<string>;
   /** Consecutive ticks whose simulation threw. */
   faultStreak?: number;
 }
+
+/** Slack for packets that arrive bunched up, so an honest client is never refused. */
+const STRIKE_JITTER_MS = 60;
 
 /** Failing ticks in a row (3 s at 20Hz) after which a room or raid is taken out of the loop. */
 const FAULT_TICK_LIMIT = 60;
@@ -603,6 +611,9 @@ export class AuthoritativeServerCore {
         this.abandonRaidOnExit(old, '切换房间退出了海域');
         const oldRoom = this.rooms.get(old.roomCode);
         oldRoom?.memberIds.delete(playerId);
+        // Player ids are per room profile, so the session made below may carry another id. Left in
+        // the map, the old one would stay online forever and get a snapshot built every tick.
+        this.sessionsByPlayerId.delete(playerId);
       }
     }
 
@@ -662,6 +673,7 @@ export class AuthoritativeServerCore {
       lastInput: { seq: 0, moveX: 0, moveZ: 0, diveDelta: 0, sprint: false, extractHold: false },
       lastAckSeq: 0,
       lastActionMs: this.nowMsFn(),
+      nextStrikeAtMs: prevSession?.nextStrikeAtMs ?? 0,
       lastBackpackQty: profile.inventory.backpack.reduce((n, st) => n + st.qty, 0),
       profile
     };
@@ -1088,6 +1100,9 @@ export class AuthoritativeServerCore {
           ok = true;
           resultMsg = '☀ 已走出大本营';
         } else if (msg.action === 'SHELTER_STRIKE') {
+          const strikeNowMs = this.nowMsFn();
+          // Same rhythm as firing the weapon at sea. Early clicks are dropped without a notice.
+          if (strikeNowMs < session.nextStrikeAtMs) return;
           const r = strikeShelterFish(
             sh,
             session.shelterPos.x,
@@ -1095,6 +1110,10 @@ export class AuthoritativeServerCore {
             session.profile.gear.weaponLevel
           );
           ok = r.ok;
+          if (r.ok) {
+            session.nextStrikeAtMs =
+              strikeNowMs + shelterStrikeCooldownMs(session.profile.gear.weaponLevel) - STRIKE_JITTER_MS;
+          }
           if (r.ok && r.killed) {
             this.awardRoomXp(room, XP_REWARD.fishKill);
           }
@@ -1528,6 +1547,10 @@ export class AuthoritativeServerCore {
             interactRadius: SEA_MAP_CONFIG.beaconInteractRadius,
             color: colors[idx % colors.length]
           });
+          c.runtime.teamExtractionSpeedMult.set(
+            room.roomCode,
+            calcShelterRespawnBonus(room.save.shelter).extractionSpeedMult
+          );
           container = c;
           break;
         }
@@ -1621,7 +1644,8 @@ export class AuthoritativeServerCore {
       container = {
         runtime,
         lagComp: new LagCompensationHistory(),
-        recentShotTimes: new Map()
+        recentShotTimes: new Map(),
+        paidBounties: new Set()
       };
       this.raids.set(raidId, container);
     }
@@ -1881,7 +1905,9 @@ export class AuthoritativeServerCore {
     for (const p of rt.snapshot.players) {
       if (p.isBot) continue;
       const sess = this.sessionsByPlayerId.get(p.playerId);
-      if (!sess) continue;
+      // Avatars of the dead and the extracted stay in the raid until it ends, but their owner is
+      // back home: moving items between storage and backpack there is not salvage.
+      if (!sess || sess.activeRaidId !== raidId) continue;
       sess.profile.vitals = p.vitals;
       const ownerRoom = this.rooms.get(sess.roomCode);
       if (ownerRoom) ownerRoom.dirty = true;
@@ -1986,8 +2012,12 @@ export class AuthoritativeServerCore {
           for (const item of banked) {
             addItemToUnlimitedStacks(room.save.shelter.storage, item.itemId, item.qty);
           }
-          for (const b of rt.snapshot.bounties ?? []) {
-            if (!b.completed) continue;
+          // Bounties are shared by the raid and paid into the shared storage, so the first safe
+          // extraction settles them for the room. An emergency evac is not a safe extraction.
+          for (const b of comp.emergency ? [] : (rt.snapshot.bounties ?? [])) {
+            const claim = `${room.roomCode}:${b.id}`;
+            if (!b.completed || container.paidBounties.has(claim)) continue;
+            container.paidBounties.add(claim);
             addItemToUnlimitedStacks(room.save.shelter.storage, b.rewardItemId, b.rewardQty);
             this.awardRoomXp(room, b.rewardXp);
             bountyRewards.push({
@@ -2163,8 +2193,7 @@ export class AuthoritativeServerCore {
     const code = roomCode.toUpperCase();
     const room = this.rooms.get(code);
     if (!room) return false;
-    this.persistRoom(room);
-    return true;
+    return this.persistRoom(room);
   }
 
   /** Deletes the room save, used by the explicit “删档” flow. */
@@ -2187,7 +2216,8 @@ export class AuthoritativeServerCore {
     }
   }
 
-  private persistRoom(room: RoomRuntime): void {
+  /** Returns false when the store reports that the write failed (queued writes count as accepted). */
+  private persistRoom(room: RoomRuntime): boolean {
     room.dirty = false;
     room.save.version = CURRENT_SAVE_VERSION;
     room.save.savedAtMs = this.nowMsFn();
@@ -2196,9 +2226,12 @@ export class AuthoritativeServerCore {
       void this.store.queueSaveRoom(room.save).catch((err) => {
         console.error(`[sea-comeback] Room ${room.roomCode} save failed:`, err);
       });
-    } else {
-      this.store.saveRoom(room.save);
+      return true;
     }
+    if (this.store.saveRoom(room.save) !== false) return true;
+    // Still unsaved: the next autosave has to try again.
+    room.dirty = true;
+    return false;
   }
 
   /**

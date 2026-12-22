@@ -109,12 +109,12 @@ describe('Shelter base defense (post-apocalyptic tower-defense waves)', () => {
     ).toBe(true);
   });
 
-  it('rogue waves damage the perimeter on surge waves', () => {
+  it('rogue swells damage the perimeter', () => {
     const shelter = readyShelter();
     stepShelterTick(shelter, 0.05, { defense: true });
-    // Force wave 2 (a surge wave) and trigger the warning immediately.
+    // Reach the captain level swells start at and trigger the warning immediately.
     startShelterDefenseWaveNow(shelter);
-    shelter.defense.wave = 2;
+    shelter.progression.level = SHELTER_DEFENSE_CONFIG.surgeFromLevel;
     shelter.defense.surgeTimerSec = 0.1;
     shelter.defense.surgeWarnSec = 0;
     const edge = shelter.tiles.find((t) => {

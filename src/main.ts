@@ -30,6 +30,7 @@ import {
   validateWallPlacement,
   wallPlacementSides
 } from './shared/sim/shelterSim.ts';
+import { shelterStrikeCooldownMs } from './shared/sim/shelterDefense.ts';
 import { selectSmartSalvageTarget } from './shared/sim/smartSalvage.ts';
 import type {
   AuthoritativeWorldSnapshot,
@@ -74,14 +75,14 @@ try {
   let contextBannerEl: HTMLDivElement | null = null;
   renderer.onContextStateChange = (lost) => {
     if (lost) {
-      if (isLocalMode()) transport?.saveNow?.();
+      const saved = isLocalMode() ? (transport?.saveNow?.() ?? false) : true;
       if (!contextBannerEl) {
         contextBannerEl = document.createElement('div');
         contextBannerEl.id = 'webgl-context-banner';
         contextBannerEl.className = 'webgl-context-banner';
-        contextBannerEl.textContent = '画面正在恢复，进度已自动保存…';
         document.body.appendChild(contextBannerEl);
       }
+      contextBannerEl.textContent = saved ? '画面正在恢复，进度已自动保存…' : '画面正在恢复…';
       contextBannerEl.style.display = 'block';
     } else if (contextBannerEl) {
       contextBannerEl.style.display = 'none';
@@ -273,6 +274,12 @@ function playCombatSfx(events: readonly CombatEvent[], snap: AuthoritativeWorldS
     else audio.playKillPop(mix, Boolean(ev.big));
   }
 }
+
+/** Manual strikes at the base follow the weapon's cooldown (the server enforces the same one). */
+let nextStrikeAtMs = 0;
+
+/** The player confirmed deleting the save: the reload that follows must not ask again. */
+let deletingSave = false;
 
 function connectTransport(
   nextTransport: GameTransport,
@@ -536,6 +543,9 @@ const hud = new ClientHud(
     onShelterStrikeAction: () => {
       const snap = latestSnap;
       if (!snap || snap.mode !== 'SHELTER' || !transport || paused) return;
+      const strikeNowMs = performance.now();
+      if (strikeNowMs < nextStrikeAtMs) return;
+      nextStrikeAtMs = strikeNowMs + shelterStrikeCooldownMs(snap.selfGear.weaponLevel);
       audio.playHarpoonFire();
       vibrate('fire');
       transport.send({
@@ -552,7 +562,10 @@ const hud = new ClientHud(
         return;
       }
       const ok = transport.saveNow?.() ?? false;
-      hud.pushToast(ok ? '💾 已保存当前进度到本地存档' : '存档失败：请重试', ok ? 'success' : 'warn');
+      hud.pushToast(
+        ok ? '💾 已保存当前进度到本地存档' : '存档失败：浏览器存储已满或被禁用，进度没有保存',
+        ok ? 'success' : 'danger'
+      );
     },
     onDeleteSave: () => {
       if (!transport) {
@@ -567,6 +580,7 @@ const hud = new ClientHud(
         return;
       }
       transport.deleteSave?.();
+      deletingSave = true;
       hud.pushToast('🗑 本地存档已删除，正在开始新的一局…', 'warn');
       window.setTimeout(() => window.location.reload(), 700);
     },
@@ -616,10 +630,20 @@ window.addEventListener('orientationchange', () => {
 });
 window.visualViewport?.addEventListener('resize', handleViewportResize);
 window.addEventListener('pagehide', () => {
-  // Closing or reloading the tab: write the single-player save now rather than relying on the
-  // periodic autosave, which may be up to a minute old.
-  if (isLocalMode()) transport?.saveNow?.();
+  // Closing or reloading the tab leaves the world. Solo play follows the online rule for a dropped
+  // connection: the save is written now, and at sea the backpack is lost as if the captain had
+  // died, so a reload is no free way home.
+  if (isLocalMode()) transport?.disconnect();
   audio.dispose();
+});
+window.addEventListener('pageshow', (e) => {
+  // Restored from the back/forward cache: the session and the audio above are gone for good.
+  if (e.persisted) window.location.reload();
+});
+window.addEventListener('beforeunload', (e) => {
+  // One stray F5 at sea costs the whole backpack, so let the browser ask first.
+  if (deletingSave || latestSnap?.mode !== 'SEA_RAID') return;
+  if (latestSnap.selfInventory.backpack.length > 0) e.preventDefault();
 });
 window.addEventListener('blur', () => {
   for (const code of codesDown) blurHeldCodes.add(code);

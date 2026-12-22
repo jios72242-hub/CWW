@@ -1334,7 +1334,8 @@ export function stepShelterTick(
         wallMult *
         (1 - turretMitigation) *
         dt;
-      tile.hp = Math.max(15, tile.hp - dmg);
+      // Storm wear alone never breaks a plate, but it must not mend a badly damaged one either.
+      if (tile.hp > 15) tile.hp = Math.max(15, tile.hp - dmg);
     }
   }
 
