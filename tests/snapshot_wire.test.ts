@@ -215,14 +215,19 @@ describe('snapshot wire (P1)', () => {
         withBots: false
       });
       const firstRaid = await delta.waitFor((m) => m.snapshot.raid !== null);
-      const raid = firstRaid.snapshot.raid!;
-      expect(raid.lootNodes).toBeDefined();
-      expect(typeof raid.staticsSig).toBe('number');
+      expect(firstRaid.snapshot.raid!.lootNodes).toBeDefined();
+      expect(typeof firstRaid.snapshot.raid!.staticsSig).toBe('number');
       const firstIdx = delta.inbox.indexOf(firstRaid);
 
       const omitted = await delta.waitFor(
         (m) => delta.inbox.indexOf(m) > firstIdx && m.snapshot.raid?.lootNodes === undefined
       );
+      // Loot can spawn within auto-scoop range of the boat, which changes the statics right after
+      // the first frame. A trimmed frame refers to the latest full one, so compare with that.
+      const raid = delta.inbox
+        .slice(firstIdx, delta.inbox.indexOf(omitted))
+        .filter((m) => m.snapshot.raid?.lootNodes !== undefined)
+        .at(-1)!.snapshot.raid!;
       expect(omitted.snapshot.raid!.staticsSig).toBe(raid.staticsSig);
       // The client-side merge turns the trimmed frame back into a complete snapshot.
       const merged = mergeRaidStatics(omitted.snapshot, {
