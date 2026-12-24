@@ -265,9 +265,9 @@
   },
   "puffer_oxygen:lv1": {
     "file": "puffer_oxygen_lv1.glb",
-    "bytes": 41376,
-    "tris": 3823,
-    "sha256": "ae99babeb20c3644547664f7f947fdcd1af586941be135617dfd9ed10a7df231"
+    "bytes": 49848,
+    "tris": 4192,
+    "sha256": "be483fea149df7fffc182580dd117185240f6c22a73851538b71022a2f630e59"
   },
   "puffer_oxygen:lv2": {
     "file": "puffer_oxygen_lv2.glb",

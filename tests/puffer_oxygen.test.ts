@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion } from '../src/client/render/facilityMotion.ts';
 import { OXYGEN_RACK_SLOTS } from '../src/client/render/pufferRig.ts';
+import { assetVersionQuery } from '../src/client/render/modelLoader.ts';
 import { stepShelterTick } from '../src/shared/sim/shelterSim.ts';
 import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
 import { chooseOxygenFocus } from '../src/client/render/pufferOxygen.ts';
@@ -193,5 +194,25 @@ describe('Puffer oxygen | walking-beam model of level 1', () => {
     shelter.buildings.push(b);
     for (let i=0; i<BUILDINGS.puffer_oxygen.levels[1].productionIntervalSec!*12; i++) stepShelterTick(shelter,1);
     expect(b.readyQty).toBe(OXYGEN_RACK_SLOTS);
+  });
+  it('ships the moving parts in both versions and a new URL for returning players', () => {
+    for (const folder of ['models','detail']) {
+      const file = readFileSync('public/assets/'+folder+'/puffer_oxygen_lv1.glb');
+      const gltf = JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
+      const names = gltf.nodes.map((n:{name:string})=>n.name);
+      for (const n of ['bellows','linkL','beam','piston','flag','dial','eye_L','eye_R','air0'])
+        expect(names).toContain(n);
+      const racked = gltf.nodes.filter((n:{name:string})=>/^bottle\d$/.test(n.name));
+      expect(racked).toHaveLength(OXYGEN_RACK_SLOTS);
+      expect(new Set(racked.map((n:{mesh:number})=>n.mesh)).size).toBe(1);
+      if (folder === 'models') {
+        const tris = gltf.meshes.flatMap((m:{primitives:{indices:number}[]})=>m.primitives)
+          .reduce((sum:number,p:{indices:number})=>sum+gltf.accessors[p.indices].count/3,0);
+        expect(tris).toBeLessThanOrEqual(3823*1.2);
+      }
+    }
+    expect(assetVersionQuery('puffer_oxygen:lv1')).toBe('?o2=3');
+    expect(assetVersionQuery('detail:puffer_oxygen:lv1')).toBe('?o2=3');
+    expect(assetVersionQuery('puffer_oxygen:lv2')).toBe('?o2=2');
   });
 });
