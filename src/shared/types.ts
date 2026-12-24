@@ -1,3 +1,5 @@
+import type { LampVariety } from './config/lamps.ts';
+
 export type ItemId =
   | 'driftwood'
   | 'polymer_scrap'
@@ -98,7 +100,8 @@ export type BuildingKind =
   | 'pedal_generator'
   | 'eel_generator'
   | 'lightning_rod'
-  | 'wok_radar';
+  | 'wok_radar'
+  | 'jellyfish_lamp';
 
 /** Four modular 1x1 defensive walls from the fence-design sheet. */
 export type WallKind =
@@ -148,6 +151,8 @@ export interface PlacedBuilding {
   constructionSec?: number;
   constructionTotalSec?: number;
   builderCaptiveUid?: string | null;
+  /** Jellyfish lamp only: which of the open varieties it is. */
+  lampVariety?: LampVariety;
 }
 
 /** Explicit first-run tutorial state machine (authoritative, persisted per room). */

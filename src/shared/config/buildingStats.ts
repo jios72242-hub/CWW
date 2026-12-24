@@ -80,6 +80,8 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
     });
   } else if (kind === 'wok_radar') {
     lines.push({ label: '雷达', value: '海雾显示海盗方向' });
+  } else if (kind === 'jellyfish_lamp') {
+    lines.push({ label: '夜间', value: '照亮脚下甲板' });
   }
   return lines;
 }

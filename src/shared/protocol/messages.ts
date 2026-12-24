@@ -8,6 +8,7 @@ import type {
   RaidResultSummary,
   WallKind
 } from '../types.ts';
+import type { LampVariety } from '../config/lamps.ts';
 import { isQuickChatId } from '../config/quickChat.ts';
 
 export const PROTOCOL_VERSION = 1;
@@ -93,7 +94,8 @@ export type ClientMessage =
         | 'TOGGLE_LINK'
         | 'SLEEP_CAMP'
         | 'WAKE_CAMP'
-        | 'SHELTER_STRIKE';
+        | 'SHELTER_STRIKE'
+        | 'SET_LAMP';
       gx: number;
       gz: number;
       kind?: BuildingKind;
@@ -106,6 +108,8 @@ export type ClientMessage =
       targetUid?: string;
       linkKind?: 'power' | 'water';
       side?: 'N' | 'E' | 'S' | 'W';
+      /** Jellyfish lamp: variety to build (PLACE) or to switch to (SET_LAMP). */
+      lampVariety?: LampVariety;
     }
   | {
       type: 'CAPTIVE_ACTION';
@@ -415,7 +419,8 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
         'TOGGLE_LINK',
         'SLEEP_CAMP',
         'WAKE_CAMP',
-        'SHELTER_STRIKE'
+        'SHELTER_STRIKE',
+        'SET_LAMP'
       ]);
       if (typeof raw.action !== 'string' || !validActions.has(raw.action)) {
         return { ok: false, reason: 'Invalid BUILD_ACTION action' };
@@ -441,6 +446,11 @@ export function parseClientMessage(raw: unknown): { ok: true; msg: ClientMessage
           side:
             raw.side === 'N' || raw.side === 'E' || raw.side === 'S' || raw.side === 'W'
               ? raw.side
+              : undefined,
+          // Unknown names travel on so the rules can refuse them instead of building another lamp.
+          lampVariety:
+            typeof raw.lampVariety === 'string'
+              ? (raw.lampVariety.slice(0, 16) as LampVariety)
               : undefined
         }
       };

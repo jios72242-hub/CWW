@@ -1,3 +1,4 @@
+import type { LampVariety, OPEN_LAMP_VARIETIES } from '../../shared/config/lamps.ts';
 import type { AvatarStyleId, BuildingKind, ItemId, WallKind } from '../../shared/types.ts';
 
 export const HERO_SCENE_URL = './art/hero_scene.webp';
@@ -51,7 +52,15 @@ const BUILDING_ART_MAP: Record<Exclude<BuildingKind, 'defense_turret'>, string> 
   megaphone: './art/icons/megaphone.webp',
   pedal_generator: './art/icons/pedal_generator.webp',
   lightning_rod: './art/icons/lightning_rod.webp',
-  wok_radar: './art/icons/wok_radar.webp'
+  wok_radar: './art/icons/wok_radar.webp',
+  jellyfish_lamp: './art/icons/jellyfish_lamp.webp'
+};
+
+const LAMP_ICON_URLS: Record<(typeof OPEN_LAMP_VARIETIES)[number], string> = {
+  moon: BUILDING_ART_MAP.jellyfish_lamp,
+  aurora: './art/icons/jellyfish_lamp_aurora.webp',
+  nebula: './art/icons/jellyfish_lamp_nebula.webp',
+  sun: './art/icons/jellyfish_lamp_sun.webp'
 };
 
 const TURRET_ICON_URLS: Record<1 | 2 | 3, string> = {
@@ -72,7 +81,8 @@ export function getInGameArtUrls(): string[] {
     ...Object.values(WEAPON_ICON_URLS),
     ...Object.values(TURRET_ICON_URLS),
     ...Object.values(ITEM_ART_MAP),
-    ...Object.values(BUILDING_ART_MAP)
+    ...Object.values(BUILDING_ART_MAP),
+    ...Object.values(LAMP_ICON_URLS).slice(1)
   ];
   return urls.filter((url): url is string => typeof url === 'string');
 }
@@ -250,6 +260,11 @@ export function renderBuildingIconHtml(kind: BuildingKind, level = 1, size = 40)
     return `<img src="${TURRET_ICON_URLS[lv]}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
   }
   return `<img src="${BUILDING_ART_MAP[kind]}" alt="${kind}" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
+}
+
+export function renderLampIconHtml(variety: LampVariety | undefined, size = 40): string {
+  const src = LAMP_ICON_URLS[variety as keyof typeof LAMP_ICON_URLS] ?? LAMP_ICON_URLS.moon;
+  return `<img src="${src}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async" class="comic-sprite-icon" />`;
 }
 
 /** Bold comic icons for the four modular defensive walls (drawn to match the art sheet). */

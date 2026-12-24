@@ -1,5 +1,5 @@
 import type { ClientHud } from './clientHud.ts';
-import { BUILDING_SUMMARY, BUILDINGS, RAFT_GRID_CONFIG } from '../../shared/config/buildings.ts';
+import { BUILDING_SUMMARY, BUILDINGS, RAFT_GRID_CONFIG, nextBuildingLevel } from '../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { buildingUpgradeRequirementText, canUpgradeBuildingLevel } from '../../shared/config/progression.ts';
@@ -8,9 +8,15 @@ import { ITEMS } from '../../shared/config/items.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { countItemInStacks } from '../../shared/sim/inventory.ts';
 import { getBuildingUtilityPorts, getFacilityLinkBonuses } from '../../shared/sim/shelterSim.ts';
-import { renderBuildingIconHtml, uiIcon } from './comicIcons.ts';
+import { renderBuildingIconHtml, renderLampIconHtml, uiIcon } from './comicIcons.ts';
+import { renderLampPicker } from './lampPicker.ts';
+import { DEFAULT_LAMP_VARIETY, LAMP_LABELS, isOpenLampVariety, type LampVariety } from '../../shared/config/lamps.ts';
 
-export type BuildingInspectorHost = Pick<ClientHud, 'activeDrawer' | 'audio' | 'buildCategory' | 'buildPlacementBarEl' | 'buildPlacementCostEl' | 'buildPlacementTitleEl' | 'buildWorkerUid' | 'buildingMenuEl' | 'cb' | 'closeBuildingMenu' | 'controlsEl' | 'deckPlacementMode' | 'demolishBannerEl' | 'demolishMode' | 'drawerEl' | 'lastDrawerSig' | 'lastNoticeTop' | 'lastPlacementVisible' | 'lastWorkerOptionsHtml' | 'latestSnap' | 'quickBuildAnchor' | 'relocatingUid' | 'renderDrawer' | 'selectedBuildKind' | 'setWireMode' | 'setWireSource' | 'syncBuildPlacementBar' | 'syncBuildPlacementBarInner' | 'syncDemolishUi' | 'syncToasts' | 'wireBannerEl' | 'wireMode' | 'wireSourceUid'>;
+export type BuildingInspectorHost = Pick<ClientHud, 'activeDrawer' | 'audio' | 'buildCategory' | 'buildPlacementBarEl' | 'buildPlacementCostEl' | 'buildPlacementTitleEl' | 'buildWorkerUid' | 'buildingMenuEl' | 'cb' | 'closeBuildingMenu' | 'controlsEl' | 'deckPlacementMode' | 'lampVariety' | 'sendLamp' | 'demolishBannerEl' | 'demolishMode' | 'drawerEl' | 'lastDrawerSig' | 'lastNoticeTop' | 'lastPlacementVisible' | 'lastWorkerOptionsHtml' | 'latestSnap' | 'quickBuildAnchor' | 'relocatingUid' | 'renderDrawer' | 'selectedBuildKind' | 'setWireMode' | 'setWireSource' | 'syncBuildPlacementBar' | 'syncBuildPlacementBarInner' | 'syncDemolishUi' | 'syncToasts' | 'wireBannerEl' | 'wireMode' | 'wireSourceUid'>;
+
+function lampTitle(variety: LampVariety): string {
+  return `${renderLampIconHtml(variety, 30)}<b>${BUILDINGS.jellyfish_lamp.name} · ${LAMP_LABELS[variety].name}</b>`;
+}
 
 export function bindBuildingMenuEvents(self: BuildingInspectorHost): void {
   self.buildingMenuEl.addEventListener('click', (e) => {
@@ -25,6 +31,16 @@ export function bindBuildingMenuEvents(self: BuildingInspectorHost): void {
     }
     if (!uid) return;
     self.audio.unlock();
+    if (act === 'lamp') {
+      // Stays open, so the varieties can be tried one after the other.
+      const variety = target.dataset.lamp;
+      if (!isOpenLampVariety(variety) || target.getAttribute('aria-pressed') === 'true') return;
+      self.sendLamp(uid, variety);
+      for (const el of self.buildingMenuEl.querySelectorAll('[data-lamp]')) el.setAttribute('aria-pressed', String(el === target));
+      const title = self.buildingMenuEl.querySelector('.bcm-title');
+      if (title) title.innerHTML = lampTitle(variety);
+      return;
+    }
     self.audio.playBuild();
     if (act === 'upgrade') {
       self.cb.onSend({
@@ -85,7 +101,8 @@ export function openBuildingMenu(self: BuildingInspectorHost, uid: string, scree
   const b = snap.shelter.buildings.find((x) => x.uid === uid);
   if (!b) return;
   const def = BUILDINGS[b.kind];
-  const nextLv = b.level < 3 ? ((b.level + 1) as 2 | 3) : null;
+  const nextLv = nextBuildingLevel(b.kind, b.level);
+  const lamp = b.kind === 'jellyfish_lamp' ? (b.lampVariety ?? DEFAULT_LAMP_VARIETY) : null;
   const ownedStacks = [...snap.shelter.storage, ...snap.selfInventory.backpack];
   const upCosts = nextLv ? def.levels[nextLv].upgradeCosts : [];
   const missing = upCosts.filter((c) => countItemInStacks(ownedStacks, c.itemId) < c.qty);
@@ -117,12 +134,12 @@ export function openBuildingMenu(self: BuildingInspectorHost, uid: string, scree
     );
   }
   self.buildingMenuEl.innerHTML = `
-    <div class="bcm-head"><span class="bcm-title">${renderBuildingIconHtml(b.kind, b.level, 30)}<b>${def.name} Lv.${b.level}</b></span><button type="button" class="bcm-close" data-menu-act="close" aria-label="关闭">${uiIcon('close', 12)}</button></div>
+    <div class="bcm-head"><span class="bcm-title">${lamp ? lampTitle(lamp) : `${renderBuildingIconHtml(b.kind, b.level, 30)}<b>${def.name} Lv.${b.level}</b>`}</span><button type="button" class="bcm-close" data-menu-act="close" aria-label="关闭">${uiIcon('close', 12)}</button></div>
     <div class="bcm-desc"><span class="bcm-desc-tag">作用</span>${BUILDING_SUMMARY[b.kind]}</div>
     <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
     <div class="bcm-stats">${stats}</div>
     ${portChips.length ? `<div class="bcm-ports">${portChips.join('')}</div>` : ''}
-    <div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>
+    ${lamp ? `<div class="bcm-cost dim">花色随时免费更换</div>${renderLampPicker(lamp, `data-menu-act="lamp" data-uid="${b.uid}"`)}` : `<div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>`}
     ${!levelUnlocked && nextLv ? `<div class="bcm-warn">${uiIcon('lock', 12)} 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}
     ${missing.length ? `<div class="bcm-warn">还差 ${missing.map((c) => `${ITEMS[c.itemId].name}×${c.qty - countItemInStacks(ownedStacks, c.itemId)}`).join('、')}</div>` : ''}
     <div class="bcm-actions">
@@ -278,7 +295,7 @@ export function syncBuildPlacementBarInner(self: BuildingInspectorHost): void {
   const costTxt = def.buildCosts
     .map((c) => `${ITEMS[c.itemId].name} ${countItemInStacks(snap.shelter.storage, c.itemId)}/${c.qty}`)
     .join(' · ');
-  self.buildPlacementTitleEl.innerHTML = `${uiIcon('hammer', 15)} 选位建造：${def.name}`;
+  self.buildPlacementTitleEl.innerHTML = `${uiIcon('hammer', 15)} 选位建造：${def.name}${kind === 'jellyfish_lamp' ? ` · ${LAMP_LABELS[self.lampVariety].name}` : ''}`;
   self.buildPlacementCostEl.textContent = `点击甲板绿色高亮处建造 · ${costTxt}${
     missing.length ? ' · 材料不足' : ''
   }${def.requiresEdgeWater ? ' · 需临海边缘' : ''}`;

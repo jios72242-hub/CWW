@@ -1,13 +1,14 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { BUILDINGS, BUILDING_SUMMARY } from '../../src/shared/config/buildings.ts'
+import { LAMP_LABELS, LAMP_VARIETIES, isOpenLampVariety } from '../../src/shared/config/lamps.ts'
 import { WALL_DEFS, WALL_ORDER } from '../../src/shared/config/walls.ts'
 import { ModelAssetManager, getBuildingAssetKey, getWallAssetKey, attachFishFarmSpeciesVisuals } from '../../src/client/render/modelLoader.ts'
 import { createMaterialKit } from '../../src/client/render/proceduralTextures.ts'
 import { bindBuildingAnim, syncFacilityMotion } from '../../src/client/render/facilityMotion.ts'
 import { disposeObject3D } from '../../src/client/render/geometryOwnership.ts'
 import { PondSchool } from '../../src/client/render/pondSchool.ts'
-import { LAMP_VARIETIES, bindJellyLamp, syncJellyLamp, lampClock, lampNight } from '../../src/client/render/jellyLamp.ts'
+import { syncJellyLamp, lampClock, lampNight } from '../../src/client/render/jellyLamp.ts'
 import './gallery.css'
 
 const categories = {
@@ -15,16 +16,15 @@ const categories = {
   '生产':['water_purifier','sea_purifier','crop_planter','fishing_net','fish_farm','salt_rack','puffer_oxygen','golden_toilet'],
   '动力':['pedal_generator','eel_generator','lightning_rod','wok_radar','megaphone'],
   '防护':['defense_turret',...WALL_ORDER],
-  '样品':['jellyfish_lamp']
+  '装饰':['jellyfish_lamp']
 }
-// Not in the game: no price, footprint or rule behind it. Night, wind and distance are preview switches.
-const SAMPLES={jellyfish_lamp:{name:'发光水母灯',role:'装饰灯样品，还不能在游戏里建造。'}}
+// Night, wind and distance are preview switches. The game does not offer the abyssal variety.
 const LAMPS={
-  moon:['月光','银白','圆罩灯。半透明贝壳穹顶罩住上半球，罩沿一圈亮边。'],
-  aurora:['极光','蓝绿','双环灯。两个亮环斜着交叉，远看像一个 X 形的结。'],
-  nebula:['星云','蓝紫','星点长穗灯。细铜枝挑着十颗亮星，球底垂下长穗。'],
-  sun:['暖阳','琥珀','宽檐灯。大帽檐翻在球下面，把光接成一个圆盘。'],
-  abyss:['深渊','暗红','窄长护笼灯。玻璃球拉长，外面是六根竖条的铁笼。']
+  moon:['银白','圆罩灯。半透明贝壳穹顶罩住上半球，罩沿一圈亮边。'],
+  aurora:['蓝绿','双环灯。两个亮环斜着交叉，远看像一个 X 形的结。'],
+  nebula:['蓝紫','星点长穗灯。细铜枝挑着十颗亮星，球底垂下长穗。'],
+  sun:['琥珀','宽檐灯。大帽檐翻在球下面，把光接成一个圆盘。'],
+  abyss:['暗红','窄长护笼灯。玻璃球拉长，外面是六根竖条的铁笼。']
 }
 const notes={
   camp_core:'蓝色立缝屋面、铜边舷窗和条纹雨棚。升到二级增加上层，三级可见屋顶光伏板。',
@@ -56,9 +56,7 @@ const $=id=>document.getElementById(id)
 const number=id=>String(all.indexOf(id)+1).padStart(2,'0')
 const kit=createMaterialKit()
 const versions=[new ModelAssetManager('legacy/'),new ModelAssetManager('./')]
-const samples=new ModelAssetManager('preview/')
 const manifest=(await (await fetch(globalThis.cwwAsset('assets/models/manifest.json'))).json()).models
-Object.assign(manifest,(await (await fetch(globalThis.cwwAsset('preview/assets/models/manifest.json'))).json()).models)
 const stage=$('stage')
 const render=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
 render.setPixelRatio(Math.min(2,devicePixelRatio||1))
@@ -148,23 +146,23 @@ function list(){
   $('groups').innerHTML=['全部',...Object.keys(categories)].map(s=>`<button aria-pressed="${pressed(s,group)}" data-group="${s}">${s}</button>`).join('')
   const ids=categories[group]??all
   $('count').textContent=String(ids.length).padStart(2,'0')+' / '+all.length
-  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]||SAMPLES[id]).name}</button>`).join('')
+  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]).name}</button>`).join('')
 }
 function lampPanel() {
-  const [name,colour,about]=LAMPS[variety]
-  $('category').textContent=number(kind)+'　/　样品'
-  $('title').textContent=SAMPLES[kind].name+' · '+name
-  $('role').textContent=SAMPLES[kind].role
+  const [colour,about]=LAMPS[variety], open=isOpenLampVariety(variety)
+  $('category').textContent=number(kind)+'　/　装饰'
+  $('title').textContent=BUILDINGS[kind].name+' · '+LAMP_LABELS[variety].name
+  $('role').textContent=BUILDING_SUMMARY[kind]
   $('info').textContent=about+'水母收缩时光略暗，放松时变亮，触须越靠末端回落越晚。'
   $('levelLabel').textContent='品种'
-  $('levels').innerHTML=LAMP_VARIETIES.map(v=>`<button data-variety="${v}" aria-pressed="${pressed(v,variety)}">${LAMPS[v][0]}</button>`).join('')
-  $('facts').innerHTML=[['主色',colour],['状态','样品']].map(([label,n])=>`<div><span>${label}</span><b>${n}</b></div>`).join('')
+  $('levels').innerHTML=LAMP_VARIETIES.map(v=>`<button data-variety="${v}" aria-pressed="${pressed(v,variety)}">${LAMP_LABELS[v].name}</button>`).join('')
+  $('facts').innerHTML=[['主色',colour],['状态',open?'可建造':'样品，未开放']].map(([label,n])=>`<div><span>${label}</span><b>${n}</b></div>`).join('')
   $('extra').innerHTML=`<button data-gale aria-pressed="${gale}">模拟：大风</button><button data-far aria-pressed="${far}">模拟：远景</button>`
   $('compare').hidden=true
   for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
 }
 function panel() {
-  if(SAMPLES[kind]) return lampPanel()
+  if(kind==='jellyfish_lamp') return lampPanel()
   $('compare').hidden=false
   const camp=kind==='camp_core', wall=!!WALL_DEFS[kind]
   const def=wall?WALL_DEFS[kind]:BUILDINGS[kind]
@@ -205,19 +203,16 @@ function panel() {
 }
 async function show(keepAngle=false) {
   const token=++seq
-  const lv=Math.min(3,level)
-  const sample=!!SAMPLES[kind]
-  const key=sample?kind:WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
+  const lamp=kind==='jellyfish_lamp'
+  const lv=Math.min(BUILDINGS[kind]?.maxLevel??3,level)
+  const key=WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
   panel()
   $('loading').hidden=false
-  const template=await (sample?samples:versions[version]).tryLoadGlb(key,kit)
+  const template=await versions[lamp?1:version].tryLoadGlb(key,kit)
   if (token!==seq) return
   if(!template) { $('loading').textContent='模型加载失败，请重新选择';return }
   if(root) {scene.remove(root);disposeObject3D(root,new Set(Object.values(kit)))}
   root=template.clone(true)
-  lampRig=sample?bindJellyLamp(root,variety):null
-  lampFaces=0
-  if(lampRig) root.traverse(o=>{if(o.isMesh) lampFaces+=o.geometry.index.count/3})
   const net=root.getObjectByName('shoreNet')
   if(net) net.removeFromParent()
   if(kind==='fish_farm' && root.userData.farmRevision!==1) attachFishFarmSpeciesVisuals(root,kit,lv)
@@ -227,7 +222,10 @@ async function show(keepAngle=false) {
       obj.receiveShadow=!!version
     }
   })
-  anim=bindBuildingAnim(kind,root)
+  anim=bindBuildingAnim(kind,root,variety)
+  lampRig=anim.lamp
+  lampFaces=0
+  if(lampRig) root.traverse(o=>{if(o.isMesh) lampFaces+=o.geometry.index.count/3})
   building={kind,level:lv,hp:100,gx:0,gz:0}
   // The light sheets are no part of the lamp's size.
   const sheets=lampRig?[lampRig.pool,lampRig.halo]:[]
@@ -248,12 +246,12 @@ async function show(keepAngle=false) {
   render.shadowMap.needsUpdate=true
   home(keepAngle)
   const file=manifest[key]
-  const uri=globalThis.cwwAsset((sample?'preview/':version?'':'legacy/')+'assets/models/'+file)
+  const uri=globalThis.cwwAsset((version||lamp?'':'legacy/')+'assets/models/'+file)
   $('download').href=uri
-  $('download').download=(version||sample?'CWW-':'Original-')+file
+  $('download').download=(version||lamp?'CWW-':'Original-')+file
   $('size').textContent=[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'
   $('loading').hidden=true
-  stage.dataset.model=sample?key+':'+variety:key
+  stage.dataset.model=lamp?key+':'+variety:key
   stage.dataset.version=version
 }
 function select(id){

@@ -1,5 +1,6 @@
 import { INITIAL_SHELTER_STORAGE, ITEMS } from '../config/items.ts';
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import { DEFAULT_LAMP_VARIETY, isOpenLampVariety } from '../config/lamps.ts';
 import { getWallSpec, isWallKind } from '../config/walls.ts';
 import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
 import { createInitialPowerState, normalizePowerState } from '../sim/powerSystem.ts';
@@ -303,6 +304,10 @@ function normalizeBuildings(raw: unknown): PlacedBuilding[] {
     }
     if (typeof b.frozenSec === 'number' && Number.isFinite(b.frozenSec) && b.frozenSec > 0) {
       normalized.frozenSec = b.frozenSec;
+    }
+    if (kind === 'jellyfish_lamp') {
+      normalized.level = 1;
+      normalized.lampVariety = isOpenLampVariety(b.lampVariety) ? b.lampVariety : DEFAULT_LAMP_VARIETY;
     }
     out.push(normalized);
   }

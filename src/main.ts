@@ -1467,6 +1467,7 @@ canvas.addEventListener('pointerdown', (e) => {
             gx,
             gz,
             kind: hud.selectedBuildKind as BuildingKind,
+            lampVariety: hud.selectedBuildKind === 'jellyfish_lamp' ? hud.lampVariety : undefined,
             builderUid: hud.getBuildWorkerUid() ?? undefined
           });
         }

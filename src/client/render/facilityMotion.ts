@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { BUILDINGS } from '../../shared/config/buildings.ts';
 import { POWER_CONFIG } from '../../shared/config/power.ts';
+import { DEFAULT_LAMP_VARIETY } from '../../shared/config/lamps.ts';
 import { FIRST_RUN_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { BuildingKind, PlacedBuilding, ShelterPowerState } from '../../shared/types.ts';
 import { bindBeaconRig, syncBeaconRig, type BeaconSignals } from './beaconRig.ts';
 import { bindBenchRig, syncBenchRig, type BenchSignals } from './benchRig.ts';
 import { bindEelRig, syncEelRig } from './eelRig.ts';
+import { bindJellyLamp, type LampVariety } from './jellyLamp.ts';
 import { bindNetRig, syncNetRig } from './netRig.ts';
 import { bindPondRig, syncPondRig } from './pondRig.ts';
 import { bindPufferRig, carryPufferRig, isOxygenRackFull, syncPufferRig } from './pufferRig.ts';
 
-export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
+export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group, lamp?: LampVariety) {
   const swims = kind === 'fish_farm' ? mesh.children.filter(c => c.name === 'swim') : [];
   for (const fish of swims) {
     fish.userData.baseX = fish.position.x;
@@ -35,6 +37,7 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
     bench: kind === 'gear_bench' ? bindBenchRig(mesh) : undefined,
     net: kind === 'fishing_net' ? bindNetRig(mesh) : undefined,
     pond: kind === 'fish_farm' ? bindPondRig(mesh) : undefined,
+    lamp: kind === 'jellyfish_lamp' ? bindJellyLamp(mesh, lamp ?? DEFAULT_LAMP_VARIETY) : undefined,
     spin: mesh.getObjectByName('spinner'),
     pulse: mesh.getObjectByName('pulse'),
     jaw: mesh.getObjectByName('jaw'),

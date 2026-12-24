@@ -59,6 +59,7 @@ import { chooseOxygenFocus } from './pufferOxygen.ts';
 import { beaconFx } from './beaconRig.ts';
 import { benchFx } from './benchRig.ts';
 import { eelFx } from './eelRig.ts';
+import { lampFx } from './jellyLamp.ts';
 import { netFx } from './netRig.ts';
 import { PondSchool, pondFx } from './pondSchool.ts';
 import { RaftEvents } from './raftEvents.ts';
@@ -108,7 +109,7 @@ export class SceneRenderer {
   public oceanMat: THREE.ShaderMaterial;
   private oceanMesh: THREE.Mesh;
   private shelterSeaStyle = 1;
-  private smoothedStorm = 0;
+  public smoothedStorm = 0;
   private smoothedRain = 0;
   private ambientLightningFlash = 0;
   private nextAmbientLightningSec = 7.5;
@@ -661,6 +662,7 @@ export class SceneRenderer {
     beaconFx.beam = !lowDetail;
     benchFx.particles = !lowDetail;
     eelFx.arcs = !lowDetail;
+    lampFx.detail = !lowDetail;
     netFx.splash = !lowDetail;
     pondFx.full = !lowDetail;
     getSharedStructureOutlineMat(this.kit).visible = !lowDetail;

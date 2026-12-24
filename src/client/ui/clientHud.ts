@@ -1,4 +1,5 @@
-import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter, nextBuildingLevel } from '../../shared/config/buildings.ts';
+import { DEFAULT_LAMP_VARIETY, isOpenLampVariety, type LampVariety } from '../../shared/config/lamps.ts';
 import {
   NPC_DEFS,
   NPC_QUESTLINES,
@@ -140,6 +141,8 @@ export class ClientHud {
   public deckPlacementMode = false;
   public quickBuildAnchor: { gx: number; gz: number } | null = null;
   public buildWorkerUid: string | null = null;
+  /** Variety the next jellyfish lamp is built as. */
+  public lampVariety: LampVariety = DEFAULT_LAMP_VARIETY;
   private selectedCaptives = new Set<string>();
   public campIntroShown = false;
   public buildCategory: 'deck' | 'attack' | 'defense' | 'development' | 'built' = 'development';
@@ -1328,11 +1331,21 @@ export class ClientHud {
           gx: anchor.gx,
           gz: anchor.gz,
           kind,
+          lampVariety: kind === 'jellyfish_lamp' ? this.lampVariety : undefined,
           builderUid: this.buildWorkerUid ?? undefined
         });
         this.quickBuildAnchor = null;
         this.activeDrawer = 'none';
         this.drawerEl.style.display = 'none';
+      } else if (act === 'select-lamp') {
+        if (!isOpenLampVariety(btn.dataset.lamp)) return;
+        this.lampVariety = btn.dataset.lamp;
+        this.audio.playUiClick();
+        this.lastDrawerSig = '';
+        if (this.latestSnap) this.renderDrawer(this.latestSnap);
+      } else if (act === 'set-lamp') {
+        if (!isOpenLampVariety(btn.dataset.lamp) || btn.getAttribute('aria-pressed') === 'true') return;
+        this.sendLamp(btn.dataset.uid ?? '', btn.dataset.lamp);
       } else if (act === 'select-build-kind') {
         const kind = btn.dataset.kind as BuildingKind;
         this.selectedBuildKind = kind;
@@ -2538,6 +2551,20 @@ export class ClientHud {
   }
 
   /** Right-click facility panel: inspect stats, upgrade or demolish in place. */
+  /** Free change of variety; the server answers with the same notice for every panel. */
+  public sendLamp(uid: string, lampVariety: LampVariety): void {
+    this.audio.playUiClick();
+    this.cb.onSend({
+      type: 'BUILD_ACTION',
+      protocolVersion: PROTOCOL_VERSION,
+      action: 'SET_LAMP',
+      gx: 0,
+      gz: 0,
+      uid,
+      lampVariety
+    });
+  }
+
   public openBuildingMenu(uid: string, screenX: number, screenY: number): void {
     this.closeFishMenu();
     buildingInspector.openBuildingMenu(this, uid, screenX, screenY);
@@ -2574,9 +2601,10 @@ export class ClientHud {
     const need = new Map<string, number>();
     let upgradeTargets = 0;
     for (const b of snap.shelter.buildings) {
-      if (b.level >= 3) continue;
+      const nextLv = nextBuildingLevel(b.kind, b.level);
+      if (!nextLv) continue;
       const def = BUILDINGS[b.kind];
-      const costs = def.levels[(b.level + 1) as 2 | 3].upgradeCosts;
+      const costs = def.levels[nextLv].upgradeCosts;
       upgradeTargets += 1;
       for (const c of costs) need.set(c.itemId, (need.get(c.itemId) ?? 0) + c.qty);
     }
@@ -2668,7 +2696,7 @@ export class ClientHud {
       st: snap.shelter.storage,
       tiles: snap.shelter.tiles.reduce((n, t) => n + t.tier * 1000 + 1, 0),
       bld: snap.shelter.buildings.map(
-        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}`
+        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${x.lampVariety ?? ''}`
       ),
       walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
       captives: (snap.shelter.captives ?? []).map(
@@ -2679,7 +2707,8 @@ export class ClientHud {
       }:${snap.shelter.power?.fires.length ?? 0}`,
       gear: snap.selfGear,
       unlock: snap.unlockedHookLv2,
-      sel: this.selectedBuildKind
+      sel: this.selectedBuildKind,
+      lamp: this.lampVariety
     });
     if (sig === this.lastDrawerSig) return;
     this.lastDrawerSig = sig;
@@ -2688,7 +2717,8 @@ export class ClientHud {
     const ctx: DrawerRenderContext = {
       buildCategory: this.buildCategory,
       quickBuildAnchor: this.quickBuildAnchor,
-      selectedCaptives: this.selectedCaptives
+      selectedCaptives: this.selectedCaptives,
+      lampVariety: this.lampVariety
     };
     const html =
       this.activeDrawer === 'bag'

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAMP_VARIETIES, type LampVariety } from '../../shared/config/lamps.ts';
 
 /**
  * Glowing jellyfish lamp, five varieties out of one GLB. Everything soft moves on the GPU: the bell
@@ -6,10 +7,9 @@ import * as THREE from 'three';
  * breathes with the squeeze. Lamps of one variety share their materials and buffers, and no lamp
  * owns a real light: the glow is a sheet behind the float and a tint on the deck below.
  *
- * Preview only for now. The game has no such building, so nothing here reads or changes a rule.
+ * Looks only: which varieties can be built is up to the shared lamp config.
  */
-export const LAMP_VARIETIES = ['moon', 'aurora', 'nebula', 'sun', 'abyss'] as const;
-export type LampVariety = (typeof LAMP_VARIETIES)[number];
+export { LAMP_VARIETIES, type LampVariety };
 
 interface LampStyle {
   /** Body of the jellyfish, its heart and strands, and the light it throws. */
@@ -173,13 +173,15 @@ function makePart(part: Part, variety: LampVariety): THREE.MeshBasicMaterial {
   }
   mat.userData.sharedMat = true;
   mat.userData.noOutline = true;
+  // Drawn through the part batcher: the shader reads its place from the instance matrix.
+  mat.userData.batchable = true;
   const uniforms = {
     lampTime: lampClock, lampDark: lampNight,
     lampRate: { value: 1 / style.period }, lampGlow: { value: style.glow },
     lampBody: { value: new THREE.Color(style.body) }, lampHeart: { value: new THREE.Color(style.heart) }, lampLight: { value: new THREE.Color(style.light) },
     lampVeil: { value: style.veil }, lampMarks: { value: new THREE.Vector3(...style.marks) }, lampHalo: { value: new THREE.Vector2(...style.halo) }
   };
-  mat.customProgramCacheKey = () => `jelly-lamp-${part}-1`;
+  mat.customProgramCacheKey = () => `jelly-lamp-${part}-2`;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'uniform vec2 lampHalo;\n' + GLSL + VERTEX + shader.vertexShader
@@ -190,13 +192,21 @@ function makePart(part: Part, variety: LampVariety): THREE.MeshBasicMaterial {
         ${MOVE[part]}`)
       .replace('#include <project_vertex>', part === 'halo'
         // Faces the camera and stays behind the float, so it outlines the lamp instead of veiling it.
-        ? `vec4 mvPosition = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          float size = length(modelViewMatrix[0].xyz);
+        ? `mat4 toView = modelViewMatrix;
+          #ifdef USE_INSTANCING
+            toView = toView * instanceMatrix;
+          #endif
+          vec4 mvPosition = toView * vec4(0.0, 0.0, 0.0, 1.0);
+          float size = length(toView[0].xyz);
           mvPosition.xy += position.xy * lampHalo * size;
           mvPosition.z -= 0.45 * size;
           gl_Position = projectionMatrix * mvPosition;`
         : `#include <project_vertex>
-          vLampN = normalMatrix * normal;
+          vLampN = normal;
+          #ifdef USE_INSTANCING
+            vLampN = mat3(instanceMatrix) * vLampN;
+          #endif
+          vLampN = normalMatrix * vLampN;
           vLampV = -mvPosition.xyz;`);
     shader.fragmentShader = `
       uniform vec3 lampBody, lampHeart, lampLight, lampMarks;
@@ -223,6 +233,9 @@ export function lampMaterial(part: Part, variety: LampVariety): THREE.MeshBasicM
 /** Back to front, for sheets that share one centre and cannot be sorted by distance. */
 const ORDER: Partial<Record<Part, number>> = { pool: 1, halo: 1, fringe: 2, bell: 3, bubble: 4, globe: 5, shell: 6 };
 
+/** Radius that really gets drawn around the origin of a part, in its own units. */
+const REACH: Partial<Record<Part, number>> = { halo: 2.4, bubble: 0.85 };
+
 /** Turns a clone of the shared GLB into one variety: other shades go, its own materials come in. */
 export function bindJellyLamp(mesh: THREE.Object3D, variety: LampVariety) {
   if (mesh.userData.lampRevision !== 1) return undefined;
@@ -241,7 +254,8 @@ export function bindJellyLamp(mesh: THREE.Object3D, variety: LampVariety) {
     o.renderOrder = ORDER[part] ?? 0;
     o.castShadow = o.receiveShadow = false;
     // The shader moves these beyond their stored bounds.
-    if (part === 'halo' || part === 'bubble') o.frustumCulled = false;
+    const reach = REACH[part];
+    if (reach) o.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), reach);
   });
   const node = (name: string) => mesh.getObjectByName(name);
   const swing = node('swing');
@@ -262,6 +276,8 @@ export interface LampSignals {
   wind: number;
   /** Close enough for tentacles and bubbles. */
   near: boolean;
+  /** False while it is under construction: no light yet. */
+  on?: boolean;
 }
 
 /** Per lamp and frame: the float swings on its rope, the tassel follows. Everything else runs on the GPU. */
@@ -285,7 +301,7 @@ export function syncJellyLamp(rig: JellyLampRig, s: LampSignals, worldX: number,
   const fine = lampFx.detail && s.near;
   if (rig.fringe) rig.fringe.visible = fine;
   if (rig.bubbles) rig.bubbles.visible = fine;
-  const lit = lampNight.value > 0.02;
+  const lit = lampNight.value > 0.02 && s.on !== false;
   if (rig.halo) rig.halo.visible = lit;
   rig.pool.visible = lit;
 }

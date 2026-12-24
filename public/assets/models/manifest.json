@@ -73,6 +73,7 @@
     "water_purifier:lv3": "water_purifier_lv3.glb",
     "wok_radar:lv1": "wok_radar_lv1.glb",
     "wok_radar:lv2": "wok_radar_lv2.glb",
-    "wok_radar:lv3": "wok_radar_lv3.glb"
+    "wok_radar:lv3": "wok_radar_lv3.glb",
+    "jellyfish_lamp:lv1": "jellyfish_lamp_lv1.glb"
   }
 }

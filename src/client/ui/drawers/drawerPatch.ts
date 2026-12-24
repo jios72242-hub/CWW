@@ -1,8 +1,12 @@
+import type { LampVariety } from '../../../shared/config/lamps.ts';
+
 /** Shared render context handed to every drawer HTML generator. */
 export interface DrawerRenderContext {
   buildCategory: 'deck' | 'attack' | 'defense' | 'development' | 'built';
   quickBuildAnchor: { gx: number; gz: number } | null;
   selectedCaptives: Set<string>;
+  /** Variety the next jellyfish lamp will be built as. */
+  lampVariety: LampVariety;
 }
 
 /**

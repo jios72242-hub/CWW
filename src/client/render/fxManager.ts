@@ -307,6 +307,11 @@ export function updateContactShadows(self: FxManagerHost, snap: AuthoritativeWor
   for (const b of snap.shelter.buildings) {
     if (b.hp <= 0) continue;
     const c = buildingCenter(b.gx, b.gz, b.kind, step);
+    if (b.kind === 'jellyfish_lamp') {
+      // Only its barrel stands on the deck, at the back of the tile.
+      shadows.add(c.x, deckY, c.z - 0.4, 0.62);
+      continue;
+    }
     shadows.add(c.x, deckY, c.z, b.kind === 'camp_core' ? 1.85 : 1.08);
   }
   for (const w of snap.shelter.walls ?? []) {
@@ -326,6 +331,14 @@ export function updateContactShadows(self: FxManagerHost, snap: AuthoritativeWor
   shadows.end();
 }
 
+/** 0 by day .. 1 at night: how far the lights of the raft are up. A storm turns them on early. */
+export function lanternStrength(daylight: number, storm: number): number {
+  return Math.max(
+    THREE.MathUtils.clamp((0.68 - daylight) / 0.45, 0, 1),
+    THREE.MathUtils.clamp(storm * 0.9, 0, 0.9)
+  );
+}
+
 export function syncLanternHalos(
   self: FxManagerHost,
   snap: AuthoritativeWorldSnapshot,
@@ -333,10 +346,7 @@ export function syncLanternHalos(
   storm: number
 ): void {
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
-  const duskStrength = Math.max(
-    THREE.MathUtils.clamp((0.68 - daylight) / 0.45, 0, 1),
-    THREE.MathUtils.clamp(storm * 0.9, 0, 0.9)
-  );
+  const duskStrength = lanternStrength(daylight, storm);
   self.haloWarmMat.opacity = 0.12 + duskStrength * 0.52;
   self.haloCyanMat.opacity = 0.18 + duskStrength * 0.56;
   self.haloFireMat.opacity = 0.65 + Math.sin(self.animTime * 15) * 0.18;

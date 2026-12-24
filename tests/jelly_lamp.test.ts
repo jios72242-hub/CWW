@@ -6,10 +6,9 @@ import {
   BELL_TOP, LAMP_STYLES, LAMP_VARIETIES, RIM, bindJellyLamp, lampBeat, lampClock, lampFx, lampMaterial, lampNight, lampPhase, syncJellyLamp,
   type LampVariety
 } from '../src/client/render/jellyLamp.ts';
-import { BUILDINGS } from '../src/shared/config/buildings.ts';
+import { PartBatcher, isBatchablePart } from '../src/client/render/partBatcher.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const PREVIEW = path.join(ROOT, 'scripts/marine/preview');
 const DT = 1 / 30;
 
 interface GltfNode { name?: string; children?: number[]; mesh?: number; translation?: number[]; rotation?: number[]; scale?: number[] }
@@ -21,7 +20,7 @@ interface Gltf {
   materials: { name: string }[];
   extensionsUsed?: string[];
 }
-const buf = fs.readFileSync(path.join(PREVIEW, 'jellyfish_lamp.glb'));
+const buf = fs.readFileSync(path.join(ROOT, 'public/assets/models/jellyfish_lamp_lv1.glb'));
 const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')) as Gltf;
 
 /** The lamp's node tree with its material names, without decoding the meshes. */
@@ -222,13 +221,64 @@ describe('jellyfish lamp motion', () => {
   });
 });
 
-describe('jellyfish lamp is a sample, not a building', () => {
-  it('has no rule, price or shipped file in the game', () => {
-    expect(Object.keys(BUILDINGS).filter((k) => /lamp|jelly/.test(k))).toEqual([]);
-    const shipped = fs.readFileSync(path.join(ROOT, 'public/assets/models/manifest.json'), 'utf8');
-    expect(shipped).not.toMatch(/jellyfish_lamp/);
-    expect(fs.existsSync(path.join(ROOT, 'public/assets/models/jellyfish_lamp.glb'))).toBe(false);
-    const preview = JSON.parse(fs.readFileSync(path.join(PREVIEW, 'manifest.json'), 'utf8')) as { models: Record<string, string> };
-    expect(preview.models).toEqual({ jellyfish_lamp: 'jellyfish_lamp.glb' });
+describe('many lamps on one raft', () => {
+  const sharedParts = (root: THREE.Object3D) => {
+    const lampParts: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh && (o.material as THREE.Material).name.startsWith('mat_lamp_')) lampParts.push(o);
+    });
+    return lampParts;
+  };
+
+  it('draws ten lamps of a variety with the calls of one', () => {
+    const batchesFor = (count: number, varieties: LampVariety[]) => {
+      const scene = new THREE.Scene();
+      const batcher = new PartBatcher();
+      const template = lampRoot();
+      template.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.userData.sharedGeo = true; });
+      const roots = Array.from({ length: count }, (_, i) => {
+        const root = template.clone(true);
+        root.userData = { ...template.userData, marineRevision: 1 };
+        bindJellyLamp(root, varieties[i % varieties.length]);
+        root.position.set(i * 3, 0, 0);
+        scene.add(root);
+        return root;
+      });
+      for (const o of sharedParts(roots[0])) expect(isBatchablePart(o), o.name).toBe(true);
+      scene.updateMatrixWorld(true);
+      batcher.sync(roots, null);
+      const drawn = batcher.group.children.filter((o) => o.visible) as THREE.InstancedMesh[];
+      const order = drawn.map((o) => o.renderOrder);
+      batcher.dispose();
+      return { calls: drawn.length, instances: Math.max(...drawn.map((o) => o.count)), order };
+    };
+    const one = batchesFor(1, ['moon']);
+    const ten = batchesFor(10, ['moon']);
+    expect(ten.calls).toBe(one.calls);
+    expect(ten.instances).toBe(10);
+    // Glass over bell over tentacles: the batches keep the order the single meshes had.
+    expect(Math.max(...one.order)).toBeGreaterThanOrEqual(5);
+    // Mixed varieties cost one set each, never one per lamp.
+    expect(batchesFor(20, ['moon', 'aurora', 'nebula', 'sun']).calls).toBe(batchesFor(4, ['moon', 'aurora', 'nebula', 'sun']).calls);
+  });
+
+  it('places every instanced sheet by its own matrix', () => {
+    for (const part of ['halo', 'globe', 'bell'] as const) {
+      const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader };
+      lampMaterial(part, 'moon').onBeforeCompile(shader as never, undefined as never);
+      expect(shader.vertexShader).toContain('modelMatrix * instanceMatrix[3]');
+      expect(shader.vertexShader).toContain(part === 'halo' ? 'toView * instanceMatrix' : 'mat3(instanceMatrix) * vLampN');
+    }
+  });
+
+  it('shows no light while the lamp is still being built', () => {
+    const { rig } = lamp('sun');
+    lampNight.value = 1;
+    syncJellyLamp(rig, { wind: 0, near: true, on: false }, 0, 0, DT);
+    const dark = [rig.halo!.visible, rig.pool.visible];
+    syncJellyLamp(rig, { wind: 0, near: true, on: true }, 0, 0, DT);
+    lampNight.value = 0;
+    expect(dark).toEqual([false, false]);
+    expect([rig.halo!.visible, rig.pool.visible]).toEqual([true, true]);
   });
 });

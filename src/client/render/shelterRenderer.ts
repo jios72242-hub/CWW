@@ -1,7 +1,9 @@
 import { sailFlag } from './lodgeSurface.ts';
 import * as THREE from 'three';
+import { lampClock, lampNight, syncJellyLamp, type LampSignals } from './jellyLamp.ts';
 import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion, type RaftSignals } from './facilityMotion.ts';
 import { eelFx, eelSparkPoint } from './eelRig.ts';
+import { lanternStrength } from './fxManager.ts';
 import { netFx, netPoint, netShadowTurn } from './netRig.ts';
 import { netSide } from './shoreNet.ts';
 import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
@@ -108,6 +110,7 @@ export type ShelterRendererHost = Pick<
   | 'pondSchool'
   | 'raftEvents'
   | 'daylight'
+  | 'smoothedStorm'
   | 'farView'
   | 'captiveActors'
   | 'captiveRafts'
@@ -212,6 +215,7 @@ const scratchSpark = new THREE.Vector3();
 const raftSignals: RaftSignals = {
   away: 0, homeAge: Infinity, charge: 0, night: 0, work: null, workAge: Infinity, gauge: 1
 };
+const lampSignals: LampSignals = { wind: 0, near: true, on: true };
 const scratchSeenPlayers = new Set<string>();
 const scratchWallHitAges = new Map<string, number>();
 const scratchActiveWallUids = new Set<string>();
@@ -341,6 +345,8 @@ export function syncShelterScene(
   raftSignals.night = 1 - self.daylight;
   raftSignals.workAge = events?.workAge ?? Infinity;
   raftSignals.gauge = snap.selfGear.durability / Math.max(1, snap.selfGear.maxDurability);
+  lampClock.value = self.animTime;
+  lampNight.value = lanternStrength(self.daylight, self.smoothedStorm);
   const playingBench = events?.work ? events.benchFor(snap.shelter.buildings, selfPos) : null;
   for (const b of snap.shelter.buildings) {
     activeB.add(b.uid);
@@ -364,7 +370,7 @@ export function syncShelterScene(
     ) as 1 | 2 | 3 | 4 | 5;
     const visualLevel = Math.min(3, campStage) as 1 | 2 | 3;
     const existing = self.buildingMeshes.get(b.uid);
-    const plainSig = `${b.kind}:${campStage}:${worker ? 'worker' : 'idle'}:`;
+    const plainSig = `${b.kind}:${campStage}:${worker ? 'worker' : 'idle'}:${b.lampVariety ?? ''}`;
     // Revised farms swap their fish in place, so a passing storm no longer rebuilds the building.
     const sig = existing?.anim.pond ? plainSig : `${plainSig}${fishSpecies ?? ''}`;
     if (!existing || existing.sig !== sig) {
@@ -400,7 +406,7 @@ export function syncShelterScene(
           if (b.kind === 'fish_farm') {
             attachFishFarmSpeciesVisuals(glbClone, self.kit, visualLevel, fishSpecies);
           }
-          createdEntry.anim = bindBuildingAnim(b.kind as BuildingKind, glbClone);
+          createdEntry.anim = bindBuildingAnim(b.kind as BuildingKind, glbClone, b.lampVariety);
           if (createdEntry.anim.pond) createdEntry.sig = plainSig;
           self.shelterGroup.remove(oldMesh);
           self.shelterGroup.add(glbClone);
@@ -442,7 +448,7 @@ export function syncShelterScene(
         demolishRing,
         constructionFrame,
         upgradePopSec: isUpgrade ? 0.65 : 0,
-        anim: bindBuildingAnim(b.kind as BuildingKind, mesh)
+        anim: bindBuildingAnim(b.kind as BuildingKind, mesh, b.lampVariety)
       };
       if (createdEntry.anim.pond) createdEntry.sig = plainSig;
       self.buildingMeshes.set(b.uid, createdEntry);
@@ -495,7 +501,7 @@ export function syncShelterScene(
     }
 
     const { pulse, arc, turbine, throwArm, throwStone } = entry.anim;
-    const { net, pond } = entry.anim;
+    const { net, pond, lamp } = entry.anim;
     const side = b.kind === 'fishing_net' ? netSide(snap.shelter, b) : null;
     if (pond && self.animTime >= pond.nextLinkPoll) {
       pond.nextLinkPoll = self.animTime + 0.25;
@@ -509,7 +515,12 @@ export function syncShelterScene(
       entry.anim, b, snap.shelter.power, self.animTime, dt, buildingAdjacency.powerMult.get(b.uid),
       side ? WALL_SIDE_YAW[side] : null, raftSignals
     );
-    if (net) {
+    if (lamp) {
+      lampSignals.wind = self.smoothedStorm;
+      lampSignals.near = !self.farView;
+      lampSignals.on = running;
+      syncJellyLamp(lamp, lampSignals, bc.x, bc.z, dt);
+    } else if (net) {
       entry.mesh.userData.shadowTurn = netShadowTurn(net, side ? WALL_SIDE_YAW[side] : null);
       if (net.splash > 0 && netFx.splash) {
         const at = netPoint(net, scratchSpark).add(entry.mesh.position);

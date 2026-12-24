@@ -1,5 +1,5 @@
 import type { DrawerRenderContext } from './drawerPatch.ts';
-import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG } from '../../../shared/config/buildings.ts';
+import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG, nextBuildingLevel } from '../../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../../shared/config/barricades.ts';
 import { ADJACENCY_RULES } from '../../../shared/config/adjacency.ts';
@@ -14,7 +14,9 @@ import {
   type BatchUpgradePlan
 } from '../../../shared/sim/shelterOps.ts';
 import type { AuthoritativeWorldSnapshot, ItemStack } from '../../../shared/types.ts';
-import { RAFT_TILE_ICON_URLS, renderBuildingIconHtml, renderItemIconHtml, renderWallIconHtml, uiIcon } from '../comicIcons.ts';
+import { RAFT_TILE_ICON_URLS, renderBuildingIconHtml, renderItemIconHtml, renderLampIconHtml, renderWallIconHtml, uiIcon } from '../comicIcons.ts';
+import { renderLampPicker } from '../lampPicker.ts';
+import { DEFAULT_LAMP_VARIETY, LAMP_LABELS } from '../../../shared/config/lamps.ts';
 
 function costText(cost: readonly ItemStack[]): string {
   return cost.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ');
@@ -88,12 +90,13 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       .map((entry) => `${ITEMS[entry.c.itemId].name}还差 ${entry.c.qty - entry.owned}`);
     return `<div class="drawer-row ${unlocked ? '' : 'drawer-row-locked'}">
       <div class="row-item-title">
-        ${renderBuildingIconHtml(kind, 1, 40)}
+        ${kind === 'jellyfish_lamp' ? renderLampIconHtml(ctx.lampVariety, 40) : renderBuildingIconHtml(kind, 1, 40)}
         <div>
           <b>${def.name}</b> ${kind === 'camp_core' ? '<span class="chip chip-gold">占 2×2</span>' : ''} ${def.requiresEdgeWater ? '<span class="chip">需临海</span>' : ''}
           ${unlocked ? '' : `<span class="chip chip-locked">${uiIcon('lock', 12)} ${buildingUnlockText(kind)}</span>`}
           ${def.comboHint ? `<div class="dim combo-hint">${uiIcon('link', 13)} ${def.comboHint}</div>` : ''}
           <div class="dim">${costTxt}</div>
+          ${kind === 'jellyfish_lamp' && unlocked ? renderLampPicker(ctx.lampVariety, 'data-act="select-lamp"') : ''}
           ${unlocked && missing.length ? `<div class="dim warn">还差 ${missing.join('、')}；出航打捞可获得</div>` : ''}
         </div>
       </div>
@@ -240,7 +243,9 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
   const existingRows = snap.shelter.buildings
     .map((b) => {
       const def = BUILDINGS[b.kind];
-      const nextLv = b.level < 3 ? ((b.level + 1) as 2 | 3) : null;
+      const nextLv = nextBuildingLevel(b.kind, b.level);
+      const oneLevel = def.maxLevel === 1;
+      const lamp = b.kind === 'jellyfish_lamp' ? (b.lampVariety ?? DEFAULT_LAMP_VARIETY) : null;
       const upCost = nextLv
         ? def.levels[nextLv].upgradeCosts.map((c) => `${ITEMS[c.itemId].name}×${c.qty}`).join(' ')
         : '已满级';
@@ -280,12 +285,13 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
           : '';
       return `<div class="drawer-row">
         <div class="row-item-title">
-          ${renderBuildingIconHtml(b.kind, b.level, 38)}
+          ${lamp ? renderLampIconHtml(lamp, 38) : renderBuildingIconHtml(b.kind, b.level, 38)}
           <div>
-            <b>${def.name} Lv.${b.level}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
-            <div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${evoBadge}</span></div>
+            <b>${def.name}${lamp ? ` · ${LAMP_LABELS[lamp].name}` : ` Lv.${b.level}`}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
+            ${oneLevel ? '' : `<div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${evoBadge}</span></div>`}
             <div class="dim stat-line">${statsLine}</div>
-            <div class="dim">升级: ${upCost}${prodTxt}</div>
+            ${oneLevel ? '' : `<div class="dim">升级: ${upCost}${prodTxt}</div>`}
+            ${lamp ? renderLampPicker(lamp, `data-act="set-lamp" data-uid="${b.uid}"`) : ''}
             ${
               missingUpCosts.length
                 ? `<div class="dim warn">升级材料还差 ${missingUpCosts

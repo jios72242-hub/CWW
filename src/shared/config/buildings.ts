@@ -51,6 +51,13 @@ export interface BuildingDef {
   baseStorageSlots?: number;
   /** Shown on the build card so players can plan the 1x1 adjacency puzzle. */
   comboHint?: string;
+  /** Highest level this facility can reach; 3 when left out. */
+  maxLevel?: 1 | 2 | 3;
+  /**
+   * Pure decoration: never aimed at by enemies or lightning and no cover for the deck below, so
+   * cheap ornaments neither draw danger nor soak it up for the real facilities.
+   */
+  decor?: boolean;
   levels: Record<1 | 2 | 3, BuildingLevelSpec>;
 }
 
@@ -719,8 +726,36 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
         maxHp: 250
       }
     }
+  },
+  jellyfish_lamp: {
+    kind: 'jellyfish_lamp',
+    name: '发光水母灯',
+    description: '浮球里养着一只发光水母，入夜把脚下的甲板照亮。纯装饰，有四种花色，建好后随时免费更换。',
+    color: '#dce9ff',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 3 },
+      { itemId: 'polymer_scrap', qty: 2 },
+      { itemId: 'copper_coil', qty: 1 }
+    ],
+    maxLevel: 1,
+    decor: true,
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 90 },
+      2: { level: 2, upgradeCosts: [], maxHp: 90 },
+      3: { level: 3, upgradeCosts: [], maxHp: 90 }
+    }
   }
 };
+
+/** Next level this facility can be upgraded to, or null when it is finished. */
+export function nextBuildingLevel(kind: BuildingKind, level: 1 | 2 | 3): 2 | 3 | null {
+  return level < (BUILDINGS[kind]?.maxLevel ?? 3) ? ((level + 1) as 2 | 3) : null;
+}
+
+export function isDecorBuilding(kind: BuildingKind): boolean {
+  return BUILDINGS[kind]?.decor === true;
+}
 
 export type BuildingCategory = 'attack' | 'defense' | 'development';
 
@@ -743,7 +778,8 @@ export const BUILDING_CATEGORY: Record<BuildingKind, BuildingCategory> = {
   fish_farm: 'development',
   pedal_generator: 'development',
   eel_generator: 'development',
-  wok_radar: 'development'
+  wok_radar: 'development',
+  jellyfish_lamp: 'development'
 };
 
 /** Grid footprint of a facility. The camp is the only 2x2 structure. */
@@ -794,7 +830,8 @@ export const BUILDING_SUMMARY: Record<BuildingKind, string> = {
   megaphone: '提升相邻发电机效率，并缓慢安抚俘虏士气。',
   pedal_generator: '人力发电，最多连接 3 台用电设施。',
   lightning_rod: '暴风雨中接引闪电充电，保护其他设施。',
-  wok_radar: '雾天和暴风雨中显示海盗方向与距离。'
+  wok_radar: '雾天和暴风雨中显示海盗方向与距离。',
+  jellyfish_lamp: '纯装饰灯：入夜发光，不增产也不招引鱼群。'
 };
 
 export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
@@ -815,5 +852,6 @@ export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'pedal_generator',
   'eel_generator',
   'lightning_rod',
-  'wok_radar'
+  'wok_radar',
+  'jellyfish_lamp'
 ];

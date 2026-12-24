@@ -2,8 +2,10 @@ import {
   BUILDINGS,
   RAFT_GRID_CONFIG,
   buildingCells,
-  buildingCenter
+  buildingCenter,
+  nextBuildingLevel
 } from '../config/buildings.ts';
+import { DEFAULT_LAMP_VARIETY, isOpenLampVariety, type LampVariety } from '../config/lamps.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDE_VECTORS, BARRICADE_SIDES } from '../config/barricades.ts';
 import { computeAdjacency } from '../config/adjacency.ts';
 import {
@@ -866,13 +868,41 @@ export function wallsCoveringTile(shelter: ShelterState, gx: number, gz: number)
   return out;
 }
 
+const LAMP_REFUSED = '这种水母灯还不能建造';
+
+/** Variety a new building starts with: undefined for anything but a lamp, null for one not on offer. */
+function lampVarietyFor(kind: BuildingKind, wanted: LampVariety | undefined): LampVariety | null | undefined {
+  if (kind !== 'jellyfish_lamp') return undefined;
+  if (wanted === undefined) return DEFAULT_LAMP_VARIETY;
+  return isOpenLampVariety(wanted) ? wanted : null;
+}
+
+/** Swaps the creature inside a lamp. Free, because every variety costs the same and does nothing. */
+export function setLampVariety(
+  shelter: ShelterState,
+  uid: string,
+  variety: LampVariety | undefined
+): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  const b = shelter.buildings.find((it) => it.uid === uid);
+  if (!b || b.hp <= 0 || b.kind !== 'jellyfish_lamp') return { ok: false, reason: '未找到水母灯' };
+  if (!isOpenLampVariety(variety)) return { ok: false, reason: LAMP_REFUSED };
+  if (b.lampVariety === variety) return { ok: false, reason: '已经是这种水母灯了' };
+  b.lampVariety = variety;
+  return { ok: true, building: b };
+}
+
 export function placeBuilding(
   shelter: ShelterState,
   kind: BuildingKind,
   gx: number,
   gz: number,
-  opts?: { avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }> }
+  opts?: {
+    avoidPoints?: ReadonlyArray<{ x: number; z: number; radius?: number }>;
+    lampVariety?: LampVariety;
+  }
 ): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  const lampVariety = lampVarietyFor(kind, opts?.lampVariety);
+  if (lampVariety === null) return { ok: false, reason: LAMP_REFUSED };
   const validation = validateBuildingPlacement(shelter, kind, gx, gz, {
     avoidPoints: opts?.avoidPoints,
     checkCosts: true
@@ -896,7 +926,8 @@ export function placeBuilding(
     hp: maxHp,
     maxHp,
     // The first water purifier must be explicitly started by the player (P1-4).
-    runState: kind === 'water_purifier' ? 'OFF' : undefined
+    runState: kind === 'water_purifier' ? 'OFF' : undefined,
+    lampVariety
   };
   shelter.buildings.push(created);
   return { ok: true, building: created };
@@ -907,8 +938,11 @@ export function startBuildingConstruction(
   kind: BuildingKind,
   gx: number,
   gz: number,
-  builderUid: string | null
+  builderUid: string | null,
+  opts?: { lampVariety?: LampVariety }
 ): { ok: boolean; building?: PlacedBuilding; reason?: string } {
+  const lampVariety = lampVarietyFor(kind, opts?.lampVariety);
+  if (lampVariety === null) return { ok: false, reason: LAMP_REFUSED };
   const builder = builderUid ? captiveByUid(shelter, builderUid) : undefined;
   if (builderUid && !builder) return { ok: false, reason: '未找到建造俘虏' };
   if (builder?.workKind) return { ok: false, reason: '该俘虏正在做其他工作' };
@@ -938,7 +972,8 @@ export function startBuildingConstruction(
     runState: kind === 'water_purifier' ? 'OFF' : undefined,
     constructionSec: totalSec,
     constructionTotalSec: totalSec,
-    builderCaptiveUid: builder?.uid ?? null
+    builderCaptiveUid: builder?.uid ?? null,
+    lampVariety
   };
   shelter.buildings.push(created);
   if (builder) {
@@ -973,8 +1008,10 @@ export function upgradeBuilding(
 ): { ok: boolean; building?: PlacedBuilding; reason?: string } {
   const b = shelter.buildings.find((it) => it.uid === uid);
   if (!b) return { ok: false, reason: '未找到指定建筑' };
-  if (b.level >= 3) return { ok: false, reason: '建筑已升至最高 Lv3' };
-  const nextLv = (b.level + 1) as 2 | 3;
+  const nextLv = nextBuildingLevel(b.kind, b.level);
+  if (!nextLv) {
+    return { ok: false, reason: b.level >= 3 ? '建筑已升至最高 Lv3' : `${BUILDINGS[b.kind].name}没有等级可升` };
+  }
   const def = BUILDINGS[b.kind];
   const spec = def.levels[nextLv];
   // Upgrades always succeed once materials are paid; players are pushed out of the new

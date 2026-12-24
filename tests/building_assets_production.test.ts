@@ -23,7 +23,7 @@ import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
 import { TURRET_ARM_COCKED, TURRET_ARM_RELEASE } from '../src/client/render/turretThrow.ts';
 import { createRaftWallModel, disposeRaftWallPrototypes } from '../src/client/render/wallModels.ts';
 import { getBuildingCollisionBox } from '../src/shared/config/buildingCollision.ts';
-import { BUILDING_ORDER, RAFT_GRID_CONFIG } from '../src/shared/config/buildings.ts';
+import { BUILDINGS, BUILDING_ORDER, RAFT_GRID_CONFIG } from '../src/shared/config/buildings.ts';
 import { FISH_CATALOG, FISH_SPECIES_ORDER } from '../src/shared/config/fishCatalog.ts';
 import { WALL_COLLISION, WALL_ORDER } from '../src/shared/config/walls.ts';
 import type { AuthoritativeWorldSnapshot, BuildingKind, FishSpeciesId, WallKind } from '../src/shared/types.ts';
@@ -44,7 +44,7 @@ interface CanonicalAssetVariant {
   worker?: boolean;
 }
 
-function buildCanonical74Variants(): CanonicalAssetVariant[] {
+function buildCanonicalVariants(): CanonicalAssetVariant[] {
   const out: CanonicalAssetVariant[] = [];
   for (const kind of BUILDING_ORDER) {
     if (kind === 'camp_core') {
@@ -83,6 +83,7 @@ function buildCanonical74Variants(): CanonicalAssetVariant[] {
       continue;
     }
     for (const level of [1, 2, 3] as const) {
+      if (level > (BUILDINGS[kind].maxLevel ?? 3)) break;
       out.push({
         assetKey: getBuildingAssetKey(kind, level),
         assetId: `${kind}_lv${level}`,
@@ -106,7 +107,7 @@ function buildCanonical74Variants(): CanonicalAssetVariant[] {
   return out;
 }
 
-const CANONICAL_74 = buildCanonical74Variants();
+const CANONICAL = buildCanonicalVariants();
 
 function expectedAnimatedParts(v: CanonicalAssetVariant): {
   required: string[];
@@ -146,6 +147,8 @@ function expectedAnimatedParts(v: CanonicalAssetVariant): {
       return v.campStage === 5
         ? { required: ['pulse', 'sway', 'arc', 'radar', 'turbine'] }
         : { required: ['pulse', 'sway'] };
+    case 'jellyfish_lamp':
+      return { required: ['swing', 'vessel', 'tassel', 'bell', 'fringe', 'bubbles', 'halo', 'pool'], forbidden: ['arc', 'pulse'] };
     case 'fish_farm':
       // .glb omits baked fish; runtime attachFishFarmSpeciesVisuals adds `swim`.
       return { required: [], forbidden: ['swim'] };
@@ -393,22 +396,22 @@ function recordDisposals<T>(fn: () => T): {
   }
 }
 
-describe('Building & Wall Production Assets (74-variant contract)', () => {
-  it('computes exactly 74 canonical variants from BUILDING_ORDER and WALL_ORDER', () => {
-    expect(BUILDING_ORDER).toHaveLength(19);
+describe('Building & Wall Production Assets (75-variant contract)', () => {
+  it('computes exactly 75 canonical variants from BUILDING_ORDER and WALL_ORDER', () => {
+    expect(BUILDING_ORDER).toHaveLength(20);
     expect(WALL_ORDER).toHaveLength(4);
-    expect(CANONICAL_74).toHaveLength(74);
-    expect(new Set(CANONICAL_74.map((v) => v.assetKey)).size).toBe(74);
+    expect(CANONICAL).toHaveLength(75);
+    expect(new Set(CANONICAL.map((v) => v.assetKey)).size).toBe(75);
   });
 
-  it('maps all 74 canonical keys in public/assets/models/manifest.json to valid .glb binaries', () => {
+  it('maps all 75 canonical keys in public/assets/models/manifest.json to valid .glb binaries', () => {
     expect(fs.existsSync(MANIFEST_PATH), 'manifest.json must exist').toBe(true);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) as {
       models?: Record<string, string>;
     };
     const models = manifest.models ?? {};
 
-    for (const v of CANONICAL_74) {
+    for (const v of CANONICAL) {
       const rel = models[v.assetKey];
       expect(rel, `manifest missing key ${v.assetKey}`).toBeTruthy();
       const glbPath = path.resolve(MODELS_DIR, rel);
@@ -445,7 +448,9 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       // Verify bounding box X/Z extents stay within tile/collision bounds
       // Only the boom with its trolley, rope and net may hang over the sea, above the walkway.
       const overWater = v.kind === 'fishing_net' ? ['boom', 'trolley', 'ropeRun', 'bait'] : [];
-      const { box, size, tris } = computeGltfWorldBounds(gltf, overWater);
+      // Two sheets of the lamp are light, not matter.
+      const light = v.kind === 'jellyfish_lamp' ? ['halo', 'pool'] : [];
+      const { box, size, tris } = computeGltfWorldBounds(gltf, [...overWater, ...light]);
       for (const yaw of overWater.length ? [Math.PI / 2, Math.PI, -Math.PI / 2] : []) {
         const turned = computeGltfWorldBounds(gltf, overWater, yaw).size;
         const footprint = getBuildingCollisionBox(v.kind as BuildingKind, v.level);
@@ -496,13 +501,15 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
     );
   });
 
-  it('builds synchronous fallback models for all 74 variants + fish_farm species with sharedGeo/sharedMat and collision bounds parity', () => {
+  it('builds synchronous fallback models for the 74 variants drawn in code + fish_farm species with sharedGeo/sharedMat and collision bounds parity', () => {
     const kit = makeMockKit();
     const kitMats = collectKitMaterialSet(kit);
     try {
       const campHeights: number[] = [];
 
-      for (const v of CANONICAL_74) {
+      for (const v of CANONICAL) {
+        // The lamp exists as a GLB only; until it has loaded the game shows its plain crate.
+        if (v.kind === 'jellyfish_lamp') continue;
         const opts =
           v.kind === 'camp_core'
             ? { campStage: v.campStage }
@@ -781,12 +788,12 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
     }
   });
 
-  it('verifies Draco mesh compression, WebP textures, finite bounds, and zero unused PBR textures across all 74 GLBs', () => {
+  it('verifies Draco mesh compression, WebP textures, finite bounds, and zero unused PBR textures across all 75 GLBs', () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) as {
       models: Record<string, string>;
     };
 
-    for (const v of CANONICAL_74) {
+    for (const v of CANONICAL) {
       const glbPath = path.resolve(MODELS_DIR, manifest.models[v.assetKey]);
       const { gltf, bin } = parseGlbChunks(glbPath);
 

@@ -442,5 +442,11 @@
     "bytes": 46564,
     "tris": 2816,
     "sha256": "d6963839b010712727d57d49ce12e6ca84d07fe4768b99380c1b3110e865a5e6"
+  },
+  "jellyfish_lamp:lv1": {
+    "file": "jellyfish_lamp_lv1.glb",
+    "bytes": 68440,
+    "tris": 4541,
+    "sha256": "df9b3abf2114c223bdcd44f4fc27d219e44f2372af8fbb232b598ece0f2a88ef"
   }
 }

@@ -1,4 +1,4 @@
-import { BUILDINGS, RAFT_GRID_CONFIG, buildingCells, buildingCenter } from '../config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCells, buildingCenter, isDecorBuilding } from '../config/buildings.ts';
 import { BARRICADE_CONFIG, BARRICADE_SIDES, BARRICADE_SIDE_VECTORS } from '../config/barricades.ts';
 import {
   OPPOSITE_WALL_SIDE,
@@ -469,7 +469,7 @@ function damageTileAndBuilding(
 
   const b = buildingAt(shelter, tile.gx, tile.gz);
   // A facility anchors the deck plate: incoming attacks deal only 60% to the tile.
-  const buildingProtection = b ? 0.6 : 1;
+  const buildingProtection = b && !isDecorBuilding(b.kind) ? 0.6 : 1;
   const dealt = remaining * tierDamageMult(tile) * buildingProtection;
   const hadHp = tile.hp > 0;
   tile.hp = Math.max(0, tile.hp - dealt);
@@ -1323,7 +1323,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       continue;
     }
     if (attackKind === 'acid') {
-      const targets = shelter.buildings.filter((b) => b.hp > 0);
+      const targets = shelter.buildings.filter((b) => b.hp > 0 && !isDecorBuilding(b.kind));
       const target =
         targets.find((b) => b.kind === 'defense_turret') ??
         targets[Math.floor(hash01(def.wave, def.nextEventId, 7) * Math.max(1, targets.length))];
@@ -1360,7 +1360,7 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       continue;
     }
     if (attackKind === 'ranged') {
-      const targets = shelter.buildings.filter((b) => b.hp > 0);
+      const targets = shelter.buildings.filter((b) => b.hp > 0 && !isDecorBuilding(b.kind));
       const target =
         targets.find((b) => b.kind === 'defense_turret') ??
         targets[Math.floor(hash01(def.wave, def.nextEventId, 7) * Math.max(1, targets.length))];
@@ -1480,7 +1480,7 @@ function stepMicroWeather(shelter: ShelterState, dt: number): void {
           shelter.power.charge = Math.min(100, shelter.power.charge + 60);
           pushDefenseEvent(def, 'success', '⚡ 避雷针接引风暴鳐的雷云，电池 +60%！');
         } else {
-          const targets = shelter.buildings.filter((b) => b.hp > 0);
+          const targets = shelter.buildings.filter((b) => b.hp > 0 && !isDecorBuilding(b.kind));
           const target = targets[Math.floor(Math.random() * Math.max(1, targets.length))];
           if (target) igniteOrShatterBuilding(shelter, target, 45);
           pushDefenseEvent(def, 'danger', '⚡ 雷云风暴鳐劈落天雷！快补铜丝避雷针白嫖电力。');

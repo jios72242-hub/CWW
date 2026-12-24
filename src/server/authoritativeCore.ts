@@ -30,7 +30,8 @@ import {
   maxDurabilityForCamp,
   XP_REWARD
 } from '../shared/config/progression.ts';
-import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter } from '../shared/config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter, nextBuildingLevel } from '../shared/config/buildings.ts';
+import { LAMP_LABELS } from '../shared/config/lamps.ts';
 import { awardShelterXp, campUpgrade } from '../shared/sim/progression.ts';
 import {
   captiveExtractionFailureChance,
@@ -79,6 +80,7 @@ import {
   demolishBuilding,
   expandRaftTile,
   relocateBuilding,
+  setLampVariety,
   startBuildingConstruction,
   reinforceRaftTile,
   repairGearAtBench,
@@ -869,7 +871,9 @@ export class AuthoritativeServerCore {
             }
           }
           const r = isBuildingUnlocked(msg.kind, sh.progression)
-            ? startBuildingConstruction(sh, msg.kind, msg.gx, msg.gz, msg.builderUid ?? null)
+            ? startBuildingConstruction(sh, msg.kind, msg.gx, msg.gz, msg.builderUid ?? null, {
+                lampVariety: msg.lampVariety
+              })
             : { ok: false, reason: `尚未解锁：${buildingUnlockText(msg.kind)}` };
           ok = r.ok;
           resultMsg = r.ok
@@ -1027,17 +1031,18 @@ export class AuthoritativeServerCore {
           resultMsg = r.ok ? '设施已停止' : (r.reason ?? '停止失败');
         } else if (msg.action === 'UPGRADE' && msg.uid) {
           const target = sh.buildings.find((b) => b.uid === msg.uid);
+          const finished = Boolean(target) && !nextBuildingLevel(target!.kind, target!.level);
           const nextLevel = target ? Math.min(3, target.level + 1) : 2;
           const upgradeAllowed =
             Boolean(target) &&
-            target!.level < 3 &&
+            !finished &&
             canUpgradeBuildingLevel(sh.progression, nextLevel as 2 | 3);
           const r = upgradeAllowed
             ? upgradeBuilding(sh, msg.uid)
             : {
                 ok: false,
                 reason:
-                  target && target.level >= 3
+                  finished
                     ? '设施已满级'
                     : `升级条件未满足：需要 ${buildingUpgradeRequirementText(nextLevel as 2 | 3)}`
               };
@@ -1054,6 +1059,12 @@ export class AuthoritativeServerCore {
               }
             }
           }
+        } else if (msg.action === 'SET_LAMP' && msg.uid) {
+          const r = setLampVariety(sh, msg.uid, msg.lampVariety);
+          ok = r.ok;
+          resultMsg = r.ok
+            ? `水母灯已换成${LAMP_LABELS[r.building!.lampVariety!].name}`
+            : (r.reason ?? '更换失败');
         } else if (msg.action === 'DEMOLISH' && msg.uid) {
           const r = demolishBuilding(sh, msg.uid);
           ok = r.ok;

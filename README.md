@@ -1,6 +1,6 @@
 # 海上翻身（Sea Comeback）
 
-> **海上工坊版**　74 个建筑和围墙模型已更新，新增甲板材质与设施运行反馈。查看[模型说明、图鉴与独立网页打包方法](docs/MARINE.md)。
+> **海上工坊版**　75 个建筑和围墙模型已更新，新增甲板材质与设施运行反馈。查看[模型说明、图鉴与独立网页打包方法](docs/MARINE.md)。
 
 > **在线直接游玩（GitHub Pages）**：https://jios72242-hub.github.io/CWW/
 > **在线多人联机权威服（Railway）**：`wss://ws-server-production-b8afa6f6.up.railway.app`（大厅默认已填入，可直接创建或输入 6 位房间码与好友跨网络合作）

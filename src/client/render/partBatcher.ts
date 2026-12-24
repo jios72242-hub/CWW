@@ -30,7 +30,8 @@ const tmpSphere = new THREE.Sphere();
  * buildings. Only marine GLB parts qualify: their geometry and material are shared between all
  * clones of a template (`sharedGeo` / `sharedMat`), and their materials are built-in standard
  * materials whose shader patches handle `USE_INSTANCING`. Transparent parts stay individual so
- * three.js can still sort them back to front.
+ * three.js can still sort them back to front, unless their material says it copes with any order
+ * (`batchable`: faint sheets that write no depth and carry a fixed render order).
  */
 export function isBatchablePart(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
@@ -38,8 +39,8 @@ export function isBatchablePart(obj: THREE.Object3D): obj is THREE.Mesh {
     return false;
   }
   const mat = mesh.material;
-  if (Array.isArray(mat) || !(mat instanceof THREE.MeshStandardMaterial)) return false;
-  if (mat.transparent || mat.userData.sharedMat !== true) return false;
+  if (Array.isArray(mat) || mat.userData.sharedMat !== true) return false;
+  if (mat.userData.batchable !== true && (!(mat instanceof THREE.MeshStandardMaterial) || mat.transparent)) return false;
   return mesh.geometry.userData.sharedGeo === true && mesh.morphTargetInfluences === undefined;
 }
 
@@ -117,6 +118,7 @@ export class PartBatcher {
     inst.frustumCulled = false;
     inst.castShadow = like.castShadow;
     inst.receiveShadow = like.receiveShadow;
+    inst.renderOrder = like.renderOrder;
     inst.name = `batch:${like.name}`;
     this.group.add(inst);
     return inst;

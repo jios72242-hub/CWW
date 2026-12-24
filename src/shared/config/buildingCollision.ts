@@ -78,6 +78,12 @@ export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, Bu
     1: { halfX: 0.84, halfZ: 0.84 },
     2: { halfX: 0.86, halfZ: 0.86 },
     3: { halfX: 0.9, halfZ: 0.9 }
+  },
+  /** Barrel foot behind, float hanging in front: slim enough to walk past on either side. */
+  jellyfish_lamp: {
+    1: { halfX: 0.52, halfZ: 0.84 },
+    2: { halfX: 0.52, halfZ: 0.84 },
+    3: { halfX: 0.52, halfZ: 0.84 }
   }
 };
 

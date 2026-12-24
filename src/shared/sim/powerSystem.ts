@@ -1,4 +1,4 @@
-import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, isDecorBuilding } from '../config/buildings.ts';
 import { CAPTIVE_CONFIG, CAPTIVE_FEED_ITEMS, POWER_CONFIG } from '../config/power.ts';
 import { createEmptyFishCaught, fishDropsFor, rollFishSpecies } from '../config/fishCatalog.ts';
 import type { AdjacencySnapshot } from '../config/adjacency.ts';
@@ -463,7 +463,7 @@ export function stepLightning(shelter: ShelterState, phase: WeatherPhase, dt: nu
     return;
   }
 
-  const candidates = shelter.buildings.filter((b) => b.hp > 0);
+  const candidates = shelter.buildings.filter((b) => b.hp > 0 && !isDecorBuilding(b.kind));
   if (candidates.length === 0) {
     power.lightningX = 0;
     power.lightningZ = 0;
