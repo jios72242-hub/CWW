@@ -19,8 +19,8 @@ const notes={
   camp_core:'蓝色立缝屋面、铜边舷窗和条纹雨棚。升到二级增加上层，三级可见屋顶光伏板。',
   dormitory:'低檐木屋加装床边暖窗、晾衣绳和门灯。升级后屋顶抬高，居住空间扩大。',
   storage_chest:'箱盖增加跨顶钢带、侧提绳和铜扣。随等级提高，箱体逐渐加深。',
-  gear_bench:'工具按工位排在台沿，下方收纳抽屉与上方机械河豚分层放置。',
-  respawn_beacon:'信标灯周边设有环形检修栏，后方两盏引导灯标记返航方向。',
+  gear_bench:'铆接钢板做的机械河豚就是压力鼓，右眼表盘是自己装备的耐久。维修或升级成功后，夹具夹住、鼓身抬起、软管传压、工具加工、松开、嘴部短喷蒸汽。一级手动虎钳和弹簧锤，二级导轨铆钉枪，三级双臂和四工位转台。',
+  respawn_beacon:'三联电鳗舱经铜导体和螺旋电缆把能量送到塔顶。平时慢扫，有队员出海时亮起光束，安全撤离后播放一次归航脉冲。一级信号杆，二级木塔，三级完整灯塔。',
   water_purifier:'启动后滤筒转动，阀口出水。侧面的量筒显示待收取水量，停机和满仓时停止出水。',
   sea_purifier:'铜质管路连通分级滤柱，侧面的量筒随存水量变化。通电可加快生产。',
   crop_planter:'沿箱边敷设灌溉管。海蔬随生产进度长高，靠近黄金马桶可获得肥力加成。',
@@ -104,6 +104,10 @@ scene.add(floor,foot,ring)
 let kind='camp_core',level=3,version=1,worker=false,night=false,group='全部',fillQty=7,active=true,strain=false,worn=false
 const links={oxygen:false,powered:false,watered:false}
 let species='striped_bream',folded=false
+// Preview only: none of these reach a save or a server.
+const raft={away:0,homeAge:Infinity,charge:0,night:0,work:null,workAge:Infinity,gauge:.7}
+const JOBS={repair:'维修',weapon:'武器',hook:'钩爪',oxygen:'气瓶',securePod:'安全箱',boat:'小艇'}
+let channel=0
 const ponds=new PondSchool(versions[1],kit)
 scene.add(ponds.group)
 let root, anim, building, seq=0, extent=1.7
@@ -164,6 +168,8 @@ function panel() {
     extra+=[['oxygen','富氧'],['watered','供水'],['powered','通电']].map(([k,label])=>`<button data-link="${k}" aria-pressed="${links[k]}">模拟：${label}</button>`).join('')
     extra+=`<button data-species>模拟鱼种：${({striped_bream:'普通鱼',golden_koi_king:'黄金锦鲤王',bulb_angler:'灯泡鮟鱇',volt_eel:'雷鳗'})[species]}</button>`
   }
+  if(version && kind==='respawn_beacon') extra+=`<button data-away aria-pressed="${raft.away>0}">模拟：有人出海</button><button data-channel aria-pressed="${channel>0}">模拟：${channel?'取消撤离':'撤离读条'}</button><button data-home>模拟：安全返航</button>`
+  if(version && kind==='gear_bench') extra+=Object.entries(JOBS).map(([k,label])=>`<button data-job="${k}">模拟：${label}</button>`).join('')
   $('extra').innerHTML=extra
   for(const btn of $('compare').children) btn.setAttribute('aria-pressed',pressed(+btn.dataset.v,version))
   for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
@@ -220,6 +226,8 @@ function select(id){
   strain=worn=folded=false
   Object.assign(links,{oxygen:false,powered:false,watered:false})
   species='striped_bream'
+  channel=0
+  Object.assign(raft,{away:0,homeAge:Infinity,charge:0,work:null,workAge:Infinity,gauge:.7})
   show()
 }
 $('groups').onclick=e=>{
@@ -244,6 +252,10 @@ $('extra').onclick=e=>{
   if(e.target.hasAttribute('data-worn')) {worn=!worn;panel()}
   if(e.target.hasAttribute('data-haul')) {fillQty=fillQty>=10?1:fillQty+1;panel()}
   if(e.target.hasAttribute('data-fold')) {folded=!folded;panel()}
+  if(e.target.hasAttribute('data-away')) {raft.away=raft.away?0:1;panel()}
+  if(e.target.hasAttribute('data-channel')) {channel=channel?0:1;panel()}
+  if(e.target.hasAttribute('data-home')) {channel=raft.charge=raft.away=0;raft.homeAge=0;panel()}
+  if(e.target.dataset.job) {raft.work=e.target.dataset.job;raft.workAge=0;raft.gauge=raft.work==='repair'?1:.7}
   if(e.target.dataset.link) {links[e.target.dataset.link]=!links[e.target.dataset.link];panel()}
   if(e.target.hasAttribute('data-species')) {
     const order=['striped_bream','golden_koi_king','bulb_angler','volt_eel']
@@ -294,8 +306,12 @@ function renderFrame(ms){
     building.maxHp=100
     building.hp=worn?50:100
     if(anim.pond) Object.assign(anim.pond.links,links)
+    raft.homeAge+=dt
+    raft.workAge+=dt
+    raft.night=night?1:0
+    raft.charge=channel?Math.min(1,raft.charge+dt/5):0
     // 0 is the front (+Z) edge: the preview has no deck, so the open side is simulated.
-    syncFacilityMotion(anim,building,{charge:fillQty*10,overload:strain},time,dt,1,folded?null:0)
+    syncFacilityMotion(anim,building,{charge:fillQty*10,overload:strain},time,dt,1,folded?null:0,raft)
     ponds.begin()
     if(anim.pond) {
       ponds.group.scale.setScalar(root.scale.x)

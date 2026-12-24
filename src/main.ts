@@ -1595,6 +1595,11 @@ function runFrame(nowMs: number): void {
   }
   renderer?.setFloatingLabelsVisible(!hud.isDrawerOpen());
 
+  if (renderer) {
+    const events = renderer.raftEvents;
+    events.covered = hud.isOverlayOpen();
+    events.workCovered = events.workWaiting && (events.covered || hud.isDrawerCoveringRaft());
+  }
   renderer?.render(
     latestSnap,
     interpolator,

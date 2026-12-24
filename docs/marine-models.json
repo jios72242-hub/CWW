@@ -157,21 +157,21 @@
   },
   "gear_bench:lv1": {
     "file": "gear_bench_lv1.glb",
-    "bytes": 34388,
-    "tris": 2040,
-    "sha256": "077f77528acda099a114858c9278c2487fa92f30d952798308c642059256d02b"
+    "bytes": 89344,
+    "tris": 6047,
+    "sha256": "4c2507a5ea529e4a25c38afeefcf459232d48922cdac9f7ad0a719812ecd202d"
   },
   "gear_bench:lv2": {
     "file": "gear_bench_lv2.glb",
-    "bytes": 40164,
-    "tris": 2425,
-    "sha256": "5a6d9ea2eaac001d3047437bc4e7702d82387c24934fdc47a3332fdea404e3c1"
+    "bytes": 93268,
+    "tris": 6706,
+    "sha256": "7873db5ba2e886df24dbcce3cbfb65ae680ebfc51d333e47ae229ed3cc5ef016"
   },
   "gear_bench:lv3": {
     "file": "gear_bench_lv3.glb",
-    "bytes": 44016,
-    "tris": 2641,
-    "sha256": "9b3fa09e381ce6cebfa53a6919a9ee531ffd376b6538b50c3ea129fa1a9f4622"
+    "bytes": 107848,
+    "tris": 7558,
+    "sha256": "1433335559787173a33cc06185bddab892de0902c9fa28513c6bf505329e918d"
   },
   "golden_toilet:lv1": {
     "file": "golden_toilet_lv1.glb",
@@ -283,21 +283,21 @@
   },
   "respawn_beacon:lv1": {
     "file": "respawn_beacon_lv1.glb",
-    "bytes": 40900,
-    "tris": 2629,
-    "sha256": "abc76bb62632ed9a74c1129a50fe20576803d112c7e83ddd5200de3280d082ae"
+    "bytes": 66012,
+    "tris": 4815,
+    "sha256": "11e0d5dd141775edf3f9ae4ece58ab723026b8dfb468db707f33ea3bef56a55d"
   },
   "respawn_beacon:lv2": {
     "file": "respawn_beacon_lv2.glb",
-    "bytes": 54200,
-    "tris": 3578,
-    "sha256": "6aee8147c98938a9dbbc725c48de8357053d55dd7f636284849b0def513e6e7d"
+    "bytes": 73212,
+    "tris": 5343,
+    "sha256": "e4b2696596c83fdd3bc5c5c943c7af3a667f1de8243b40b9fe40b14f7a055fe5"
   },
   "respawn_beacon:lv3": {
     "file": "respawn_beacon_lv3.glb",
-    "bytes": 53268,
-    "tris": 3529,
-    "sha256": "88859661f24b031acc4d98cdc86873200ef29a733497ce8080915d7a1ef00e92"
+    "bytes": 82576,
+    "tris": 6471,
+    "sha256": "507284b247a43feb37f3c2150574c30fccb25262ba9f5a7e4cdb9709010cc4d0"
   },
   "salt_rack:lv1": {
     "file": "salt_rack_lv1.glb",

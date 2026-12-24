@@ -4,6 +4,7 @@ import { finishOxygenMaterial } from './pufferOxygen.ts';
 import { finishPondWater } from './pondRig.ts';
 import { finishPondFish, type PondModel } from './pondSchool.ts';
 import { finishEelSkin } from './eelRig.ts';
+import { finishBeam } from './beaconRig.ts';
 import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
 import { addSwim, createFishWarmupProbes, getFishSwimStyle } from './fishSwim.ts';
 import { addShoreNet } from './shoreNet.ts';
@@ -109,6 +110,8 @@ const ASSET_VERSION_QUERIES: ReadonlyArray<readonly [prefix: string, query: stri
   ['eel_generator:', '?v=2'],
   ['fishing_net:', '?v=2'],
   ['fish_farm:', '?v=2'],
+  ['respawn_beacon:', '?v=2'],
+  ['gear_bench:', '?v=2'],
   ['defense_turret:', '?v=2'],
   ['attack:turret:', '?v=2'],
   ['entity:boat:', '?v=2'],
@@ -978,10 +981,17 @@ export class ModelAssetManager {
       if (obj.name === 'jaw') obj.userData.baseRx = obj.rotation.x;
       if (!(obj instanceof THREE.Mesh)) return;
       obj.geometry.userData.sharedGeo = true;
-      obj.castShadow = !obj.material.transparent && (obj.name.endsWith('_static_atlas') || obj.name === 'fittings' || /^(crane|boom)(_metal)?$/.test(obj.name));
+      obj.castShadow = !obj.material.transparent && (obj.name.endsWith('_static_atlas') || obj.name === 'fittings' || /^(crane|boom)(_metal)?$/.test(obj.name) ||
+        // The steel puffer of the workshop is the largest shape on its bench.
+        (root.userData.benchRevision === 1 && /^pulse(_metal)?$/.test(obj.name)));
       obj.receiveShadow = obj.castShadow;
       const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of materials) {
+        if (mat.name === 'mat_beam') {
+          this.ownedMaterials.add(mat);
+          finishBeam(obj);
+          continue;
+        }
         if (this.ownedMaterials.has(mat)) continue;
         mat.userData.sharedMat = true;
         this.ownedMaterials.add(mat);
@@ -995,7 +1005,7 @@ export class ModelAssetManager {
             finishPondWater(mat);
             continue;
           }
-          const sea = root.userData.netRevision === 1 || root.userData.farmRevision === 1;
+          const sea = [root.userData.netRevision, root.userData.farmRevision, root.userData.beaconRevision, root.userData.benchRevision].includes(1);
           if (eel && mat.name === 'Eel_skin') {
             finishEelSkin(mat);
             continue;

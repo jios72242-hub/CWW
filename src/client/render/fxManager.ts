@@ -15,6 +15,7 @@ import type { SceneRenderer } from './sceneRenderer.ts';
 export type FxManagerHost = Pick<
   SceneRenderer,
   | 'animTime'
+  | 'buildingMeshes'
   | 'camera'
   | 'classifyRaidHit'
   | 'contactShadows'
@@ -370,7 +371,12 @@ export function syncLanternHalos(
     const y = b.kind === 'camp_core' ? 2.0 + campStage * 0.65 : isFire ? 1.55 : 1.35;
     const scale = b.kind === 'camp_core' ? 5.2 + campStage * 0.85 : isFire ? 3.8 : 3.4;
     sp.position.set(bc.x, y, bc.z);
-    if (b.kind === 'eel_generator' && !isFire) {
+    const beacon = b.kind === 'respawn_beacon' && !isFire ? self.buildingMeshes.get(b.uid)?.anim.beacon : undefined;
+    if (beacon) {
+      sp.position.y = 0.29 + beacon.lampY;
+      sp.position.z += beacon.axisZ;
+    }
+    if ((b.kind === 'eel_generator' || beacon) && !isFire) {
       // Kept on the far side from the camera, which may orbit, the halo is a backlight. In front of
       // the machine it would bleach the tank and the windings.
       const dx = self.camera.position.x - bc.x;
@@ -379,7 +385,8 @@ export function syncLanternHalos(
       sp.position.x -= dx * away;
       sp.position.z -= dz * away;
     }
-    sp.scale.set(scale, scale, 1);
+    const width = beacon ? 2.6 : scale;
+    sp.scale.set(width, width, 1);
   }
 
   for (const [key, sp] of self.lanternSprites) {

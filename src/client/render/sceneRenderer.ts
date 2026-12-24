@@ -56,9 +56,12 @@ import * as worldOverlay from './worldOverlay.ts';
 import * as fxManager from './fxManager.ts';
 import * as shelterRenderer from './shelterRenderer.ts';
 import { chooseOxygenFocus } from './pufferOxygen.ts';
+import { beaconFx } from './beaconRig.ts';
+import { benchFx } from './benchRig.ts';
 import { eelFx } from './eelRig.ts';
 import { netFx } from './netRig.ts';
 import { PondSchool, pondFx } from './pondSchool.ts';
+import { RaftEvents } from './raftEvents.ts';
 import * as raidRenderer from './raidRenderer.ts';
 
 export class SceneRenderer {
@@ -249,6 +252,8 @@ export class SceneRenderer {
   public oxygenFocus?: string;
   /** Fish of every farm on the raft. */
   public pondSchool!: PondSchool;
+  /** Settled returns and gear work, watched at home and at sea. */
+  public readonly raftEvents = new RaftEvents();
   /** 0 night .. 1 day, from the shared day cycle. */
   public daylight = 1;
   /** Zoomed out far enough that small creatures may update in coarser steps. */
@@ -653,6 +658,8 @@ export class SceneRenderer {
 
   private applyDetailLevel(): void {
     const lowDetail = this.qualityMode === 'smooth' || this.lowDetailAuto;
+    beaconFx.beam = !lowDetail;
+    benchFx.particles = !lowDetail;
     eelFx.arcs = !lowDetail;
     netFx.splash = !lowDetail;
     pondFx.full = !lowDetail;
@@ -1110,6 +1117,7 @@ export class SceneRenderer {
     }
 
     if (!snap) {
+      this.raftEvents.reset();
       this.shelterGroup.visible = true;
       this.raidGroup.visible = false;
       this.oceanMat.uniforms.uShowRaftFoam.value = 1;
@@ -1135,6 +1143,7 @@ export class SceneRenderer {
       return;
     }
 
+    this.raftEvents.observe(snap, dt);
     const inRaid = snap.mode === 'SEA_RAID' && snap.raid !== null;
     const visit = !inRaid && this.lodge?.active ? this.lodge : undefined;
     if (!visit && this.camera.near !== 0.5) {

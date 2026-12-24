@@ -1662,6 +1662,11 @@ export class ClientHud {
     return this.activeDrawer !== 'none';
   }
 
+  /** On a phone an open drawer hides the raft; on a wide screen the raft stays in view beside it. */
+  public isDrawerCoveringRaft(): boolean {
+    return this.isDrawerOpen() && this.drawerEl.offsetWidth > window.innerWidth * 0.6;
+  }
+
   public openHelp(): void {
     this.helpVisible = true;
     this.helpEl.style.display = 'flex';

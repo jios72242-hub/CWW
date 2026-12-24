@@ -1,6 +1,6 @@
 import { sailFlag } from './lodgeSurface.ts';
 import * as THREE from 'three';
-import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion } from './facilityMotion.ts';
+import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion, type RaftSignals } from './facilityMotion.ts';
 import { eelFx, eelSparkPoint } from './eelRig.ts';
 import { netFx, netPoint, netShadowTurn } from './netRig.ts';
 import { netSide } from './shoreNet.ts';
@@ -106,6 +106,7 @@ export type ShelterRendererHost = Pick<
   | 'buildingMeshes'
   | 'oxygenFocus'
   | 'pondSchool'
+  | 'raftEvents'
   | 'daylight'
   | 'farView'
   | 'captiveActors'
@@ -208,6 +209,9 @@ function applyGhostWallMaterial(model: THREE.Group, ghostMat: THREE.Material): v
 
 const scratchActiveBuildings = new Set<string>();
 const scratchSpark = new THREE.Vector3();
+const raftSignals: RaftSignals = {
+  away: 0, homeAge: Infinity, charge: 0, night: 0, work: null, workAge: Infinity, gauge: 1
+};
 const scratchSeenPlayers = new Set<string>();
 const scratchWallHitAges = new Map<string, number>();
 const scratchActiveWallUids = new Set<string>();
@@ -330,6 +334,14 @@ export function syncShelterScene(
   const activeB = scratchActiveBuildings;
   activeB.clear();
   self.pondSchool?.begin();
+  const events = self.raftEvents;
+  raftSignals.away = events?.away ?? 0;
+  raftSignals.homeAge = events?.homeAge ?? Infinity;
+  raftSignals.charge = events?.charge ?? 0;
+  raftSignals.night = 1 - self.daylight;
+  raftSignals.workAge = events?.workAge ?? Infinity;
+  raftSignals.gauge = snap.selfGear.durability / Math.max(1, snap.selfGear.maxDurability);
+  const playingBench = events?.work ? events.benchFor(snap.shelter.buildings, selfPos) : null;
   for (const b of snap.shelter.buildings) {
     activeB.add(b.uid);
     const worker =
@@ -492,9 +504,10 @@ export function syncShelterScene(
       pond.links.watered = links.watered;
       pond.links.oxygen = (buildingAdjacency.fishGrowthMult.get(b.uid) ?? 1) > 1;
     }
+    raftSignals.work = b.uid === playingBench ? events.work : null;
     const running = syncFacilityMotion(
       entry.anim, b, snap.shelter.power, self.animTime, dt, buildingAdjacency.powerMult.get(b.uid),
-      side ? WALL_SIDE_YAW[side] : null
+      side ? WALL_SIDE_YAW[side] : null, raftSignals
     );
     if (net) {
       entry.mesh.userData.shadowTurn = netShadowTurn(net, side ? WALL_SIDE_YAW[side] : null);
@@ -621,9 +634,21 @@ export function syncShelterScene(
           self.pools.spawnBurst(bx - 0.1, by + rig.coilTop, bz - 0.5, 0xe6f1f2, 2, 0.3);
           fxNext = self.animTime + 0.7;
         }
+      } else if (entry.anim.bench) {
+        const rig = entry.anim.bench;
+        if (rig.sparks) {
+          const at = rig.workAt;
+          self.pools.spawnBurst(bx + at.x, by + at.y, bz + at.z, 0xffd27a, 4, 0.16);
+        }
+        if (rig.steam) {
+          const at = rig.vent;
+          self.pools.spawnBurst(bx + at.x, by + at.y, bz + at.z, 0xd9e8ea, 5, 0.2);
+        }
       } else if (b.kind === 'gear_bench') {
         self.pools.spawnBurst(bx + 0.42, by + 1.52, bz - 0.06, 0xbae6fd, 2, 0.18);
         fxNext = self.animTime + 1.5;
+      } else if (entry.anim.beacon) {
+        fxNext = self.animTime + 1.25;
       } else if (b.kind === 'respawn_beacon') {
         self.pools.spawnBurst(bx, by + 2.12, bz, 0x22d3ee, 2, 0.18);
         fxNext = self.animTime + 1.25;

@@ -3,6 +3,8 @@ import { BUILDINGS } from '../../shared/config/buildings.ts';
 import { POWER_CONFIG } from '../../shared/config/power.ts';
 import { FIRST_RUN_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { BuildingKind, PlacedBuilding, ShelterPowerState } from '../../shared/types.ts';
+import { bindBeaconRig, syncBeaconRig, type BeaconSignals } from './beaconRig.ts';
+import { bindBenchRig, syncBenchRig, type BenchSignals } from './benchRig.ts';
 import { bindEelRig, syncEelRig } from './eelRig.ts';
 import { bindNetRig, syncNetRig } from './netRig.ts';
 import { bindPondRig, syncPondRig } from './pondRig.ts';
@@ -29,6 +31,8 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
       dialAxis: new THREE.Vector3(0,.283,.959).normalize()
     } : undefined,
     eel: kind === 'eel_generator' ? bindEelRig(mesh) : undefined,
+    beacon: kind === 'respawn_beacon' ? bindBeaconRig(mesh) : undefined,
+    bench: kind === 'gear_bench' ? bindBenchRig(mesh) : undefined,
     net: kind === 'fishing_net' ? bindNetRig(mesh) : undefined,
     pond: kind === 'fish_farm' ? bindPondRig(mesh) : undefined,
     spin: mesh.getObjectByName('spinner'),
@@ -53,6 +57,10 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
     swims
   };
 }
+/** Settled events of the raft that some machines answer to. */
+export type RaftSignals = BeaconSignals & BenchSignals;
+const AT_REST: RaftSignals = { away: 0, homeAge: Infinity, charge: 0, night: 0, work: null, workAge: Infinity, gauge: 1 };
+
 export type BuildingAnim = ReturnType<typeof bindBuildingAnim>;
 
 /** Hands the running state over when a machine swaps between its far and close-up model. */
@@ -71,8 +79,11 @@ export function syncFacilityMotion(
   dt: number,
   adjacentPowerMult = 1,
   /** Yaw towards the open water beside a fishing net; null when every side is taken. */
-  openSideYaw: number | null = null
+  openSideYaw: number | null = null,
+  signals: RaftSignals = AT_REST
 ): boolean {
+  if (a.beacon) return syncBeaconRig(a.beacon, b, signals, dt);
+  if (a.bench) return syncBenchRig(a.bench, b, signals, dt);
   if (a.net) return syncNetRig(a.net, b, openSideYaw, dt);
   if (a.pond) return syncPondRig(a.pond, b, dt);
   const { stock, charge, growth, flow, spin, pulse, sway, arc, radar, rider, jaw } = a;
