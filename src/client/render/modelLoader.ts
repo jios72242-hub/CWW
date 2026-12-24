@@ -101,9 +101,8 @@ export function getBuildingAssetKey(
  * players would keep the old one. Bump the number whenever the files behind a prefix change.
  */
 const ASSET_VERSION_QUERIES: ReadonlyArray<readonly [prefix: string, query: string]> = [
-  ['puffer_oxygen:lv1', '?o2=3'],
-  ['detail:puffer_oxygen:lv1', '?o2=3'],
-  ['puffer_oxygen:', '?o2=2'],
+  ['puffer_oxygen:', '?o2=3'],
+  ['detail:puffer_oxygen:', '?o2=3'],
   ['defense_turret:', '?v=2'],
   ['attack:turret:', '?v=2'],
   ['entity:boat:', '?v=2'],

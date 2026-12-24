@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PlacedBuilding } from '../../shared/types.ts';
 
 /**
- * Walking-beam oxygen machine (level 1). The fish inflates, the bellows on its tank rises, the
+ * Walking-beam oxygen machine (levels 1-3). The fish inflates, the bellows on its tank rises, the
  * beam tips over and the piston on the other side goes down. Everything here reads the snapshot:
  * no production rule lives in this file. Models without a `beam` node keep the older motion.
  */

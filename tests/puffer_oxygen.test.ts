@@ -73,7 +73,7 @@ describe('Puffer oxygen | local rendering only', () => {
         expect(names).toContain('eye_L');
         expect(names).toContain('tail');
       }
-      expect(file.length).toBeLessThan(detail ? 410000 : 51200);
+      expect(file.length).toBeLessThan(detail ? 410000 : 64 * 1024);
     }
   });
 });
@@ -113,7 +113,7 @@ function walkingBeam() {
   return { anim, rig: anim.oxygen!.rig!, b, run, shown: () => anim.oxygen!.rig!.bottles.filter(s=>s.node.visible).length };
 }
 
-describe('Puffer oxygen | walking-beam model of level 1', () => {
+describe('Puffer oxygen | walking-beam model', () => {
   it('drives the beam from the fish: inflated means bellows up and piston down', () => {
     const { anim, rig, run } = walkingBeam();
     let up = 0, down = 0;
@@ -195,24 +195,49 @@ describe('Puffer oxygen | walking-beam model of level 1', () => {
     for (let i=0; i<BUILDINGS.puffer_oxygen.levels[1].productionIntervalSec!*12; i++) stepShelterTick(shelter,1);
     expect(b.readyQty).toBe(OXYGEN_RACK_SLOTS);
   });
-  it('ships the moving parts in both versions and a new URL for returning players', () => {
-    for (const folder of ['models','detail']) {
-      const file = readFileSync('public/assets/'+folder+'/puffer_oxygen_lv1.glb');
-      const gltf = JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
-      const names = gltf.nodes.map((n:{name:string})=>n.name);
-      for (const n of ['bellows','linkL','beam','piston','flag','dial','eye_L','eye_R','air0'])
-        expect(names).toContain(n);
-      const racked = gltf.nodes.filter((n:{name:string})=>/^bottle\d$/.test(n.name));
-      expect(racked).toHaveLength(OXYGEN_RACK_SLOTS);
-      expect(new Set(racked.map((n:{mesh:number})=>n.mesh)).size).toBe(1);
-      if (folder === 'models') {
-        const tris = gltf.meshes.flatMap((m:{primitives:{indices:number}[]})=>m.primitives)
-          .reduce((sum:number,p:{indices:number})=>sum+gltf.accessors[p.indices].count/3,0);
-        expect(tris).toBeLessThanOrEqual(3823*1.2);
+  // Triangle counts of the models these replaced, from docs/marine-models.json at that time.
+  it.each([[1,3823],[2,4313],[3,4645]])('ships the moving parts of level %s in both versions', (level, before) => {
+    type Gltf = {
+      nodes: { name: string; mesh?: number; translation?: number[] }[];
+      meshes: { primitives: { indices: number; attributes: { POSITION: number } }[] }[];
+      accessors: { count: number; min: number[]; max: number[] }[];
+    };
+    const load = (folder: string): Gltf => {
+      const file = readFileSync('public/assets/'+folder+'/puffer_oxygen_lv'+level+'.glb');
+      return JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
+    };
+    const at = (g: Gltf, name: string) => g.nodes.find(n=>n.name===name)?.translation ?? [0,0,0];
+    const far = load('models'), near = load('detail');
+    const moving = ['pulse','bellows','linkL','beam','piston','flag','dial','turbine','eye_L','eye_R','air0'];
+    const slots = Array.from({ length: OXYGEN_RACK_SLOTS },(_,i)=>'bottle'+i);
+    for (const g of [far,near]) {
+      const names = g.nodes.map(n=>n.name);
+      for (const n of [...moving,...slots]) expect(names.filter(x=>x===n)).toEqual([n]);
+      expect(names.filter(n=>/^bottle\d+$/.test(n))).toHaveLength(OXYGEN_RACK_SLOTS);
+      expect(new Set(slots.map(n=>g.nodes.find(x=>x.name===n)!.mesh)).size).toBe(1);
+      // Bottles stand clear of each other, and nothing leaves the machine's own tile.
+      for (const a of slots) for (const b of slots) if (a < b) {
+        const p = at(g,a), q = at(g,b);
+        expect(Math.hypot(p[0]-q[0],p[2]-q[2]) > .17 || Math.abs(p[1]-q[1]) > .39).toBe(true);
+      }
+      for (const n of g.nodes) if (n.mesh !== undefined) for (const p of g.meshes[n.mesh].primitives) {
+        const box = g.accessors[p.attributes.POSITION], t = n.name.startsWith('eye') || n.name.startsWith('fin') || n.name === 'tail' ? at(g,'pulse') : at(g,n.name);
+        if (n.name === 'flag') continue;
+        for (const k of [0,2]) {
+          expect(t[k]+box.min[k]).toBeGreaterThan(-.83);
+          expect(t[k]+box.max[k]).toBeLessThan(.83);
+        }
       }
     }
-    expect(assetVersionQuery('puffer_oxygen:lv1')).toBe('?o2=3');
-    expect(assetVersionQuery('detail:puffer_oxygen:lv1')).toBe('?o2=3');
-    expect(assetVersionQuery('puffer_oxygen:lv2')).toBe('?o2=2');
+    // The close-up swap must not move a part.
+    for (const n of [...moving,...slots]) at(near,n).forEach((v,k)=>expect(v).toBeCloseTo(at(far,n)[k],2));
+    const tris = far.meshes.flatMap(m=>m.primitives).reduce((sum,p)=>sum+far.accessors[p.indices].count/3,0);
+    expect(tris).toBeLessThanOrEqual(before*1.2);
+  });
+  it('gives every level a new URL, so returning players do not keep the cached models', () => {
+    for (const level of [1,2,3]) {
+      expect(assetVersionQuery('puffer_oxygen:lv'+level)).toBe('?o2=3');
+      expect(assetVersionQuery('detail:puffer_oxygen:lv'+level)).toBe('?o2=3');
+    }
   });
 });

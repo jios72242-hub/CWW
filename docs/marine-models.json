@@ -271,15 +271,15 @@
   },
   "puffer_oxygen:lv2": {
     "file": "puffer_oxygen_lv2.glb",
-    "bytes": 44952,
-    "tris": 4313,
-    "sha256": "d8a67700e8785bb985950a4372f1d8713a028b123e7130e66e6e984ae0c84a28"
+    "bytes": 53420,
+    "tris": 4848,
+    "sha256": "0be1de9fb971566a2256e8fe04c6622564157848ae927fdae6709b0cf60f524b"
   },
   "puffer_oxygen:lv3": {
     "file": "puffer_oxygen_lv3.glb",
-    "bytes": 47396,
-    "tris": 4645,
-    "sha256": "8cc889e24fa5b53e7ec9afecb635dac20e8f09269187fe6aaad59bb0c1045fc3"
+    "bytes": 60140,
+    "tris": 5546,
+    "sha256": "ef2cc2e638187eae3fb5762498ee2f15ae1f152130ff06c07aaa6a1f7afdcad1"
   },
   "respawn_beacon:lv1": {
     "file": "respawn_beacon_lv1.glb",
