@@ -50,9 +50,9 @@ footer{background:#fcfdfa;padding:19px 36px 24px;border-top:1px solid var(--line
 #levelLabel,.facts span{font-size:13px;color:var(--quiet);white-space:nowrap}
 #levels{background:#eff3f2;border:none}
 #levels button{font-family:Consolas,monospace;padding:7px 14px}
-#extra{margin-left:auto;color:#314f56;font-size:13px}
+#extra{margin-left:auto;color:#314f56;font-size:13px;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
 #extra button{border:1px solid var(--line);border-radius:7px;padding:6px 13px}
-#extra label{display:flex;align-items:center;gap:10px}
+#extra label{display:flex;align-items:center;gap:10px;white-space:nowrap}
 input{accent-color:var(--sea);width:120px}
 .about{border-top:1px solid var(--line);margin-top:16px;padding-top:14px;justify-content:space-between;min-height:69px}
 p{margin:0;line-height:1.75}

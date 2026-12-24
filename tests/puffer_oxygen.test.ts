@@ -236,8 +236,8 @@ describe('Puffer oxygen | walking-beam model', () => {
   });
   it('gives every level a new URL, so returning players do not keep the cached models', () => {
     for (const level of [1,2,3]) {
-      expect(assetVersionQuery('puffer_oxygen:lv'+level)).toBe('?o2=3');
-      expect(assetVersionQuery('detail:puffer_oxygen:lv'+level)).toBe('?o2=3');
+      expect(assetVersionQuery('puffer_oxygen:lv'+level)).toBe('?o2=4');
+      expect(assetVersionQuery('detail:puffer_oxygen:lv'+level)).toBe('?o2=4');
     }
   });
 });

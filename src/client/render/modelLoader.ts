@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { finishLodgeMaterial } from './lodgeSurface.ts';
 import { finishOxygenMaterial } from './pufferOxygen.ts';
+import { finishPondWater } from './pondRig.ts';
+import { finishPondFish, type PondModel } from './pondSchool.ts';
 import { finishEelSkin } from './eelRig.ts';
 import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
 import { addSwim, createFishWarmupProbes, getFishSwimStyle } from './fishSwim.ts';
@@ -102,9 +104,11 @@ export function getBuildingAssetKey(
  * players would keep the old one. Bump the number whenever the files behind a prefix change.
  */
 const ASSET_VERSION_QUERIES: ReadonlyArray<readonly [prefix: string, query: string]> = [
-  ['puffer_oxygen:', '?o2=3'],
-  ['detail:puffer_oxygen:', '?o2=3'],
+  ['puffer_oxygen:', '?o2=4'],
+  ['detail:puffer_oxygen:', '?o2=4'],
   ['eel_generator:', '?v=2'],
+  ['fishing_net:', '?v=2'],
+  ['fish_farm:', '?v=2'],
   ['defense_turret:', '?v=2'],
   ['attack:turret:', '?v=2'],
   ['entity:boat:', '?v=2'],
@@ -248,6 +252,8 @@ export function attachFishFarmSpeciesVisuals(
   level: 1 | 2 | 3,
   species: FishSpeciesId = 'striped_bream'
 ): void {
+  // Revised farms get their fish from pondSchool.ts; this route only serves the older models.
+  if (root.userData.farmRevision === 1) return;
   // Remove any previously attached species visuals cleanly before attaching.
   for (const ch of [...root.children]) {
     if (ch.name === 'swim' || ch.userData?.fishRarityRing) {
@@ -892,7 +898,7 @@ export class ModelAssetManager {
       if (this.disposed) return null;
       const detail = assetKey.startsWith('detail:puffer_oxygen:');
       const relPath = assetKey === 'lodge:room' || assetKey === 'lodge:items'
-        ? assetKey : manifest[detail ? assetKey.slice(7) : assetKey];
+        ? assetKey : assetKey.startsWith('pond:') ? `pond/${assetKey.slice(5)}.glb` : manifest[detail ? assetKey.slice(7) : assetKey];
       if (!relPath) return null;
       const folder = detail ? 'assets/detail/' : isAttack
         ? 'assets/models/attacks/'
@@ -972,7 +978,7 @@ export class ModelAssetManager {
       if (obj.name === 'jaw') obj.userData.baseRx = obj.rotation.x;
       if (!(obj instanceof THREE.Mesh)) return;
       obj.geometry.userData.sharedGeo = true;
-      obj.castShadow = !obj.material.transparent && (obj.name.endsWith('_static_atlas') || obj.name === 'fittings');
+      obj.castShadow = !obj.material.transparent && (obj.name.endsWith('_static_atlas') || obj.name === 'fittings' || /^(crane|boom)(_metal)?$/.test(obj.name));
       obj.receiveShadow = obj.castShadow;
       const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of materials) {
@@ -985,14 +991,19 @@ export class ModelAssetManager {
           this.ownedTextures.add(mat.map);
         }
           const eel = root.userData.eelRevision === 1;
+          if (mat.name === 'mat_water_pond') {
+            finishPondWater(mat);
+            continue;
+          }
+          const sea = root.userData.netRevision === 1 || root.userData.farmRevision === 1;
           if (eel && mat.name === 'Eel_skin') {
             finishEelSkin(mat);
             continue;
           }
-          if (root.userData.oxygenRevision === 2 || (eel && !mat.name.startsWith('mat_glow_'))) {
+          if (root.userData.oxygenRevision === 2 || ((eel || sea) && !mat.name.startsWith('mat_glow_'))) {
             // Both sea machines share one enamel, copper and clear glass, so one set of shaders.
             finishOxygenMaterial(mat);
-            if (eel && mat.transparent) obj.renderOrder = 2;
+            if ((eel || sea) && mat.transparent) obj.renderOrder = 2;
             if (obj.name === 'bellGlass') obj.renderOrder = 2;
             continue;
           }
@@ -1010,6 +1021,19 @@ export class ModelAssetManager {
         }
         finishSurface(mat, noise, glass ? 'glass' : 'hull');
       }
+    });
+  }
+
+  private preparePondFish(root: THREE.Group, kind: PondModel): void {
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.userData.sharedGeo = true;
+      obj.castShadow = obj.receiveShadow = false;
+      const mat = obj.material as THREE.MeshStandardMaterial;
+      if (this.ownedMaterials.has(mat)) return;
+      mat.userData.sharedMat = true;
+      this.ownedMaterials.add(mat);
+      finishPondFish(mat, kind);
     });
   }
 
@@ -1066,7 +1090,11 @@ export class ModelAssetManager {
     root.userData.isGlbAsset = true;
     if (root.userData.marineRevision === 1) {
       this.prepareMarineModel(root);
-      if (assetKey?.startsWith('fishing_net:')) addShoreNet(root);
+      if (assetKey?.startsWith('fishing_net:') && root.userData.netRevision !== 1) addShoreNet(root);
+      return;
+    }
+    if (assetKey?.startsWith('pond:')) {
+      this.preparePondFish(root, assetKey.slice(5) as PondModel);
       return;
     }
     if (root.userData.entityRevision === 1 || assetKey?.startsWith('entity:')) {

@@ -239,7 +239,8 @@ function parseGlbJsonChunk(glbPath: string): GltfJson {
   return parseGlbChunks(glbPath).gltf;
 }
 
-function computeGltfWorldBounds(gltf: GltfJson): {
+/** @param overWater nodes that reach past the raft edge by design; their subtree is left out of the box */
+function computeGltfWorldBounds(gltf: GltfJson, overWater: readonly string[] = [], craneYaw = 0): {
   box: THREE.Box3;
   size: THREE.Vector3;
   tris: number;
@@ -269,7 +270,10 @@ function computeGltfWorldBounds(gltf: GltfJson): {
   nodes.forEach((_, idx) => {
     if (!hasParent.has(idx)) root.add(objs[idx]);
   });
+  const crane = root.getObjectByName('crane');
+  if (crane && craneYaw) crane.rotation.y = craneYaw;
   root.updateMatrixWorld(true);
+  const outside = (o: THREE.Object3D | null): boolean => !!o && (overWater.includes(o.name) || outside(o.parent));
 
   const box = new THREE.Box3();
   let tris = 0;
@@ -281,7 +285,7 @@ function computeGltfWorldBounds(gltf: GltfJson): {
       const posIdx = prim.attributes?.POSITION;
       if (posIdx === undefined) continue;
       const acc = gltf.accessors?.[posIdx];
-      if (acc?.min && acc?.max) {
+      if (acc?.min && acc?.max && !outside(objs[idx])) {
         const localBox = new THREE.Box3(
           new THREE.Vector3(acc.min[0], acc.min[1], acc.min[2]),
           new THREE.Vector3(acc.max[0], acc.max[1], acc.max[2])
@@ -439,7 +443,15 @@ describe('Building & Wall Production Assets (74-variant contract)', () => {
       }
 
       // Verify bounding box X/Z extents stay within tile/collision bounds
-      const { box, size, tris } = computeGltfWorldBounds(gltf);
+      // Only the boom with its trolley, rope and net may hang over the sea, above the walkway.
+      const overWater = v.kind === 'fishing_net' ? ['boom', 'trolley', 'ropeRun', 'bait'] : [];
+      const { box, size, tris } = computeGltfWorldBounds(gltf, overWater);
+      for (const yaw of overWater.length ? [Math.PI / 2, Math.PI, -Math.PI / 2] : []) {
+        const turned = computeGltfWorldBounds(gltf, overWater, yaw).size;
+        const footprint = getBuildingCollisionBox(v.kind as BuildingKind, v.level);
+        expect(turned.x / 2, `${v.assetKey} halfX turned ${yaw}`).toBeLessThanOrEqual(footprint.halfX + 0.25);
+        expect(turned.z / 2, `${v.assetKey} halfZ turned ${yaw}`).toBeLessThanOrEqual(footprint.halfZ + 0.25);
+      }
       expect(tris, `${v.assetKey} tri count`).toBeGreaterThan(10);
       expect(
         tris,

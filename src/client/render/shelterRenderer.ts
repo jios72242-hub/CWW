@@ -2,12 +2,14 @@ import { sailFlag } from './lodgeSurface.ts';
 import * as THREE from 'three';
 import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion } from './facilityMotion.ts';
 import { eelFx, eelSparkPoint } from './eelRig.ts';
+import { netFx, netPoint, netShadowTurn } from './netRig.ts';
 import { netSide } from './shoreNet.ts';
 import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import {
   canLinkBuildings,
-  getBuildingUtilityPorts
+  getBuildingUtilityPorts,
+  getFacilityLinkBonuses
 } from '../../shared/sim/shelterSim.ts';
 import { computePlacementSpotsCached } from './placementCache.ts';
 import { createPooledMicroWeatherGroup } from './microWeatherPool.ts';
@@ -103,6 +105,9 @@ export type ShelterRendererHost = Pick<
   | 'buildingFxNext'
   | 'buildingMeshes'
   | 'oxygenFocus'
+  | 'pondSchool'
+  | 'daylight'
+  | 'farView'
   | 'captiveActors'
   | 'captiveRafts'
   | 'focusMarker'
@@ -324,6 +329,7 @@ export function syncShelterScene(
 
   const activeB = scratchActiveBuildings;
   activeB.clear();
+  self.pondSchool?.begin();
   for (const b of snap.shelter.buildings) {
     activeB.add(b.uid);
     const worker =
@@ -345,8 +351,10 @@ export function syncShelterScene(
         : b.level
     ) as 1 | 2 | 3 | 4 | 5;
     const visualLevel = Math.min(3, campStage) as 1 | 2 | 3;
-    const sig = `${b.kind}:${campStage}:${worker ? 'worker' : 'idle'}:${fishSpecies ?? ''}`;
     const existing = self.buildingMeshes.get(b.uid);
+    const plainSig = `${b.kind}:${campStage}:${worker ? 'worker' : 'idle'}:`;
+    // Revised farms swap their fish in place, so a passing storm no longer rebuilds the building.
+    const sig = existing?.anim.pond ? plainSig : `${plainSig}${fishSpecies ?? ''}`;
     if (!existing || existing.sig !== sig) {
       const isUpgrade = Boolean(existing);
       if (existing) {
@@ -381,6 +389,7 @@ export function syncShelterScene(
             attachFishFarmSpeciesVisuals(glbClone, self.kit, visualLevel, fishSpecies);
           }
           createdEntry.anim = bindBuildingAnim(b.kind as BuildingKind, glbClone);
+          if (createdEntry.anim.pond) createdEntry.sig = plainSig;
           self.shelterGroup.remove(oldMesh);
           self.shelterGroup.add(glbClone);
           createdEntry.mesh = glbClone;
@@ -423,6 +432,7 @@ export function syncShelterScene(
         upgradePopSec: isUpgrade ? 0.65 : 0,
         anim: bindBuildingAnim(b.kind as BuildingKind, mesh)
       };
+      if (createdEntry.anim.pond) createdEntry.sig = plainSig;
       self.buildingMeshes.set(b.uid, createdEntry);
     }
     const entry = self.buildingMeshes.get(b.uid)!;
@@ -473,11 +483,31 @@ export function syncShelterScene(
     }
 
     const { pulse, arc, turbine, throwArm, throwStone } = entry.anim;
+    const { net, pond } = entry.anim;
+    const side = b.kind === 'fishing_net' ? netSide(snap.shelter, b) : null;
+    if (pond && self.animTime >= pond.nextLinkPoll) {
+      pond.nextLinkPoll = self.animTime + 0.25;
+      const links = getFacilityLinkBonuses(snap.shelter, b.uid);
+      pond.links.powered = links.powered;
+      pond.links.watered = links.watered;
+      pond.links.oxygen = (buildingAdjacency.fishGrowthMult.get(b.uid) ?? 1) > 1;
+    }
     const running = syncFacilityMotion(
-      entry.anim, b, snap.shelter.power, self.animTime, dt, buildingAdjacency.powerMult.get(b.uid)
+      entry.anim, b, snap.shelter.power, self.animTime, dt, buildingAdjacency.powerMult.get(b.uid),
+      side ? WALL_SIDE_YAW[side] : null
     );
-    if (entry.anim.shoreNet) {
-      const side = netSide(snap.shelter, b);
+    if (net) {
+      entry.mesh.userData.shadowTurn = netShadowTurn(net, side ? WALL_SIDE_YAW[side] : null);
+      if (net.splash > 0 && netFx.splash) {
+        const at = netPoint(net, scratchSpark).add(entry.mesh.position);
+        self.pools.spawnBurst(at.x, at.y, at.z, 0xe4f8ff, net.splash, 0.2);
+      }
+    } else if (pond) {
+      if (running && fishSpecies) {
+        self.pondSchool?.sync(b.uid, pond.layout, visualLevel, fishSpecies, entry.mesh.position,
+          pond.progress, 1 - self.daylight, pond.collected, self.farView, dt);
+      }
+    } else if (entry.anim.shoreNet) {
       entry.anim.shoreNet.visible = running && !!side;
       if (side) entry.anim.shoreNet.rotation.y = WALL_SIDE_YAW[side];
     }
@@ -611,6 +641,9 @@ export function syncShelterScene(
       } else if (b.kind === 'puffer_oxygen') {
         self.pools.spawnBurst(bx + 0.34, by + 1.22, bz + 0.3, 0x67e8f9, 2, 0.18);
         fxNext = self.animTime + 1.4;
+      } else if (entry.anim.pond) {
+        // Bubbles belong to the aeration heads and only run on a real oxygen link (pondRig.ts).
+        fxNext = self.animTime + 2.2;
       } else if (b.kind === 'fish_farm') {
         // Lv2 起模型自带铜曝气管，气泡接在曝气柱上；Lv1 落在池心水面上。
         if (b.level >= 2) {
@@ -658,6 +691,8 @@ export function syncShelterScene(
       self.turretThrow.delete(uid);
     }
   }
+
+  self.pondSchool?.end();
 
   const seenPlayers = scratchSeenPlayers;
   seenPlayers.clear();

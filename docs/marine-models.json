@@ -103,57 +103,57 @@
   },
   "eel_generator:lv1": {
     "file": "eel_generator_lv1.glb",
-    "bytes": 75444,
-    "tris": 4394,
-    "sha256": "1738d23a19ca4972df2b8e7c3e24b81df64fe10f4d46239fb78b2326380efb9b"
+    "bytes": 78652,
+    "tris": 5156,
+    "sha256": "0189cfaa84d7d13b195f415c3e91de54f4250daab99eb006e801a6215cc2dbae"
   },
   "eel_generator:lv2": {
     "file": "eel_generator_lv2.glb",
-    "bytes": 88616,
-    "tris": 6043,
-    "sha256": "fa03d1da6e351ce9bbc61a40e17a365f2b689b039fa617dc7eabbd5790c94b2b"
+    "bytes": 92116,
+    "tris": 6922,
+    "sha256": "b493e07496d1967145a8efe9c91b20a76d6c8ceaa0d04fc95f6e43627823f3ea"
   },
   "eel_generator:lv3": {
     "file": "eel_generator_lv3.glb",
-    "bytes": 100572,
-    "tris": 7361,
-    "sha256": "f4e3f4b43865b9e5bc3aaef6e27eaeeb5ff65c91af6adbc4ed78cd897e3f5844"
+    "bytes": 100292,
+    "tris": 7586,
+    "sha256": "c6c539ef1a8e93e62bd248bd5b40580f656a5244586ece0e8d73367f09a3dc9c"
   },
   "fish_farm:lv1": {
     "file": "fish_farm_lv1.glb",
-    "bytes": 34172,
-    "tris": 2922,
-    "sha256": "522eac9fb4c66482b5fa5137e57b0e87aa8132d0f8256748f86f73d6c857e561"
+    "bytes": 81820,
+    "tris": 4981,
+    "sha256": "aabd9e40436ede557e5d7ba04f641b0b17c9ce92a6ff44d31476792c1906e0b5"
   },
   "fish_farm:lv2": {
     "file": "fish_farm_lv2.glb",
-    "bytes": 38564,
-    "tris": 3077,
-    "sha256": "8c8b9d1807eb311cdd8d27672e002c8cdd44338131b2aa1e3eece76d706379df"
+    "bytes": 88200,
+    "tris": 6030,
+    "sha256": "b9d05837b16c5cd637e8a94a1b7354a7ba0a60e7912a8a6a195856feb529f10e"
   },
   "fish_farm:lv3": {
     "file": "fish_farm_lv3.glb",
-    "bytes": 43044,
-    "tris": 3245,
-    "sha256": "911b6fe9252cc0290c730190894fe236a93d940db415eef7bc8f4b57dfd7450d"
+    "bytes": 103916,
+    "tris": 7182,
+    "sha256": "510dfe8490be1963dcb1384472eccea1dbc5cb2eec8ee95ec192548efefc3331"
   },
   "fishing_net:lv1": {
     "file": "fishing_net_lv1.glb",
-    "bytes": 37548,
-    "tris": 2560,
-    "sha256": "c9c80fb03df0c9f1dc3cd21d892d3c7443f856b1c2c747d4cdfc9357ced0f2ab"
+    "bytes": 84096,
+    "tris": 4876,
+    "sha256": "447a7449d236b358cc0430cbe03373b91e3b6712fb4d4230fad9796d19f185b8"
   },
   "fishing_net:lv2": {
     "file": "fishing_net_lv2.glb",
-    "bytes": 38228,
-    "tris": 2778,
-    "sha256": "bedea7ca19cee02db1940f016225925657f50c4f93ad20bf694566946ebbb610"
+    "bytes": 92720,
+    "tris": 5771,
+    "sha256": "5de584019beedc3326bdda90fa2afdfd2ef0b195b1abc7060e9aef4ddc506219"
   },
   "fishing_net:lv3": {
     "file": "fishing_net_lv3.glb",
-    "bytes": 45116,
-    "tris": 3234,
-    "sha256": "737590c16e98f348b955d72e3c5362833a615a2825134a1288bd5fbf02a60ead"
+    "bytes": 102448,
+    "tris": 6599,
+    "sha256": "58bae601498d8aca1f85e810cb358bb0fa2b17379982d0764eec4f6482a0e1e7"
   },
   "gear_bench:lv1": {
     "file": "gear_bench_lv1.glb",
@@ -265,21 +265,21 @@
   },
   "puffer_oxygen:lv1": {
     "file": "puffer_oxygen_lv1.glb",
-    "bytes": 49848,
-    "tris": 4192,
-    "sha256": "be483fea149df7fffc182580dd117185240f6c22a73851538b71022a2f630e59"
+    "bytes": 50952,
+    "tris": 4293,
+    "sha256": "e7068915a617e752c1b262b77936919cc65fd00ee29722fc6d804cfcd5e51fe8"
   },
   "puffer_oxygen:lv2": {
     "file": "puffer_oxygen_lv2.glb",
-    "bytes": 53420,
-    "tris": 4848,
-    "sha256": "0be1de9fb971566a2256e8fe04c6622564157848ae927fdae6709b0cf60f524b"
+    "bytes": 54216,
+    "tris": 4912,
+    "sha256": "cc298359ede8ccf041ad96cb3c3b21284c9111b5c9bf02420b3296303bb8a365"
   },
   "puffer_oxygen:lv3": {
     "file": "puffer_oxygen_lv3.glb",
-    "bytes": 60140,
-    "tris": 5546,
-    "sha256": "ef2cc2e638187eae3fb5762498ee2f15ae1f152130ff06c07aaa6a1f7afdcad1"
+    "bytes": 59936,
+    "tris": 5506,
+    "sha256": "d1474b563d9cd33b63db4a32e40e4949ea960fb75800d794485b414f0e0325b0"
   },
   "respawn_beacon:lv1": {
     "file": "respawn_beacon_lv1.glb",

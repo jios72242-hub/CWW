@@ -4,6 +4,8 @@ import { POWER_CONFIG } from '../../shared/config/power.ts';
 import { FIRST_RUN_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { BuildingKind, PlacedBuilding, ShelterPowerState } from '../../shared/types.ts';
 import { bindEelRig, syncEelRig } from './eelRig.ts';
+import { bindNetRig, syncNetRig } from './netRig.ts';
+import { bindPondRig, syncPondRig } from './pondRig.ts';
 import { bindPufferRig, carryPufferRig, isOxygenRackFull, syncPufferRig } from './pufferRig.ts';
 
 export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
@@ -27,6 +29,8 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
       dialAxis: new THREE.Vector3(0,.283,.959).normalize()
     } : undefined,
     eel: kind === 'eel_generator' ? bindEelRig(mesh) : undefined,
+    net: kind === 'fishing_net' ? bindNetRig(mesh) : undefined,
+    pond: kind === 'fish_farm' ? bindPondRig(mesh) : undefined,
     spin: mesh.getObjectByName('spinner'),
     pulse: mesh.getObjectByName('pulse'),
     jaw: mesh.getObjectByName('jaw'),
@@ -65,8 +69,12 @@ export function syncFacilityMotion(
   power: Pick<ShelterPowerState, 'charge' | 'overload'> | undefined,
   time: number,
   dt: number,
-  adjacentPowerMult = 1
+  adjacentPowerMult = 1,
+  /** Yaw towards the open water beside a fishing net; null when every side is taken. */
+  openSideYaw: number | null = null
 ): boolean {
+  if (a.net) return syncNetRig(a.net, b, openSideYaw, dt);
+  if (a.pond) return syncPondRig(a.pond, b, dt);
   const { stock, charge, growth, flow, spin, pulse, sway, arc, radar, rider, jaw } = a;
   const built = b.hp > 0 && (b.constructionSec ?? 0) <= 0;
   const running = built && (b.kind !== 'water_purifier' ||

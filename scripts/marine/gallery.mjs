@@ -6,6 +6,7 @@ import { ModelAssetManager, getBuildingAssetKey, getWallAssetKey, attachFishFarm
 import { createMaterialKit } from '../../src/client/render/proceduralTextures.ts'
 import { bindBuildingAnim, syncFacilityMotion } from '../../src/client/render/facilityMotion.ts'
 import { disposeObject3D } from '../../src/client/render/geometryOwnership.ts'
+import { PondSchool } from '../../src/client/render/pondSchool.ts'
 import './gallery.css'
 
 const categories = {
@@ -23,8 +24,8 @@ const notes={
   water_purifier:'启动后滤筒转动，阀口出水。侧面的量筒显示待收取水量，停机和满仓时停止出水。',
   sea_purifier:'铜质管路连通分级滤柱，侧面的量筒随存水量变化。通电可加快生产。',
   crop_planter:'沿箱边敷设灌溉管。海蔬随生产进度长高，靠近黄金马桶可获得肥力加成。',
-  fishing_net:'需建在临海格。实战中外网顺着开放水面放下，收获后岸边木筐出现鲜鱼。',
-  fish_farm:'围网下方可观察游鱼。邻接造氧机可改变鱼种，取水管和救生圈位于前侧。',
+  fishing_net:'需建在临海格。有新鱼入库时绞盘收绳，网升出水面、移到箱口上方倾倒，再放回海里。箱里有几条鱼就是几份库存，满十份升旗停网。二级双滑轮、加宽网口，三级分舱鱼箱、饵灯挂架。',
+  fish_farm:'开放水池里小群游动、错开转向，鱼篓里有几条就是几份库存。连上造氧机后充氧头冒泡，供水后有水流，通电后水泵转动。一级单网箱，二级分区循环水，三级多层生态池和孵化槽。',
   salt_rack:'上层吊盘与下层浅盘分开。结晶随生产进度堆积，接入供水可加快晒盐。',
   puffer_oxygen:'河豚鼓气推动风箱和横梁，瓶架逐瓶显示库存，满十瓶停机升旗。二级加装稳压罐，三级把瓶架升成瓶塔。',
   golden_toilet:'带盖肥料桶与后部管线相连。与菜圃相邻时，菜圃生长速度提高 100%。',
@@ -101,6 +102,10 @@ for(let i=0;i<120;i++){
 const ring=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(ticks,3)),new T.LineBasicMaterial({color:0x527d80,transparent:true,opacity:.47,depthWrite:false}))
 scene.add(floor,foot,ring)
 let kind='camp_core',level=3,version=1,worker=false,night=false,group='全部',fillQty=7,active=true,strain=false,worn=false
+const links={oxygen:false,powered:false,watered:false}
+let species='striped_bream',folded=false
+const ponds=new PondSchool(versions[1],kit)
+scene.add(ponds.group)
 let root, anim, building, seq=0, extent=1.7
 function home(distanceOnly=false){
   const portrait=camera.aspect<1.15
@@ -150,10 +155,15 @@ function panel() {
   if(kind==='pedal_generator') extra+=`<button data-worker aria-pressed="${worker}">${worker?'有人骑行':'无人空转'}</button>`
   if(version && kind==='water_purifier') extra+=`<button data-run aria-pressed="${active}" ${fillQty===10?'disabled':''}>${fillQty===10?'已满':active?'停机':'启动'}</button>`
   if(version && (spec.productionIntervalSec || spec.powerPerSec)) {
-    const label=spec.powerPerSec?'电量':kind==='crop_planter'?'生长':kind==='salt_rack'?'结晶':kind==='fish_farm'?'':'库存'
+    const label=spec.powerPerSec?'电量':kind==='crop_planter'?'生长':kind==='salt_rack'?'结晶':'库存'
     if (label) extra+=`<label>${label}<input aria-label="${label}" type="range" min="0" max="10" step="1" value="${fillQty}"><span>${label==='库存'?fillQty+'/10':fillQty*10+'%'}</span></label>`
   }
   if(version && kind==='eel_generator') extra+=`<button data-strain aria-pressed="${strain}">模拟：电网超载</button><button data-worn aria-pressed="${worn}">模拟：耐久过低</button>`
+  if(version && kind==='fishing_net') extra+=`<button data-haul>模拟：新鱼入库</button><button data-fold aria-pressed="${folded}">模拟：没有开放水面</button>`
+  if(version && kind==='fish_farm') {
+    extra+=[['oxygen','富氧'],['watered','供水'],['powered','通电']].map(([k,label])=>`<button data-link="${k}" aria-pressed="${links[k]}">模拟：${label}</button>`).join('')
+    extra+=`<button data-species>模拟鱼种：${({striped_bream:'普通鱼',golden_koi_king:'黄金锦鲤王',bulb_angler:'灯泡鮟鱇',volt_eel:'雷鳗'})[species]}</button>`
+  }
   $('extra').innerHTML=extra
   for(const btn of $('compare').children) btn.setAttribute('aria-pressed',pressed(+btn.dataset.v,version))
   for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
@@ -171,7 +181,7 @@ async function show(keepAngle=false) {
   root=template.clone(true)
   const net=root.getObjectByName('shoreNet')
   if(net) net.removeFromParent()
-  if(kind==='fish_farm') attachFishFarmSpeciesVisuals(root,kit,lv)
+  if(kind==='fish_farm' && root.userData.farmRevision!==1) attachFishFarmSpeciesVisuals(root,kit,lv)
   root.traverse(obj=>{
     if(obj.isMesh && !obj.userData.isOutline && !obj.material.transparent){
       obj.castShadow=true
@@ -207,7 +217,9 @@ function select(id){
   worker=false
   fillQty=7
   active=true
-  strain=worn=false
+  strain=worn=folded=false
+  Object.assign(links,{oxygen:false,powered:false,watered:false})
+  species='striped_bream'
   show()
 }
 $('groups').onclick=e=>{
@@ -230,6 +242,14 @@ $('extra').onclick=e=>{
   if(e.target.hasAttribute('data-run')) {active=!active;panel()}
   if(e.target.hasAttribute('data-strain')) {strain=!strain;panel()}
   if(e.target.hasAttribute('data-worn')) {worn=!worn;panel()}
+  if(e.target.hasAttribute('data-haul')) {fillQty=fillQty>=10?1:fillQty+1;panel()}
+  if(e.target.hasAttribute('data-fold')) {folded=!folded;panel()}
+  if(e.target.dataset.link) {links[e.target.dataset.link]=!links[e.target.dataset.link];panel()}
+  if(e.target.hasAttribute('data-species')) {
+    const order=['striped_bream','golden_koi_king','bulb_angler','volt_eel']
+    species=order[(order.indexOf(species)+1)%order.length]
+    panel()
+  }
 }
 $('extra').oninput=e=>{
   fillQty=+e.target.value
@@ -258,6 +278,7 @@ $('light').onclick=()=>{
   rim.intensity=night?1.66:1.12
 }
 let time=0,prev=0
+const origin=new T.Vector3()
 function renderFrame(ms){
   requestAnimationFrame(renderFrame)
   if (!root || document.hidden || ms-prev<1000/50) return
@@ -272,7 +293,16 @@ function renderFrame(ms){
     building.progressSec=fillQty*.1*(spec.productionIntervalSec||0)
     building.maxHp=100
     building.hp=worn?50:100
-    syncFacilityMotion(anim,building,{charge:fillQty*10,overload:strain},time,dt)
+    if(anim.pond) Object.assign(anim.pond.links,links)
+    // 0 is the front (+Z) edge: the preview has no deck, so the open side is simulated.
+    syncFacilityMotion(anim,building,{charge:fillQty*10,overload:strain},time,dt,1,folded?null:0)
+    ponds.begin()
+    if(anim.pond) {
+      ponds.group.scale.setScalar(root.scale.x)
+      ponds.group.position.copy(root.position)
+      ponds.sync('preview',anim.pond.layout,building.level,species,origin,anim.pond.progress,night?1:0,anim.pond.collected,false,dt)
+    }
+    ponds.end()
   }
   orbit.update(dt)
   render.render(scene,camera)

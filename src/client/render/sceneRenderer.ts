@@ -57,6 +57,8 @@ import * as fxManager from './fxManager.ts';
 import * as shelterRenderer from './shelterRenderer.ts';
 import { chooseOxygenFocus } from './pufferOxygen.ts';
 import { eelFx } from './eelRig.ts';
+import { netFx } from './netRig.ts';
+import { PondSchool, pondFx } from './pondSchool.ts';
 import * as raidRenderer from './raidRenderer.ts';
 
 export class SceneRenderer {
@@ -245,6 +247,12 @@ export class SceneRenderer {
   public lanternSprites = new Map<string, THREE.Sprite>();
   public scaffoldMat: THREE.MeshBasicMaterial | null = null;
   public oxygenFocus?: string;
+  /** Fish of every farm on the raft. */
+  public pondSchool!: PondSchool;
+  /** 0 night .. 1 day, from the shared day cycle. */
+  public daylight = 1;
+  /** Zoomed out far enough that small creatures may update in coarser steps. */
+  public farView = false;
   public buildingMeshes = new Map<
     string,
     {
@@ -386,6 +394,8 @@ export class SceneRenderer {
     this.modelLoader.attachWarmupContext(this.kit, this.renderer, this.scene, this.camera);
     this.attackPool.upgradeFromModelLoader(this.modelLoader);
     this.pools.fishSchool.attach(this.modelLoader, this.kit);
+    this.pondSchool = new PondSchool(this.modelLoader, this.kit);
+    this.shelterGroup.add(this.pondSchool.group);
     const boltGeo = new THREE.BufferGeometry().setFromPoints(
       Array.from({ length: 9 }, () => new THREE.Vector3())
     );
@@ -644,6 +654,8 @@ export class SceneRenderer {
   private applyDetailLevel(): void {
     const lowDetail = this.qualityMode === 'smooth' || this.lowDetailAuto;
     eelFx.arcs = !lowDetail;
+    netFx.splash = !lowDetail;
+    pondFx.full = !lowDetail;
     getSharedStructureOutlineMat(this.kit).visible = !lowDetail;
     if (this.oceanMat?.uniforms?.uQuality) {
       this.oceanMat.uniforms.uQuality.value = lowDetail ? 0 : 1;
@@ -1204,6 +1216,7 @@ export class SceneRenderer {
           : snap.shelter.worldTimeSec;
     const cycle = sampleDayCycle(effectiveWorldTimeSec, storm, this.dayCycle);
     const daylight = cycle.daylight;
+    this.daylight = daylight;
 
     this.applySkyAndOceanAtmosphere(cycle, storm, this.smoothedRain, flash);
     if (!inRaid) {
@@ -1701,6 +1714,7 @@ export class SceneRenderer {
     wireSourceUid: string | null = null,
     relocateUid: string | null = null
   ): void {
+    this.farView = this.zoomFactor * this.shelterCamera.zoom > 1.3;
     this.oxygenFocus = this.qualityMode === 'hd'
       ? chooseOxygenFocus(snap.shelter.buildings, this.cameraFocus.engaged ? this.cameraLook : this.shelterCamera.target,
           RAFT_GRID_CONFIG.tileSizeMeters, this.zoomFactor * this.shelterCamera.zoom, this.oxygenFocus)
@@ -1862,6 +1876,7 @@ export class SceneRenderer {
     }
     disposeSceneryPrototypes(this.kit);
     this.pools.fishSchool.dispose();
+    this.pondSchool.dispose();
     this.modelLoader.dispose();
     disposeMeshBatchingMaterials(this.kit);
     for (const [, actor] of this.hostileFishActors) {

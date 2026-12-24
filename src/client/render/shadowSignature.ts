@@ -22,6 +22,8 @@ export function shelterShadowSignature(
     h = mix(h, mesh.position.x);
     h = mix(h, mesh.position.z);
     h = mix(h, constructionFrame.visible ? 1 : 0);
+    // A fishing net's crane turns towards the water; it re-casts once it has arrived.
+    h = mix(h, Number(mesh.userData.shadowTurn ?? 0));
     n++;
   }
   h = mix(h, -1);
