@@ -31,7 +31,7 @@ async function pack(gallery) {
           document.getElementById('files').remove()
           const lookup=url=>{
             const key=(url.startsWith('./')?url.slice(2):url).split('?')[0]
-            return uris[key]||uris[key.replace('legacy/assets/draco/','assets/draco/')]||url
+            return uris[key]||uris[key.replace(/^(legacy|preview)\\/assets\\/draco\\//,'assets/draco/')]||url
           }
           DefaultLoadingManager.setURLModifier(lookup)
           globalThis.cwwAsset=lookup
@@ -65,5 +65,7 @@ add('public/art','art/')
 if (process.argv[3]!=='gallery') await pack(false)
 if (process.argv[3]!=='game') {
   add('scripts/marine/original','legacy/assets/models/')
+  // Samples that the game does not have yet: gallery only, never part of the published site.
+  add('scripts/marine/preview','preview/assets/models/')
   await pack(true)
 }

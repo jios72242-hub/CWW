@@ -40,7 +40,7 @@ h1{font-size:clamp(22px,2.35vw,36px);font-weight:720;letter-spacing:1px;margin:2
 .group,#tools{display:inline-flex;align-items:center;gap:2px;padding:4px;border-radius:9px;background:#fbfcfbe0;border:1px solid #cddbd8;color:var(--ink)}
 .group button,#tools button{padding:7px 17px;border-radius:6px;font-size:13px;font-weight:600}
 button[aria-pressed=true]{background:var(--sea);color:#fff}
-#compare{position:absolute;top:28px;right:34px}
+#compare{position:absolute;top:28px;right:34px}#compare[hidden]{display:none}
 #tools{position:absolute;right:34px;bottom:22px}
 #tools button{padding:6px 11px}
 .indicators{position:absolute;bottom:22px;left:36px;color:var(--quiet);font-weight:400;letter-spacing:.4px;pointer-events:none}

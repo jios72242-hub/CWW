@@ -7,13 +7,24 @@ import { createMaterialKit } from '../../src/client/render/proceduralTextures.ts
 import { bindBuildingAnim, syncFacilityMotion } from '../../src/client/render/facilityMotion.ts'
 import { disposeObject3D } from '../../src/client/render/geometryOwnership.ts'
 import { PondSchool } from '../../src/client/render/pondSchool.ts'
+import { LAMP_VARIETIES, bindJellyLamp, syncJellyLamp, lampClock, lampNight } from '../../src/client/render/jellyLamp.ts'
 import './gallery.css'
 
 const categories = {
   '营地':['camp_core','dormitory','storage_chest','gear_bench','respawn_beacon'],
   '生产':['water_purifier','sea_purifier','crop_planter','fishing_net','fish_farm','salt_rack','puffer_oxygen','golden_toilet'],
   '动力':['pedal_generator','eel_generator','lightning_rod','wok_radar','megaphone'],
-  '防护':['defense_turret',...WALL_ORDER]
+  '防护':['defense_turret',...WALL_ORDER],
+  '样品':['jellyfish_lamp']
+}
+// Not in the game: no price, footprint or rule behind it. Night, wind and distance are preview switches.
+const SAMPLES={jellyfish_lamp:{name:'发光水母灯',role:'装饰灯样品，还不能在游戏里建造。'}}
+const LAMPS={
+  moon:['月光','银白','圆罩灯。半透明贝壳穹顶罩住上半球，罩沿一圈亮边。'],
+  aurora:['极光','蓝绿','双环灯。两个亮环斜着交叉，远看像一个 X 形的结。'],
+  nebula:['星云','蓝紫','星点长穗灯。细铜枝挑着十颗亮星，球底垂下长穗。'],
+  sun:['暖阳','琥珀','宽檐灯。大帽檐翻在球下面，把光接成一个圆盘。'],
+  abyss:['深渊','暗红','窄长护笼灯。玻璃球拉长，外面是六根竖条的铁笼。']
 }
 const notes={
   camp_core:'蓝色立缝屋面、铜边舷窗和条纹雨棚。升到二级增加上层，三级可见屋顶光伏板。',
@@ -45,7 +56,9 @@ const $=id=>document.getElementById(id)
 const number=id=>String(all.indexOf(id)+1).padStart(2,'0')
 const kit=createMaterialKit()
 const versions=[new ModelAssetManager('legacy/'),new ModelAssetManager('./')]
+const samples=new ModelAssetManager('preview/')
 const manifest=(await (await fetch(globalThis.cwwAsset('assets/models/manifest.json'))).json()).models
+Object.assign(manifest,(await (await fetch(globalThis.cwwAsset('preview/assets/models/manifest.json'))).json()).models)
 const stage=$('stage')
 const render=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
 render.setPixelRatio(Math.min(2,devicePixelRatio||1))
@@ -108,6 +121,7 @@ let species='striped_bream',folded=false
 const raft={away:0,homeAge:Infinity,charge:0,night:0,work:null,workAge:Infinity,gauge:.7}
 const JOBS={repair:'维修',weapon:'武器',hook:'钩爪',oxygen:'气瓶',securePod:'安全箱',boat:'小艇'}
 let channel=0
+let variety='moon',lampRig=null,lampFaces=0,gale=false,far=false,gust=0
 const ponds=new PondSchool(versions[1],kit)
 scene.add(ponds.group)
 let root, anim, building, seq=0, extent=1.7
@@ -133,10 +147,25 @@ const pressed=(a,b)=>String(a===b)
 function list(){
   $('groups').innerHTML=['全部',...Object.keys(categories)].map(s=>`<button aria-pressed="${pressed(s,group)}" data-group="${s}">${s}</button>`).join('')
   const ids=categories[group]??all
-  $('count').textContent=String(ids.length).padStart(2,'0')+' / 23'
-  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]).name}</button>`).join('')
+  $('count').textContent=String(ids.length).padStart(2,'0')+' / '+all.length
+  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]||SAMPLES[id]).name}</button>`).join('')
+}
+function lampPanel() {
+  const [name,colour,about]=LAMPS[variety]
+  $('category').textContent=number(kind)+'　/　样品'
+  $('title').textContent=SAMPLES[kind].name+' · '+name
+  $('role').textContent=SAMPLES[kind].role
+  $('info').textContent=about+'水母收缩时光略暗，放松时变亮，触须越靠末端回落越晚。'
+  $('levelLabel').textContent='品种'
+  $('levels').innerHTML=LAMP_VARIETIES.map(v=>`<button data-variety="${v}" aria-pressed="${pressed(v,variety)}">${LAMPS[v][0]}</button>`).join('')
+  $('facts').innerHTML=[['主色',colour],['状态','样品']].map(([label,n])=>`<div><span>${label}</span><b>${n}</b></div>`).join('')
+  $('extra').innerHTML=`<button data-gale aria-pressed="${gale}">模拟：大风</button><button data-far aria-pressed="${far}">模拟：远景</button>`
+  $('compare').hidden=true
+  for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
 }
 function panel() {
+  if(SAMPLES[kind]) return lampPanel()
+  $('compare').hidden=false
   const camp=kind==='camp_core', wall=!!WALL_DEFS[kind]
   const def=wall?WALL_DEFS[kind]:BUILDINGS[kind]
   const spec=def.levels[Math.min(3,level)]
@@ -177,14 +206,18 @@ function panel() {
 async function show(keepAngle=false) {
   const token=++seq
   const lv=Math.min(3,level)
-  const key=WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
+  const sample=!!SAMPLES[kind]
+  const key=sample?kind:WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
   panel()
   $('loading').hidden=false
-  const template=await versions[version].tryLoadGlb(key,kit)
+  const template=await (sample?samples:versions[version]).tryLoadGlb(key,kit)
   if (token!==seq) return
   if(!template) { $('loading').textContent='模型加载失败，请重新选择';return }
   if(root) {scene.remove(root);disposeObject3D(root,new Set(Object.values(kit)))}
   root=template.clone(true)
+  lampRig=sample?bindJellyLamp(root,variety):null
+  lampFaces=0
+  if(lampRig) root.traverse(o=>{if(o.isMesh) lampFaces+=o.geometry.index.count/3})
   const net=root.getObjectByName('shoreNet')
   if(net) net.removeFromParent()
   if(kind==='fish_farm' && root.userData.farmRevision!==1) attachFishFarmSpeciesVisuals(root,kit,lv)
@@ -196,7 +229,13 @@ async function show(keepAngle=false) {
   })
   anim=bindBuildingAnim(kind,root)
   building={kind,level:lv,hp:100,gx:0,gz:0}
-  const box=new T.Box3().setFromObject(root,true),size=box.getSize(new T.Vector3())
+  // The light sheets are no part of the lamp's size.
+  const sheets=lampRig?[lampRig.pool,lampRig.halo]:[]
+  const homes=sheets.map(o=>o.parent)
+  for(const o of sheets) o.removeFromParent()
+  const box=new T.Box3().setFromObject(root,true)
+  sheets.forEach((o,i)=>homes[i].add(o))
+  const size=box.getSize(new T.Vector3())
   const scale=1.72/Math.max(size.y,size.x,size.z,size.x*.76+size.z*.54)
   root.scale.setScalar(scale)
   root.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-scale)
@@ -209,12 +248,12 @@ async function show(keepAngle=false) {
   render.shadowMap.needsUpdate=true
   home(keepAngle)
   const file=manifest[key]
-  const uri=globalThis.cwwAsset((version?'':'legacy/')+'assets/models/'+file)
+  const uri=globalThis.cwwAsset((sample?'preview/':version?'':'legacy/')+'assets/models/'+file)
   $('download').href=uri
-  $('download').download=(version?'CWW-':'Original-')+file
+  $('download').download=(version||sample?'CWW-':'Original-')+file
   $('size').textContent=[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'
   $('loading').hidden=true
-  stage.dataset.model=key
+  stage.dataset.model=sample?key+':'+variety:key
   stage.dataset.version=version
 }
 function select(id){
@@ -226,6 +265,7 @@ function select(id){
   strain=worn=folded=false
   Object.assign(links,{oxygen:false,powered:false,watered:false})
   species='striped_bream'
+  gale=far=false
   channel=0
   Object.assign(raft,{away:0,homeAge:Infinity,charge:0,work:null,workAge:Infinity,gauge:.7})
   show()
@@ -243,12 +283,14 @@ $('list').onclick=e=>{
   const btn=e.target.closest('button')
   if(btn){select(btn.dataset.id);btn.scrollIntoView({block:'nearest',inline:'nearest'})}
 }
-$('levels').onclick=e=>{if(e.target.dataset.lv){level=+e.target.dataset.lv;show(true)}}
+$('levels').onclick=e=>{if(e.target.dataset.variety){variety=e.target.dataset.variety;show(true)}if(e.target.dataset.lv){level=+e.target.dataset.lv;show(true)}}
 $('compare').onclick=e=>{if(e.target.dataset.v){version=+e.target.dataset.v;show(true)}}
 $('extra').onclick=e=>{
   if(e.target.hasAttribute('data-worker')) {worker=!worker;show(true)}
   if(e.target.hasAttribute('data-run')) {active=!active;panel()}
   if(e.target.hasAttribute('data-strain')) {strain=!strain;panel()}
+  if(e.target.hasAttribute('data-gale')) {gale=!gale;panel()}
+  if(e.target.hasAttribute('data-far')) {far=!far;panel()}
   if(e.target.hasAttribute('data-worn')) {worn=!worn;panel()}
   if(e.target.hasAttribute('data-haul')) {fillQty=fillQty>=10?1:fillQty+1;panel()}
   if(e.target.hasAttribute('data-fold')) {folded=!folded;panel()}
@@ -297,7 +339,12 @@ function renderFrame(ms){
   const dt=Math.min(.08,(ms-prev)*.001)
   prev=ms
   time+=dt
-  if(!WALL_DEFS[building.kind]){
+  if(lampRig){
+    lampClock.value=time
+    lampNight.value+=((night?1:0)-lampNight.value)*(1-Math.exp(-4*dt))
+    gust+=((gale?1:0)-gust)*(1-Math.exp(-1.5*dt))
+    syncJellyLamp(lampRig,{wind:gust,near:!far},0,0,dt)
+  } else if(!WALL_DEFS[building.kind]){
     const spec=BUILDINGS[building.kind].levels[building.level]
     const progress=['crop_planter','salt_rack'].includes(building.kind)
     building.runState=fillQty===10?'OUTPUT_FULL':active?'RUNNING':'OFF'
@@ -322,7 +369,8 @@ function renderFrame(ms){
   }
   orbit.update(dt)
   render.render(scene,camera)
-  const triangles=render.info.render.triangles-4
+  // The lamp hides parts by day and far away; the panel shows the whole model.
+  const triangles=lampRig?lampFaces:render.info.render.triangles-4
   const label=triangles.toLocaleString('en-US')+' 三角面'
   if($('stats').textContent!==label) $('stats').textContent=label
 }

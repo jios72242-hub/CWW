@@ -1005,7 +1005,7 @@ export class ModelAssetManager {
             finishPondWater(mat);
             continue;
           }
-          const sea = [root.userData.netRevision, root.userData.farmRevision, root.userData.beaconRevision, root.userData.benchRevision].includes(1);
+          const sea = [root.userData.netRevision, root.userData.farmRevision, root.userData.beaconRevision, root.userData.benchRevision, root.userData.lampRevision].includes(1);
           if (eel && mat.name === 'Eel_skin') {
             finishEelSkin(mat);
             continue;
