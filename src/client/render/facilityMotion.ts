@@ -3,6 +3,7 @@ import { BUILDINGS } from '../../shared/config/buildings.ts';
 import { POWER_CONFIG } from '../../shared/config/power.ts';
 import { FIRST_RUN_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { BuildingKind, PlacedBuilding, ShelterPowerState } from '../../shared/types.ts';
+import { bindEelRig, syncEelRig } from './eelRig.ts';
 import { bindPufferRig, carryPufferRig, isOxygenRackFull, syncPufferRig } from './pufferRig.ts';
 
 export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
@@ -25,6 +26,7 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
       centre: mesh.getObjectByName('pulse')?.position.y ?? 1.138,
       dialAxis: new THREE.Vector3(0,.283,.959).normalize()
     } : undefined,
+    eel: kind === 'eel_generator' ? bindEelRig(mesh) : undefined,
     spin: mesh.getObjectByName('spinner'),
     pulse: mesh.getObjectByName('pulse'),
     jaw: mesh.getObjectByName('jaw'),
@@ -93,9 +95,11 @@ export function syncFacilityMotion(
   }
   if (charge) {
     const fill = THREE.MathUtils.clamp((power?.charge ?? 0) / POWER_CONFIG.maxCharge, 0, 1);
-    charge.visible = built && fill > 0;
+    // The eel's gauge shows the island battery even while that one machine is out of action.
+    charge.visible = (built || !!a.eel) && fill > 0;
     charge.scale.x = Math.max(0.001, fill);
   }
+  if (a.eel) return syncEelRig(a.eel, b, power, dt, adjacentPowerMult);
   if (flow) {
     flow.visible = running;
     flow.scale.y = 0.96 + Math.sin(t * 9) * 0.04;

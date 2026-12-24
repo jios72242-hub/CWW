@@ -15,6 +15,7 @@ import type { SceneRenderer } from './sceneRenderer.ts';
 export type FxManagerHost = Pick<
   SceneRenderer,
   | 'animTime'
+  | 'camera'
   | 'classifyRaidHit'
   | 'contactShadows'
   | 'damageNumbers'
@@ -160,7 +161,9 @@ export function emitPowerFx(self: FxManagerHost, snap: AuthoritativeWorldSnapsho
       const next = self.fireFxNext.get(key) ?? 0;
       if (self.animTime < next) continue;
       self.fireFxNext.set(key, self.animTime + 0.4);
-      self.pools.spawnBurst(bc.x, 1.15, bc.z, 0xfde047, 2);
+      // The eel swims in the middle of its machine: there the sparks belong to the windings behind.
+      if (b.kind === 'eel_generator') self.pools.spawnBurst(bc.x - 0.1, 1.6, bc.z - 0.5, 0xfde047, 2, 0.18);
+      else self.pools.spawnBurst(bc.x, 1.15, bc.z, 0xfde047, 2);
     }
   }
 }
@@ -367,6 +370,15 @@ export function syncLanternHalos(
     const y = b.kind === 'camp_core' ? 2.0 + campStage * 0.65 : isFire ? 1.55 : 1.35;
     const scale = b.kind === 'camp_core' ? 5.2 + campStage * 0.85 : isFire ? 3.8 : 3.4;
     sp.position.set(bc.x, y, bc.z);
+    if (b.kind === 'eel_generator' && !isFire) {
+      // Kept on the far side from the camera, which may orbit, the halo is a backlight. In front of
+      // the machine it would bleach the tank and the windings.
+      const dx = self.camera.position.x - bc.x;
+      const dz = self.camera.position.z - bc.z;
+      const away = 0.95 / Math.max(0.001, Math.hypot(dx, dz));
+      sp.position.x -= dx * away;
+      sp.position.z -= dz * away;
+    }
     sp.scale.set(scale, scale, 1);
   }
 

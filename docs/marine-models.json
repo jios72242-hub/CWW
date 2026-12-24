@@ -103,21 +103,21 @@
   },
   "eel_generator:lv1": {
     "file": "eel_generator_lv1.glb",
-    "bytes": 52348,
-    "tris": 2895,
-    "sha256": "af3247f1a1af40fb32586dd6da2300f4348650311d131881eb3ec659b0b1e9e0"
+    "bytes": 75444,
+    "tris": 4394,
+    "sha256": "1738d23a19ca4972df2b8e7c3e24b81df64fe10f4d46239fb78b2326380efb9b"
   },
   "eel_generator:lv2": {
     "file": "eel_generator_lv2.glb",
-    "bytes": 52424,
-    "tris": 2927,
-    "sha256": "048baee2d528387b0c2c29b6177ac92a3152ddee24d25e329c4cac14bb1cfc55"
+    "bytes": 88616,
+    "tris": 6043,
+    "sha256": "fa03d1da6e351ce9bbc61a40e17a365f2b689b039fa617dc7eabbd5790c94b2b"
   },
   "eel_generator:lv3": {
     "file": "eel_generator_lv3.glb",
-    "bytes": 55036,
-    "tris": 3081,
-    "sha256": "48f148001fcac68a1fa86d281eb267278227824499c65ba943fba8b3cfbd0fe5"
+    "bytes": 100572,
+    "tris": 7361,
+    "sha256": "f4e3f4b43865b9e5bc3aaef6e27eaeeb5ff65c91af6adbc4ed78cd897e3f5844"
   },
   "fish_farm:lv1": {
     "file": "fish_farm_lv1.glb",

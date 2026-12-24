@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { finishLodgeMaterial } from './lodgeSurface.ts';
 import { finishOxygenMaterial } from './pufferOxygen.ts';
+import { finishEelSkin } from './eelRig.ts';
 import { finishSurface, makeSurfaceTexture } from './marineMaterials.ts';
 import { addSwim, createFishWarmupProbes, getFishSwimStyle } from './fishSwim.ts';
 import { addShoreNet } from './shoreNet.ts';
@@ -103,6 +104,7 @@ export function getBuildingAssetKey(
 const ASSET_VERSION_QUERIES: ReadonlyArray<readonly [prefix: string, query: string]> = [
   ['puffer_oxygen:', '?o2=3'],
   ['detail:puffer_oxygen:', '?o2=3'],
+  ['eel_generator:', '?v=2'],
   ['defense_turret:', '?v=2'],
   ['attack:turret:', '?v=2'],
   ['entity:boat:', '?v=2'],
@@ -982,8 +984,15 @@ export class ModelAssetManager {
           mat.map.anisotropy = 2;
           this.ownedTextures.add(mat.map);
         }
-          if (root.userData.oxygenRevision === 2) {
+          const eel = root.userData.eelRevision === 1;
+          if (eel && mat.name === 'Eel_skin') {
+            finishEelSkin(mat);
+            continue;
+          }
+          if (root.userData.oxygenRevision === 2 || (eel && !mat.name.startsWith('mat_glow_'))) {
+            // Both sea machines share one enamel, copper and clear glass, so one set of shaders.
             finishOxygenMaterial(mat);
+            if (eel && mat.transparent) obj.renderOrder = 2;
             if (obj.name === 'bellGlass') obj.renderOrder = 2;
             continue;
           }

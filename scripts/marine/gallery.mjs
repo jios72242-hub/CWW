@@ -29,7 +29,7 @@ const notes={
   puffer_oxygen:'河豚鼓气推动风箱和横梁，瓶架逐瓶显示库存，满十瓶停机升旗。二级加装稳压罐，三级把瓶架升成瓶塔。',
   golden_toilet:'带盖肥料桶与后部管线相连。与菜圃相邻时，菜圃生长速度提高 100%。',
   pedal_generator:'切换人力与空转，观察轮组速度。绿色电量表显示共用电网的蓄电量。',
-  eel_generator:'电鳗舱外侧加设铜排和绝缘座。前侧绿色电表随电网蓄电量变化。',
+  eel_generator:'电鳗在卧式水槽里绕游，到电极前蜷身放电，电流依次经过铜绕组、电容和端子。表盘和绿条是全岛电量，右前小叶轮转动表示正在供电；满电时叶轮停下，电鳗缓游。绕组有几组就是几级。',
   lightning_rod:'高塔增加拉索、绝缘节与接线端。暴风雨天气可将雷击转化为电网电量。',
   wok_radar:'锅盖天线持续扫描，显示仪、馈线和支撑索分层布置。',
   megaphone:'箱式音响与高音喇叭分开布置。靠近脚踏发电机可提升发电效率。',
@@ -100,7 +100,7 @@ for(let i=0;i<120;i++){
 }
 const ring=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(ticks,3)),new T.LineBasicMaterial({color:0x527d80,transparent:true,opacity:.47,depthWrite:false}))
 scene.add(floor,foot,ring)
-let kind='camp_core',level=3,version=1,worker=false,night=false,group='全部',fillQty=7,active=true
+let kind='camp_core',level=3,version=1,worker=false,night=false,group='全部',fillQty=7,active=true,strain=false,worn=false
 let root, anim, building, seq=0, extent=1.7
 function home(distanceOnly=false){
   const portrait=camera.aspect<1.15
@@ -153,6 +153,7 @@ function panel() {
     const label=spec.powerPerSec?'电量':kind==='crop_planter'?'生长':kind==='salt_rack'?'结晶':kind==='fish_farm'?'':'库存'
     if (label) extra+=`<label>${label}<input aria-label="${label}" type="range" min="0" max="10" step="1" value="${fillQty}"><span>${label==='库存'?fillQty+'/10':fillQty*10+'%'}</span></label>`
   }
+  if(version && kind==='eel_generator') extra+=`<button data-strain aria-pressed="${strain}">模拟：电网超载</button><button data-worn aria-pressed="${worn}">模拟：耐久过低</button>`
   $('extra').innerHTML=extra
   for(const btn of $('compare').children) btn.setAttribute('aria-pressed',pressed(+btn.dataset.v,version))
   for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
@@ -206,6 +207,7 @@ function select(id){
   worker=false
   fillQty=7
   active=true
+  strain=worn=false
   show()
 }
 $('groups').onclick=e=>{
@@ -226,6 +228,8 @@ $('compare').onclick=e=>{if(e.target.dataset.v){version=+e.target.dataset.v;show
 $('extra').onclick=e=>{
   if(e.target.hasAttribute('data-worker')) {worker=!worker;show(true)}
   if(e.target.hasAttribute('data-run')) {active=!active;panel()}
+  if(e.target.hasAttribute('data-strain')) {strain=!strain;panel()}
+  if(e.target.hasAttribute('data-worn')) {worn=!worn;panel()}
 }
 $('extra').oninput=e=>{
   fillQty=+e.target.value
@@ -266,7 +270,9 @@ function renderFrame(ms){
     building.runState=fillQty===10?'OUTPUT_FULL':active?'RUNNING':'OFF'
     building.readyQty=progress?0:fillQty
     building.progressSec=fillQty*.1*(spec.productionIntervalSec||0)
-    syncFacilityMotion(anim,building,{charge:fillQty*10,overload:false},time,dt)
+    building.maxHp=100
+    building.hp=worn?50:100
+    syncFacilityMotion(anim,building,{charge:fillQty*10,overload:strain},time,dt)
   }
   orbit.update(dt)
   render.render(scene,camera)

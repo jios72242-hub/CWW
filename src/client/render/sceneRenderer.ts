@@ -56,6 +56,7 @@ import * as worldOverlay from './worldOverlay.ts';
 import * as fxManager from './fxManager.ts';
 import * as shelterRenderer from './shelterRenderer.ts';
 import { chooseOxygenFocus } from './pufferOxygen.ts';
+import { eelFx } from './eelRig.ts';
 import * as raidRenderer from './raidRenderer.ts';
 
 export class SceneRenderer {
@@ -642,6 +643,7 @@ export class SceneRenderer {
 
   private applyDetailLevel(): void {
     const lowDetail = this.qualityMode === 'smooth' || this.lowDetailAuto;
+    eelFx.arcs = !lowDetail;
     getSharedStructureOutlineMat(this.kit).visible = !lowDetail;
     if (this.oceanMat?.uniforms?.uQuality) {
       this.oceanMat.uniforms.uQuality.value = lowDetail ? 0 : 1;

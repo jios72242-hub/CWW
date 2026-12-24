@@ -1,6 +1,7 @@
 import { sailFlag } from './lodgeSurface.ts';
 import * as THREE from 'three';
 import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion } from './facilityMotion.ts';
+import { eelFx, eelSparkPoint } from './eelRig.ts';
 import { netSide } from './shoreNet.ts';
 import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
@@ -201,6 +202,7 @@ function applyGhostWallMaterial(model: THREE.Group, ghostMat: THREE.Material): v
 }
 
 const scratchActiveBuildings = new Set<string>();
+const scratchSpark = new THREE.Vector3();
 const scratchSeenPlayers = new Set<string>();
 const scratchWallHitAges = new Map<string, number>();
 const scratchActiveWallUids = new Set<string>();
@@ -577,8 +579,18 @@ export function syncShelterScene(
         self.pools.spawnBurst(bx + 0.08, by + 0.56, bz + 0.52, 0x38bdf8, 3, 0.18);
         fxNext = self.animTime + 0.85;
       } else if (b.kind === 'eel_generator') {
-        self.pools.spawnBurst(bx - 0.24, by + 1.35, bz, 0xfde047, 2, 0.18);
-        fxNext = self.animTime + 0.9;
+        const rig = entry.anim.eel;
+        if (!rig) {
+          self.pools.spawnBurst(bx - 0.24, by + 1.35, bz, 0xfde047, 2, 0.18);
+          fxNext = self.animTime + 0.9;
+        } else if (rig.sparked && eelFx.arcs) {
+          const at = eelSparkPoint(rig, scratchSpark);
+          self.pools.spawnBurst(bx + at.x, by + at.y, bz + at.z, 0xfde047, 2, 0.18);
+        } else if (rig.heat > 0.6) {
+          // Overloaded windings steam a little; whether anything burns stays with the simulation.
+          self.pools.spawnBurst(bx - 0.1, by + rig.coilTop, bz - 0.5, 0xe6f1f2, 2, 0.3);
+          fxNext = self.animTime + 0.7;
+        }
       } else if (b.kind === 'gear_bench') {
         self.pools.spawnBurst(bx + 0.42, by + 1.52, bz - 0.06, 0xbae6fd, 2, 0.18);
         fxNext = self.animTime + 1.5;
