@@ -9,6 +9,7 @@ import { bindBuildingAnim, syncFacilityMotion } from '../../src/client/render/fa
 import { disposeObject3D } from '../../src/client/render/geometryOwnership.ts'
 import { PondSchool } from '../../src/client/render/pondSchool.ts'
 import { syncJellyLamp, lampClock, lampNight } from '../../src/client/render/jellyLamp.ts'
+import { SAMPLES, SamplePreview } from './samples.mjs'
 import './gallery.css'
 
 const categories = {
@@ -16,7 +17,8 @@ const categories = {
   '生产':['water_purifier','sea_purifier','crop_planter','fishing_net','fish_farm','salt_rack','puffer_oxygen','golden_toilet'],
   '动力':['pedal_generator','eel_generator','lightning_rod','wok_radar','megaphone'],
   '防护':['defense_turret',...WALL_ORDER],
-  '装饰':['jellyfish_lamp']
+  '装饰':['jellyfish_lamp'],
+  '样品':Object.keys(SAMPLES)
 }
 // Night, wind and distance are preview switches. The game does not offer the abyssal variety.
 const LAMPS={
@@ -56,7 +58,10 @@ const $=id=>document.getElementById(id)
 const number=id=>String(all.indexOf(id)+1).padStart(2,'0')
 const kit=createMaterialKit()
 const versions=[new ModelAssetManager('legacy/'),new ModelAssetManager('./')]
+const samples=new ModelAssetManager('preview/')
+const preview=new SamplePreview()
 const manifest=(await (await fetch(globalThis.cwwAsset('assets/models/manifest.json'))).json()).models
+Object.assign(manifest,(await (await fetch(globalThis.cwwAsset('preview/assets/models/manifest.json'))).json()).models)
 const stage=$('stage')
 const render=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
 render.setPixelRatio(Math.min(2,devicePixelRatio||1))
@@ -146,7 +151,7 @@ function list(){
   $('groups').innerHTML=['全部',...Object.keys(categories)].map(s=>`<button aria-pressed="${pressed(s,group)}" data-group="${s}">${s}</button>`).join('')
   const ids=categories[group]??all
   $('count').textContent=String(ids.length).padStart(2,'0')+' / '+all.length
-  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]).name}</button>`).join('')
+  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]||SAMPLES[id]).name}</button>`).join('')
 }
 function lampPanel() {
   const [colour,about]=LAMPS[variety], open=isOpenLampVariety(variety)
@@ -161,8 +166,22 @@ function lampPanel() {
   $('compare').hidden=true
   for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
 }
+function samplePanel() {
+  const def=SAMPLES[kind]
+  $('category').textContent=number(kind)+'　/　样品'
+  $('title').textContent=def.name
+  $('role').textContent=def.role
+  $('info').textContent=`Lv.${level}：${def.levels[level-1]}。`+def.info
+  $('levelLabel').textContent='样品等级'
+  $('levels').innerHTML=def.levels.map((_,i)=>`<button data-lv="${i+1}" aria-pressed="${pressed(level,i+1)}">Lv.${i+1}</button>`).join('')
+  $('facts').innerHTML=['模拟状态','正在'].map((label,i)=>`<div><span>${label}</span><b id="fact${i}"></b></div>`).join('')
+  $('extra').innerHTML=preview.controls()
+  $('compare').hidden=true
+  for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
+}
 function panel() {
   if(kind==='jellyfish_lamp') return lampPanel()
+  if(SAMPLES[kind]) return samplePanel()
   $('compare').hidden=false
   const camp=kind==='camp_core', wall=!!WALL_DEFS[kind]
   const def=wall?WALL_DEFS[kind]:BUILDINGS[kind]
@@ -203,12 +222,12 @@ function panel() {
 }
 async function show(keepAngle=false) {
   const token=++seq
-  const lamp=kind==='jellyfish_lamp'
+  const lamp=kind==='jellyfish_lamp', sample=!!SAMPLES[kind]
   const lv=Math.min(BUILDINGS[kind]?.maxLevel??3,level)
-  const key=WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
+  const key=sample?`${kind}:lv${lv}`:WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
   panel()
   $('loading').hidden=false
-  const template=await versions[lamp?1:version].tryLoadGlb(key,kit)
+  const template=await (sample?samples:versions[lamp?1:version]).tryLoadGlb(key,kit)
   if (token!==seq) return
   if(!template) { $('loading').textContent='模型加载失败，请重新选择';return }
   if(root) {scene.remove(root);disposeObject3D(root,new Set(Object.values(kit)))}
@@ -222,9 +241,10 @@ async function show(keepAngle=false) {
       obj.receiveShadow=!!version
     }
   })
-  anim=bindBuildingAnim(kind,root,variety)
-  lampRig=anim.lamp
-  lampFaces=0
+  anim=sample?null:bindBuildingAnim(kind,root,variety)
+  lampRig=anim?.lamp
+  lampFaces=sample?preview.faces(root):0
+  if(sample) preview.attach(root,lv)
   if(lampRig) root.traverse(o=>{if(o.isMesh) lampFaces+=o.geometry.index.count/3})
   building={kind,level:lv,hp:100,gx:0,gz:0}
   // The light sheets are no part of the lamp's size.
@@ -233,8 +253,8 @@ async function show(keepAngle=false) {
   for(const o of sheets) o.removeFromParent()
   const box=new T.Box3().setFromObject(root,true)
   sheets.forEach((o,i)=>homes[i].add(o))
-  const size=box.getSize(new T.Vector3())
-  const scale=1.72/Math.max(size.y,size.x,size.z,size.x*.76+size.z*.54)
+  const size=box.getSize(new T.Vector3()), own=sample?preview.size(root):size
+  const scale=(sample?1.9:1.72)/Math.max(size.y,size.x,size.z,size.x*.76+size.z*.54)
   root.scale.setScalar(scale)
   root.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-scale)
   scene.add(root)
@@ -246,10 +266,10 @@ async function show(keepAngle=false) {
   render.shadowMap.needsUpdate=true
   home(keepAngle)
   const file=manifest[key]
-  const uri=globalThis.cwwAsset((version||lamp?'':'legacy/')+'assets/models/'+file)
+  const uri=globalThis.cwwAsset((sample?'preview/':version||lamp?'':'legacy/')+'assets/models/'+file)
   $('download').href=uri
-  $('download').download=(version||lamp?'CWW-':'Original-')+file
-  $('size').textContent=[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'
+  $('download').download=(version||lamp||sample?'CWW-':'Original-')+file
+  $('size').textContent=[own.x,own.z,own.y].map(v=>v.toFixed(2)).join(' × ')+' m'
   $('loading').hidden=true
   stage.dataset.model=lamp?key+':'+variety:key
   stage.dataset.version=version
@@ -266,6 +286,7 @@ function select(id){
   gale=far=false
   channel=0
   Object.assign(raft,{away:0,homeAge:Infinity,charge:0,work:null,workAge:Infinity,gauge:.7})
+  if(SAMPLES[id]) preview.begin(id)
   show()
 }
 $('groups').onclick=e=>{
@@ -284,6 +305,7 @@ $('list').onclick=e=>{
 $('levels').onclick=e=>{if(e.target.dataset.variety){variety=e.target.dataset.variety;show(true)}if(e.target.dataset.lv){level=+e.target.dataset.lv;show(true)}}
 $('compare').onclick=e=>{if(e.target.dataset.v){version=+e.target.dataset.v;show(true)}}
 $('extra').onclick=e=>{
+  if(e.target.dataset.sim) {preview.click(e.target.dataset.sim);panel()}
   if(e.target.hasAttribute('data-worker')) {worker=!worker;show(true)}
   if(e.target.hasAttribute('data-run')) {active=!active;panel()}
   if(e.target.hasAttribute('data-strain')) {strain=!strain;panel()}
@@ -337,7 +359,11 @@ function renderFrame(ms){
   const dt=Math.min(.08,(ms-prev)*.001)
   prev=ms
   time+=dt
-  if(lampRig){
+  if(SAMPLES[building.kind]){
+    preview.tick(dt)
+    render.shadowMap.needsUpdate=true
+    if(SAMPLES[kind] && preview.rig) for(const [id,text] of [['fact0',preview.gauge().join(' ')],['fact1',preview.step()]]) if($(id).textContent!==text) $(id).textContent=text
+  } else if(lampRig){
     lampClock.value=time
     lampNight.value+=((night?1:0)-lampNight.value)*(1-Math.exp(-4*dt))
     gust+=((gale?1:0)-gust)*(1-Math.exp(-1.5*dt))
@@ -367,8 +393,8 @@ function renderFrame(ms){
   }
   orbit.update(dt)
   render.render(scene,camera)
-  // The lamp hides parts by day and far away; the panel shows the whole model.
-  const triangles=lampRig?lampFaces:render.info.render.triangles-4
+  // The lamp hides parts by day and far away, the samples stand in a piece of sea: the panel counts the model.
+  const triangles=lampRig||SAMPLES[building.kind]?lampFaces:render.info.render.triangles-4
   const label=triangles.toLocaleString('en-US')+' 三角面'
   if($('stats').textContent!==label) $('stats').textContent=label
 }
