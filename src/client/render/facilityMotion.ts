@@ -3,6 +3,7 @@ import { BUILDINGS } from '../../shared/config/buildings.ts';
 import { POWER_CONFIG } from '../../shared/config/power.ts';
 import { FIRST_RUN_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { BuildingKind, PlacedBuilding, ShelterPowerState } from '../../shared/types.ts';
+import { bindPufferRig, carryPufferRig, isOxygenRackFull, syncPufferRig } from './pufferRig.ts';
 
 export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
   const swims = kind === 'fish_farm' ? mesh.children.filter(c => c.name === 'swim') : [];
@@ -12,6 +13,7 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
   }
   return {
     oxygen: kind === 'puffer_oxygen' && mesh.userData.oxygenRevision === 2 ? {
+      rig: bindPufferRig(mesh),
       dial: mesh.getObjectByName('needle'),
       fins: [mesh.getObjectByName('fin_L'), mesh.getObjectByName('fin_R')],
       eyes: [mesh.getObjectByName('eye_L'), mesh.getObjectByName('eye_R')],
@@ -46,6 +48,12 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group) {
   };
 }
 export type BuildingAnim = ReturnType<typeof bindBuildingAnim>;
+
+/** Hands the running state over when a machine swaps between its far and close-up model. */
+export function carryBuildingAnim(from: BuildingAnim, to: BuildingAnim): void {
+  to.phase = from.phase;
+  carryPufferRig(from.oxygen?.rig, to.oxygen?.rig);
+}
 
 // Render-only. Inventory, growth and power always come from the authoritative snapshot.
 // The phase stays instance-local so stopping one machine never stops its neighbours.
@@ -106,8 +114,12 @@ export function syncFacilityMotion(
   }
   if (a.turbine) a.turbine.rotation.z = -t * 4.6;
   if (a.oxygen && pulse) {
-    const inflate = Math.sin(t * Math.PI - .85);
-    pulse.scale.set(1+.061*inflate,1+.077*inflate,1+.052*inflate);
+    const { rig } = a.oxygen;
+    const period = BUILDINGS[b.kind].levels[b.level].productionIntervalSec ?? 1;
+    const progress = THREE.MathUtils.clamp(b.progressSec / period,0,1);
+    const inflate = rig ? syncPufferRig(rig, b, built, t, progress, dt * rate) : Math.sin(t * Math.PI - .85);
+    if (rig) pulse.scale.set(1+.1*inflate,1+.12*inflate,1+.085*inflate);
+    else pulse.scale.set(1+.061*inflate,1+.077*inflate,1+.052*inflate);
     pulse.position.y = a.oxygen.centre + .017*Math.sin(t*Math.PI+.96);
     pulse.rotation.set(.038*Math.sin(t*1.57),.062*Math.sin(t*1.57-.3),-.021*Math.sin(t*2.356));
     const wave = .208*Math.sin(9.425*t);
@@ -116,18 +128,30 @@ export function syncFacilityMotion(
     const blinkTime = t % 4 - 1.42;
     const eyelid = 1-.945*Math.exp(-120*blinkTime*blinkTime);
     for (const eye of a.oxygen.eyes) if (eye) eye.scale.y = eyelid;
+    if (rig) {
+      // Eyes and fins ride on the skin but keep their own size: only the body inflates.
+      const { x, y, z } = pulse.scale;
+      for (const eye of a.oxygen.eyes) eye?.scale.set(1/x,eyelid/y,1/z);
+      for (const fin of a.oxygen.fins) fin?.scale.set(1/x,1/y,1/z);
+      a.oxygen.tail?.scale.set(1/x,1/y,1/z);
+      if (a.turbine) a.turbine.rotation.z = -rig.wheel;
+    }
     if (a.oxygen.tail) a.oxygen.tail.rotation.y = .34*Math.sin(7.07*t);
     for (let i=0; i<a.oxygen.plumes.length; i++) {
       const p = a.oxygen.plumes[i];
       if (!p) continue;
       const f = (t*1.1+i*.27) % 1;
-      p.node.visible = running;
+      p.node.visible = running && !(rig && isOxygenRackFull(b));
+      if (rig) {
+        const rise = (t*.55+i*.37) % 1;
+        p.node.position.y = p.y+rise*.52;
+        p.node.scale.setScalar(Math.min(1,rise*6,(1-rise)*8));
+        continue;
+      }
       p.node.position.y = p.y+(f-.5)*.083;
       p.node.scale.y = .968+.032*Math.sin(f*2*Math.PI);
     }
-    const period = BUILDINGS[b.kind].levels[b.level].productionIntervalSec ?? 1;
-    const progress = THREE.MathUtils.clamp(b.progressSec / period,0,1);
-    a.oxygen.dial?.quaternion.setFromAxisAngle(a.oxygen.dialAxis,2.18-4.36*progress+.04*inflate);
+    if (!rig) a.oxygen.dial?.quaternion.setFromAxisAngle(a.oxygen.dialAxis,2.18-4.36*progress+.04*inflate);
   }
   if (radar) radar.rotation.y = t * 1.45;
   const wheelAngle = -t * (rider ? 7 : 1.4);
@@ -144,5 +168,6 @@ export function syncFacilityMotion(
     fish.position.z = fish.userData.baseZ + Math.cos(t * 0.64 + phase) * 0.085;
     fish.rotation.y = Math.sin(t * 1.1 + phase) * 0.41;
   }
-  return running;
+  // A full rack stops the walking-beam machine, so its running effects stop with it.
+  return running && !(a.oxygen?.rig && isOxygenRackFull(b));
 }

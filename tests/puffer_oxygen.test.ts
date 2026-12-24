@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { bindBuildingAnim, syncFacilityMotion } from '../src/client/render/facilityMotion.ts';
+import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion } from '../src/client/render/facilityMotion.ts';
+import { OXYGEN_RACK_SLOTS } from '../src/client/render/pufferRig.ts';
+import { stepShelterTick } from '../src/shared/sim/shelterSim.ts';
+import { createInitialShelterState } from '../src/shared/save/saveMigration.ts';
 import { chooseOxygenFocus } from '../src/client/render/pufferOxygen.ts';
 import { BUILDINGS } from '../src/shared/config/buildings.ts';
 import type { PlacedBuilding } from '../src/shared/types.ts';
@@ -71,5 +74,124 @@ describe('Puffer oxygen | local rendering only', () => {
       }
       expect(file.length).toBeLessThan(detail ? 410000 : 51200);
     }
+  });
+});
+
+/** Same node names and rest positions as the shipped level 1 GLB. */
+function walkingBeam() {
+  const root = new THREE.Group();
+  root.userData.oxygenRevision = 2;
+  const at: Record<string, [number, number]> = {
+    bellows: [-.21,1.6], linkL: [-.21,1.77], beam: [.2,1.86], piston: [.56,1.86], flag: [-.7,.99],
+    needle: [0,0], turbine: [.56,.55], pulse: [-.21,1], stock: [0,0], air0: [.1,.72]
+  };
+  for (const [name,[x,y]] of Object.entries(at)) {
+    const part = new THREE.Group();
+    part.name = name;
+    part.position.set(x,y,0);
+    root.add(part);
+  }
+  for (const name of ['eye_L','eye_R','fin_L','fin_R']) {
+    const part = new THREE.Group();
+    part.name = name;
+    root.getObjectByName('pulse')!.add(part);
+  }
+  for (let i=0; i<10; i++) {
+    const part = new THREE.Group();
+    part.name = 'bottle'+i;
+    root.getObjectByName('stock')!.add(part);
+  }
+  const anim = bindBuildingAnim('puffer_oxygen',root);
+  const b = machine();
+  b.level = 1;
+  const run = (seconds: number) => {
+    let running = false;
+    for (let i=0; i<Math.round(seconds*20); i++) running = syncFacilityMotion(anim,b,undefined,0,.05);
+    return running;
+  };
+  return { anim, rig: anim.oxygen!.rig!, b, run, shown: () => anim.oxygen!.rig!.bottles.filter(s=>s.node.visible).length };
+}
+
+describe('Puffer oxygen | walking-beam model of level 1', () => {
+  it('drives the beam from the fish: inflated means bellows up and piston down', () => {
+    const { anim, rig, run } = walkingBeam();
+    let up = 0, down = 0;
+    for (let i=0; i<80; i++) {
+      run(.05);
+      const swell = anim.pulse!.scale.y-1, lift = rig.linkL.position.y-rig.linkY;
+      expect(Math.sign(lift)).toBe(Math.sign(swell));
+      expect(Math.sign(rig.piston.position.y-rig.pistonY)).toBe(-Math.sign(swell));
+      up = Math.max(up,lift); down = Math.min(down,lift);
+    }
+    expect(up).toBeGreaterThan(.09);
+    expect(down).toBeLessThan(-.09);
+  });
+  it('inflates the body only: eyes and fins keep their size', () => {
+    const { anim, run } = walkingBeam();
+    for (let i=0; i<40; i++) {
+      run(.05);
+      for (const part of [anim.oxygen!.eyes[0]!,anim.oxygen!.fins[1]!]) {
+        expect(part.scale.x*anim.pulse!.scale.x).toBeCloseTo(1);
+        expect(part.scale.z*anim.pulse!.scale.z).toBeCloseTo(1);
+      }
+    }
+  });
+  it('racks exactly as many bottles as the snapshot holds', () => {
+    const { b, run, shown } = walkingBeam();
+    b.readyQty = 3;
+    run(.05);
+    expect(shown()).toBe(3);
+    for (const qty of [4,9,10]) {
+      b.readyQty = qty;
+      run(3);
+      expect(shown()).toBe(qty);
+    }
+    b.readyQty = 0;
+    run(.05);
+    expect(shown()).toBe(0);
+  });
+  it('parks, raises the flag and stops its effects on a full rack, then restarts after collecting', () => {
+    const { anim, rig, b, run } = walkingBeam();
+    expect(run(2)).toBe(true);
+    expect(rig.flag!.rotation.z).toBeCloseTo(-Math.PI/2);
+    b.readyQty = OXYGEN_RACK_SLOTS;
+    b.progressSec = 20;
+    const before = { ...b };
+    expect(run(4)).toBe(false);
+    expect(b).toEqual(before);
+    expect(rig.flag!.rotation.z).toBeCloseTo(0,2);
+    const beam = rig.beam.rotation.z, wheel = anim.turbine!.rotation.z;
+    run(1);
+    expect(rig.beam.rotation.z).toBeCloseTo(beam,2);
+    expect(anim.turbine!.rotation.z).toBeCloseTo(wheel,2);
+    expect(rig.piston.position.y).toBeGreaterThan(rig.pistonY);
+    expect(anim.oxygen!.plumes[0]!.node.visible).toBe(false);
+    b.readyQty = 0;
+    expect(run(2)).toBe(true);
+    expect(rig.flag!.rotation.z).toBeCloseTo(-Math.PI/2,2);
+    expect(anim.turbine!.rotation.z).toBeLessThan(wheel-3);
+    expect(rig.needle!.rotation.z).toBeCloseTo(2.18-4.36*20/46,2);
+  });
+  it('keeps its pose when the close-up model takes over', () => {
+    const far = walkingBeam(), near = walkingBeam();
+    far.b.readyQty = 6;
+    far.b.progressSec = 30;
+    far.run(2.35);
+    carryBuildingAnim(far.anim,near.anim);
+    Object.assign(near.b,far.b);
+    far.run(.05);
+    near.run(.05);
+    expect(near.rig.beam.rotation.z).toBeCloseTo(far.rig.beam.rotation.z,5);
+    expect(near.rig.needle!.rotation.z).toBeCloseTo(far.rig.needle!.rotation.z,5);
+    expect(near.anim.turbine!.rotation.z).toBeCloseTo(far.anim.turbine!.rotation.z,5);
+    expect(near.shown()).toBe(6);
+  });
+  it('has one slot per bottle the simulation can store', () => {
+    const shelter = createInitialShelterState('RACK',false);
+    const b = machine();
+    b.level = 1;
+    shelter.buildings.push(b);
+    for (let i=0; i<BUILDINGS.puffer_oxygen.levels[1].productionIntervalSec!*12; i++) stepShelterTick(shelter,1);
+    expect(b.readyQty).toBe(OXYGEN_RACK_SLOTS);
   });
 });

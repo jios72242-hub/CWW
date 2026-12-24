@@ -1,6 +1,6 @@
 import { sailFlag } from './lodgeSurface.ts';
 import * as THREE from 'three';
-import { bindBuildingAnim, syncFacilityMotion } from './facilityMotion.ts';
+import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion } from './facilityMotion.ts';
 import { netSide } from './shoreNet.ts';
 import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
@@ -432,9 +432,9 @@ export function syncShelterScene(
           const old = entry.mesh;
           next.rotation.copy(old.rotation);
           next.add(entry.demolishRing, entry.constructionFrame);
-          const phase = entry.anim.phase;
+          const previous = entry.anim;
           entry.anim = bindBuildingAnim(b.kind, next);
-          entry.anim.phase = phase;
+          carryBuildingAnim(previous, entry.anim);
           self.shelterGroup.remove(old);
           self.shelterGroup.add(next);
           entry.mesh = next;
