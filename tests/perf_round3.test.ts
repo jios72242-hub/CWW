@@ -135,8 +135,7 @@ describe('Round 3 · WebGL context loss & recovery', () => {
       lastDrawCalls: 10,
       lastTriangles: 200,
       camera: { position: { x: 1, y: 2, z: 3 } },
-      effectivePixelRatio: 1.5,
-      lastMeasuredFps: 60,
+      quality: { ratio: 1.5, fps: 60 },
       onContextStateChange: (lost: boolean) => stateEvents.push(lost)
     };
 

@@ -59,6 +59,7 @@ import { chooseOxygenFocus } from './pufferOxygen.ts';
 import { beaconFx } from './beaconRig.ts';
 import { benchFx } from './benchRig.ts';
 import { eelFx } from './eelRig.ts';
+import { AdaptiveQuality, hdPixelRatio } from './adaptiveQuality.ts';
 import { lampFx } from './jellyLamp.ts';
 import { netFx } from './netRig.ts';
 import { PondSchool, pondFx } from './pondSchool.ts';
@@ -205,21 +206,13 @@ export class SceneRenderer {
   public onContextStateChange: ((lost: boolean) => void) | null = null;
   private readonly boundOnContextLost: (e: Event) => void;
   private readonly boundOnContextRestored: () => void;
-  private targetPixelRatio = 1.5;
-  /** Pixel ratio currently applied to the drawing buffer (target minus dynamic-resolution steps). */
-  private effectivePixelRatio = 1.5;
+  private readonly quality = new AdaptiveQuality();
   private qualityMode: 'hd' | 'smooth' = 'hd';
   private autoQualityEnabled = true;
-  private lowDetailAuto = false;
-  private frameTimeEma = 1 / 60;
-  private qualityCooldownSec = 0;
+  /** What is on screen (lobby, shelter, sea, tour): a change means loading, not a slow device. */
+  private qualityScene = '';
   private resizeObserver: ResizeObserver | null = null;
   private lastFrameAtMs = 0;
-  private fpsWindowSec = 0;
-  private fpsWindowFrames = 0;
-  private lowFpsWindows = 0;
-  private highFpsWindows = 0;
-  private lastMeasuredFps = 60;
   public prevGrabFlash = new Map<string, number>();
   public cameraFollow = new THREE.Vector3();
   public cameraLook = new THREE.Vector3();
@@ -658,7 +651,7 @@ export class SceneRenderer {
   }
 
   private applyDetailLevel(): void {
-    const lowDetail = this.qualityMode === 'smooth' || this.lowDetailAuto;
+    const lowDetail = this.qualityMode === 'smooth' || this.quality.lowDetail;
     beaconFx.beam = !lowDetail;
     benchFx.particles = !lowDetail;
     eelFx.arcs = !lowDetail;
@@ -674,27 +667,32 @@ export class SceneRenderer {
   /** Switches render resolution between crisp (hd) and battery-friendly (smooth). */
   public setQuality(mode: 'hd' | 'smooth'): void {
     this.qualityMode = mode === 'smooth' ? 'smooth' : 'hd';
-    if (this.qualityMode === 'hd') {
-      this.lowDetailAuto = false;
-    }
     this.applyRenderPixelRatio();
     this.applyDetailLevel();
   }
 
+  /** Sharpest pixel ratio for this canvas: HD follows the screen, Smooth draws one pixel per CSS pixel. */
+  private maxPixelRatio(w: number, h: number): number {
+    return this.qualityMode === 'smooth'
+      ? Math.min(window.devicePixelRatio || 1, 1)
+      : hdPixelRatio(window.devicePixelRatio, w, h);
+  }
+
   private applyRenderPixelRatio(): void {
     if (!this.renderer) return;
-    // Cap pixel ratio at 1.5 in HD and 1.0 in Smooth to cut Retina fill-rate cost by ~44%.
-    const cap = this.qualityMode === 'smooth' ? 1.0 : 1.5;
-    this.targetPixelRatio = Math.min(window.devicePixelRatio || 1, cap);
-    // A manual quality switch resets any dynamic-resolution step.
-    this.effectivePixelRatio = this.targetPixelRatio;
-    this.resetDynamicResolutionWindows();
-    this.renderer.setPixelRatio(this.effectivePixelRatio);
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    this.renderer.setSize(w, h, false);
+    // A manual quality switch starts over at full sharpness.
+    this.quality.reset(this.maxPixelRatio(w, h));
     this.lastCanvasW = w;
     this.lastCanvasH = h;
+    this.applyDrawingBuffer();
+  }
+
+  private applyDrawingBuffer(): void {
+    if (!this.renderer) return;
+    this.renderer.setPixelRatio(this.quality.ratio);
+    this.renderer.setSize(this.lastCanvasW, this.lastCanvasH, false);
   }
 
   /**
@@ -721,10 +719,8 @@ export class SceneRenderer {
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 52 : 46;
     this.camera.updateProjectionMatrix();
-    if (this.renderer) {
-      this.renderer.setPixelRatio(this.effectivePixelRatio);
-      this.renderer.setSize(w, h, false);
-    }
+    this.quality.retarget(this.maxPixelRatio(w, h));
+    this.applyDrawingBuffer();
   }
 
   /** Event-driven fallback (window/orientation/visualViewport resize); never called per frame. */
@@ -736,18 +732,9 @@ export class SceneRenderer {
 
   public setAutoQuality(enabled: boolean): void {
     this.autoQualityEnabled = enabled;
-    if (!enabled && this.lowDetailAuto) {
-      this.lowDetailAuto = false;
-    }
+    this.quality.reset(this.quality.target);
     this.applyDetailLevel();
-    this.resetDynamicResolutionWindows();
-    if (!enabled && this.effectivePixelRatio !== this.targetPixelRatio) {
-      this.effectivePixelRatio = this.targetPixelRatio;
-      if (this.renderer) {
-        this.renderer.setPixelRatio(this.effectivePixelRatio);
-        this.renderer.setSize(this.lastCanvasW, this.lastCanvasH, false);
-      }
-    }
+    this.applyDrawingBuffer();
   }
 
   /** Live numbers for the settings panel: applied DPR, capped target DPR and smoothed FPS. */
@@ -759,99 +746,27 @@ export class SceneRenderer {
     quality: 'hd' | 'smooth';
   } {
     return {
-      pixelRatio: this.effectivePixelRatio,
-      targetPixelRatio: this.targetPixelRatio,
-      fps: this.lastMeasuredFps,
+      pixelRatio: this.quality.ratio,
+      targetPixelRatio: this.quality.target,
+      fps: this.quality.fps,
       auto: this.autoQualityEnabled,
       quality: this.qualityMode
     };
   }
 
-  private resetDynamicResolutionWindows(): void {
-    this.fpsWindowSec = 0;
-    this.fpsWindowFrames = 0;
-    this.lowFpsWindows = 0;
-    this.highFpsWindows = 0;
-    this.qualityCooldownSec = 0;
-  }
-
-  private stepDynamicResolution(direction: -1 | 1): void {
+  /** Follows the frame rate with resolution and detail in HD mode, see `AdaptiveQuality`. */
+  private updateDynamicResolution(scene: string): void {
     if (!this.renderer) return;
-    const floor = Math.min(this.autoQualityEnabled ? 0.85 : 1.0, this.targetPixelRatio);
-    const next =
-      direction < 0
-        ? Math.max(floor, this.effectivePixelRatio - 0.25)
-        : Math.min(this.targetPixelRatio, this.effectivePixelRatio + 0.25);
-    if (Math.abs(next - this.effectivePixelRatio) < 1e-3) return;
-    this.effectivePixelRatio = next;
-    // Let the new resolution settle before judging it again.
-    this.qualityCooldownSec = direction < 0 ? 1 : 2;
-    this.renderer.setPixelRatio(next);
-    this.renderer.setSize(this.lastCanvasW, this.lastCanvasH, false);
-  }
-
-  /**
-   * Dynamic resolution & detail: in HD mode, one 1-second window below 48fps steps
-   * effective DPR down by 0.25 (floor 0.85) and drops heavy shader/outline detail if
-   * frame rate remains low; six consecutive windows at 57fps+ step detail/DPR back up.
-   */
-  private updateDynamicResolution(): void {
-    if (!this.renderer || !this.autoQualityEnabled || this.qualityMode !== 'hd') {
-      this.lastFrameAtMs = 0;
-      this.resetDynamicResolutionWindows();
-      return;
+    if (scene !== this.qualityScene) {
+      this.qualityScene = scene;
+      this.quality.settle();
     }
     const now = performance.now();
     const frameMs = this.lastFrameAtMs > 0 ? now - this.lastFrameAtMs : 1000 / 60;
     this.lastFrameAtMs = now;
-    // Ignore long background pauses while letting genuinely slow frames (< 4 FPS) still sample.
-    if (frameMs > 2500) {
-      return;
-    }
-    const sampleMs = Math.min(frameMs, 500);
-    this.frameTimeEma += (sampleMs / 1000 - this.frameTimeEma) * 0.1;
-    this.fpsWindowSec += sampleMs / 1000;
-    this.fpsWindowFrames += 1;
-    if (this.fpsWindowSec < 1) return;
-
-    const fps = this.fpsWindowFrames / this.fpsWindowSec;
-    this.lastMeasuredFps = fps;
-    this.fpsWindowSec = 0;
-    this.fpsWindowFrames = 0;
-    if (this.qualityCooldownSec > 0) {
-      this.qualityCooldownSec -= 1;
-      return;
-    }
-    if (fps < 48) {
-      this.lowFpsWindows += 1;
-      this.highFpsWindows = 0;
-    } else if (fps >= 57) {
-      this.highFpsWindows += 1;
-      this.lowFpsWindows = 0;
-    } else {
-      this.lowFpsWindows = 0;
-      this.highFpsWindows = 0;
-    }
-    if (this.lowFpsWindows >= 1) {
-      this.lowFpsWindows = 0;
-      const floor = Math.min(this.autoQualityEnabled ? 0.85 : 1.0, this.targetPixelRatio);
-      if (this.effectivePixelRatio > floor + 1e-3) {
-        this.stepDynamicResolution(-1);
-      }
-      if (!this.lowDetailAuto && (fps < 28 || (this.effectivePixelRatio <= floor + 1e-3 && fps < 44))) {
-        this.lowDetailAuto = true;
-        this.applyDetailLevel();
-        this.qualityCooldownSec = 1;
-      }
-    } else if (this.highFpsWindows >= 6) {
-      this.highFpsWindows = 0;
-      if (this.lowDetailAuto) {
-        this.lowDetailAuto = false;
-        this.applyDetailLevel();
-        this.qualityCooldownSec = 2;
-      } else {
-        this.stepDynamicResolution(1);
-      }
+    if (this.quality.frame(frameMs, this.autoQualityEnabled && this.qualityMode === 'hd')) {
+      this.applyDetailLevel();
+      this.applyDrawingBuffer();
     }
   }
 
@@ -1049,8 +964,8 @@ export class SceneRenderer {
       drawCalls: this.lastDrawCalls,
       triangles: this.lastTriangles,
       camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
-      pixelRatio: this.effectivePixelRatio,
-      fps: this.lastMeasuredFps
+      pixelRatio: this.quality.ratio,
+      fps: this.quality.fps
     };
   }
 
@@ -1075,7 +990,7 @@ export class SceneRenderer {
         this.applyCanvasSize(vw, vh);
       }
     }
-    this.updateDynamicResolution();
+    this.updateDynamicResolution(snap ? `${snap.mode}:${this.lodge?.active ? this.lodge.place : ''}` : 'LOBBY');
     this.animTime += dt;
     swimClock.value = this.animTime;
     this.lastRenderDt = Math.max(0.001, Math.min(0.1, dt));
