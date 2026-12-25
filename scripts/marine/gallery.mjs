@@ -11,6 +11,7 @@ import { PondSchool } from '../../src/client/render/pondSchool.ts'
 import { syncJellyLamp, lampClock, lampNight } from '../../src/client/render/jellyLamp.ts'
 import { ECOLOGY, EcologyPreview } from './ecology.mjs'
 import { GUARD, GuardPreview, guardLife } from './guard.mjs'
+import { HUNT, HuntPreview } from './hunt.mjs'
 import './gallery.css'
 
 const categories = {
@@ -18,7 +19,8 @@ const categories = {
   '生产':['water_purifier','sea_purifier','crop_planter','fishing_net','fish_farm','salt_rack','puffer_oxygen','golden_toilet','sponge_filter','crab_salvage','oyster_farm'],
   '动力':['pedal_generator','eel_generator','lightning_rod','wok_radar','megaphone'],
   '防护':['defense_turret','otter_repair','snap_cannon',...WALL_ORDER],
-  '装饰':['jellyfish_lamp']
+  '装饰':['jellyfish_lamp'],
+  '样品':Object.keys(HUNT)
 }
 // Night, wind and distance are preview switches. The game does not offer the abyssal variety.
 const LAMPS={
@@ -58,10 +60,13 @@ const $=id=>document.getElementById(id)
 const number=id=>String(all.indexOf(id)+1).padStart(2,'0')
 const kit=createMaterialKit()
 const versions=[new ModelAssetManager('legacy/'),new ModelAssetManager('./')]
-const previews=[new EcologyPreview(),new GuardPreview()]
-const sampleOf=id=>ECOLOGY[id]??GUARD[id]
+// Samples the game does not have: their models lie beside the gallery, not in the published site.
+const samples=new ModelAssetManager('preview/')
+const previews=[new EcologyPreview(),new GuardPreview(),new HuntPreview()]
+const sampleOf=id=>ECOLOGY[id]??GUARD[id]??HUNT[id]
 let preview=previews[0]
 const manifest=(await (await fetch(globalThis.cwwAsset('assets/models/manifest.json'))).json()).models
+Object.assign(manifest,(await (await fetch(globalThis.cwwAsset('preview/assets/models/manifest.json'))).json()).models)
 const stage=$('stage')
 const render=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
 render.setPixelRatio(Math.min(2,devicePixelRatio||1))
@@ -151,7 +156,7 @@ function list(){
   $('groups').innerHTML=['全部',...Object.keys(categories)].map(s=>`<button aria-pressed="${pressed(s,group)}" data-group="${s}">${s}</button>`).join('')
   const ids=categories[group]??all
   $('count').textContent=String(ids.length).padStart(2,'0')+' / '+all.length
-  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]).name}</button>`).join('')
+  $('list').innerHTML=ids.map(id=>`<button data-id="${id}" aria-pressed="${pressed(id,kind)}"><span>${number(id)}</span>${(BUILDINGS[id]||WALL_DEFS[id]||HUNT[id]).name}</button>`).join('')
 }
 function lampPanel() {
   const [colour,about]=LAMPS[variety], open=isOpenLampVariety(variety)
@@ -167,14 +172,15 @@ function lampPanel() {
   for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
 }
 function samplePanel() {
-  const def=sampleOf(kind), own=BUILDINGS[kind]??WALL_DEFS[kind], spec=own.levels[level]
-  $('category').textContent=number(kind)+'　/　'+(def.category??'生产')
+  const def=sampleOf(kind), only=!!HUNT[kind], own=BUILDINGS[kind]??WALL_DEFS[kind]??def, spec=own.levels[level]
+  $('category').textContent=number(kind)+'　/　'+(only?'样品':def.category??'生产')
   $('title').textContent=own.name
-  $('role').textContent=BUILDING_SUMMARY[kind]??own.description
+  $('role').textContent=BUILDING_SUMMARY[kind]??own.description??def.role
   $('info').textContent=`Lv.${level}：${def.levels[level-1]}。`+def.info
-  $('levelLabel').textContent='建筑等级'
+  $('levelLabel').textContent=only?'样品等级':'建筑等级'
   $('levels').innerHTML=def.levels.map((_,i)=>`<button data-lv="${i+1}" aria-pressed="${pressed(level,i+1)}">Lv.${i+1}</button>`).join('')
-  const facts=[['占地',own.footprint?'水面一格':'1 × 1'],['基础耐久',def.facts?guardLife(kind,level):spec.maxHp],...(def.facts?.(level)??[['基础产出',spec.outputQty+' 份 / '+spec.productionIntervalSec+' 秒']]),['模拟'+def.stock,'','fact0'],['正在','','fact1']]
+  const rules=only?[['状态','样品，不能建造']]:[['占地',own.footprint?'水面一格':'1 × 1'],['基础耐久',def.facts?guardLife(kind,level):spec.maxHp],...(def.facts?.(level)??[['基础产出',spec.outputQty+' 份 / '+spec.productionIntervalSec+' 秒']])]
+  const facts=[...rules,['模拟'+def.stock,'','fact0'],['正在','','fact1']]
   $('facts').innerHTML=facts.map(([label,n,id])=>`<div><span>${label}</span><b${id?` id="${id}"`:''}>${n}</b></div>`).join('')
   $('extra').innerHTML=preview.controls()
   $('compare').hidden=true
@@ -224,12 +230,12 @@ function panel() {
 async function show(keepAngle=false) {
   const token=++seq
   // Neither the lamp nor the living buildings have an older model to compare with.
-  const ecology=!!sampleOf(kind), only=ecology||kind==='jellyfish_lamp'
+  const ecology=!!sampleOf(kind), only=ecology||kind==='jellyfish_lamp', sample=!!HUNT[kind]
   const lv=Math.min(BUILDINGS[kind]?.maxLevel??3,level)
-  const key=WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
+  const key=sample?`${kind}:lv${lv}`:WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
   panel()
   $('loading').hidden=false
-  const template=await versions[only?1:version].tryLoadGlb(key,kit)
+  const template=await (sample?samples:versions[only?1:version]).tryLoadGlb(key,kit)
   if (token!==seq) return
   if(!template) { $('loading').textContent='模型加载失败，请重新选择';return }
   if(root) {scene.remove(root);disposeObject3D(root,new Set(Object.values(kit)))}
@@ -245,8 +251,8 @@ async function show(keepAngle=false) {
   })
   anim=ecology?null:bindBuildingAnim(kind,root,variety)
   lampRig=anim?.lamp
-  lampFaces=ecology?preview.faces(root):0
   if(ecology) preview.attach(root,lv)
+  lampFaces=ecology?preview.faces(root):0
   if(lampRig) root.traverse(o=>{if(o.isMesh) lampFaces+=o.geometry.index.count/3})
   building={kind,level:lv,hp:100,gx:0,gz:0}
   // The light sheets are no part of the lamp's size.
@@ -268,7 +274,7 @@ async function show(keepAngle=false) {
   render.shadowMap.needsUpdate=true
   home(keepAngle)
   const file=manifest[key]
-  const uri=globalThis.cwwAsset((version||only?'':'legacy/')+'assets/models/'+file)
+  const uri=globalThis.cwwAsset((sample?'preview/':version||only?'':'legacy/')+'assets/models/'+file)
   $('download').href=uri
   $('download').download=(version||only?'CWW-':'Original-')+file
   $('size').textContent=[own.x,own.z,own.y].map(v=>v.toFixed(2)).join(' × ')+' m'
@@ -288,7 +294,7 @@ function select(id){
   gale=far=false
   channel=0
   Object.assign(raft,{away:0,homeAge:Infinity,charge:0,work:null,workAge:Infinity,gauge:.7})
-  if(sampleOf(id)) {preview=previews[GUARD[id]?1:0];preview.begin(id)}
+  if(sampleOf(id)) {preview=previews[HUNT[id]?2:GUARD[id]?1:0];preview.begin(id)}
   show()
 }
 $('groups').onclick=e=>{

@@ -65,5 +65,7 @@ add('public/art','art/')
 if (process.argv[3]!=='gallery') await pack(false)
 if (process.argv[3]!=='game') {
   add('scripts/marine/original','legacy/assets/models/')
+  // Samples that the game does not have yet: gallery only, never part of the published site.
+  add('scripts/marine/preview','preview/assets/models/')
   await pack(true)
 }

@@ -1,0 +1,16 @@
+{
+  "models": {
+    "algae_fuel:lv1": "algae_fuel_lv1.glb",
+    "algae_fuel:lv2": "algae_fuel_lv2.glb",
+    "algae_fuel:lv3": "algae_fuel_lv3.glb",
+    "angler_lure:lv1": "angler_lure_lv1.glb",
+    "angler_lure:lv2": "angler_lure_lv2.glb",
+    "angler_lure:lv3": "angler_lure_lv3.glb",
+    "ink_smoker:lv1": "ink_smoker_lv1.glb",
+    "ink_smoker:lv2": "ink_smoker_lv2.glb",
+    "ink_smoker:lv3": "ink_smoker_lv3.glb",
+    "shark_patrol:lv1": "shark_patrol_lv1.glb",
+    "shark_patrol:lv2": "shark_patrol_lv2.glb",
+    "shark_patrol:lv3": "shark_patrol_lv3.glb"
+  }
+}
