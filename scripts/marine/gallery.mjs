@@ -10,13 +10,14 @@ import { disposeObject3D } from '../../src/client/render/geometryOwnership.ts'
 import { PondSchool } from '../../src/client/render/pondSchool.ts'
 import { syncJellyLamp, lampClock, lampNight } from '../../src/client/render/jellyLamp.ts'
 import { ECOLOGY, EcologyPreview } from './ecology.mjs'
+import { GUARD, GuardPreview, guardLife } from './guard.mjs'
 import './gallery.css'
 
 const categories = {
   '营地':['camp_core','dormitory','storage_chest','gear_bench','respawn_beacon'],
   '生产':['water_purifier','sea_purifier','crop_planter','fishing_net','fish_farm','salt_rack','puffer_oxygen','golden_toilet','sponge_filter','crab_salvage','oyster_farm'],
   '动力':['pedal_generator','eel_generator','lightning_rod','wok_radar','megaphone'],
-  '防护':['defense_turret',...WALL_ORDER],
+  '防护':['defense_turret','otter_repair','snap_cannon',...WALL_ORDER],
   '装饰':['jellyfish_lamp']
 }
 // Night, wind and distance are preview switches. The game does not offer the abyssal variety.
@@ -57,7 +58,9 @@ const $=id=>document.getElementById(id)
 const number=id=>String(all.indexOf(id)+1).padStart(2,'0')
 const kit=createMaterialKit()
 const versions=[new ModelAssetManager('legacy/'),new ModelAssetManager('./')]
-const preview=new EcologyPreview()
+const previews=[new EcologyPreview(),new GuardPreview()]
+const sampleOf=id=>ECOLOGY[id]??GUARD[id]
+let preview=previews[0]
 const manifest=(await (await fetch(globalThis.cwwAsset('assets/models/manifest.json'))).json()).models
 const stage=$('stage')
 const render=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
@@ -163,15 +166,15 @@ function lampPanel() {
   $('compare').hidden=true
   for(const btn of $('list').children) btn.setAttribute('aria-pressed',pressed(btn.dataset.id,kind))
 }
-function ecologyPanel() {
-  const def=ECOLOGY[kind], spec=BUILDINGS[kind].levels[level]
-  $('category').textContent=number(kind)+'　/　生产'
-  $('title').textContent=BUILDINGS[kind].name
-  $('role').textContent=BUILDING_SUMMARY[kind]
+function samplePanel() {
+  const def=sampleOf(kind), own=BUILDINGS[kind]??WALL_DEFS[kind], spec=own.levels[level]
+  $('category').textContent=number(kind)+'　/　'+(def.category??'生产')
+  $('title').textContent=own.name
+  $('role').textContent=BUILDING_SUMMARY[kind]??own.description
   $('info').textContent=`Lv.${level}：${def.levels[level-1]}。`+def.info
   $('levelLabel').textContent='建筑等级'
   $('levels').innerHTML=def.levels.map((_,i)=>`<button data-lv="${i+1}" aria-pressed="${pressed(level,i+1)}">Lv.${i+1}</button>`).join('')
-  const facts=[['占地','1 × 1'],['基础耐久',spec.maxHp],['基础产出',spec.outputQty+' 份 / '+spec.productionIntervalSec+' 秒'],['模拟'+def.stock,'','fact0'],['正在','','fact1']]
+  const facts=[['占地',own.footprint?'水面一格':'1 × 1'],['基础耐久',def.facts?guardLife(kind,level):spec.maxHp],...(def.facts?.(level)??[['基础产出',spec.outputQty+' 份 / '+spec.productionIntervalSec+' 秒']]),['模拟'+def.stock,'','fact0'],['正在','','fact1']]
   $('facts').innerHTML=facts.map(([label,n,id])=>`<div><span>${label}</span><b${id?` id="${id}"`:''}>${n}</b></div>`).join('')
   $('extra').innerHTML=preview.controls()
   $('compare').hidden=true
@@ -179,7 +182,7 @@ function ecologyPanel() {
 }
 function panel() {
   if(kind==='jellyfish_lamp') return lampPanel()
-  if(ECOLOGY[kind]) return ecologyPanel()
+  if(sampleOf(kind)) return samplePanel()
   $('compare').hidden=false
   const camp=kind==='camp_core', wall=!!WALL_DEFS[kind]
   const def=wall?WALL_DEFS[kind]:BUILDINGS[kind]
@@ -220,8 +223,8 @@ function panel() {
 }
 async function show(keepAngle=false) {
   const token=++seq
-  // Neither the lamp nor the ecology buildings have an older model to compare with.
-  const ecology=!!ECOLOGY[kind], only=ecology||kind==='jellyfish_lamp'
+  // Neither the lamp nor the living buildings have an older model to compare with.
+  const ecology=!!sampleOf(kind), only=ecology||kind==='jellyfish_lamp'
   const lv=Math.min(BUILDINGS[kind]?.maxLevel??3,level)
   const key=WALL_DEFS[kind]?getWallAssetKey(kind,lv):getBuildingAssetKey(kind,lv,{worker,campStage:level})
   panel()
@@ -285,7 +288,7 @@ function select(id){
   gale=far=false
   channel=0
   Object.assign(raft,{away:0,homeAge:Infinity,charge:0,work:null,workAge:Infinity,gauge:.7})
-  if(ECOLOGY[id]) preview.begin(id)
+  if(sampleOf(id)) {preview=previews[GUARD[id]?1:0];preview.begin(id)}
   show()
 }
 $('groups').onclick=e=>{
@@ -358,10 +361,10 @@ function renderFrame(ms){
   const dt=Math.min(.08,(ms-prev)*.001)
   prev=ms
   time+=dt
-  if(ECOLOGY[building.kind]){
+  if(sampleOf(building.kind)){
     preview.tick(dt)
     render.shadowMap.needsUpdate=true
-    if(ECOLOGY[kind] && preview.rig) for(const [id,text] of [['fact0',preview.gauge()],['fact1',preview.step()]]) if($(id).textContent!==text) $(id).textContent=text
+    if(sampleOf(kind) && preview.rig) for(const [id,text] of [['fact0',preview.gauge()],['fact1',preview.step()]]) if($(id).textContent!==text) $(id).textContent=text
   } else if(lampRig){
     lampClock.value=time
     lampNight.value+=((night?1:0)-lampNight.value)*(1-Math.exp(-4*dt))
@@ -393,7 +396,7 @@ function renderFrame(ms){
   orbit.update(dt)
   render.render(scene,camera)
   // The lamp hides parts by day and far away, two ecology buildings stand in a piece of sea: the panel counts the model.
-  const triangles=lampRig||ECOLOGY[building.kind]?lampFaces:render.info.render.triangles-4
+  const triangles=lampRig||sampleOf(building.kind)?lampFaces:render.info.render.triangles-4
   const label=triangles.toLocaleString('en-US')+' 三角面'
   if($('stats').textContent!==label) $('stats').textContent=label
 }

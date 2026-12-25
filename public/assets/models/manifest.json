@@ -83,6 +83,15 @@
     "oyster_farm:lv3": "oyster_farm_lv3.glb",
     "sponge_filter:lv1": "sponge_filter_lv1.glb",
     "sponge_filter:lv2": "sponge_filter_lv2.glb",
-    "sponge_filter:lv3": "sponge_filter_lv3.glb"
+    "sponge_filter:lv3": "sponge_filter_lv3.glb",
+    "otter_repair:lv1": "otter_repair_lv1.glb",
+    "otter_repair:lv2": "otter_repair_lv2.glb",
+    "otter_repair:lv3": "otter_repair_lv3.glb",
+    "coral_wall:lv1": "coral_wall_lv1.glb",
+    "coral_wall:lv2": "coral_wall_lv2.glb",
+    "coral_wall:lv3": "coral_wall_lv3.glb",
+    "snap_cannon:lv1": "snap_cannon_lv1.glb",
+    "snap_cannon:lv2": "snap_cannon_lv2.glb",
+    "snap_cannon:lv3": "snap_cannon_lv3.glb"
   }
 }

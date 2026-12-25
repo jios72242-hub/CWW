@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { bindBuildingAnim, syncFacilityMotion } from '../src/client/render/facilityMotion.ts';
-import { frontNets, slotPosition } from '../src/client/render/captiveActors.ts';
+import { frontNets, frontWalls, slotPosition } from '../src/client/render/captiveActors.ts';
 import { NET_BOX_SLOTS, netGoal, netShadowTurn, type NetRig } from '../src/client/render/netRig.ts';
 import { readPondLayout, type PondRig } from '../src/client/render/pondRig.ts';
 import { createPond, POND_CROWD, pondFx, pondModelFor, scarePond, stepPond } from '../src/client/render/pondSchool.ts';
@@ -230,6 +230,22 @@ describe('decorative rafts along the front edge', () => {
     }
     expect(moved).toBeGreaterThan(0);
     expect(slotPosition(bounds, 3, [])).toEqual(slotPosition(bounds, 3));
+  });
+
+  it('moor outside coral and booms in the water of the front row', () => {
+    const shelter = deck([]);
+    shelter.walls = [
+      { uid: 'a', kind: 'coral_wall', gx: 0, gz: 3, side: 'N', level: 1, hp: 1, maxHp: 1 },
+      { uid: 'b', kind: 'water_boom', gx: 0, gz: -4, side: 'S', level: 1, hp: 1, maxHp: 1 },
+      { uid: 'c', kind: 'barrel_wall', gx: 1, gz: 2, side: 'S', level: 1, hp: 1, maxHp: 1 }
+    ];
+    const walls = frontWalls(shelter, 2);
+    expect(walls).toEqual([0]);
+    for (let slot = 0; slot < 8; slot++) {
+      const at = slotPosition(bounds, slot, [], walls);
+      // Coral reaches 1.56 m to the side and 0.78 m out from the middle of its cell.
+      expect(Math.abs(at.x) > 1.56 + 0.66 || at.z - 0.85 > 9 + 0.78).toBe(true);
+    }
   });
 });
 

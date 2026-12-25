@@ -5,7 +5,9 @@ import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion, type RaftSigna
 import { eelFx, eelSparkPoint } from './eelRig.ts';
 import { lanternStrength } from './fxManager.ts';
 import { netFx, netPoint, netShadowTurn } from './netRig.ts';
+import { CORAL_CHIP_COLORS, coralTurn, createCoralPose, stepCoralPose, type CoralPose } from './coralRig.ts';
 import { ecologySplash, syncEcologyRig, type EcologySignals } from './ecologyMotion.ts';
+import { hammerPoint, syncGuardRig } from './guardMotion.ts';
 import { netSide } from './shoreNet.ts';
 import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter, buildingCells, buildingStockCap } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
@@ -14,7 +16,7 @@ import {
   getBuildingUtilityPorts,
   getFacilityLinkBonuses
 } from '../../shared/sim/shelterSim.ts';
-import { ecologyHalt, needsOpenWater, openWaterSide } from '../../shared/sim/ecologyOps.ts';
+import { ecologyHalt, workSide } from '../../shared/sim/ecologyOps.ts';
 import { computePlacementSpotsCached } from './placementCache.ts';
 import { createPooledMicroWeatherGroup } from './microWeatherPool.ts';
 import { computeAdjacency, previewAdjacency, type AdjacencySnapshot } from '../../shared/config/adjacency.ts';
@@ -270,7 +272,7 @@ export function syncShelterScene(
     snap.shelter.walls ?? []
   );
   self.pools.syncBarricades(snap.shelter.barricades ?? []);
-  self.syncWalls(snap.shelter);
+  self.syncWalls(snap.shelter, dt);
   // Facility placement / relocation is the only session that can trigger adjacency combos.
   const { spots: placementSpots, adjacencySession } = computePlacementSpotsCached(snap.shelter, {
     relocateUid,
@@ -529,16 +531,17 @@ export function syncShelterScene(
       pond.links.oxygen = (buildingAdjacency.fishGrowthMult.get(b.uid) ?? 1) > 1;
     }
     raftSignals.work = b.uid === playingBench ? events.work : null;
-    const { ecology } = entry.anim;
+    const { ecology, guard } = entry.anim;
     if (ecology) {
-      const water = needsOpenWater(b.kind) ? openWaterSide(snap.shelter, b.gx, b.gz) : null;
+      const water = workSide(snap.shelter, b.kind, b.gx, b.gz);
       ecologySignals.halt = ecologyHalt(snap.shelter, b, buildingAdjacency);
       // Closed in on every side it keeps looking the way it did.
       ecologySignals.yaw = water ? WALL_SIDE_YAW[water] : entry.mesh.rotation.y;
       ecologySignals.clean = ecology.sponge ? purifierProgressBeside(snap.shelter.buildings, b) : 0;
       ecologySignals.swell = self.smoothedStorm;
     }
-    const running = ecology ? syncEcologyRig(ecology, b, ecologySignals, dt) : syncFacilityMotion(
+    const running = ecology ? syncEcologyRig(ecology, b, ecologySignals, dt)
+      : guard ? syncGuardRig(guard, snap.shelter, b, dt) : syncFacilityMotion(
       entry.anim, b, snap.shelter.power, self.animTime, dt, buildingAdjacency.powerMult.get(b.uid),
       side ? WALL_SIDE_YAW[side] : null, raftSignals
     );
@@ -550,6 +553,10 @@ export function syncShelterScene(
     } else if (ecology) {
       const drops = netFx.splash ? ecologySplash(ecology, scratchSpark) : 0;
       if (drops) self.pools.spawnBurst(scratchSpark.x, scratchSpark.y, scratchSpark.z, 0xe4f8ff, drops, 0.2);
+    } else if (guard) {
+      if (netFx.splash && hammerPoint(guard, scratchSpark)) {
+        self.pools.spawnBurst(scratchSpark.x, scratchSpark.y + 0.05, scratchSpark.z, 0xffe0a3, 3, 0.16);
+      }
     } else if (net) {
       entry.mesh.userData.shadowTurn = netShadowTurn(net, side ? WALL_SIDE_YAW[side] : null);
       if (net.splash > 0 && netFx.splash) {
@@ -879,6 +886,8 @@ export function disposeWallGroup(self: ShelterRendererHost, group: THREE.Object3
 interface WallBatchLayer {
   inst: THREE.InstancedMesh;
   localMatrix: THREE.Matrix4;
+  /** A coral colony moves about its foot: which one, where the foot is and the mesh relative to it. */
+  colony?: { group: number; foot: THREE.Vector3; fromFoot: THREE.Matrix4 };
 }
 
 interface WallBatch {
@@ -894,6 +903,49 @@ interface WallBatch {
 const wallBatchesByHost = new WeakMap<object, Map<string, WallBatch>>();
 const wallDummy = new THREE.Object3D();
 const wallFinalMat = new THREE.Matrix4();
+const coralPosesByHost = new WeakMap<object, Map<string, CoralPose>>();
+const colonyMat = new THREE.Matrix4();
+const colonyTurn = new THREE.Quaternion();
+const colonyScale = new THREE.Vector3();
+
+/** The coral colony a mesh belongs to (nodes `grow0..2` of the model), if any. */
+function colonyOf(obj: THREE.Object3D, invProto: THREE.Matrix4): WallBatchLayer['colony'] {
+  for (let o: THREE.Object3D | null = obj; o; o = o.parent) {
+    const name = /^grow(\d)$/.exec(o.name);
+    if (!name) continue;
+    return {
+      group: Number(name[1]),
+      foot: new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(invProto),
+      fromFoot: o.matrixWorld.clone().invert().multiply(obj.matrixWorld)
+    };
+  }
+  return undefined;
+}
+
+/** Steps the colonies of one coral wall and throws chips where one snapped off. */
+function stepCoralWall(
+  self: ShelterRendererHost,
+  poses: Map<string, CoralPose>,
+  w: RaftWallState,
+  dt: number
+): CoralPose {
+  let pose = poses.get(w.uid);
+  if (!pose) poses.set(w.uid, (pose = createCoralPose()));
+  stepCoralPose(pose, w.hp / Math.max(1, w.maxHp), dt);
+  const yaw = WALL_SIDE_YAW[w.side];
+  for (const group of pose.broke) {
+    const along = (group - 1) * 0.88;
+    self.pools.spawnBurst(
+      w.gx * RAFT_GRID_CONFIG.tileSizeMeters + Math.cos(yaw) * along,
+      0.6,
+      w.gz * RAFT_GRID_CONFIG.tileSizeMeters - Math.sin(yaw) * along,
+      CORAL_CHIP_COLORS[group],
+      9,
+      0.5
+    );
+  }
+  return pose;
+}
 
 function extractWallLayers(proto: THREE.Group, capacity: number): WallBatchLayer[] {
   proto.updateMatrixWorld(true);
@@ -908,7 +960,7 @@ function extractWallLayers(proto: THREE.Group, capacity: number): WallBatchLayer
     inst.frustumCulled = false;
     if (obj.userData.isOutline) inst.userData.isOutline = true;
     const localMatrix = new THREE.Matrix4().multiplyMatrices(invProto, obj.matrixWorld);
-    layers.push({ inst, localMatrix });
+    layers.push({ inst, localMatrix, colony: colonyOf(obj, invProto) });
   });
   return layers;
 }
@@ -931,13 +983,15 @@ export function disposeWallBatches(self: ShelterRendererHost): void {
   }
   batches.clear();
   wallBatchesByHost.delete(self);
+  coralPosesByHost.delete(self);
 }
 
 /**
  * Modular walls: instanced per `(kind, level)` variant, oriented per placed side.
  * Floating water obstacles bob on the swell; all walls shake and spark while being chewed.
+ * Coral stands on rocks: it does not bob, its colonies break and grow instead.
  */
-export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): void {
+export function syncWalls(self: ShelterRendererHost, shelter: ShelterState, dt = 0): void {
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   const walls = shelter.walls ?? [];
   const wallHits = shelter.defense?.wallHits;
@@ -953,6 +1007,9 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
     batches = new Map<string, WallBatch>();
     wallBatchesByHost.set(self, batches);
   }
+
+  let poses = coralPosesByHost.get(self);
+  if (!poses) coralPosesByHost.set(self, (poses = new Map()));
 
   const activeUids = scratchActiveWallUids;
   activeUids.clear();
@@ -982,11 +1039,13 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
   for (const uid of self.wallHitSeen.keys()) {
     if (!activeUids.has(uid)) self.wallHitSeen.delete(uid);
   }
+  for (const uid of poses.keys()) if (!activeUids.has(uid)) poses.delete(uid);
 
   for (const [sig, wallsInGroup] of groupsBySig) {
     const w0 = wallsInGroup[0];
     const blueprint = WALL_DEFS[w0.kind];
     const water = blueprint?.footprint === 'water_cell';
+    const floats = water && !blueprint?.living;
 
     let batch = batches.get(sig);
     if (!batch) {
@@ -1075,14 +1134,15 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
 
     for (let i = 0; i < wallsInGroup.length; i++) {
       const w = wallsInGroup[i];
-      const bob = water
+      const pose = blueprint?.living ? stepCoralWall(self, poses, w, dt) : null;
+      const bob = floats
         ? Math.sin(self.animTime * 1.35 + w.gx * 0.8 + w.gz * 0.6) * 0.045
         : 0;
       wallDummy.position.set(w.gx * step, (water ? 0.06 : 0.51) + bob, w.gz * step);
       wallDummy.rotation.set(
-        water ? Math.sin(self.animTime * 1.1 + w.gx) * 0.025 : 0,
+        floats ? Math.sin(self.animTime * 1.1 + w.gx) * 0.025 : 0,
         WALL_SIDE_YAW[w.side],
-        water ? Math.cos(self.animTime * 0.9 + w.gz) * 0.02 : 0
+        floats ? Math.cos(self.animTime * 0.9 + w.gz) * 0.02 : 0
       );
       const hitAge = hitAges?.get(w.uid);
       if (hitAge !== undefined) {
@@ -1098,7 +1158,16 @@ export function syncWalls(self: ShelterRendererHost, shelter: ShelterState): voi
       }
       cachedMat.copy(wallDummy.matrix);
       for (const layer of batch.layers) {
-        wallFinalMat.multiplyMatrices(wallDummy.matrix, layer.localMatrix);
+        if (pose && layer.colony) {
+          // A wave that has just struck pushes the branches inboard for a moment.
+          const struck = hitAge !== undefined && hitAge < 0.7 ? Math.sin((hitAge / 0.7) * Math.PI) : 0;
+          const swell = Math.min(1, self.smoothedStorm * 0.4 + struck);
+          coralTurn(pose, layer.colony.group, w.hp / Math.max(1, w.maxHp), swell, colonyTurn, colonyScale);
+          colonyMat.compose(layer.colony.foot, colonyTurn, colonyScale).multiply(layer.colony.fromFoot);
+          wallFinalMat.multiplyMatrices(wallDummy.matrix, colonyMat);
+        } else {
+          wallFinalMat.multiplyMatrices(wallDummy.matrix, layer.localMatrix);
+        }
         layer.inst.setMatrixAt(i, wallFinalMat);
       }
     }

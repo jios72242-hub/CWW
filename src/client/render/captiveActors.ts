@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { RAFT_GRID_CONFIG, buildingCenter } from '../../shared/config/buildings.ts';
+import { WALL_DEFS } from '../../shared/config/walls.ts';
 import { CAPTIVE_CONFIG } from '../../shared/config/power.ts';
 import type { CaptiveState, ShelterState } from '../../shared/types.ts';
 import { createCaptiveModel } from './npcModels.ts';
 import { createMiniRaftModel } from './sceneryModels.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
-import { needsOpenWater, openWaterSide } from '../../shared/sim/ecologyOps.ts';
+import { workSide } from '../../shared/sim/ecologyOps.ts';
 import { WALL_SIDE_YAW } from './sceneConsts.ts';
 import { netSide } from './shoreNet.ts';
 
@@ -119,12 +120,16 @@ function tileBounds(
 /** Half a raft plus half the widest net mouth; the mouth reaches 0.95 m out from the deck. */
 const NET_CLEARANCE_X = 1.75;
 const NET_CLEARANCE_Z = 1.05;
+/** Booms and coral fill their whole water cell, so a raft has to lie outside of it. */
+const WALL_CLEARANCE_X = 2.3;
+const WALL_CLEARANCE_Z = 2.4;
 
 /** Mooring slot along the front (+Z) edge of the base, in the water just outside the deck. */
 export function slotPosition(
   bounds: { minGx: number; maxGx: number; minGz: number; maxGz: number } | null,
   slot: number,
-  nets: readonly number[] = []
+  nets: readonly number[] = [],
+  walls: readonly number[] = []
 ): { x: number; z: number } {
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   if (!bounds) return { x: (slot - 3) * 1.6, z: 2.2 };
@@ -132,21 +137,30 @@ export function slotPosition(
   const x1 = (bounds.maxGx + 0.2) * step;
   const t = (slot % MAX_SLOTS) / (MAX_SLOTS - 1);
   const x = x0 + (x1 - x0) * t;
-  // A fishing net hangs in this water: moor the raft outside it.
-  const clear = nets.some((n) => Math.abs(n - x) < NET_CLEARANCE_X) ? NET_CLEARANCE_Z : 0;
+  // Something is in this water already: moor the raft outside it.
+  const clear = walls.some((w) => Math.abs(w - x) < WALL_CLEARANCE_X) ? WALL_CLEARANCE_Z
+    : nets.some((n) => Math.abs(n - x) < NET_CLEARANCE_X) ? NET_CLEARANCE_Z : 0;
   return { x, z: (bounds.maxGz + 0.5) * step + 1.05 + clear + Math.floor(slot / MAX_SLOTS) * 1.6 };
 }
 
-/** World x of every net, crab cage and oyster rack over the front (+Z) edge row, where the rafts are moored. */
+/** World x of every net, crab cage, oyster rack and shrimp over the front (+Z) edge row, where the rafts are moored. */
 export function frontNets(shelter: ShelterState, maxGz: number | undefined): number[] {
   const out: number[] = [];
   for (const b of shelter.buildings) {
     if (b.gz !== maxGz) continue;
     const side = b.kind === 'fishing_net' ? netSide(shelter, b)
-      : needsOpenWater(b.kind) ? openWaterSide(shelter, b.gx, b.gz) : null;
+      : workSide(shelter, b.kind, b.gx, b.gz);
     if (side && WALL_SIDE_YAW[side] === 0) out.push(b.gx * RAFT_GRID_CONFIG.tileSizeMeters);
   }
   return out;
+}
+
+/** World x of every boom and coral wall in the water in front of the front edge row. */
+export function frontWalls(shelter: ShelterState, maxGz: number | undefined): number[] {
+  if (maxGz === undefined) return [];
+  return (shelter.walls ?? [])
+    .filter((w) => w.gz === maxGz + 1 && WALL_DEFS[w.kind]?.footprint === 'water_cell')
+    .map((w) => w.gx * RAFT_GRID_CONFIG.tileSizeMeters);
 }
 
 /** Where a captive stands: next to the facility it works, otherwise by the dormitory. */
@@ -217,7 +231,8 @@ function ensureRaft(
   self: CaptiveActorsHost,
   key: string,
   bounds: { minGx: number; maxGx: number; minGz: number; maxGz: number } | null,
-  nets: readonly number[]
+  nets: readonly number[],
+  walls: readonly number[]
 ): THREE.Group {
   const existing = self.captiveRafts.get(key);
   if (existing) return existing;
@@ -227,7 +242,7 @@ function ensureRaft(
   let slot = 0;
   while (used.has(slot)) slot++;
   raft.userData.slot = slot;
-  const at = slotPosition(bounds, slot, nets);
+  const at = slotPosition(bounds, slot, nets, walls);
   raft.position.set(at.x, 0, at.z);
   self.shelterGroup.add(raft);
   self.captiveRafts.set(key, raft);
@@ -286,6 +301,7 @@ export function syncCaptiveActors(
   const step = Math.max(0.001, dt);
   const bounds = tileBounds(shelter);
   const nets = frontNets(shelter, bounds?.maxGz);
+  const walls = frontWalls(shelter, bounds?.maxGz);
   let cachedRestLayout: RestSpotLayout | null = null;
 
   captives.forEach((captive, index) => {
@@ -307,8 +323,8 @@ export function syncCaptiveActors(
       self.captiveActors.set(captive.uid, actor);
     }
 
-    const raft = ensureRaft(self, 'cap:' + captive.uid, bounds, nets);
-    const dock = slotPosition(bounds, (raft.userData.slot as number) ?? 0, nets);
+    const raft = ensureRaft(self, 'cap:' + captive.uid, bounds, nets, walls);
+    const dock = slotPosition(bounds, (raft.userData.slot as number) ?? 0, nets, walls);
     const salvaging = captive.workKind === 'salvage';
     const hasPost = Boolean(captive.assignmentUid) && !salvaging;
     const idle = !salvaging && !hasPost;
@@ -437,8 +453,8 @@ export function syncCaptiveActors(
   // Spare rafts keep the waterfront furnished even with nobody to crew them.
   const spares = Math.max(0, MIN_RAFTS - captives.length);
   for (let i = 0; i < spares; i++) {
-    const raft = ensureRaft(self, 'spare:' + i, bounds, nets);
-    const dock = slotPosition(bounds, (raft.userData.slot as number) ?? 0, nets);
+    const raft = ensureRaft(self, 'spare:' + i, bounds, nets, walls);
+    const dock = slotPosition(bounds, (raft.userData.slot as number) ?? 0, nets, walls);
     floatRaft(raft, dock.x, dock.z, self.animTime, i + 7, dt);
   }
 

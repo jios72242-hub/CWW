@@ -259,7 +259,7 @@ let unsubscribeStatus: (() => void) | null = null;
 /** Snapshot-diffed turret volleys / hits / kills for the audio-visual feedback layer. */
 const combatEvents = new CombatEventTracker();
 const musicMood = emptyMood();
-const combatCounts = { turret_fire: 0, hit: 0, kill: 0 };
+const combatCounts = { turret_fire: 0, shrimp_snap: 0, hit: 0, kill: 0 };
 
 function playCombatSfx(events: readonly CombatEvent[], snap: AuthoritativeWorldSnapshot): void {
   // Hear the fight from where the camera looks (the alert focus can park it away from the captain).
@@ -270,6 +270,7 @@ function playCombatSfx(events: readonly CombatEvent[], snap: AuthoritativeWorldS
     const mix = spatialMix(ev.x, ev.z, listenerX, listenerZ);
     if (!mix) continue;
     if (ev.type === 'turret_fire') audio.playTurretFire(ev.level ?? 1, mix);
+    else if (ev.type === 'shrimp_snap') audio.playShrimpSnap(ev.level ?? 1, mix);
     else if (ev.type === 'hit') audio.playHitThud(mix, (ev.amount ?? 0) >= 25);
     else audio.playKillPop(mix, Boolean(ev.big));
   }
@@ -1410,7 +1411,7 @@ canvas.addEventListener('pointerdown', (e) => {
         audio.playUiClick();
         hud.pushToast(
           water
-            ? '水面拒马必须紧贴甲板外缘的水面部署'
+            ? `${WALL_DEFS[selection].name}必须紧贴甲板外缘的水面部署`
             : '请点临水甲板边缘或相邻水面；建在水面会自动铺板并消耗两种材料',
           'warn'
         );

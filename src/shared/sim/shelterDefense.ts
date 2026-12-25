@@ -3,10 +3,14 @@ import { BARRICADE_CONFIG, BARRICADE_SIDES, BARRICADE_SIDE_VECTORS } from '../co
 import {
   OPPOSITE_WALL_SIDE,
   WALL_DEFS,
+  WALL_SIDE_VECTORS,
   WATER_BOOM_FIELD_RADIUS,
   getWallSpec,
-  wallCollisionCenter
+  isLivingWall,
+  wallCollisionCenter,
+  wallStands
 } from '../config/walls.ts';
+import { CORAL_REST_SEC, SHRIMP, SHRIMP_FLIGHT_SEC, SHRIMP_PUSH_REF_RADIUS } from '../config/guard.ts';
 import { SHELTER_DEFENSE_CONFIG, shelterFishStats } from '../config/shelterDefense.ts';
 import { HOSTILE_FISH, isHostileFishKind } from '../config/hostileFish.ts';
 import { enemyPowerMultiplier } from '../config/progression.ts';
@@ -25,6 +29,7 @@ import type {
   ShelterFishState,
   ShelterState
 } from '../types.ts';
+import { shrimpMark, shrimpSide, shrimpWaveCuts } from './guardOps.ts';
 import { addItemToUnlimitedStacks } from './inventory.ts';
 
 const EDGE_DIRS: Array<[number, number]> = [
@@ -384,9 +389,17 @@ function wallsInPath(
   return out;
 }
 
-/** Removes a destroyed wall and broadcasts the loss to the HUD. */
+/** Removes a destroyed wall and broadcasts the loss to the HUD. Coral leaves its frame to grow on. */
 function destroyWall(shelter: ShelterState, wall: RaftWallState): void {
   const def = shelter.defense;
+  if (isLivingWall(wall.kind)) {
+    wall.hp = 0;
+    wall.broken = true;
+    const at = wallCollisionCenter(wall.kind, wall.side, wall.gx, wall.gz, RAFT_GRID_CONFIG.tileSizeMeters);
+    pushShatter(shelter, at.x, at.z, 'wall', WALL_DEFS[wall.kind].color);
+    pushDefenseEvent(def, 'warn', `🪸 一段${WALL_DEFS[wall.kind].name}被打光，只剩钢架，长回三成前挡不住东西。`);
+    return;
+  }
   const idx = (shelter.walls ?? []).indexOf(wall);
   if (idx >= 0) shelter.walls.splice(idx, 1);
   if (def?.wallHits) def.wallHits = def.wallHits.filter((h) => h.uid !== wall.uid);
@@ -426,10 +439,11 @@ function damageTileAndBuilding(
   // Modular walls absorb first and bite back through their spikes / barbed wire.
   let reflected = 0;
   for (const wall of wallsInPath(shelter, tile, side)) {
-    if (wall.hp <= 0) continue;
+    if (!wallStands(wall)) continue;
     const spec = getWallSpec(wall.kind, wall.level);
     const absorbed = Math.min(wall.hp, remaining);
     wall.hp = Math.max(0, wall.hp - absorbed);
+    if (isLivingWall(wall.kind)) wall.restSec = CORAL_REST_SEC;
     remaining -= absorbed;
     reflected += absorbed * spec.reflectRatio + spec.reflectFlat * hits;
     // Lv3 reinforced barrel walls weld the barbed wire to the base grid: a nasty shock.
@@ -747,23 +761,70 @@ function surgesActive(shelter: ShelterState): boolean {
   return (shelter.progression?.level ?? 1) >= SHELTER_DEFENSE_CONFIG.surgeFromLevel;
 }
 
+/** The coral in front of a plate takes its share of a rogue wave. Returns how much it took. */
+function coralTakesWave(shelter: ShelterState, tile: RaftTile, damage: number): number {
+  let coral: RaftWallState | null = null;
+  let taken = 0;
+  for (const w of shelter.walls ?? []) {
+    if (!isLivingWall(w.kind) || !wallStands(w)) continue;
+    const v = WALL_SIDE_VECTORS[w.side];
+    if (w.gx + v.dx !== tile.gx || w.gz + v.dz !== tile.gz) continue;
+    // A corner plate with coral on both sides is covered by the better one, not twice.
+    const share = Math.min(w.hp, damage * (getWallSpec(w.kind, w.level).waveShare ?? 0));
+    if (share <= taken) continue;
+    coral = w;
+    taken = share;
+  }
+  if (!coral) return 0;
+  coral.hp = Math.max(0, coral.hp - taken);
+  coral.restSec = CORAL_REST_SEC;
+  pushWallHit(shelter, coral);
+  if (coral.hp <= 0) destroyWall(shelter, coral);
+  return taken;
+}
+
+/** Every shrimp fires once into the wave, so that its ring opens just as the wave arrives. */
+function shrimpsMeetSwell(shelter: ShelterState): void {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  for (const b of shelter.buildings) {
+    const side = shrimpSide(shelter, b);
+    if (!side) continue;
+    const v = WALL_SIDE_VECTORS[side];
+    pushSnapShot(shelter.defense, b, 'swell', b.gx * step + v.dx * step * 1.4, b.gz * step + v.dz * step * 1.4);
+  }
+}
+
 function stepSurge(shelter: ShelterState, dt: number): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   const def = shelter.defense;
   if (!surgesActive(shelter)) return;
   if (def.surgeWarnSec > 0) {
+    const early = def.surgeWarnSec > SHRIMP_FLIGHT_SEC;
     def.surgeWarnSec -= dt;
+    if (early && def.surgeWarnSec <= SHRIMP_FLIGHT_SEC) shrimpsMeetSwell(shelter);
     if (def.surgeWarnSec <= 0) {
       const mitigation = Math.min(0.6, turretCount(shelter) * cfg.surgeTurretMitigationPerTurret);
       const damage = cfg.surgeDamage * (1 - mitigation);
       const edges = edgeTiles(shelter);
-      for (const tile of edges) damageTileAndBuilding(shelter, tile, damage, 'surge');
+      const cuts = shrimpWaveCuts(shelter);
+      let scattered = 0;
+      let shielded = 0;
+      for (const tile of edges) {
+        const cut = damage * (cuts.get(key(tile.gx, tile.gz)) ?? 0);
+        const taken = coralTakesWave(shelter, tile, damage - cut);
+        scattered += cut;
+        shielded += taken;
+        if (damage - cut - taken > 0.01) damageTileAndBuilding(shelter, tile, damage - cut - taken, 'surge');
+      }
+      const helpers = [scattered > 0 ? '枪虾' : '', shielded > 0 ? '珊瑚' : ''].filter(Boolean).join('和');
       def.surgeSeq += 1;
       def.surgeTimerSec = cfg.surgeIntervalSec;
       pushDefenseEvent(
         def,
         'danger',
-        `巨浪拍击外圈甲板！${turretCount(shelter) > 0 ? '炮台缓冲了部分冲击。' : '建造防御炮台可降低巨浪伤害。'}`
+        `巨浪拍击外圈甲板！${turretCount(shelter) > 0 ? '炮台缓冲了部分冲击。' : '建造防御炮台可降低巨浪伤害。'}${
+          helpers ? `${helpers}挡下 ${Math.round(scattered + shielded)} 点。` : ''
+        }`
       );
     }
     return;
@@ -795,13 +856,73 @@ function pushDefenseShot(def: ShelterDefenseState, shot: ShelterDefenseShot): vo
   }
 }
 
-/** Lv2 gust: blows the fish along the gust's heading. Heavy bodies give way less. */
-function shoveFish(fish: ShelterFishState, dirX: number, dirZ: number): void {
+/** One jet of a snapping shrimp. The one at a fish carries its damage to where it lands. */
+function pushSnapShot(
+  def: ShelterDefenseState,
+  b: PlacedBuilding,
+  snap: 'fish' | 'swell',
+  toX: number,
+  toZ: number,
+  mark?: ShelterFishState
+): void {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  pushDefenseShot(def, {
+    id: def.nextShotId++,
+    fromUid: b.uid,
+    level: b.level,
+    snap,
+    fromX: b.gx * step,
+    fromY: 1.2,
+    fromZ: b.gz * step,
+    toX,
+    toY: 0,
+    toZ,
+    ageSec: 0,
+    flightSec: SHRIMP_FLIGHT_SEC,
+    targetUid: mark?.uid,
+    pendingDamage: mark ? SHRIMP[b.level].damage : undefined
+  });
+}
+
+/** The ring opens: it hurts what is close to where the jet landed and throws it away from the shrimp. */
+function landSnapShot(def: ShelterDefenseState, shot: ShelterDefenseShot): void {
+  const spec = SHRIMP[shot.level ?? 1];
+  for (const f of def.fish) {
+    if (f.hp <= 0 || Math.hypot(f.x - shot.toX, f.z - shot.toZ) - f.collisionRadius > spec.ring) continue;
+    f.hp -= shot.pendingDamage ?? 0;
+    const dx = f.x - shot.fromX;
+    const dz = f.z - shot.fromZ;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.01) shoveFish(f, dx / len, dz / len, spec.push, SHRIMP_PUSH_REF_RADIUS);
+  }
+}
+
+function stepShrimpFire(shelter: ShelterState, def: ShelterDefenseState, dt: number): void {
+  const step = RAFT_GRID_CONFIG.tileSizeMeters;
+  for (const b of shelter.buildings) {
+    if (b.kind !== 'snap_cannon' || b.hp <= 0 || (b.constructionSec ?? 0) > 0) continue;
+    const spec = SHRIMP[b.level];
+    // Acid slows the claw just as it slows the turrets.
+    b.progressSec = Math.min(spec.everySec, (b.progressSec ?? 0) + dt / ((b.rustedSec ?? 0) > 0 ? 2 : 1));
+    if (b.progressSec < spec.everySec) continue;
+    const mark = shrimpMark(def, b.gx * step, b.gz * step, spec.range);
+    if (!mark || !shrimpSide(shelter, b)) continue;
+    b.progressSec = 0;
+    pushSnapShot(def, b, 'fish', mark.x, mark.z, mark);
+  }
+}
+
+/** Throws a fish along a heading: the Lv2 gust and the shrimp's ring. Heavy bodies give way less. */
+function shoveFish(
+  fish: ShelterFishState,
+  dirX: number,
+  dirZ: number,
+  pushMeters: number = SHELTER_DEFENSE_CONFIG.turretGustPushMeters,
+  refRadius: number = SHELTER_DEFENSE_CONFIG.turretGustPushRefRadius
+): void {
   const cfg = SHELTER_DEFENSE_CONFIG;
   if ((fish.shove?.immuneSec ?? 0) > 0) return;
-  const meters =
-    cfg.turretGustPushMeters *
-    Math.min(1, cfg.turretGustPushRefRadius / Math.max(0.1, fish.collisionRadius));
+  const meters = pushMeters * Math.min(1, refRadius / Math.max(0.1, fish.collisionRadius));
   const speed = meters / cfg.turretGustPushSec;
   fish.shove = {
     vx: dirX * speed,
@@ -892,6 +1013,10 @@ function resolveLandedShots(def: ShelterDefenseState, dt: number): void {
     }
     if (shot.ageSec < (shot.flightSec ?? 0.4)) continue;
     shot.landed = true;
+    if (shot.snap) {
+      landSnapShot(def, shot);
+      continue;
+    }
     if (!target || target.hp <= 0) {
       applyTurretTrait(def, shot, undefined);
       continue;
@@ -1164,6 +1289,8 @@ function stepFish(shelter: ShelterState, def: ShelterDefenseState, dt: number): 
       const box = wallCollisionCenter(w.kind, w.side, w.gx, w.gz, step);
       if (Math.hypot(fish.x - box.x, fish.z - box.z) > WATER_BOOM_FIELD_RADIUS) continue;
       const spec = getWallSpec(w.kind, w.level);
+      // Coral neither snags nor scratches anything that swims past.
+      if (isLivingWall(w.kind)) continue;
       speedMult = Math.min(speedMult, spec.slowMult ?? 0.6);
       fish.hp -= (spec.contactDps ?? 0) * dt;
       fish.biteFlashSec = Math.max(fish.biteFlashSec, 0.12);
@@ -1564,6 +1691,7 @@ export function stepShelterDefense(shelter: ShelterState, dt: number): void {
   // The mark never outlives its fish: clear it before the turrets pick their next target.
   if (def.focusUid && !def.fish.some((f) => f.uid === def.focusUid)) def.focusUid = null;
   stepTurretFire(shelter, def, dt);
+  stepShrimpFire(shelter, def, dt);
   def.prepSec -= dt;
   if (def.prepSec <= 0) {
     const lvl = shelter.progression?.level ?? 1;

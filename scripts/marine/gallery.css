@@ -78,6 +78,6 @@ p{margin:0;line-height:1.75}
  footer{padding:12px 15px 15px}.bar{flex-wrap:wrap;gap:6px}#levelLabel{display:none}
  #levels button{padding:6px 12px}#extra{gap:4px;font-size:12px;flex-wrap:wrap}#extra label{gap:3px}#extra button{padding:6px 8px}
  input{width:72px}.about{align-items:stretch;flex-direction:column;gap:7px;margin-top:10px;padding-top:9px}#role{font-size:14px}#info{font-size:12px;line-height:1.5}
- .facts{gap:14px}.facts div,.facts div:last-child{display:flex;gap:5px;padding:0;border:none;align-items:baseline}.facts b,.facts span{font-size:12px}
+ .facts{gap:6px 14px;flex-wrap:wrap;flex-shrink:1}.facts div,.facts div:last-child{display:flex;gap:5px;padding:0;border:none;align-items:baseline}.facts b,.facts span{font-size:12px;white-space:nowrap}
 }
 @media(max-height:600px) and (min-width:781px){main{min-height:500px}header{height:52px}.caption{top:10px;left:19px}footer{padding:10px 16px}.about{margin-top:6px;padding-top:6px}}

@@ -865,6 +865,73 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
         maxHp: 220
       }
     }
+  },
+  otter_repair: {
+    kind: 'otter_repair',
+    name: '海獭维修站',
+    description:
+      '海獭叼着浮木板满船找活干：哪里坏得最重就先补哪里，甲板、设施和围墙都修，你出海时也不停。仓库浮木只剩 10 块就先停手。',
+    color: '#8a5a3c',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 8 },
+      { itemId: 'scrap_alloy', qty: 2 },
+      { itemId: 'polymer_scrap', qty: 2 }
+    ],
+    comboHint: '每座木筏 1 座 · 每次用 1 块浮木板，修 60 点耐久',
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 130 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 4 },
+          { itemId: 'copper_coil', qty: 1 }
+        ],
+        maxHp: 180
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 1 },
+          { itemId: 'copper_coil', qty: 2 },
+          { itemId: 'polymer_scrap', qty: 4 }
+        ],
+        maxHp: 250
+      }
+    }
+  },
+  snap_cannon: {
+    kind: 'snap_cannon',
+    name: '枪虾冲击炮',
+    description:
+      '枪虾的大螯一合，冲击波把靠近的鱼群整片推开，点着引信的水雷河豚最先挨打。大浪拍来时，它还会替正前方的甲板打散一部分。',
+    color: '#e8663a',
+    requiresEdgeWater: true,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 4 },
+      { itemId: 'scrap_alloy', qty: 2 },
+      { itemId: 'copper_coil', qty: 1 }
+    ],
+    comboHint: '每座木筏最多 2 座 · 停船那一侧不能用',
+    levels: {
+      1: { level: 1, upgradeCosts: [], maxHp: 140 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 3 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        maxHp: 200
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 2 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        maxHp: 280
+      }
+    }
   }
 };
 
@@ -907,7 +974,9 @@ export const BUILDING_CATEGORY: Record<BuildingKind, BuildingCategory> = {
   jellyfish_lamp: 'development',
   sponge_filter: 'development',
   crab_salvage: 'development',
-  oyster_farm: 'development'
+  oyster_farm: 'development',
+  otter_repair: 'defense',
+  snap_cannon: 'attack'
 };
 
 /** Grid footprint of a facility. The camp is the only 2x2 structure. */
@@ -962,7 +1031,9 @@ export const BUILDING_SUMMARY: Record<BuildingKind, string> = {
   jellyfish_lamp: '纯装饰灯：入夜发光，不增产也不招引鱼群。',
   sponge_filter: '给相邻净水设施预过滤，加快产水，附带攒下聚酯。',
   crab_salvage: '螃蟹下海底翻找，定时带回浮木、聚酯等废料。',
-  oyster_farm: '临海养牡蛎，定时产出可以交易和入药的珍珠。'
+  oyster_farm: '临海养牡蛎，定时产出可以交易和入药的珍珠。',
+  otter_repair: '海獭用浮木自动修补受损最重的甲板、设施和围墙。',
+  snap_cannon: '冲击波推开靠近的鱼群，并替前方甲板减弱大浪。'
 };
 
 export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
@@ -987,5 +1058,7 @@ export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'jellyfish_lamp',
   'sponge_filter',
   'crab_salvage',
-  'oyster_farm'
+  'oyster_farm',
+  'otter_repair',
+  'snap_cannon'
 ];

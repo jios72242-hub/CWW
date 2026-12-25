@@ -154,7 +154,8 @@ export function collectBaseAlerts(shelter: ShelterState): BaseAlertSummary {
   }
   for (const w of shelter.walls ?? []) {
     const def = WALL_DEFS[w.kind];
-    if (!def || w.hp <= 0) continue;
+    // Coral grows back by itself: there is nothing to go and repair.
+    if (!def || def.living || w.hp <= 0) continue;
     const r = ratioOf(w);
     if (r > DAMAGE_ALERT_RATIO) continue;
     const pct = Math.round(r * 100);

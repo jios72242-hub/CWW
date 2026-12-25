@@ -98,7 +98,15 @@ export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, Bu
   },
   /** Both turn towards the water, so the part on deck counts as a square. */
   crab_salvage: SQUARE_BOX,
-  oyster_farm: SQUARE_BOX
+  oyster_farm: SQUARE_BOX,
+  /** The barrel, the plank rack and the swing of the hammer lie along X. */
+  otter_repair: {
+    1: { halfX: 1.12, halfZ: 0.84 },
+    2: { halfX: 1.12, halfZ: 0.84 },
+    3: { halfX: 1.16, halfZ: 0.88 }
+  },
+  /** The tub is round and stays put; only the claw turns, above head height. */
+  snap_cannon: { ...SQUARE_BOX, 3: { halfX: 0.88, halfZ: 0.88 } }
 };
 
 export function getBuildingCollisionBox(kind: BuildingKind, level: 1 | 2 | 3): BuildingCollisionBox {

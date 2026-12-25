@@ -8,6 +8,7 @@ import { bindBeaconRig, syncBeaconRig, type BeaconSignals } from './beaconRig.ts
 import { bindBenchRig, syncBenchRig, type BenchSignals } from './benchRig.ts';
 import { bindEcologyRig } from './ecologyMotion.ts';
 import { bindEelRig, syncEelRig } from './eelRig.ts';
+import { bindGuardRig } from './guardMotion.ts';
 import { bindJellyLamp, type LampVariety } from './jellyLamp.ts';
 import { bindNetRig, syncNetRig } from './netRig.ts';
 import { bindPondRig, syncPondRig } from './pondRig.ts';
@@ -40,6 +41,7 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group, lamp?: L
     pond: kind === 'fish_farm' ? bindPondRig(mesh) : undefined,
     lamp: kind === 'jellyfish_lamp' ? bindJellyLamp(mesh, lamp ?? DEFAULT_LAMP_VARIETY) : undefined,
     ecology: bindEcologyRig(kind, mesh),
+    guard: bindGuardRig(kind, mesh),
     spin: mesh.getObjectByName('spinner'),
     pulse: mesh.getObjectByName('pulse'),
     jaw: mesh.getObjectByName('jaw'),

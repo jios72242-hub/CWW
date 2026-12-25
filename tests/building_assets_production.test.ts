@@ -396,15 +396,15 @@ function recordDisposals<T>(fn: () => T): {
   }
 }
 
-describe('Building & Wall Production Assets (84-variant contract)', () => {
-  it('computes exactly 84 canonical variants from BUILDING_ORDER and WALL_ORDER', () => {
-    expect(BUILDING_ORDER).toHaveLength(23);
-    expect(WALL_ORDER).toHaveLength(4);
-    expect(CANONICAL).toHaveLength(84);
-    expect(new Set(CANONICAL.map((v) => v.assetKey)).size).toBe(84);
+describe('Building & Wall Production Assets (93-variant contract)', () => {
+  it('computes exactly 93 canonical variants from BUILDING_ORDER and WALL_ORDER', () => {
+    expect(BUILDING_ORDER).toHaveLength(25);
+    expect(WALL_ORDER).toHaveLength(5);
+    expect(CANONICAL).toHaveLength(93);
+    expect(new Set(CANONICAL.map((v) => v.assetKey)).size).toBe(93);
   });
 
-  it('maps all 84 canonical keys in public/assets/models/manifest.json to valid .glb binaries', () => {
+  it('maps all 93 canonical keys in public/assets/models/manifest.json to valid .glb binaries', () => {
     expect(fs.existsSync(MANIFEST_PATH), 'manifest.json must exist').toBe(true);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) as {
       models?: Record<string, string>;
@@ -513,7 +513,7 @@ describe('Building & Wall Production Assets (84-variant contract)', () => {
 
       for (const v of CANONICAL) {
         // These exist as GLBs only; until one has loaded the game shows its plain crate.
-        if (['jellyfish_lamp', 'sponge_filter', 'crab_salvage', 'oyster_farm'].includes(v.kind)) continue;
+        if (['jellyfish_lamp', 'sponge_filter', 'crab_salvage', 'oyster_farm', 'otter_repair', 'snap_cannon', 'coral_wall'].includes(v.kind)) continue;
         const opts =
           v.kind === 'camp_core'
             ? { campStage: v.campStage }
@@ -792,7 +792,7 @@ describe('Building & Wall Production Assets (84-variant contract)', () => {
     }
   });
 
-  it('verifies Draco mesh compression, WebP textures, finite bounds, and zero unused PBR textures across all 84 GLBs', () => {
+  it('verifies Draco mesh compression, WebP textures, finite bounds, and zero unused PBR textures across all 93 GLBs', () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) as {
       models: Record<string, string>;
     };

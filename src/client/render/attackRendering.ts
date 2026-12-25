@@ -35,6 +35,7 @@ export class AttackRendering {
   /** Shots in flight. Mirrors the trajectory InstancedPools uses for the trail ghosts. */
   public pushDefenseShots(def: ShelterDefenseState): void {
     for (const shot of def.shots) {
+      if (shot.snap) continue;
       const dx = shot.toX - shot.fromX;
       const dy = shot.toY - shot.fromY;
       const dz = shot.toZ - shot.fromZ;

@@ -502,5 +502,59 @@
     "bytes": 93068,
     "tris": 8436,
     "sha256": "9fca1b512aaae827b49313865ec3443e2e9f820b2e86829ef75b1c7ce2abbc46"
+  },
+  "otter_repair:lv1": {
+    "file": "otter_repair_lv1.glb",
+    "bytes": 76504,
+    "tris": 5750,
+    "sha256": "4f967d0bd6aef378d33f739975f907f53b1d297d328812d4bb7a3ae50bc0a4f2"
+  },
+  "otter_repair:lv2": {
+    "file": "otter_repair_lv2.glb",
+    "bytes": 83760,
+    "tris": 6464,
+    "sha256": "93d7b0f2ccac5e64d69ce18fb96de000c4a5f960cd2b102f21db4b33d39151c5"
+  },
+  "otter_repair:lv3": {
+    "file": "otter_repair_lv3.glb",
+    "bytes": 111228,
+    "tris": 9398,
+    "sha256": "38132491be5cf67abb3c585f7d084a90f925baa5e8d5ac7e72176212a75e40ef"
+  },
+  "coral_wall:lv1": {
+    "file": "coral_wall_lv1.glb",
+    "bytes": 49932,
+    "tris": 3366,
+    "sha256": "a76959f872a88783c6a9e598cc1d29cb85c37e22e0f4b6f3aa0197c02d55be3a"
+  },
+  "coral_wall:lv2": {
+    "file": "coral_wall_lv2.glb",
+    "bytes": 61344,
+    "tris": 5615,
+    "sha256": "f9aca975a5694ea66e998d0935de086f525a62f22941de9ab23c7b41a6db0b44"
+  },
+  "coral_wall:lv3": {
+    "file": "coral_wall_lv3.glb",
+    "bytes": 64504,
+    "tris": 5789,
+    "sha256": "cad91e86e03151900698fbba5f6804ead27e67b0a5eddd68938b7a591d9e9772"
+  },
+  "snap_cannon:lv1": {
+    "file": "snap_cannon_lv1.glb",
+    "bytes": 62468,
+    "tris": 6028,
+    "sha256": "1e904f6a2d8cf320a77b72e7f9b61c7b8b400f6250b35f9a4d187626f748afcd"
+  },
+  "snap_cannon:lv2": {
+    "file": "snap_cannon_lv2.glb",
+    "bytes": 66460,
+    "tris": 6787,
+    "sha256": "9b1dc27a07d34cbf9dbd338a86bfb8e607d32d6ee814a87bd0ff3a6df51852f2"
+  },
+  "snap_cannon:lv3": {
+    "file": "snap_cannon_lv3.glb",
+    "bytes": 70020,
+    "tris": 7650,
+    "sha256": "1b1390a0e4fa49205007c75e1400facb5eb556028843ae6e9fc790221ee3a2f5"
   }
 }

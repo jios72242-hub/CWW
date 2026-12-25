@@ -9,29 +9,48 @@ import {
   OYSTER_SHELLS,
   type EcologyKind
 } from '../config/ecology.ts';
+import { OTTER_LIMIT, SHRIMP_LIMIT } from '../config/guard.ts';
+import { WALL_DEFS } from '../config/walls.ts';
 import type { BarricadeSide, BuildingKind, ItemStack, PlacedBuilding, ShelterState } from '../types.ts';
 
 export function isEcologyKind(kind: BuildingKind): kind is EcologyKind {
   return (ECOLOGY_KINDS as readonly BuildingKind[]).includes(kind);
 }
 
-/** Crab stations and oyster racks hang over the edge, so they need a free stretch of sea in front. */
+/** Crab stations, oyster racks and shrimps work over the edge, so they need sea in front. */
 export function needsOpenWater(kind: BuildingKind): boolean {
-  return kind === 'crab_salvage' || kind === 'oyster_farm';
+  return kind === 'crab_salvage' || kind === 'oyster_farm' || kind === 'snap_cannon';
 }
+
+/** Kinds of which one raft may only have so many. */
+const RAFT_LIMITS: Partial<Record<BuildingKind, number>> = {
+  crab_salvage: CRAB_STATION_LIMIT,
+  otter_repair: OTTER_LIMIT,
+  snap_cannon: SHRIMP_LIMIT
+};
 
 /** The parts of a raft that decide where its open water is. */
 export type RaftOutline = Pick<ShelterState, 'tiles'> & Partial<Pick<ShelterState, 'walls' | 'barricades'>>;
 
 const hasTile = (s: RaftOutline, gx: number, gz: number) => s.tiles.some((t) => t.gx === gx && t.gz === gz);
 
-/** Whether this side of a deck cell looks out on the sea with no wall or boom in the way. */
-export function isClearWaterSide(shelter: RaftOutline, gx: number, gz: number, side: BarricadeSide): boolean {
+/**
+ * Whether this side of a deck cell looks out on the sea with no wall or boom in the way. Something
+ * that fires over what floats there (`overFloats`) only minds the walls on deck.
+ */
+export function isClearWaterSide(
+  shelter: RaftOutline,
+  gx: number,
+  gz: number,
+  side: BarricadeSide,
+  overFloats = false
+): boolean {
   const { dx, dz } = BARRICADE_SIDE_VECTORS[side];
   if (!hasTile(shelter, gx, gz) || hasTile(shelter, gx + dx, gz + dz)) return false;
-  if (shelter.walls?.some((w) => w.hp > 0 && (
+  // The frame of a coral wall is in the way even after the coral on it was eaten.
+  if (shelter.walls?.some((w) => (w.hp > 0 || w.broken) && (
     (w.gx === gx && w.gz === gz && w.side === side) ||
-    (w.gx === gx + dx && w.gz === gz + dz)))) return false;
+    (w.gx === gx + dx && w.gz === gz + dz && !(overFloats && WALL_DEFS[w.kind]?.footprint === 'water_cell'))))) return false;
   return !shelter.barricades?.some((w) => w.hp > 0 && w.gx === gx && w.gz === gz && w.side === side);
 }
 
@@ -39,13 +58,23 @@ export function isClearWaterSide(shelter: RaftOutline, gx: number, gz: number, s
 const WORK_SIDES: readonly BarricadeSide[] = ['S', 'E', 'W', 'N'];
 
 /** Side a crab station or oyster rack works on; the crew's boat keeps the raft's outer east side. */
-export function openWaterSide(shelter: RaftOutline, gx: number, gz: number): BarricadeSide | null {
+export function openWaterSide(
+  shelter: RaftOutline,
+  gx: number,
+  gz: number,
+  overFloats = false
+): BarricadeSide | null {
   for (const side of WORK_SIDES) {
-    if (!isClearWaterSide(shelter, gx, gz, side)) continue;
+    if (!isClearWaterSide(shelter, gx, gz, side, overFloats)) continue;
     if (side === 'E' && !shelter.tiles.some((t) => t.gx > gx)) continue;
     return side;
   }
   return null;
+}
+
+/** Side a building that needs the sea works on; the shrimp fires over coral and booms. */
+export function workSide(shelter: RaftOutline, kind: BuildingKind, gx: number, gz: number): BarricadeSide | null {
+  return needsOpenWater(kind) ? openWaterSide(shelter, gx, gz, kind === 'snap_cannon') : null;
 }
 
 /** Why a building of this kind may not stand here, beyond the rules every facility has. */
@@ -56,11 +85,11 @@ export function ecologySiteProblem(
   gz: number,
   opts?: { moving?: boolean }
 ): string | null {
-  if (kind === 'crab_salvage' && !opts?.moving &&
-    shelter.buildings.filter((b) => b.kind === kind).length >= CRAB_STATION_LIMIT) {
-    return `每座木筏最多 ${CRAB_STATION_LIMIT} 座${BUILDINGS[kind].name}`;
+  const limit = RAFT_LIMITS[kind];
+  if (limit && !opts?.moving && shelter.buildings.filter((b) => b.kind === kind).length >= limit) {
+    return `每座木筏最多 ${limit} 座${BUILDINGS[kind].name}`;
   }
-  if (needsOpenWater(kind) && !openWaterSide(shelter, gx, gz)) {
+  if (needsOpenWater(kind) && !workSide(shelter, kind, gx, gz)) {
     return `${BUILDINGS[kind].name}前面要有开阔水面，停船那一侧不能用`;
   }
   return null;

@@ -13,6 +13,7 @@ import type {
   ShelterState,
   WeatherPhase
 } from '../types.ts';
+import { isLivingWall } from '../config/walls.ts';
 import { takeCrabStock } from './ecologyOps.ts';
 import { addItemToUnlimitedStacks, countItemInStacks, removeItemFromStacks } from './inventory.ts';
 import { pushDefenseEvent, pushShatter } from './shelterDefense.ts';
@@ -678,7 +679,7 @@ export function stepCaptives(
         } else {
           let lowestTarget: { ratio: number; heal: () => void } | null = null;
           for (const w of shelter.walls ?? []) {
-            if (w.hp <= 0 || w.hp >= w.maxHp) continue;
+            if (w.hp <= 0 || w.hp >= w.maxHp || isLivingWall(w.kind)) continue;
             const ratio = w.hp / Math.max(1, w.maxHp);
             if (!lowestTarget || ratio < lowestTarget.ratio) {
               lowestTarget = { ratio, heal: () => { w.hp = Math.min(w.maxHp, w.hp + 15); } };

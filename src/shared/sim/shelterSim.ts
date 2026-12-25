@@ -13,7 +13,8 @@ import {
   WALL_SIDE_VECTORS,
   getWallSpec,
   isWallKind,
-  wallCollisionCenter
+  wallCollisionCenter,
+  wallStands
 } from '../config/walls.ts';
 import {
   buildingBoxesOverlap,
@@ -25,7 +26,8 @@ import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES } from '../config
 import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
 import { CAPTIVE_CONFIG } from '../config/power.ts';
 import { ecologyHalt, ecologySiteProblem, isEcologyKind, storeEcologyRound } from './ecologyOps.ts';
-import { stepShelterDefense } from './shelterDefense.ts';
+import { growCoral, stepOtters } from './guardOps.ts';
+import { pushDefenseEvent, stepShelterDefense } from './shelterDefense.ts';
 import {
   captiveByUid,
   captiveEfficiency,
@@ -808,6 +810,8 @@ export function upgradeWall(
   wall.level = nextLv;
   wall.maxHp = spec.maxHp;
   wall.hp = spec.maxHp;
+  delete wall.broken;
+  delete wall.restSec;
   return { ok: true, wall };
 }
 
@@ -819,6 +823,7 @@ export function repairWall(
   if (!wall) return { ok: false, reason: '未找到该围墙' };
   if (wall.hp >= wall.maxHp) return { ok: false, reason: '围墙耐久完好' };
   const def = WALL_DEFS[wall.kind];
+  if (def.living) return { ok: false, reason: `${def.name}会自己长回来，不用修` };
   if (!consumeRequiredItems(shelter.storage, def.repairCost)) {
     return { ok: false, reason: `修补 ${def.name} 材料不足` };
   }
@@ -1364,7 +1369,7 @@ export function stepShelterTick(
       if (!isEdge) continue;
       const tierMult = tile.tier >= 3 ? 0.15 : tile.tier === 2 ? 0.35 : 1.0;
       // Solid walls break the swell before it reaches the planks; a floating boom cushions it.
-      const covering = wallsCoveringTile(shelter, tile.gx, tile.gz);
+      const covering = wallsCoveringTile(shelter, tile.gx, tile.gz).filter(wallStands);
       const wallMult = covering.some((w) => WALL_DEFS[w.kind]?.footprint !== 'water_cell')
         ? 0.35
         : covering.length > 0
@@ -1439,6 +1444,10 @@ export function stepShelterTick(
   stepPowerGrid(shelter, dt, adjacency);
   stepCaptives(shelter, dt, adjacency);
   stepConstructionSites(shelter, dt);
+  stepOtters(shelter, dt);
+  if (growCoral(shelter, dt).length > 0 && shelter.defense) {
+    pushDefenseEvent(shelter.defense, 'info', '🪸 珊瑚防波堤长回来了，又能挡浪了。');
+  }
   // First-run calm: no random storm bolts until the crew has cleared at least one raid.
   // Boss/fish lightning still works, but the early base won't be sniped from the sky.
   if (shelter.totalRaidsCompleted > 0) {

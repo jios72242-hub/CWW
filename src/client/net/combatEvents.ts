@@ -8,13 +8,13 @@ import type { AuthoritativeWorldSnapshot } from '../../shared/types.ts';
  * vanished. Pure and allocation-light so it can run on every snapshot and be unit tested.
  */
 
-export type CombatEventType = 'turret_fire' | 'hit' | 'kill';
+export type CombatEventType = 'turret_fire' | 'shrimp_snap' | 'hit' | 'kill';
 
 export interface CombatEvent {
   type: CombatEventType;
   x: number;
   z: number;
-  /** turret_fire: firing turret level (Lv1 stone, Lv2 gust, Lv3 tesla). */
+  /** turret_fire: firing turret level (Lv1 stone, Lv2 gust, Lv3 tesla); shrimp_snap: level of the shrimp. */
   level?: 1 | 2 | 3;
   /** hit/kill: stable target id, `fish:<uid>`, `pirate:<uid>` or `shark:<uid>`. */
   targetKey?: string;
@@ -106,6 +106,10 @@ export class CombatEventTracker {
       this.nextShotIds.add(shot.id);
       // Only turret volleys (they carry the turret uid); the player's strike has its own sound.
       if (!this.shotsReady || this.shotIds.has(shot.id) || shot.hostile || !shot.fromUid) continue;
+      if (shot.snap) {
+        this.out.push({ type: 'shrimp_snap', x: shot.fromX, z: shot.fromZ, level: shot.level ?? 1 });
+        continue;
+      }
       this.out.push({ type: 'turret_fire', x: shot.fromX, z: shot.fromZ, level: shot.level ?? 1 });
     }
     const swap = this.shotIds;

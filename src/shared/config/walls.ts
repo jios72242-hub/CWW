@@ -7,6 +7,9 @@ import type { BarricadeSide, ItemStack, WallFootprint, WallKind } from '../types
  *  3. Heavy Armor & Spike Fortress   —— 重装尖刺堡垒，同样只占半个甲板格
  *  4. Spiked Water Obstacle          —— 直接漂在海面上的拒马浮障（占 1 个水格）
  *
+ * The coral breakwater stands in the water as well. It takes rogue waves and bites for the plate
+ * behind it, neither slows nor hurts anything, and grows back by itself instead of being repaired.
+ *
  * Every wall carries hit points, a solid collision volume and a spike/barbed-wire reflect ratio
  * (`reflectRatio`) so biting fish are hurt back while they chew on it.
  */
@@ -23,6 +26,10 @@ export interface WallLevelSpec {
   slowMult?: number;
   /** Water obstacles only: damage per second dealt to enemies touching the spikes. */
   contactDps?: number;
+  /** Living walls only: share of a rogue wave they take off the plate behind them. */
+  waveShare?: number;
+  /** Living walls only: health that grows back per minute. */
+  regrowPerMin?: number;
 }
 
 /** Axis-aligned solid volume, expressed relative to the anchor cell centre. */
@@ -45,6 +52,8 @@ export interface WallDef {
   color: string;
   /** Vertical offset of the floating durability bar above the deck. */
   barHeight: number;
+  /** Grows back by itself: nobody repairs it, and eaten away it leaves its frame standing. */
+  living?: boolean;
   levels: Record<1 | 2 | 3, WallLevelSpec>;
 }
 
@@ -234,10 +243,55 @@ export const WALL_DEFS: Record<WallKind, WallDef> = {
         contactDps: 13
       }
     }
+  },
+  coral_wall: {
+    kind: 'coral_wall',
+    name: '珊瑚防波堤',
+    shortName: '珊瑚堤',
+    description:
+      '旧船骨架上养出来的珊瑚礁。立在甲板外侧的水里，占 1 个水格：替身后那格甲板挡大浪，鱼从这边咬过来也先咬珊瑚。受伤后自己长回来，不用修。',
+    footprint: 'water_cell',
+    buildCosts: [
+      { itemId: 'driftwood', qty: 3 },
+      { itemId: 'scrap_alloy', qty: 3 },
+      { itemId: 'sea_salt', qty: 2 }
+    ],
+    repairCost: zero,
+    color: '#f0618c',
+    barHeight: 1.55,
+    living: true,
+    levels: {
+      1: { level: 1, upgradeCosts: zero, maxHp: 220, reflectRatio: 0, reflectFlat: 0, waveShare: 0.6, regrowPerMin: 30 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'sea_salt', qty: 3 },
+          { itemId: 'polymer_scrap', qty: 2 }
+        ],
+        maxHp: 320,
+        reflectRatio: 0,
+        reflectFlat: 0,
+        waveShare: 0.8,
+        regrowPerMin: 60
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 1 },
+          { itemId: 'sea_salt', qty: 4 }
+        ],
+        maxHp: 440,
+        reflectRatio: 0,
+        reflectFlat: 0,
+        waveShare: 1,
+        regrowPerMin: 100
+      }
+    }
   }
 };
 
-export const WALL_ORDER: WallKind[] = ['scrap_seawall', 'barrel_wall', 'spike_fortress', 'water_boom'];
+/** Walls on offer in the build drawer. One that is taken off it still loads, works and can be pulled down. */
+export const WALL_ORDER: WallKind[] = ['scrap_seawall', 'barrel_wall', 'spike_fortress', 'water_boom', 'coral_wall'];
 
 /** Solid volume for each wall type (meters from the anchor cell centre). */
 export const WALL_COLLISION: Record<WallKind, WallCollisionProfile> = {
@@ -247,7 +301,8 @@ export const WALL_COLLISION: Record<WallKind, WallCollisionProfile> = {
   barrel_wall: { halfX: 1.16, halfZ: 0.63, offset: 0.66 },
   spike_fortress: { halfX: 1.16, halfZ: 0.63, offset: 0.66 },
   // Floating boom: only solid against fish/boats, never walkable deck space.
-  water_boom: { halfX: 1.15, halfZ: 1.15, offset: 0 }
+  water_boom: { halfX: 1.15, halfZ: 1.15, offset: 0 },
+  coral_wall: { halfX: 1.15, halfZ: 0.8, offset: 0 }
 };
 
 /** Radius of the obstacle field that slows fish for floating booms. */
@@ -271,8 +326,18 @@ export function getWallSpec(kind: WallKind, level: 1 | 2 | 3): WallLevelSpec {
   return WALL_DEFS[kind].levels[level];
 }
 
+/** A living wall mends itself: repairs of every kind leave it alone. */
+export function isLivingWall(kind: WallKind): boolean {
+  return WALL_DEFS[kind]?.living === true;
+}
+
+/** Whether a wall is in the way of a blow. Coral that was eaten away is only a frame until it has grown. */
+export function wallStands(wall: { hp: number; broken?: boolean }): boolean {
+  return wall.hp > 0 && !wall.broken;
+}
+
 export function isWallKind(value: unknown): value is WallKind {
-  return typeof value === 'string' && (WALL_ORDER as string[]).includes(value);
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(WALL_DEFS, value);
 }
 
 /** World-space centre of a wall's solid collision volume. */

@@ -1671,8 +1671,8 @@ export class SceneRenderer {
    * Modular walls: one detailed model per placed wall, oriented by its facing side.
    * Floating water obstacles bob on the swell; all walls shake and spark while being chewed.
    */
-  public syncWalls(shelter: ShelterState): void {
-    shelterRenderer.syncWalls(this, shelter);
+  public syncWalls(shelter: ShelterState, dt = 0): void {
+    shelterRenderer.syncWalls(this, shelter, dt);
   }
 
   /**

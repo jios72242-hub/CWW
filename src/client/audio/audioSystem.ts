@@ -221,6 +221,18 @@ export class AudioSystem {
     }
   }
 
+  /** The shrimp's claw: a dry crack, then the thump of the bubble. It shuts SHRIMP_BEATS.snap after the shot was ordered. */
+  public playShrimpSnap(level: 1 | 2 | 3, mix: SpatialMix): void {
+    if (!this.ctx || this.muted || !this.limiter.allow('snap', performance.now())) return;
+    const out = this.voiceOut(mix, 1.5);
+    if (!out) return;
+    const at = 0.8;
+    this.noiseBurst(4200, 'highpass', 0.03, 0.16, at, out);
+    this.tone(1900, 420, 0.045, 'square', 0.05, at, out);
+    this.tone(150 - level * 12, 46, 0.22 + level * 0.03, 'sine', 0.2, at + 0.26, out);
+    this.noiseBurst(700, 'lowpass', 0.24, 0.08, at + 0.26, out);
+  }
+
   /** Short "啪" when a blow lands on an enemy; `heavy` adds a low knock. */
   public playHitThud(mix: SpatialMix, heavy = false): void {
     if (!this.ctx || this.muted || !this.limiter.allow('hit', performance.now())) return;

@@ -57,7 +57,9 @@ const BUILDING_ART_MAP: Record<Exclude<BuildingKind, 'defense_turret'>, string> 
   jellyfish_lamp: './art/icons/jellyfish_lamp.webp',
   sponge_filter: './art/icons/sponge_filter.webp',
   crab_salvage: './art/icons/crab_salvage.webp',
-  oyster_farm: './art/icons/oyster_farm.webp'
+  oyster_farm: './art/icons/oyster_farm.webp',
+  otter_repair: './art/icons/otter_repair.webp',
+  snap_cannon: './art/icons/snap_cannon.webp'
 };
 
 const LAMP_ICON_URLS: Record<(typeof OPEN_LAMP_VARIETIES)[number], string> = {
@@ -320,6 +322,18 @@ export function renderWallIconHtml(kind: WallKind, size = 40): string {
          <circle cx="24" cy="22" r="2.6" fill="#f97316" stroke="#1b242c" stroke-width="1.6"/>
          <path d="M26 8c1 3-1 4 0 7M6 7c1 3-1 4 0 7" stroke="#4a535e" stroke-width="1.4" fill="none"/>
          <path d="M26 15v4M26 19l-2 3M26 19l2 3M6 14v4M6 18l-2 3M6 18l2 3" stroke="#4a535e" stroke-width="1.8" stroke-linecap="round"/>`,
+        size
+      );
+    case 'coral_wall':
+      return makeComicSvg(
+        `<rect x="2" y="24" width="28" height="6" rx="2" fill="#38bdf8" opacity="0.55"/>
+         <path d="M8 25V15M8 19l-4-5M8 17l4-6M8 15l-1-7" stroke="#1b242c" stroke-width="5.4" stroke-linecap="round"/>
+         <path d="M8 25V15M8 19l-4-5M8 17l4-6M8 15l-1-7" stroke="#f0618c" stroke-width="2.8" stroke-linecap="round"/>
+         <path d="M25 25v-9M25 20l4-5M25 18l-4-5M25 16l1-7" stroke="#1b242c" stroke-width="5.4" stroke-linecap="round"/>
+         <path d="M25 25v-9M25 20l4-5M25 18l-4-5M25 16l1-7" stroke="#9a5cd0" stroke-width="2.8" stroke-linecap="round"/>
+         <path d="M16.5 25C9 21 9 9 16.5 5C24 9 24 21 16.5 25Z" fill="#f58a34" stroke="#1b242c" stroke-width="2"/>
+         <path d="M16.5 24V8M16.5 19l-3.5-5M16.5 19l3.5-5M16.5 14l-2.5-4M16.5 14l2.5-4" stroke="#a84e12" stroke-width="1.3" fill="none"/>
+         <path d="M3 27c2-3 6-3 8-1 2-3 8-3 10 0 2-2 6-2 8 1z" fill="#7b8b9c" stroke="#1b242c" stroke-width="1.6"/>`,
         size
       );
     default:

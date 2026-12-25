@@ -69,7 +69,8 @@ export function planRepairAll(shelter: ShelterState): RepairAllPlan {
   for (const wall of shelter.walls ?? []) {
     if (wall.hp >= wall.maxHp) continue;
     const def = WALL_DEFS[wall.kind];
-    if (!def) continue;
+    // Coral grows back by itself, so it is no work for anybody.
+    if (!def || def.living) continue;
     targets.push({ kind: 'wall', ratio: damageRatio(wall), cost: def.repairCost, wall });
   }
   // Walls first on ties: they are the outer defence, so limited materials go where hits land.

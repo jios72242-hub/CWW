@@ -1,7 +1,7 @@
 import { INITIAL_SHELTER_STORAGE, ITEMS } from '../config/items.ts';
 import { BUILDINGS, RAFT_GRID_CONFIG } from '../config/buildings.ts';
 import { DEFAULT_LAMP_VARIETY, isOpenLampVariety } from '../config/lamps.ts';
-import { getWallSpec, isWallKind } from '../config/walls.ts';
+import { getWallSpec, isLivingWall, isWallKind } from '../config/walls.ts';
 import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
 import { createInitialPowerState, normalizePowerState } from '../sim/powerSystem.ts';
 import { createInitialNpcState, normalizeNpcState } from '../sim/npcEvents.ts';
@@ -311,6 +311,8 @@ function normalizeBuildings(raw: unknown): PlacedBuilding[] {
       normalized.lampVariety = isOpenLampVariety(b.lampVariety) ? b.lampVariety : DEFAULT_LAMP_VARIETY;
     }
     if (isEcologyKind(kind)) repairEcologyStock(normalized, b);
+    // An otter picks its job anew after loading.
+    if (kind === 'otter_repair') normalized.progressSec = 0;
     out.push(normalized);
   }
   return out;
@@ -398,6 +400,8 @@ function normalizeWalls(raw: unknown): RaftWallState[] {
       maxHp,
       hp: Number.isFinite(Number(w.hp)) ? Math.max(0, Number(w.hp)) : maxHp
     });
+    const wall = out[out.length - 1];
+    if (isLivingWall(kind) && (w.broken === true || wall.hp <= 0)) wall.broken = true;
   }
   // Drop duplicated anchors left by any old bug: one wall per grid cell.
   const seen = new Set<string>();

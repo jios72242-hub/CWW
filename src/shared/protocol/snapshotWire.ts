@@ -27,9 +27,9 @@ import type {
 /** Per-element shelter fields that move every tick; they travel index-aligned in `hot.cols`. */
 export const SHELTER_HOT_COLUMNS = {
   tiles: ['hp'],
-  buildings: ['progressSec', 'readyQty', 'hp', 'rustedSec', 'frozenSec', 'constructionSec'],
+  buildings: ['progressSec', 'readyQty', 'hp', 'rustedSec', 'frozenSec', 'constructionSec', 'pupSec'],
   captives: ['morale', 'hunger', 'stamina', 'health', 'diseaseSec', 'salvageProgressSec'],
-  walls: ['hp'],
+  walls: ['hp', 'restSec'],
   barricades: ['hp']
 } as const satisfies Partial<Record<keyof ShelterState, readonly string[]>>;
 

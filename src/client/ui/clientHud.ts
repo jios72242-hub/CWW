@@ -17,6 +17,7 @@ import { captiveCapacity } from '../../shared/sim/powerSystem.ts';
 import { ITEMS } from '../../shared/config/items.ts';
 import { evaluateDistanceLootBand, LOOT_BANDS } from '../../shared/config/lootTables.ts';
 import { TUTORIAL_STEP_VIEWS } from '../../shared/config/tutorial.ts';
+import { isLivingWall } from '../../shared/config/walls.ts';
 import { DIVING_CONFIG, FIRST_RUN_CONFIG, GEAR_CONFIG, SALVAGE_CONFIG, TIME_CONFIG, BOAT_LOAD_CONFIG, boatTierConfig } from '../../shared/config/timeAndSurvival.ts';
 import type { ClientMessage } from '../../shared/protocol/messages.ts';
 import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
@@ -2696,9 +2697,12 @@ export class ClientHud {
       st: snap.shelter.storage,
       tiles: snap.shelter.tiles.reduce((n, t) => n + t.tier * 1000 + 1, 0),
       bld: snap.shelter.buildings.map(
-        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${x.lampVariety ?? ''}:${x.gx},${x.gz}:${(x.constructionSec ?? 0) > 0 ? 1 : 0}`
+        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${x.lampVariety ?? ''}:${x.repairTargets?.join() ?? ''}:${x.gx},${x.gz}:${(x.constructionSec ?? 0) > 0 ? 1 : 0}`
       ),
-      walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
+      // Coral grows all the time: only redraw the list for a step one can read.
+      walls: (snap.shelter.walls ?? []).map(
+        (x) => `${x.uid}:${x.level}:${x.broken ? 'x' : ''}${isLivingWall(x.kind) ? Math.floor((x.hp / x.maxHp) * 20) : Math.round(x.hp)}`
+      ),
       captives: (snap.shelter.captives ?? []).map(
         (c) => `${c.uid}:${Math.round(c.morale)}:${Math.round(c.hunger)}:${c.workKind ?? ''}:${c.assignmentUid ?? ''}`
       ),

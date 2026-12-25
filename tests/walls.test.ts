@@ -114,8 +114,9 @@ describe('Modular wall system · placement & footprints', () => {
     for (const def of Object.values(WALL_DEFS)) {
       expect(def.levels[1].maxHp).toBeGreaterThan(0);
       expect(def.buildCosts.length).toBeGreaterThan(0);
-      // Every wall has spiky / barbed surfaces that reflect damage.
-      expect(def.levels[1].reflectRatio).toBeGreaterThan(0);
+      // Every built wall has spiky / barbed surfaces that reflect damage; the coral grows back instead.
+      if (def.living) expect(def.levels[1].regrowPerMin).toBeGreaterThan(0);
+      else expect(def.levels[1].reflectRatio).toBeGreaterThan(0);
     }
   });
 

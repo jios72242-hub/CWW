@@ -1,5 +1,6 @@
 import { BUILDINGS, buildingStockCap } from './buildings.ts';
 import { CRAB_BINS, CRAB_FINDS, CRAB_STATION_LIMIT, SPONGE_BOOST } from './ecology.ts';
+import { OTTER_HEAL, OTTER_LIMIT, OTTER_WOOD_KEPT, OTTER_WORK, SHRIMP, SHRIMP_LIMIT, shrimpWaveReach } from './guard.ts';
 import { ITEMS } from './items.ts';
 import { POWER_CONFIG } from './power.ts';
 import { SHELTER_DEFENSE_CONFIG } from './shelterDefense.ts';
@@ -98,6 +99,21 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
     );
   } else if (kind === 'oyster_farm') {
     lines.push({ label: '存放', value: `${buildingStockCap(kind, level)}颗珍珠` });
+  } else if (kind === 'otter_repair') {
+    const { jobSec, workers } = OTTER_WORK[level];
+    lines.push(
+      { label: '修补', value: `${jobSec}s +${OTTER_HEAL}耐久${workers > 1 ? ` ×${workers}处` : ''}` },
+      { label: '用料', value: `浮木板×1，留${OTTER_WOOD_KEPT}块不动` },
+      { label: '每筏上限', value: `${OTTER_LIMIT}座` }
+    );
+  } else if (kind === 'snap_cannon') {
+    const s = SHRIMP[level];
+    lines.push(
+      { label: '冲击波', value: `${s.everySec}s一发，推开${s.push}m，伤害${s.damage}` },
+      { label: '射程', value: `${s.range}m` },
+      { label: '减浪', value: `前方${shrimpWaveReach(level) * 2 + 1}格 -${Math.round(s.waveCut * 100)}%` },
+      { label: '每筏上限', value: `${SHRIMP_LIMIT}座` }
+    );
   }
   return lines;
 }

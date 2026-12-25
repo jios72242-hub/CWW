@@ -105,14 +105,17 @@ export type BuildingKind =
   | 'jellyfish_lamp'
   | 'sponge_filter'
   | 'crab_salvage'
-  | 'oyster_farm';
+  | 'oyster_farm'
+  | 'otter_repair'
+  | 'snap_cannon';
 
-/** Four modular 1x1 defensive walls from the fence-design sheet. */
+/** Four modular 1x1 defensive walls from the fence-design sheet, and the living coral breakwater. */
 export type WallKind =
   | 'scrap_seawall'
   | 'barrel_wall'
   | 'spike_fortress'
-  | 'water_boom';
+  | 'water_boom'
+  | 'coral_wall';
 
 /**
  * `deck_full` blocks a whole deck cell, `deck_half` is a thin upright wall standing on the
@@ -161,6 +164,12 @@ export interface PlacedBuilding {
   crabStock?: number[];
   /** Crab station only: trips that brought something home. The souvenirs on its shelf follow it. */
   crabTrips?: number;
+  /**
+   * Otter station only: what each worker is mending (`t:<gx>,<gz>`, `b:<uid>` or `w:<uid>`), null
+   * while it has nothing to do. The otter's progress is `progressSec`, the pup's is `pupSec`.
+   */
+  repairTargets?: Array<string | null>;
+  pupSec?: number;
 }
 
 /** Explicit first-run tutorial state machine (authoritative, persisted per room). */
@@ -399,6 +408,11 @@ export interface ShelterDefenseShot {
   pendingDamage?: number;
   /** True once the stone has touched down and its payload was resolved. */
   landed?: boolean;
+  /**
+   * A snapping shrimp's jet (`fromUid` is the shrimp): `fish` pushes and hurts where it lands,
+   * `swell` is the one it fires into a rogue wave and does nothing by itself.
+   */
+  snap?: 'fish' | 'swell';
   /** Lv3 bolt: the fish it jumped to after its mark, in order. Set when it lands. */
   chain?: Array<{ x: number; y: number; z: number }>;
 }
@@ -435,6 +449,10 @@ export interface RaftWallState {
   level: 1 | 2 | 3;
   hp: number;
   maxHp: number;
+  /** Coral only: eaten down to its frame. It stops nothing until enough has grown back. */
+  broken?: boolean;
+  /** Coral only: seconds until it starts to grow again. Absent while it is growing or whole. */
+  restSec?: number;
 }
 
 export interface ShelterWallHit {

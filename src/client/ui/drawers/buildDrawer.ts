@@ -16,6 +16,7 @@ import {
 import type { AuthoritativeWorldSnapshot, ItemStack } from '../../../shared/types.ts';
 import { RAFT_TILE_ICON_URLS, renderBuildingIconHtml, renderItemIconHtml, renderLampIconHtml, renderWallIconHtml, uiIcon } from '../comicIcons.ts';
 import { renderEcologyChip, renderEcologyNote } from '../ecologyNote.ts';
+import { coralStats, renderGuardChip, renderGuardNote } from '../guardNote.ts';
 import { renderLampPicker } from '../lampPicker.ts';
 import { DEFAULT_LAMP_VARIETY, LAMP_LABELS } from '../../../shared/config/lamps.ts';
 
@@ -132,8 +133,9 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       .map((c) => ({ c, owned: countItemInStacks(snap.shelter.storage, c.itemId) }))
       .filter((e) => e.owned < e.c.qty)
       .map((e) => `${ITEMS[e.c.itemId].name}还差 ${e.c.qty - e.owned}`);
-    const battle =
-      def.footprint === 'water_cell'
+    const battle = def.living
+      ? coralStats(spec)
+      : def.footprint === 'water_cell'
         ? `减速 ${Math.round((1 - (spec.slowMult ?? 1)) * 100)}% · 接触伤害 ${spec.contactDps ?? 0}/秒 · 反伤 ${Math.round(
             spec.reflectRatio * 100
           )}%`
@@ -204,8 +206,9 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
         .map((c) => `${ITEMS[c.itemId].name}×${c.qty}`)
         .join(' ');
       const stars = `${'★'.repeat(w.level)}${'☆'.repeat(3 - w.level)}`;
-      const battle =
-        def.footprint === 'water_cell'
+      const battle = def.living
+        ? `${coralStats(spec)}${w.broken ? ' · <span class="warn">只剩钢架，长回三成前不挡</span>' : ''}`
+        : def.footprint === 'water_cell'
           ? `减速 ${Math.round((1 - (spec.slowMult ?? 1)) * 100)}% · 接触 ${spec.contactDps ?? 0}/秒`
           : `反伤 ${Math.round(spec.reflectRatio * 100)}% + ${spec.reflectFlat}`;
       return `<div class="drawer-row">
@@ -213,7 +216,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
           ${renderWallIconHtml(w.kind, 38)}
           <div>
             <b>${def.name} Lv.${w.level}</b>
-            <span class="chip ${pct < 35 ? 'chip-danger' : pct < 70 ? 'chip-gold' : 'chip-ok'}">耐久 ${pct}%</span>
+            <span class="chip ${w.broken || pct < 35 ? 'chip-danger' : pct < 70 ? 'chip-gold' : 'chip-ok'}">耐久 ${pct}%</span>
             <div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${w.hp.toFixed(
               0
             )}/${w.maxHp}</span></div>
@@ -229,7 +232,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
               : ''
           }
           ${
-            w.hp < w.maxHp
+            w.hp < w.maxHp && !def.living
               ? `<button type="button" class="btn btn-sm btn-warm" data-act="repair-wall" data-uid="${w.uid}" ${
                   canRepair ? '' : 'disabled title="修补材料不足"'
                 }>修补(${repairTxt})</button>`
@@ -272,7 +275,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       const stateLabel = constructing
         ? `<span class="chip chip-gold">${uiIcon('hammer', 12)} 建造中 ${buildPct}%${b.builderCaptiveUid ? ' · 俘虏' : ' · 玩家'}</span>`
         : !isPurifier
-          ? renderEcologyChip(snap.shelter, b, adjacency)
+          ? renderEcologyChip(snap.shelter, b, adjacency) || renderGuardChip(snap.shelter, b)
           : runState === 'OFF'
             ? '<span class="chip">未启动</span>'
             : runState === 'OUTPUT_FULL'
@@ -292,7 +295,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
             <b>${def.name}${lamp ? ` · ${LAMP_LABELS[lamp].name}` : ` Lv.${b.level}`}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
             ${oneLevel ? '' : `<div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${evoBadge}</span></div>`}
             <div class="dim stat-line">${statsLine}</div>
-            ${constructing ? '' : renderEcologyNote(snap.shelter, b, adjacency)}
+            ${constructing ? '' : renderEcologyNote(snap.shelter, b, adjacency) || renderGuardNote(snap.shelter, b)}
             ${oneLevel ? '' : `<div class="dim">升级: ${upCost}${prodTxt}</div>`}
             ${lamp ? renderLampPicker(lamp, `data-act="set-lamp" data-uid="${b.uid}"`) : ''}
             ${
@@ -360,7 +363,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       ctx.buildCategory === 'defense'
         ? `<div class="drawer-sec"><b>${uiIcon('shield', 14)} 防御建筑</b>${buildingCards || '<div class="dim">此分类暂无可建造项目</div>'}</div>
            ${wallBatchRows ? `<div class="drawer-sec batch-sec"><b>${uiIcon('arrowUp', 14)} 同类围墙批量升级</b>${wallBatchRows}</div>` : ''}
-           <div class="drawer-sec"><b>${uiIcon('brick', 14)} 建造围墙（4 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
+           <div class="drawer-sec"><b>${uiIcon('brick', 14)} 建造围墙（${WALL_ORDER.length} 种 1×1 模块 · 占位见卡片）</b>${wallCards}</div>
            <div class="drawer-sec"><b>简易甲板边缘护板（旧式 · 不占甲板格）</b>
              <div class="drawer-row">
                <div class="row-item-title">

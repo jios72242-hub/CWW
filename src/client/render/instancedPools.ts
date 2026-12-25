@@ -13,7 +13,7 @@ import type {
   RaftWallState,
   WorldLootNode
 } from '../../shared/types.ts';
-import { needsOpenWater, openWaterSide } from '../../shared/sim/ecologyOps.ts';
+import { needsOpenWater, workSide } from '../../shared/sim/ecologyOps.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 import type { HitReactSample, HitReactState } from './hitReact.ts';
 import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
@@ -1015,11 +1015,11 @@ export class InstancedPools {
       sig += `${w.gx},${w.gz},${w.side};`;
     }
     sig += '|';
-    // Crab stations and oyster racks work over the edge: the railing in front of them is left out.
+    // Crab stations, oyster racks and shrimps work over the edge: the railing in front of them is left out.
     const openEdges = new Set<string>();
     for (const b of buildings) {
       if (!needsOpenWater(b.kind)) continue;
-      const side = openWaterSide({ tiles: tiles as RaftTile[], walls: walls as RaftWallState[] }, b.gx, b.gz);
+      const side = workSide({ tiles: tiles as RaftTile[], walls: walls as RaftWallState[] }, b.kind, b.gx, b.gz);
       if (side) openEdges.add(`${b.gx},${b.gz},${side}`);
     }
     for (const edge of openEdges) sig += `${edge};`;
@@ -1750,6 +1750,8 @@ export class InstancedPools {
     const quat = this.tmpQuat;
     const euler = this.tmpEuler;
     for (const shot of def.shots) {
+      // The shrimp draws its own jet and rings (shrimpRig.ts).
+      if (shot.snap) continue;
       dir.set(shot.toX - shot.fromX, shot.toY - shot.fromY, shot.toZ - shot.fromZ);
       const len = dir.length();
       if (len < 0.01) continue;
