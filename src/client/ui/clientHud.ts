@@ -2696,7 +2696,7 @@ export class ClientHud {
       st: snap.shelter.storage,
       tiles: snap.shelter.tiles.reduce((n, t) => n + t.tier * 1000 + 1, 0),
       bld: snap.shelter.buildings.map(
-        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${x.lampVariety ?? ''}`
+        (x) => `${x.uid}:${x.level}:${x.readyQty}:${x.runState ?? ''}:${x.lampVariety ?? ''}:${x.gx},${x.gz}:${(x.constructionSec ?? 0) > 0 ? 1 : 0}`
       ),
       walls: (snap.shelter.walls ?? []).map((x) => `${x.uid}:${x.level}:${Math.round(x.hp)}`),
       captives: (snap.shelter.captives ?? []).map(

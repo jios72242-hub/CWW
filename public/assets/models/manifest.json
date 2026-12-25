@@ -74,6 +74,15 @@
     "wok_radar:lv1": "wok_radar_lv1.glb",
     "wok_radar:lv2": "wok_radar_lv2.glb",
     "wok_radar:lv3": "wok_radar_lv3.glb",
-    "jellyfish_lamp:lv1": "jellyfish_lamp_lv1.glb"
+    "jellyfish_lamp:lv1": "jellyfish_lamp_lv1.glb",
+    "crab_salvage:lv1": "crab_salvage_lv1.glb",
+    "crab_salvage:lv2": "crab_salvage_lv2.glb",
+    "crab_salvage:lv3": "crab_salvage_lv3.glb",
+    "oyster_farm:lv1": "oyster_farm_lv1.glb",
+    "oyster_farm:lv2": "oyster_farm_lv2.glb",
+    "oyster_farm:lv3": "oyster_farm_lv3.glb",
+    "sponge_filter:lv1": "sponge_filter_lv1.glb",
+    "sponge_filter:lv2": "sponge_filter_lv2.glb",
+    "sponge_filter:lv3": "sponge_filter_lv3.glb"
   }
 }

@@ -184,9 +184,9 @@ function bake(key,file) {
 }
 const stats=[]
 for (const [key,file] of Object.entries(manifest)) {
-  // The oxygen station, the eel generator and the turrets are authored in Blender on their own. Running the
+  // These are authored in Blender on their own. Running the
   // legacy fitting pass on them would silently restore the old models.
-  if (['puffer_oxygen:','eel_generator:','fishing_net:','fish_farm:','respawn_beacon:','gear_bench:','defense_turret:'].some(own=>key.startsWith(own))) continue
+  if (['puffer_oxygen:','eel_generator:','fishing_net:','fish_farm:','respawn_beacon:','gear_bench:','defense_turret:','jellyfish_lamp:','sponge_filter:','crab_salvage:','oyster_farm:'].some(own=>key.startsWith(own))) continue
   if (!process.argv[2] || key.includes(process.argv[2])) stats.push(bake(key,file))
 }
 console.log('models',stats.length,'bytes',stats.reduce((s,r)=>s+r.bytes,0),'tris',stats.reduce((s,r)=>s+r.tris,0))

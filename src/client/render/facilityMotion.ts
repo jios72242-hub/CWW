@@ -6,6 +6,7 @@ import { FIRST_RUN_CONFIG } from '../../shared/config/timeAndSurvival.ts';
 import type { BuildingKind, PlacedBuilding, ShelterPowerState } from '../../shared/types.ts';
 import { bindBeaconRig, syncBeaconRig, type BeaconSignals } from './beaconRig.ts';
 import { bindBenchRig, syncBenchRig, type BenchSignals } from './benchRig.ts';
+import { bindEcologyRig } from './ecologyMotion.ts';
 import { bindEelRig, syncEelRig } from './eelRig.ts';
 import { bindJellyLamp, type LampVariety } from './jellyLamp.ts';
 import { bindNetRig, syncNetRig } from './netRig.ts';
@@ -38,6 +39,7 @@ export function bindBuildingAnim(kind: BuildingKind, mesh: THREE.Group, lamp?: L
     net: kind === 'fishing_net' ? bindNetRig(mesh) : undefined,
     pond: kind === 'fish_farm' ? bindPondRig(mesh) : undefined,
     lamp: kind === 'jellyfish_lamp' ? bindJellyLamp(mesh, lamp ?? DEFAULT_LAMP_VARIETY) : undefined,
+    ecology: bindEcologyRig(kind, mesh),
     spin: mesh.getObjectByName('spinner'),
     pulse: mesh.getObjectByName('pulse'),
     jaw: mesh.getObjectByName('jaw'),

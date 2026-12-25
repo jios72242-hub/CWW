@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { approach, bindNotices, clamp01, ease, ramp, soft, syncNotices, type SampleState } from './ecologyRig.ts';
 
 /**
- * Crab salvage station (gallery sample, levels 1-3). The frame leans out, the cage dives with the crab,
+ * Crab salvage station, levels 1-3. The frame leans out, the cage dives with the crab,
  * comes home and the crab puts the finds into their bins. A trip home with goods starts only when the
  * state holds more scrap than before; the bins never show more than the state. Souvenirs (slipper, cup)
  * go to the shelf and are decoration.
@@ -13,8 +13,10 @@ export interface CrabState extends SampleState {
   progress: number;
   /** Scrap per bin, in the order of the model's labels: timber, bottles, coils, plates. */
   bins: readonly number[];
-  /** Pieces one bin holds; the station is full when every bin is. */
+  /** Pieces at which a bin looks heaped. */
   binCap: number;
+  /** Pieces the whole station holds; every bin heaped when left out. */
+  capacity?: number;
   /** Souvenirs on the shelf, 0..2. */
   souvenirs: number;
 }
@@ -110,10 +112,10 @@ export function syncCrabRig(r: CrabRig, s: CrabState, dt: number): boolean {
   const first = !r.live;
   const progress = clamp01(s.progress);
   const cap = Math.max(1, s.binCap);
-  const stock = r.bins.map((_, i) => (s.built ? Math.min(cap, Math.max(0, Math.floor(s.bins[i] ?? 0))) : 0));
+  const stock = r.bins.map((_, i) => (s.built ? Math.max(0, Math.floor(s.bins[i] ?? 0)) : 0));
   const total = stock.reduce((a, b) => a + b, 0);
   const souvenirs = Math.min(2, Math.max(0, Math.floor(s.souvenirs)));
-  const full = s.built && total >= cap * r.bins.length;
+  const full = s.built && total >= (s.capacity ?? cap * r.bins.length);
   r.clock += step;
   r.splash = 0;
 
@@ -264,7 +266,7 @@ export function syncCrabRig(r: CrabRig, s: CrabState, dt: number): boolean {
   // -- bins, shelf, legs, eyes ------------------------------------------------------------------------------
   r.bins.forEach((b, i) => {
     b.fill.visible = b.shown > 0;
-    const share = b.shown / cap;
+    const share = Math.min(1, b.shown / cap);
     const goal = b.y + Math.max(0, r.fillRise - 0.10) * share;
     b.fill.position.y = first ? goal : ease(b.fill.position.y, goal, 8, step);
     b.fill.scale.setScalar(0.66 + 0.34 * share);

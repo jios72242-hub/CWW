@@ -21,7 +21,8 @@ export type ItemId =
   | 'glow_fish'
   | 'sealed_crate'
   | 'filter_core'
-  | 'industrial_core';
+  | 'industrial_core'
+  | 'pearl';
 
 export type ItemCategory = 'material' | 'food' | 'drink' | 'medical' | 'oxygen' | 'relic';
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic';
@@ -101,7 +102,10 @@ export type BuildingKind =
   | 'eel_generator'
   | 'lightning_rod'
   | 'wok_radar'
-  | 'jellyfish_lamp';
+  | 'jellyfish_lamp'
+  | 'sponge_filter'
+  | 'crab_salvage'
+  | 'oyster_farm';
 
 /** Four modular 1x1 defensive walls from the fence-design sheet. */
 export type WallKind =
@@ -153,6 +157,10 @@ export interface PlacedBuilding {
   builderCaptiveUid?: string | null;
   /** Jellyfish lamp only: which of the open varieties it is. */
   lampVariety?: LampVariety;
+  /** Crab station only: pieces per bin (order of `CRAB_BINS`); together they are `readyQty`. */
+  crabStock?: number[];
+  /** Crab station only: trips that brought something home. The souvenirs on its shelf follow it. */
+  crabTrips?: number;
 }
 
 /** Explicit first-run tutorial state machine (authoritative, persisted per room). */

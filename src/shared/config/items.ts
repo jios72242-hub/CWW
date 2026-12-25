@@ -285,6 +285,18 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     color: '#f59e0b',
     securePodAllowed: false,
     description: '土豪金锦鲤王腹中的旧时代工业核心，黑市与陶婶都会为它开出高价。'
+  },
+  pearl: {
+    id: 'pearl',
+    name: '珍珠',
+    category: 'material',
+    rarity: 'uncommon',
+    weightKg: 0.1,
+    maxStack: 20,
+    value: 22,
+    color: '#f3e9dc',
+    securePodAllowed: true,
+    description: '牡蛎架上养出来的圆珠。陶婶和岑姐都肯拿好东西换，磨成粉还能做急救胶。'
   }
 };
 
@@ -348,6 +360,16 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
       { itemId: 'sea_salt', qty: 1 }
     ],
     output: { itemId: 'water_pouch', qty: 3 }
+  },
+  {
+    id: 'craft_pearl_gel',
+    name: '珍珠急救胶 ×1',
+    description: '珍珠磨粉拌进海蔬，省下盐和净水',
+    inputs: [
+      { itemId: 'pearl', qty: 1 },
+      { itemId: 'sea_greens', qty: 1 }
+    ],
+    output: { itemId: 'med_gel', qty: 1 }
   }
 ];
 

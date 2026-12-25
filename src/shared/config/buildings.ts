@@ -30,6 +30,8 @@ export interface BuildingLevelSpec {
   upgradeCosts: ItemStack[];
   productionIntervalSec?: number;
   outputQty?: number;
+  /** Finished pieces that can wait for pickup; 10 when left out. */
+  stockCap?: number;
   storageBonusSlots?: number;
   maxHp: number;
   /** Pedal generator: passive power per second with no captive on the bike. */
@@ -745,8 +747,131 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
       2: { level: 2, upgradeCosts: [], maxHp: 90 },
       3: { level: 3, upgradeCosts: [], maxHp: 90 }
     }
+  },
+  sponge_filter: {
+    kind: 'sponge_filter',
+    name: '海绵生物过滤器',
+    description:
+      '海绵吸饱泥水，压板再把它挤干，替旁边的净水设施先滤掉泥沙和塑料屑。紧挨集露净水器或海水净化器才工作；淤泥箱攒满就停，收走聚酯后继续。',
+    color: '#f2b84b',
+    requiresEdgeWater: false,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 3 },
+      { itemId: 'polymer_scrap', qty: 3 },
+      { itemId: 'scrap_alloy', qty: 1 }
+    ],
+    producesItemId: 'polymer_scrap',
+    comboHint: '相邻净水设施：产水 +25%，升级后 +35% / +50%',
+    levels: {
+      1: { level: 1, upgradeCosts: [], productionIntervalSec: 90, outputQty: 1, maxHp: 120 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 3 },
+          { itemId: 'polymer_scrap', qty: 3 }
+        ],
+        productionIntervalSec: 75,
+        outputQty: 1,
+        maxHp: 170
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'copper_coil', qty: 2 },
+          { itemId: 'titanium_frame', qty: 1 }
+        ],
+        productionIntervalSec: 60,
+        outputQty: 1,
+        maxHp: 240
+      }
+    }
+  },
+  crab_salvage: {
+    kind: 'crab_salvage',
+    name: '螃蟹海底拾荒站',
+    description:
+      '大螃蟹坐着吊笼下到海底翻找，带回浮木和聚酯，升级后还能捞到铜芯与合金。建在临海边缘，会自己转向开阔水面。',
+    color: '#f0603a',
+    requiresEdgeWater: true,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 5 },
+      { itemId: 'scrap_alloy', qty: 3 },
+      { itemId: 'polymer_scrap', qty: 2 }
+    ],
+    // What a trip brings is rolled from CRAB_FINDS; this is only its most common find.
+    producesItemId: 'driftwood',
+    comboHint: '每座木筏最多 2 座 · 停船那一侧不能用',
+    levels: {
+      1: { level: 1, upgradeCosts: [], productionIntervalSec: 40, outputQty: 1, maxHp: 140 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'scrap_alloy', qty: 4 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        productionIntervalSec: 36,
+        outputQty: 2,
+        maxHp: 200
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'titanium_frame', qty: 2 },
+          { itemId: 'copper_coil', qty: 2 }
+        ],
+        productionIntervalSec: 32,
+        outputQty: 3,
+        maxHp: 280
+      }
+    }
+  },
+  oyster_farm: {
+    kind: 'oyster_farm',
+    name: '牡蛎珍珠养殖架',
+    description:
+      '把牡蛎吊在海里慢慢养，每长成一颗珍珠，就有一只壳张开。珍珠可以跟陶婶、岑姐换物资，也能在工坊做急救胶。',
+    color: '#e8dccb',
+    requiresEdgeWater: true,
+    buildCosts: [
+      { itemId: 'driftwood', qty: 5 },
+      { itemId: 'polymer_scrap', qty: 3 },
+      { itemId: 'sea_salt', qty: 2 }
+    ],
+    producesItemId: 'pearl',
+    comboHint: '珍珠可换铜芯、合金和芯片 · 停船那一侧不能用',
+    levels: {
+      1: { level: 1, upgradeCosts: [], productionIntervalSec: 70, outputQty: 1, stockCap: 3, maxHp: 110 },
+      2: {
+        level: 2,
+        upgradeCosts: [
+          { itemId: 'driftwood', qty: 4 },
+          { itemId: 'polymer_scrap', qty: 3 },
+          { itemId: 'scrap_alloy', qty: 2 }
+        ],
+        productionIntervalSec: 50,
+        outputQty: 1,
+        stockCap: 6,
+        maxHp: 160
+      },
+      3: {
+        level: 3,
+        upgradeCosts: [
+          { itemId: 'copper_coil', qty: 2 },
+          { itemId: 'titanium_frame', qty: 1 }
+        ],
+        productionIntervalSec: 38,
+        outputQty: 1,
+        stockCap: 8,
+        maxHp: 220
+      }
+    }
   }
 };
+
+/** Finished pieces this facility can hold until somebody collects them. */
+export function buildingStockCap(kind: BuildingKind, level: 1 | 2 | 3): number {
+  return BUILDINGS[kind]?.levels[level].stockCap ?? 10;
+}
 
 /** Next level this facility can be upgraded to, or null when it is finished. */
 export function nextBuildingLevel(kind: BuildingKind, level: 1 | 2 | 3): 2 | 3 | null {
@@ -779,7 +904,10 @@ export const BUILDING_CATEGORY: Record<BuildingKind, BuildingCategory> = {
   pedal_generator: 'development',
   eel_generator: 'development',
   wok_radar: 'development',
-  jellyfish_lamp: 'development'
+  jellyfish_lamp: 'development',
+  sponge_filter: 'development',
+  crab_salvage: 'development',
+  oyster_farm: 'development'
 };
 
 /** Grid footprint of a facility. The camp is the only 2x2 structure. */
@@ -831,7 +959,10 @@ export const BUILDING_SUMMARY: Record<BuildingKind, string> = {
   pedal_generator: '人力发电，最多连接 3 台用电设施。',
   lightning_rod: '暴风雨中接引闪电充电，保护其他设施。',
   wok_radar: '雾天和暴风雨中显示海盗方向与距离。',
-  jellyfish_lamp: '纯装饰灯：入夜发光，不增产也不招引鱼群。'
+  jellyfish_lamp: '纯装饰灯：入夜发光，不增产也不招引鱼群。',
+  sponge_filter: '给相邻净水设施预过滤，加快产水，附带攒下聚酯。',
+  crab_salvage: '螃蟹下海底翻找，定时带回浮木、聚酯等废料。',
+  oyster_farm: '临海养牡蛎，定时产出可以交易和入药的珍珠。'
 };
 
 export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
@@ -853,5 +984,8 @@ export const BUILDING_ORDER: BuildingKind[] = [  'camp_core',
   'eel_generator',
   'lightning_rod',
   'wok_radar',
-  'jellyfish_lamp'
+  'jellyfish_lamp',
+  'sponge_filter',
+  'crab_salvage',
+  'oyster_farm'
 ];

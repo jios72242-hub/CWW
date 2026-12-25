@@ -5,6 +5,7 @@ import type { CaptiveState, ShelterState } from '../../shared/types.ts';
 import { createCaptiveModel } from './npcModels.ts';
 import { createMiniRaftModel } from './sceneryModels.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
+import { needsOpenWater, openWaterSide } from '../../shared/sim/ecologyOps.ts';
 import { WALL_SIDE_YAW } from './sceneConsts.ts';
 import { netSide } from './shoreNet.ts';
 
@@ -136,12 +137,13 @@ export function slotPosition(
   return { x, z: (bounds.maxGz + 0.5) * step + 1.05 + clear + Math.floor(slot / MAX_SLOTS) * 1.6 };
 }
 
-/** World x of every net hanging over the front (+Z) edge row, where the rafts are moored. */
+/** World x of every net, crab cage and oyster rack over the front (+Z) edge row, where the rafts are moored. */
 export function frontNets(shelter: ShelterState, maxGz: number | undefined): number[] {
   const out: number[] = [];
   for (const b of shelter.buildings) {
-    if (b.kind !== 'fishing_net' || b.gz !== maxGz) continue;
-    const side = netSide(shelter, b);
+    if (b.gz !== maxGz) continue;
+    const side = b.kind === 'fishing_net' ? netSide(shelter, b)
+      : needsOpenWater(b.kind) ? openWaterSide(shelter, b.gx, b.gz) : null;
     if (side && WALL_SIDE_YAW[side] === 0) out.push(b.gx * RAFT_GRID_CONFIG.tileSizeMeters);
   }
   return out;

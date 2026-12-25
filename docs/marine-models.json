@@ -448,5 +448,59 @@
     "bytes": 68440,
     "tris": 4541,
     "sha256": "df9b3abf2114c223bdcd44f4fc27d219e44f2372af8fbb232b598ece0f2a88ef"
+  },
+  "crab_salvage:lv1": {
+    "file": "crab_salvage_lv1.glb",
+    "bytes": 99952,
+    "tris": 6748,
+    "sha256": "7d1eae74a27d4e56cb7165d2d163b8dcc7dff2654a9a2d17ae55b290ed781362"
+  },
+  "crab_salvage:lv2": {
+    "file": "crab_salvage_lv2.glb",
+    "bytes": 106816,
+    "tris": 7678,
+    "sha256": "c61c48295ec0ca257670e3cddd4d0787f641c6e671e859069d08b696e845d4f1"
+  },
+  "crab_salvage:lv3": {
+    "file": "crab_salvage_lv3.glb",
+    "bytes": 107304,
+    "tris": 7835,
+    "sha256": "06dd115f6fd20ed09a94702d43846fe03fe617d7fc6876f7071d44abc846a3e9"
+  },
+  "oyster_farm:lv1": {
+    "file": "oyster_farm_lv1.glb",
+    "bytes": 62616,
+    "tris": 5263,
+    "sha256": "50c5a49a0a8b5587f8dd20a0ca11289ffa1c6ecdbe47e1d3146c1ca2117f1724"
+  },
+  "oyster_farm:lv2": {
+    "file": "oyster_farm_lv2.glb",
+    "bytes": 66000,
+    "tris": 7882,
+    "sha256": "4af3982d45829dbc797df4a89540c6b8d47c55d94055bec4a0c1ffac3691ee14"
+  },
+  "oyster_farm:lv3": {
+    "file": "oyster_farm_lv3.glb",
+    "bytes": 72116,
+    "tris": 8763,
+    "sha256": "169c6083c7f62a8f2b0c3fa8c69b131f1cda983e09fac96222722e1cfa584e52"
+  },
+  "sponge_filter:lv1": {
+    "file": "sponge_filter_lv1.glb",
+    "bytes": 74520,
+    "tris": 5152,
+    "sha256": "944585b340ddecdbc38843d5dbd06911d6d12aef9b81594c0b7eb3aed36d4005"
+  },
+  "sponge_filter:lv2": {
+    "file": "sponge_filter_lv2.glb",
+    "bytes": 87136,
+    "tris": 6504,
+    "sha256": "2725b6139ebca830859eb0e33d32f078b29ed36c7b2973ea7e790718d5a2322a"
+  },
+  "sponge_filter:lv3": {
+    "file": "sponge_filter_lv3.glb",
+    "bytes": 93068,
+    "tris": 8436,
+    "sha256": "9fca1b512aaae827b49313865ec3443e2e9f820b2e86829ef75b1c7ce2abbc46"
   }
 }

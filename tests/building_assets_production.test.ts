@@ -396,15 +396,15 @@ function recordDisposals<T>(fn: () => T): {
   }
 }
 
-describe('Building & Wall Production Assets (75-variant contract)', () => {
-  it('computes exactly 75 canonical variants from BUILDING_ORDER and WALL_ORDER', () => {
-    expect(BUILDING_ORDER).toHaveLength(20);
+describe('Building & Wall Production Assets (84-variant contract)', () => {
+  it('computes exactly 84 canonical variants from BUILDING_ORDER and WALL_ORDER', () => {
+    expect(BUILDING_ORDER).toHaveLength(23);
     expect(WALL_ORDER).toHaveLength(4);
-    expect(CANONICAL).toHaveLength(75);
-    expect(new Set(CANONICAL.map((v) => v.assetKey)).size).toBe(75);
+    expect(CANONICAL).toHaveLength(84);
+    expect(new Set(CANONICAL.map((v) => v.assetKey)).size).toBe(84);
   });
 
-  it('maps all 75 canonical keys in public/assets/models/manifest.json to valid .glb binaries', () => {
+  it('maps all 84 canonical keys in public/assets/models/manifest.json to valid .glb binaries', () => {
     expect(fs.existsSync(MANIFEST_PATH), 'manifest.json must exist').toBe(true);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) as {
       models?: Record<string, string>;
@@ -448,6 +448,8 @@ describe('Building & Wall Production Assets (75-variant contract)', () => {
       // Verify bounding box X/Z extents stay within tile/collision bounds
       // Only the boom with its trolley, rope and net may hang over the sea, above the walkway.
       const overWater = v.kind === 'fishing_net' ? ['boom', 'trolley', 'ropeRun', 'bait'] : [];
+      // The oyster rack always faces open water: its beams and trays hang past the edge, never over deck.
+      const pastEdge = v.kind === 'oyster_farm';
       // Two sheets of the lamp are light, not matter.
       const light = v.kind === 'jellyfish_lamp' ? ['halo', 'pool'] : [];
       const { box, size, tris } = computeGltfWorldBounds(gltf, [...overWater, ...light]);
@@ -473,10 +475,12 @@ describe('Building & Wall Production Assets (75-variant contract)', () => {
       } else if (v.category === 'building') {
         const colBox = getBuildingCollisionBox(v.kind as BuildingKind, v.level);
         expect(halfX, `${v.assetKey} halfX`).toBeLessThanOrEqual(colBox.halfX + 0.25);
-        expect(halfZ, `${v.assetKey} halfZ`).toBeLessThanOrEqual(colBox.halfZ + 0.25);
+        if (pastEdge) expect(-box.min.z, `${v.assetKey} back edge`).toBeLessThanOrEqual(colBox.halfZ + 0.25);
+        else expect(halfZ, `${v.assetKey} halfZ`).toBeLessThanOrEqual(colBox.halfZ + 0.25);
         const tileHalf = RAFT_GRID_CONFIG.tileSizeMeters * 0.5;
         expect(Math.max(Math.abs(box.min.x), Math.abs(box.max.x)), `${v.assetKey} stays inside tile X`).toBeLessThanOrEqual(tileHalf);
-        expect(Math.max(Math.abs(box.min.z), Math.abs(box.max.z)), `${v.assetKey} stays inside tile Z`).toBeLessThanOrEqual(tileHalf);
+        expect(Math.max(Math.abs(box.min.z), pastEdge ? 0 : Math.abs(box.max.z)), `${v.assetKey} stays inside tile Z`).toBeLessThanOrEqual(tileHalf);
+        if (pastEdge) expect(box.max.z, `${v.assetKey} reach over the sea`).toBeLessThanOrEqual(tileHalf + 0.7);
       } else {
         const wallCol = WALL_COLLISION[v.kind as WallKind];
         expect(halfX, `${v.assetKey} wall halfX`).toBeLessThanOrEqual(wallCol.halfX + 0.45);
@@ -501,15 +505,15 @@ describe('Building & Wall Production Assets (75-variant contract)', () => {
     );
   });
 
-  it('builds synchronous fallback models for the 74 variants drawn in code + fish_farm species with sharedGeo/sharedMat and collision bounds parity', () => {
+  it('builds synchronous fallback models for the variants drawn in code + fish_farm species with sharedGeo/sharedMat and collision bounds parity', () => {
     const kit = makeMockKit();
     const kitMats = collectKitMaterialSet(kit);
     try {
       const campHeights: number[] = [];
 
       for (const v of CANONICAL) {
-        // The lamp exists as a GLB only; until it has loaded the game shows its plain crate.
-        if (v.kind === 'jellyfish_lamp') continue;
+        // These exist as GLBs only; until one has loaded the game shows its plain crate.
+        if (['jellyfish_lamp', 'sponge_filter', 'crab_salvage', 'oyster_farm'].includes(v.kind)) continue;
         const opts =
           v.kind === 'camp_core'
             ? { campStage: v.campStage }
@@ -788,7 +792,7 @@ describe('Building & Wall Production Assets (75-variant contract)', () => {
     }
   });
 
-  it('verifies Draco mesh compression, WebP textures, finite bounds, and zero unused PBR textures across all 75 GLBs', () => {
+  it('verifies Draco mesh compression, WebP textures, finite bounds, and zero unused PBR textures across all 84 GLBs', () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) as {
       models: Record<string, string>;
     };

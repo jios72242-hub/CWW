@@ -230,6 +230,8 @@ export function comboEffectText(self: WorldOverlayHost, rule: string, bonus: num
       return `菜圃增速 +${pct}%`;
     case 'lightning_salt':
       return `晒盐 +${pct}% · 接雷暴产`;
+    case 'water_prefilter':
+      return `产水 +${pct}%`;
     default:
       return `+${pct}%`;
   }
@@ -317,7 +319,7 @@ export function updateWorldLabels(
         key: `adj-preview:${hit.rule.id}:${hit.partner.uid}`,
         text: hit.needsLevel
           ? `【${hit.rule.name}】需 Lv${hit.needsLevel}+ 才触发`
-          : `🔗【${hit.rule.name}】${self.comboEffectText(hit.rule.effect, hit.rule.bonus)}`,
+          : `🔗【${hit.rule.name}】${self.comboEffectText(hit.rule.effect, hit.value)}`,
         x: hit.partner.gx * step,
         y: 1.95 + idx * 0.22,
         z: hit.partner.gz * step,
@@ -344,7 +346,7 @@ export function updateWorldLabels(
     adjacency.bonuses.forEach((bonus, idx) => {
       entries.push({
         key: `combo:${bonus.rule.id}:${bonus.targetUid}`,
-        text: `【${bonus.rule.name}】${self.comboEffectText(bonus.rule.effect, bonus.rule.bonus)}`,
+        text: `【${bonus.rule.name}】${self.comboEffectText(bonus.rule.effect, bonus.value)}`,
         x: bonus.gx * step,
         y: 1.55 + (idx % 3) * 0.2,
         z: bonus.gz * step,

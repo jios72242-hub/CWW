@@ -177,7 +177,9 @@ describe('Module 1 · absurd 1x1 adjacency combos', () => {
       'disco_bike',
       'luxury_suite',
       'disco_crops',
-      'lightning_salt'
+      'lightning_salt',
+      'sponge_dew',
+      'sponge_sea'
     ]);
   });
 

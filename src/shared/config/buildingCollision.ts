@@ -16,6 +16,12 @@ const DEFAULT_BOX: Record<1 | 2 | 3, BuildingCollisionBox> = {
   3: { halfX: 0.81, halfZ: 0.84 }
 };
 
+const SQUARE_BOX: Record<1 | 2 | 3, BuildingCollisionBox> = {
+  1: { halfX: 0.84, halfZ: 0.84 },
+  2: { halfX: 0.84, halfZ: 0.84 },
+  3: { halfX: 0.84, halfZ: 0.84 }
+};
+
 export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, BuildingCollisionBox>> = {
   camp_core: {
     1: { halfX: 2.38, halfZ: 2.34 },
@@ -84,7 +90,15 @@ export const BUILDING_COLLISION_BOXES: Record<BuildingKind, Record<1 | 2 | 3, Bu
     1: { halfX: 0.52, halfZ: 0.84 },
     2: { halfX: 0.52, halfZ: 0.84 },
     3: { halfX: 0.52, halfZ: 0.84 }
-  }
+  },
+  sponge_filter: {
+    1: { halfX: 0.82, halfZ: 0.84 },
+    2: { halfX: 0.82, halfZ: 0.84 },
+    3: { halfX: 0.88, halfZ: 0.84 }
+  },
+  /** Both turn towards the water, so the part on deck counts as a square. */
+  crab_salvage: SQUARE_BOX,
+  oyster_farm: SQUARE_BOX
 };
 
 export function getBuildingCollisionBox(kind: BuildingKind, level: 1 | 2 | 3): BuildingCollisionBox {

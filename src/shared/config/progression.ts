@@ -136,7 +136,10 @@ export const BUILDING_UNLOCKS: Record<BuildingKind, { level: number; campLevel: 
   megaphone: { level: 7, campLevel: 1 },
   lightning_rod: { level: 9, campLevel: 2 },
   wok_radar: { level: 12, campLevel: 2 },
-  jellyfish_lamp: { level: 3, campLevel: 1 }
+  jellyfish_lamp: { level: 3, campLevel: 1 },
+  sponge_filter: { level: 4, campLevel: 1 },
+  crab_salvage: { level: 5, campLevel: 1 },
+  oyster_farm: { level: 8, campLevel: 1 }
 };
 
 export function buildingUnlock(kind: BuildingKind): { level: number; campLevel: number } {

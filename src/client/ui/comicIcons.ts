@@ -30,7 +30,8 @@ const ITEM_ART_MAP: Partial<Record<ItemId, string>> = {
   titanium_frame: './art/icons/shredder.webp',
   blueprint_chip: './art/icons/blueprint_chip.webp',
   treasure_cask: './art/icons/treasure_cask.webp',
-  abyssal_core: './art/icons/abyssal_core.webp'
+  abyssal_core: './art/icons/abyssal_core.webp',
+  pearl: './art/icons/pearl.webp'
 };
 
 /** Every building except the turret, which has one icon per level. */
@@ -53,7 +54,10 @@ const BUILDING_ART_MAP: Record<Exclude<BuildingKind, 'defense_turret'>, string> 
   pedal_generator: './art/icons/pedal_generator.webp',
   lightning_rod: './art/icons/lightning_rod.webp',
   wok_radar: './art/icons/wok_radar.webp',
-  jellyfish_lamp: './art/icons/jellyfish_lamp.webp'
+  jellyfish_lamp: './art/icons/jellyfish_lamp.webp',
+  sponge_filter: './art/icons/sponge_filter.webp',
+  crab_salvage: './art/icons/crab_salvage.webp',
+  oyster_farm: './art/icons/oyster_farm.webp'
 };
 
 const LAMP_ICON_URLS: Record<(typeof OPEN_LAMP_VARIETIES)[number], string> = {

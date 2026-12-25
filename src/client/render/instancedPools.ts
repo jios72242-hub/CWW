@@ -13,6 +13,7 @@ import type {
   RaftWallState,
   WorldLootNode
 } from '../../shared/types.ts';
+import { needsOpenWater, openWaterSide } from '../../shared/sim/ecologyOps.ts';
 import type { MaterialKit } from './proceduralTextures.ts';
 import type { HitReactSample, HitReactState } from './hitReact.ts';
 import { getItemIconTextureUrl } from '../ui/comicIcons.ts';
@@ -1013,6 +1014,15 @@ export class InstancedPools {
       const w = walls[i];
       sig += `${w.gx},${w.gz},${w.side};`;
     }
+    sig += '|';
+    // Crab stations and oyster racks work over the edge: the railing in front of them is left out.
+    const openEdges = new Set<string>();
+    for (const b of buildings) {
+      if (!needsOpenWater(b.kind)) continue;
+      const side = openWaterSide({ tiles: tiles as RaftTile[], walls: walls as RaftWallState[] }, b.gx, b.gz);
+      if (side) openEdges.add(`${b.gx},${b.gz},${side}`);
+    }
+    for (const edge of openEdges) sig += `${edge};`;
     if (sig === this.lastShelterTilesSig) return;
     this.lastShelterTilesSig = sig;
 
@@ -1180,9 +1190,10 @@ export class InstancedPools {
       const wall = wallByCell.get(`${t.gx},${t.gz}`);
       for (const [dx, dz, rotY] of edgeDirs) {
         if (occupied.has(`${t.gx + dx},${t.gz + dz}`)) continue;
+        const side = dz < 0 ? 'N' : dz > 0 ? 'S' : dx > 0 ? 'E' : 'W';
+        if (openEdges.has(`${t.gx},${t.gz},${side}`)) continue;
         // A modular wall replaces the little scrap guardrail on the edges it covers.
         if (wall) {
-          const side = dz < 0 ? 'N' : dz > 0 ? 'S' : dx > 0 ? 'E' : 'W';
           if (WALL_DEFS[wall.kind]?.footprint === 'deck_full' || wall.side === side) continue;
         }
         if (railCount >= 600) break;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { bindNotices, clamp01, ease, ramp, soft, syncNotices, type SampleState } from './ecologyRig.ts';
 
 /**
- * Oyster pearl rack (gallery sample, levels 1-3). A shell opens only for a pearl that the state calls
+ * Oyster pearl rack, levels 1-3. A shell opens only for a pearl that the state calls
  * ripe; the next one gapes a little wider as its progress grows. Collecting makes the pearls hop into
  * the box on the bench, then the shells close.
  */

@@ -5,6 +5,7 @@ import { getWallSpec, isWallKind } from '../config/walls.ts';
 import { createInitialShelterDefenseState, normalizeShelterDefense } from '../sim/shelterDefense.ts';
 import { createInitialPowerState, normalizePowerState } from '../sim/powerSystem.ts';
 import { createInitialNpcState, normalizeNpcState } from '../sim/npcEvents.ts';
+import { isEcologyKind, repairEcologyStock } from '../sim/ecologyOps.ts';
 import { createEmptyFishCaught, FISH_SPECIES_ORDER } from '../config/fishCatalog.ts';
 import {
   createInitialProgression,
@@ -309,6 +310,7 @@ function normalizeBuildings(raw: unknown): PlacedBuilding[] {
       normalized.level = 1;
       normalized.lampVariety = isOpenLampVariety(b.lampVariety) ? b.lampVariety : DEFAULT_LAMP_VARIETY;
     }
+    if (isEcologyKind(kind)) repairEcologyStock(normalized, b);
     out.push(normalized);
   }
   return out;

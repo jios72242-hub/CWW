@@ -3,7 +3,7 @@ import { finishOxygenMaterial } from './pufferOxygen.ts';
 import { bindNotices, clamp01, ease, ramp, syncNotices, type SampleState } from './ecologyRig.ts';
 
 /**
- * Sponge bio-filter (gallery sample, levels 1-3). One round: muddy water soaks the sponge, the plate
+ * Sponge bio-filter, levels 1-3. One round: muddy water soaks the sponge, the plate
  * squeezes it, the dirt leaves through the side pipe, the sponge springs back. Level 3 runs its two
  * columns half a round apart and rinses the one being squeezed.
  */

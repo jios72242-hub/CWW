@@ -24,6 +24,7 @@ import {
 import { CRAFT_RECIPES, GEAR_REPAIR_COST, GEAR_UPGRADE_RECIPES } from '../config/items.ts';
 import { STORM_CONFIG } from '../config/threatsAndWeather.ts';
 import { CAPTIVE_CONFIG } from '../config/power.ts';
+import { ecologyHalt, ecologySiteProblem, isEcologyKind, storeEcologyRound } from './ecologyOps.ts';
 import { stepShelterDefense } from './shelterDefense.ts';
 import {
   captiveByUid,
@@ -495,6 +496,8 @@ export function validateBuildingPlacement(
   if (def.requiresEdgeWater && !isEdgeWaterTile(shelter, gx, gz)) {
     return { ok: false, reason: `${def.name}必须建在临海边缘甲板上` };
   }
+  const siteProblem = ecologySiteProblem(shelter, kind, gx, gz);
+  if (siteProblem) return { ok: false, reason: siteProblem };
   // Solid facility volumes must never interpenetrate or entomb a player.
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   const newBox = getBuildingCollisionBox(kind, 1);
@@ -1068,6 +1071,8 @@ export function relocateBuilding(
   if (def.requiresEdgeWater && !isEdgeWaterTile(shelter, targetGx, targetGz)) {
     return { ok: false, reason: `${def.name}必须摆放在临海边缘甲板上` };
   }
+  const siteProblem = ecologySiteProblem(shelter, b.kind, targetGx, targetGz, { moving: true });
+  if (siteProblem) return { ok: false, reason: siteProblem };
 
   const step = RAFT_GRID_CONFIG.tileSizeMeters;
   const newBox = getBuildingCollisionBox(b.kind, b.level);
@@ -1325,7 +1330,7 @@ export function collectAllShelterProduction(shelter: ShelterState): ItemStack[] 
 export function stepShelterTick(
   shelter: ShelterState,
   dt: number,
-  opts?: { defense?: boolean }
+  opts?: { defense?: boolean; rng?: () => number }
 ): void {
   shelter.worldTimeSec += dt * TIME_CONFIG.gameSecondsPerRealSecond;
   const daylight = evaluateDaylight(shelter.worldTimeSec);
@@ -1389,6 +1394,8 @@ export function stepShelterTick(
       if (b.runState !== 'RUNNING') continue;
       if ((b.frozenSec ?? 0) > 0) continue;
     }
+    const ecology = isEcologyKind(b.kind);
+    if (ecology && ecologyHalt(shelter, b, adjacency)) continue;
 
     let rateMult = def.daylightBoost ? 0.6 + daylight * 0.85 : 1.0;
     // Camp tier is a global production buff for every facility.
@@ -1396,6 +1403,7 @@ export function stepShelterTick(
     if (b.kind === 'crop_planter') rateMult *= adjacency.cropGrowthMult.get(b.uid) ?? 1;
     if (b.kind === 'salt_rack') rateMult *= adjacency.saltSpeedMult.get(b.uid) ?? 1;
     if (b.kind === 'fish_farm') rateMult *= adjacency.fishGrowthMult.get(b.uid) ?? 1;
+    rateMult *= adjacency.waterSpeedMult.get(b.uid) ?? 1;
     if (b.kind === 'water_purifier') {
       const worker = (shelter.captives ?? []).find(
         (c) => c.assignmentUid === b.uid && c.workKind === 'water_purifier'
@@ -1419,7 +1427,8 @@ export function stepShelterTick(
 
     if (b.progressSec >= spec.productionIntervalSec) {
       b.progressSec -= spec.productionIntervalSec;
-      b.readyQty = Math.min(10, b.readyQty + spec.outputQty);
+      if (ecology) storeEcologyRound(b, opts?.rng ?? Math.random);
+      else b.readyQty = Math.min(10, b.readyQty + spec.outputQty);
       if (b.kind === 'water_purifier' && b.readyQty >= FIRST_RUN_CONFIG.purifierMaxStored) {
         b.runState = 'OUTPUT_FULL';
       }

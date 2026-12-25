@@ -1,4 +1,6 @@
 import type { BuildingKind, PlacedBuilding } from '../types.ts';
+import { buildingStockCap } from './buildings.ts';
+import { SPONGE_BOOST } from './ecology.ts';
 
 /**
  * 1x1 absurd-adjacency combos. Every rule is a 4-neighbour pair, matching the build-grid loop:
@@ -12,7 +14,8 @@ export type AdjacencyEffect =
   | 'power'
   | 'dorm_rest'
   | 'crop_bonus'
-  | 'lightning_salt';
+  | 'lightning_salt'
+  | 'water_prefilter';
 
 export interface AdjacencyRule {
   id: string;
@@ -25,6 +28,8 @@ export interface AdjacencyRule {
   effect: AdjacencyEffect;
   /** Additive bonus: crop 1 = +100%, glow 0.35 = 35% chance, salt 0.8 = +80%, power 0.3 = +30%. */
   bonus: number;
+  /** Replaces `bonus` when it grows with the level of the `a` side. */
+  bonusByLevel?: Readonly<Record<1 | 2 | 3, number>>;
   color: string;
 }
 
@@ -109,8 +114,35 @@ export const ADJACENCY_RULES: AdjacencyRule[] = [
     effect: 'lightning_salt',
     bonus: 0.4,
     color: '#facc15'
+  },
+  {
+    id: 'sponge_dew',
+    name: '海绵预过滤',
+    description: '海绵生物过滤器先滤掉泥沙：相邻集露净水器产水 +25%，升级后 +35% / +50%。几座海绵只算最强的一座。',
+    a: 'sponge_filter',
+    b: 'water_purifier',
+    effect: 'water_prefilter',
+    bonus: SPONGE_BOOST[1],
+    bonusByLevel: SPONGE_BOOST,
+    color: '#f2b84b'
+  },
+  {
+    id: 'sponge_sea',
+    name: '海绵预过滤',
+    description: '海绵生物过滤器先滤掉泥沙：相邻海水净化器产水 +25%，升级后 +35% / +50%。几座海绵只算最强的一座。',
+    a: 'sponge_filter',
+    b: 'sea_purifier',
+    effect: 'water_prefilter',
+    bonus: SPONGE_BOOST[1],
+    bonusByLevel: SPONGE_BOOST,
+    color: '#f2b84b'
   }
 ];
+
+/** Strength of a combo whose supplying building has this level. */
+export function adjacencyBonusAt(rule: AdjacencyRule, sourceLevel: 1 | 2 | 3): number {
+  return rule.bonusByLevel?.[sourceLevel] ?? rule.bonus;
+}
 
 export interface AdjacencyBonus {
   rule: AdjacencyRule;
@@ -121,6 +153,8 @@ export interface AdjacencyBonus {
   gx: number;
   gz: number;
   level: 1 | 2 | 3;
+  /** Strength at the level the supplying building has. */
+  value: number;
 }
 
 export interface AdjacencySnapshot {
@@ -129,6 +163,10 @@ export interface AdjacencySnapshot {
   cropGrowthMult: Map<string, number>;
   saltSpeedMult: Map<string, number>;
   powerMult: Map<string, number>;
+  /** Purifier uid -> multiplier from the best sponge filter beside it that still has room. */
+  waterSpeedMult: Map<string, number>;
+  /** Sponge filters with a finished purifier beside them; the others have nothing to do. */
+  fedSpongeUids: Set<string>;
   /** target fish-farm uid -> chance for a collected fish to become a glow fish. */
   glowChance: Map<string, number>;
   /** Golden toilet -> fish farm: 5% golden koi chance. */
@@ -165,6 +203,8 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
   const cropGrowthMult = new Map<string, number>();
   const saltSpeedMult = new Map<string, number>();
   const powerMult = new Map<string, number>();
+  const waterSpeedMult = new Map<string, number>();
+  const fedSpongeUids = new Set<string>();
   const glowChance = new Map<string, number>();
   const koiChance = new Map<string, number>();
   const fishGrowthMult = new Map<string, number>();
@@ -200,6 +240,13 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
           target = building;
         }
         if (!source || !target) continue;
+        const value = adjacencyBonusAt(rule, source.level);
+        if (rule.effect === 'water_prefilter') {
+          if ((source.constructionSec ?? 0) > 0 || (target.constructionSec ?? 0) > 0) continue;
+          fedSpongeUids.add(source.uid);
+          // A full settling box lets no more water through.
+          if (source.readyQty >= buildingStockCap(source.kind, source.level)) continue;
+        }
         const pairKey = `${rule.id}:${source.uid}:${target.uid}`;
         if (seenPairs.has(pairKey)) continue;
         seenPairs.add(pairKey);
@@ -209,7 +256,8 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
           targetUid: target.uid,
           gx: target.gx,
           gz: target.gz,
-          level: target.level
+          level: target.level,
+          value
         });
         switch (rule.effect) {
           case 'crop_growth':
@@ -217,6 +265,9 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
             break;
           case 'salt_speed':
             addMultiplier(saltSpeedMult, target.uid, rule.bonus);
+            break;
+          case 'water_prefilter':
+            waterSpeedMult.set(target.uid, Math.max(waterSpeedMult.get(target.uid) ?? 1, 1 + value));
             break;
           case 'power':
             addMultiplier(powerMult, target.uid, rule.bonus);
@@ -251,6 +302,8 @@ export function computeAdjacency(buildings: readonly PlacedBuilding[]): Adjacenc
     cropGrowthMult,
     saltSpeedMult,
     powerMult,
+    waterSpeedMult,
+    fedSpongeUids,
     glowChance,
     koiChance,
     fishGrowthMult,
@@ -270,6 +323,8 @@ export interface AdjacencyPreviewHit {
   partner: PlacedBuilding;
   /** True when the previewed cell supplies the combo (the rule's `a` side). */
   selfIsSource: boolean;
+  /** Strength at the level the supplying building has. */
+  value: number;
   /** Set when the kinds match but the supplying side still needs a higher level. */
   needsLevel: 1 | 2 | 3 | null;
 }
@@ -315,7 +370,7 @@ export function previewAdjacency(
     if (!selfIsSource && bonus.targetUid !== ADJACENCY_PREVIEW_UID) continue;
     const partner = byUid.get(selfIsSource ? bonus.targetUid : bonus.sourceUid);
     if (!partner) continue;
-    hits.push({ rule: bonus.rule, partner, selfIsSource, needsLevel: null });
+    hits.push({ rule: bonus.rule, partner, selfIsSource, value: bonus.value, needsLevel: null });
   }
 
   // Kinds that match but are still gated by `aMinLevel`: show the player what an upgrade unlocks.
@@ -328,7 +383,7 @@ export function previewAdjacency(
       if (!selfIsA && !otherIsA) continue;
       const sourceLevel = selfIsA ? level : other.level;
       if (!rule.aMinLevel || sourceLevel >= rule.aMinLevel) continue;
-      hits.push({ rule, partner: other, selfIsSource: selfIsA, needsLevel: rule.aMinLevel });
+      hits.push({ rule, partner: other, selfIsSource: selfIsA, value: rule.bonus, needsLevel: rule.aMinLevel });
     }
   }
   return hits;

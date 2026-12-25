@@ -2,7 +2,7 @@ import type { DrawerRenderContext } from './drawerPatch.ts';
 import { BUILDING_CATEGORY, BUILDING_ORDER, BUILDINGS, RAFT_GRID_CONFIG, nextBuildingLevel } from '../../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../../shared/config/buildingStats.ts';
 import { BARRICADE_CONFIG } from '../../../shared/config/barricades.ts';
-import { ADJACENCY_RULES } from '../../../shared/config/adjacency.ts';
+import { ADJACENCY_RULES, computeAdjacency } from '../../../shared/config/adjacency.ts';
 import { buildingUnlockText, isBuildingUnlocked } from '../../../shared/config/progression.ts';
 import { WALL_DEFS, WALL_ORDER } from '../../../shared/config/walls.ts';
 import { ITEMS } from '../../../shared/config/items.ts';
@@ -15,6 +15,7 @@ import {
 } from '../../../shared/sim/shelterOps.ts';
 import type { AuthoritativeWorldSnapshot, ItemStack } from '../../../shared/types.ts';
 import { RAFT_TILE_ICON_URLS, renderBuildingIconHtml, renderItemIconHtml, renderLampIconHtml, renderWallIconHtml, uiIcon } from '../comicIcons.ts';
+import { renderEcologyChip, renderEcologyNote } from '../ecologyNote.ts';
 import { renderLampPicker } from '../lampPicker.ts';
 import { DEFAULT_LAMP_VARIETY, LAMP_LABELS } from '../../../shared/config/lamps.ts';
 
@@ -240,6 +241,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
     })
     .join('');
 
+  const adjacency = computeAdjacency(snap.shelter.buildings);
   const existingRows = snap.shelter.buildings
     .map((b) => {
       const def = BUILDINGS[b.kind];
@@ -270,7 +272,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
       const stateLabel = constructing
         ? `<span class="chip chip-gold">${uiIcon('hammer', 12)} 建造中 ${buildPct}%${b.builderCaptiveUid ? ' · 俘虏' : ' · 玩家'}</span>`
         : !isPurifier
-          ? ''
+          ? renderEcologyChip(snap.shelter, b, adjacency)
           : runState === 'OFF'
             ? '<span class="chip">未启动</span>'
             : runState === 'OUTPUT_FULL'
@@ -290,6 +292,7 @@ export function renderBuildDrawer(snap: AuthoritativeWorldSnapshot, ctx: DrawerR
             <b>${def.name}${lamp ? ` · ${LAMP_LABELS[lamp].name}` : ` Lv.${b.level}`}</b> ${stateLabel} ${b.readyQty > 0 ? `<span class="chip chip-gold">待收×${b.readyQty}</span>` : ''}
             ${oneLevel ? '' : `<div class="evo-line"><span class="level-stars">${stars}</span><span class="evo-badge">${evoBadge}</span></div>`}
             <div class="dim stat-line">${statsLine}</div>
+            ${constructing ? '' : renderEcologyNote(snap.shelter, b, adjacency)}
             ${oneLevel ? '' : `<div class="dim">升级: ${upCost}${prodTxt}</div>`}
             ${lamp ? renderLampPicker(lamp, `data-act="set-lamp" data-uid="${b.uid}"`) : ''}
             ${

@@ -55,7 +55,8 @@ export const ADJACENCY_FX_SPECS: Record<AdjacencyEffect, AdjacencyFxSpec> = {
   power: { glow: 0.34, pulse: 1.1, beat: true },
   dorm_rest: { glow: 0.3, pulse: 0.7, beat: false },
   crop_bonus: { glow: 0.34, pulse: 1.1, beat: true },
-  lightning_salt: { glow: 0.42, pulse: 1.4, beat: false }
+  lightning_salt: { glow: 0.42, pulse: 1.4, beat: false },
+  water_prefilter: { glow: 0.32, pulse: 0.8, beat: false }
 };
 
 function createActor(bonus: AdjacencyBonus, key: string): AdjacencyFxActor {

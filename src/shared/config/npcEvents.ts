@@ -79,6 +79,8 @@ export interface NpcEventDef {
   title: string;
   text: string;
   weight: number;
+  /** Only comes by while the storage holds what the first option asks for. */
+  onlyWithGoods?: boolean;
   options: NpcOptionDef[];
 }
 
@@ -249,6 +251,50 @@ export const NPC_EVENTS: readonly NpcEventDef[] = [
         resultText: '阿蔚从工具箱底翻出一包零件：「锅盖别扔，换个线圈还能再战。」'
       },
       decline('阿蔚把图纸塞回口袋：「雾里别撞上我就行。」')
+    ]
+  },
+  {
+    id: 'tao_pearl',
+    npc: 'tao_shen',
+    title: '陶婶的珍珠串',
+    text: '「哟，真珍珠！给我 4 颗穿条项链，两个铜线圈外加三块合金，你不亏。」',
+    weight: 8,
+    onlyWithGoods: true,
+    options: [
+      {
+        id: 'accept',
+        label: '交 4 颗珍珠',
+        hint: '珍珠×4 → 铜线圈×2 + 锈蚀合金×3',
+        cost: [{ itemId: 'pearl', qty: 4 }],
+        rewardItems: [
+          { itemId: 'copper_coil', qty: 2 },
+          { itemId: 'scrap_alloy', qty: 3 }
+        ],
+        resultText: '陶婶把珍珠对着太阳照了又照，揣进怀里：「下回还有，先给我留着。」'
+      },
+      decline('陶婶咂咂嘴：「行，你自己戴着好看。」')
+    ]
+  },
+  {
+    id: 'cen_pearl',
+    npc: 'cen_jie',
+    title: '岑姐的收藏',
+    text: '「6 颗珍珠，我出一块潮汐芯片和一根钛合金框架。买家是谁，你别打听。」',
+    weight: 8,
+    onlyWithGoods: true,
+    options: [
+      {
+        id: 'accept',
+        label: '交 6 颗珍珠',
+        hint: '珍珠×6 → 潮汐芯片×1 + 钛合金×1',
+        cost: [{ itemId: 'pearl', qty: 6 }],
+        rewardItems: [
+          { itemId: 'blueprint_chip', qty: 1 },
+          { itemId: 'titanium_frame', qty: 1 }
+        ],
+        resultText: '岑姐一颗颗数过，把珍珠倒进绒布袋：「成色不错，东西归你。」'
+      },
+      decline('岑姐合上绒布袋：「等你想出手了，我自然会来。」')
     ]
   }
 ];

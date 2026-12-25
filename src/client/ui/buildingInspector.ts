@@ -1,6 +1,7 @@
 import type { ClientHud } from './clientHud.ts';
 import { BUILDING_SUMMARY, BUILDINGS, RAFT_GRID_CONFIG, nextBuildingLevel } from '../../shared/config/buildings.ts';
 import { formatBuildingStats } from '../../shared/config/buildingStats.ts';
+import { computeAdjacency } from '../../shared/config/adjacency.ts';
 import { BARRICADE_CONFIG } from '../../shared/config/barricades.ts';
 import { buildingUpgradeRequirementText, canUpgradeBuildingLevel } from '../../shared/config/progression.ts';
 import { WALL_DEFS, isWallKind } from '../../shared/config/walls.ts';
@@ -9,6 +10,7 @@ import { PROTOCOL_VERSION } from '../../shared/protocol/messages.ts';
 import { countItemInStacks } from '../../shared/sim/inventory.ts';
 import { getBuildingUtilityPorts, getFacilityLinkBonuses } from '../../shared/sim/shelterSim.ts';
 import { renderBuildingIconHtml, renderLampIconHtml, uiIcon } from './comicIcons.ts';
+import { renderEcologyNote } from './ecologyNote.ts';
 import { renderLampPicker } from './lampPicker.ts';
 import { DEFAULT_LAMP_VARIETY, LAMP_LABELS, isOpenLampVariety, type LampVariety } from '../../shared/config/lamps.ts';
 
@@ -138,6 +140,7 @@ export function openBuildingMenu(self: BuildingInspectorHost, uid: string, scree
     <div class="bcm-desc"><span class="bcm-desc-tag">作用</span>${BUILDING_SUMMARY[b.kind]}</div>
     <div class="bcm-hp"><span>耐久 ${Math.ceil(b.hp)}/${b.maxHp}</span><div class="bar-track bcm-track"><div class="bar-fill bar-hp" style="width:${hpPct}%"></div></div></div>
     <div class="bcm-stats">${stats}</div>
+    ${(b.constructionSec ?? 0) > 0 ? '' : renderEcologyNote(snap.shelter, b, computeAdjacency(snap.shelter.buildings))}
     ${portChips.length ? `<div class="bcm-ports">${portChips.join('')}</div>` : ''}
     ${lamp ? `<div class="bcm-cost dim">花色随时免费更换</div>${renderLampPicker(lamp, `data-menu-act="lamp" data-uid="${b.uid}"`)}` : `<div class="bcm-cost dim">${nextLv ? `升级材料：${costTxt}` : '已满级'}</div>`}
     ${!levelUnlocked && nextLv ? `<div class="bcm-warn">${uiIcon('lock', 12)} 升级需要 ${buildingUpgradeRequirementText(nextLv)}</div>` : ''}

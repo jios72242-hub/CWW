@@ -13,6 +13,7 @@ import type {
   ShelterState,
   WeatherPhase
 } from '../types.ts';
+import { takeCrabStock } from './ecologyOps.ts';
 import { addItemToUnlimitedStacks, countItemInStacks, removeItemFromStacks } from './inventory.ts';
 import { pushDefenseEvent, pushShatter } from './shelterDefense.ts';
 
@@ -39,6 +40,13 @@ export function harvestShelterProduction(
     if (opts?.excludeKinds?.includes(b.kind)) continue;
     const def = BUILDINGS[b.kind];
     if (!def.producesItemId) continue;
+    if (b.kind === 'crab_salvage') {
+      for (const { itemId, qty } of takeCrabStock(b)) {
+        addItemToUnlimitedStacks(shelter.storage, itemId, qty);
+        collected.push({ buildingUid: b.uid, buildingKind: b.kind, itemId, qty });
+      }
+      continue;
+    }
     if (b.kind === 'fish_farm') {
       const buffs = {
         storm: shelter.weatherPhase === 'STORM_ACTIVE',

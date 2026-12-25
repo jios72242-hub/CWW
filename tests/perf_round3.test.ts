@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { SW_CACHE_VERSION, classifySwRequest } from '../src/client/net/swCachePolicy.ts';
+import { dropOldAssetCaches } from '../src/client/net/swRegister.ts';
 import { markNonFlashOverlaysDeep } from '../src/client/render/entityGlb.ts';
 import { HitFlashMaterials } from '../src/client/render/hitReact.ts';
 import { fillPooledProjectile } from '../src/client/render/raidRenderer.ts';
@@ -73,6 +74,18 @@ describe('Round 3 · Service Worker cache policy', () => {
     ).toBe('network-first');
   });
 
+  it('asks the network first for the model lists, so returning players get new buildings', () => {
+    for (const file of ['manifest.json', 'attacks/manifest.json']) {
+      expect(classifySwRequest({ method: 'GET', url: `${ORIGIN}/CWW/assets/models/${file}`, origin: ORIGIN })).toBe('network-first');
+    }
+  });
+
+  it('empties the caches of earlier versions at start and leaves all others alone', async () => {
+    const names = new Set(['cww-assets-v1', SW_CACHE_VERSION, 'someone-else']);
+    await dropOldAssetCaches({ keys: async () => [...names], delete: async (n) => names.delete(n) });
+    expect([...names]).toEqual([SW_CACHE_VERSION, 'someone-else']);
+  });
+
   it('bypasses mutations, cross-origin, websockets, dev endpoints, api, sw.js, and nocache', () => {
     const bypassCases = [
       { method: 'POST', url: `${ORIGIN}/assets/models/a.glb`, origin: ORIGIN },
@@ -96,6 +109,7 @@ describe('Round 3 · Service Worker cache policy', () => {
     expect(fs.existsSync(swPath)).toBe(true);
     const src = fs.readFileSync(swPath, 'utf-8');
     expect(src).toContain(SW_CACHE_VERSION);
+    expect(src).toContain("pathname.endsWith('/manifest.json')");
     expect(src).toContain("addEventListener('install'");
     expect(src).toContain('skipWaiting()');
     expect(src).toContain("addEventListener('activate'");

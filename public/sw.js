@@ -1,5 +1,6 @@
 const CACHE_PREFIX = 'cww-assets-';
-const CACHE_NAME = 'cww-assets-v1';
+// Raise this whenever a file under assets/models or art changes but keeps its name.
+const CACHE_NAME = 'cww-assets-v2';
 
 const BYPASS_PREFIXES = [
   '/@vite',
@@ -34,6 +35,9 @@ function classifyRequest(request) {
   for (const prefix of BYPASS_PREFIXES) {
     if (pathname.startsWith(prefix)) return 'bypass';
   }
+
+  // The model list says which files exist: an old copy would hide every building added since.
+  if (pathname.endsWith('/manifest.json')) return 'network-first';
 
   if (
     pathname.endsWith('.glb') ||

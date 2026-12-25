@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { DAMAGE_ALERT_RATIO } from '../../shared/sim/baseAlerts.ts';
 
 /**
- * Shared pieces of the three ecology samples (sponge filter, crab salvage station, oyster rack).
- * The game has no such buildings yet: only the model gallery imports these rigs, and every value
- * they are fed is a preview switch. They read a state and never produce one.
+ * Shared pieces of the three ecology buildings (sponge filter, crab salvage station, oyster rack).
+ * In the game `ecologyMotion.ts` feeds the rigs from the authoritative building; in the model
+ * gallery preview switches do. They read a state and never produce one.
  */
 
 export const approach = (from: number, to: number, step: number) =>
@@ -16,7 +16,7 @@ export const ramp = (x: number, a: number, b: number) => soft(clamp01((x - a) / 
 export const ease = (from: number, to: number, rate: number, dt: number) =>
   from + (to - from) * (1 - Math.exp(-rate * dt));
 
-/** State every sample understands. `hp` is a share of the full health. */
+/** State every rig understands. `hp` is a share of the full health. */
 export interface SampleState {
   built: boolean;
   /** The building has what it needs and may start another round. */

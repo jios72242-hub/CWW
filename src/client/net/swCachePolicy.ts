@@ -1,4 +1,4 @@
-export const SW_CACHE_VERSION = 'cww-assets-v1';
+export const SW_CACHE_VERSION = 'cww-assets-v2';
 
 export type SwStrategy = 'cache-first' | 'network-first' | 'bypass';
 
@@ -42,6 +42,9 @@ export function classifySwRequest(input: SwRequestInfo): SwStrategy {
   for (const prefix of BYPASS_PREFIXES) {
     if (pathname.startsWith(prefix)) return 'bypass';
   }
+
+  // The model list says which files exist: an old copy would hide every building added since.
+  if (pathname.endsWith('/manifest.json')) return 'network-first';
 
   if (
     pathname.endsWith('.glb') ||

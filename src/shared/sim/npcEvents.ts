@@ -97,7 +97,9 @@ export function stepNpcEvents(shelter: ShelterState, dt: number, rng: () => numb
   }
   npc.nextEventSec = Math.max(0, npc.nextEventSec - dt);
   if (npc.nextEventSec > 0) return;
-  const candidates = NPC_EVENTS.filter((e) => e.id !== npc.lastEventId);
+  const candidates = NPC_EVENTS.filter(
+    (e) => e.id !== npc.lastEventId && (!e.onlyWithGoods || npcOptionAffordable(shelter, e.options[0]))
+  );
   const event = pickWeighted(candidates.length > 0 ? candidates : NPC_EVENTS, rng);
   npc.activeEventId = event.id;
   npc.activeRemainingSec = NPC_EVENT_CONFIG.activeDurationSec;

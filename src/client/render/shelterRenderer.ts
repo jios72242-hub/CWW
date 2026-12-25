@@ -5,14 +5,16 @@ import { bindBuildingAnim, carryBuildingAnim, syncFacilityMotion, type RaftSigna
 import { eelFx, eelSparkPoint } from './eelRig.ts';
 import { lanternStrength } from './fxManager.ts';
 import { netFx, netPoint, netShadowTurn } from './netRig.ts';
+import { ecologySplash, syncEcologyRig, type EcologySignals } from './ecologyMotion.ts';
 import { netSide } from './shoreNet.ts';
-import { RAFT_GRID_CONFIG, buildingCenter, buildingCells } from '../../shared/config/buildings.ts';
+import { BUILDINGS, RAFT_GRID_CONFIG, buildingCenter, buildingCells, buildingStockCap } from '../../shared/config/buildings.ts';
 import { SHELTER_DEFENSE_CONFIG } from '../../shared/config/shelterDefense.ts';
 import {
   canLinkBuildings,
   getBuildingUtilityPorts,
   getFacilityLinkBonuses
 } from '../../shared/sim/shelterSim.ts';
+import { ecologyHalt, needsOpenWater, openWaterSide } from '../../shared/sim/ecologyOps.ts';
 import { computePlacementSpotsCached } from './placementCache.ts';
 import { createPooledMicroWeatherGroup } from './microWeatherPool.ts';
 import { computeAdjacency, previewAdjacency, type AdjacencySnapshot } from '../../shared/config/adjacency.ts';
@@ -75,12 +77,27 @@ export function getCachedAdjacency(buildings: readonly PlacedBuilding[]): Adjace
   let sig = `${buildings.length}|`;
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    sig += `${b.uid}:${b.kind}:${b.gx},${b.gz}:${b.level}:${b.hp > 0 ? 1 : 0};`;
+    sig += `${b.uid}:${b.kind}:${b.gx},${b.gz}:${b.level}:${b.hp > 0 ? 1 : 0}`;
+    // A sponge filter helps only once it is finished, and not while its settling box is full.
+    if ((b.constructionSec ?? 0) > 0) sig += ':c';
+    if (b.kind === 'sponge_filter' && b.readyQty >= buildingStockCap(b.kind, b.level)) sig += ':f';
+    sig += ';';
   }
   if (cachedAdjSnap && sig === cachedAdjSig) return cachedAdjSnap;
   cachedAdjSig = sig;
   cachedAdjSnap = computeAdjacency(buildings);
   return cachedAdjSnap;
+}
+
+/** How far the busiest finished purifier beside a sponge filter has got with its next pouch. */
+function purifierProgressBeside(buildings: readonly PlacedBuilding[], sponge: PlacedBuilding): number {
+  let best = 0;
+  for (const p of buildings) {
+    if ((p.kind !== 'water_purifier' && p.kind !== 'sea_purifier') || p.hp <= 0 || (p.constructionSec ?? 0) > 0) continue;
+    if (Math.abs(p.gx - sponge.gx) + Math.abs(p.gz - sponge.gz) !== 1) continue;
+    best = Math.max(best, p.progressSec / (BUILDINGS[p.kind].levels[p.level].productionIntervalSec ?? 1));
+  }
+  return Math.min(1, best);
 }
 
 const npcWalkGridCache = new WeakMap<
@@ -216,6 +233,7 @@ const raftSignals: RaftSignals = {
   away: 0, homeAge: Infinity, charge: 0, night: 0, work: null, workAge: Infinity, gauge: 1
 };
 const lampSignals: LampSignals = { wind: 0, near: true, on: true };
+const ecologySignals: EcologySignals = { halt: null, yaw: 0, clean: 0, swell: 0 };
 const scratchSeenPlayers = new Set<string>();
 const scratchWallHitAges = new Map<string, number>();
 const scratchActiveWallUids = new Set<string>();
@@ -511,7 +529,16 @@ export function syncShelterScene(
       pond.links.oxygen = (buildingAdjacency.fishGrowthMult.get(b.uid) ?? 1) > 1;
     }
     raftSignals.work = b.uid === playingBench ? events.work : null;
-    const running = syncFacilityMotion(
+    const { ecology } = entry.anim;
+    if (ecology) {
+      const water = needsOpenWater(b.kind) ? openWaterSide(snap.shelter, b.gx, b.gz) : null;
+      ecologySignals.halt = ecologyHalt(snap.shelter, b, buildingAdjacency);
+      // Closed in on every side it keeps looking the way it did.
+      ecologySignals.yaw = water ? WALL_SIDE_YAW[water] : entry.mesh.rotation.y;
+      ecologySignals.clean = ecology.sponge ? purifierProgressBeside(snap.shelter.buildings, b) : 0;
+      ecologySignals.swell = self.smoothedStorm;
+    }
+    const running = ecology ? syncEcologyRig(ecology, b, ecologySignals, dt) : syncFacilityMotion(
       entry.anim, b, snap.shelter.power, self.animTime, dt, buildingAdjacency.powerMult.get(b.uid),
       side ? WALL_SIDE_YAW[side] : null, raftSignals
     );
@@ -520,6 +547,9 @@ export function syncShelterScene(
       lampSignals.near = !self.farView;
       lampSignals.on = running;
       syncJellyLamp(lamp, lampSignals, bc.x, bc.z, dt);
+    } else if (ecology) {
+      const drops = netFx.splash ? ecologySplash(ecology, scratchSpark) : 0;
+      if (drops) self.pools.spawnBurst(scratchSpark.x, scratchSpark.y, scratchSpark.z, 0xe4f8ff, drops, 0.2);
     } else if (net) {
       entry.mesh.userData.shadowTurn = netShadowTurn(net, side ? WALL_SIDE_YAW[side] : null);
       if (net.splash > 0 && netFx.splash) {

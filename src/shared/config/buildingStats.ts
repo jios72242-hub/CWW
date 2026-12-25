@@ -1,4 +1,6 @@
-import { BUILDINGS } from './buildings.ts';
+import { BUILDINGS, buildingStockCap } from './buildings.ts';
+import { CRAB_BINS, CRAB_FINDS, CRAB_STATION_LIMIT, SPONGE_BOOST } from './ecology.ts';
+import { ITEMS } from './items.ts';
 import { POWER_CONFIG } from './power.ts';
 import { SHELTER_DEFENSE_CONFIG } from './shelterDefense.ts';
 import type { BuildingKind } from '../types.ts';
@@ -82,6 +84,20 @@ export function getBuildingStatLines(kind: BuildingKind, level: 1 | 2 | 3): Buil
     lines.push({ label: '雷达', value: '海雾显示海盗方向' });
   } else if (kind === 'jellyfish_lamp') {
     lines.push({ label: '夜间', value: '照亮脚下甲板' });
+  } else if (kind === 'sponge_filter') {
+    lines.push(
+      { label: '相邻净水', value: `+${Math.round(SPONGE_BOOST[level] * 100)}%` },
+      { label: '淤泥箱', value: `${buildingStockCap(kind, level)}件` }
+    );
+  } else if (kind === 'crab_salvage') {
+    const finds = CRAB_BINS.filter((_, i) => CRAB_FINDS[level][i] > 0).map((id) => ITEMS[id].name);
+    lines.push(
+      { label: '捞到', value: finds.join('/') },
+      { label: '存放', value: `${buildingStockCap(kind, level)}件` },
+      { label: '每筏上限', value: `${CRAB_STATION_LIMIT}座` }
+    );
+  } else if (kind === 'oyster_farm') {
+    lines.push({ label: '存放', value: `${buildingStockCap(kind, level)}颗珍珠` });
   }
   return lines;
 }

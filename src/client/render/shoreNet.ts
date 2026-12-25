@@ -1,20 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BARRICADE_SIDES, BARRICADE_SIDE_VECTORS } from '../../shared/config/barricades.ts';
-import { isExposedBarricadeSide } from '../../shared/sim/shelterSim.ts';
+import { BARRICADE_SIDES } from '../../shared/config/barricades.ts';
+import { isClearWaterSide } from '../../shared/sim/ecologyOps.ts';
 import type { BarricadeSide, PlacedBuilding, ShelterState } from '../../shared/types.ts';
 
 export function netSide(shelter: ShelterState, b: PlacedBuilding): BarricadeSide | null {
-  for (const side of BARRICADE_SIDES) {
-    if (!isExposedBarricadeSide(shelter, b.gx, b.gz, side)) continue;
-    const {dx, dz} = BARRICADE_SIDE_VECTORS[side];
-    if (shelter.walls?.some(w => w.hp > 0 && (
-      (w.gx === b.gx && w.gz === b.gz && w.side === side) ||
-      (w.gx === b.gx + dx && w.gz === b.gz + dz)))) continue;
-    if (shelter.barricades?.some(w => w.hp > 0 && w.gx === b.gx && w.gz === b.gz && w.side === side)) continue;
-    return side;
-  }
-  return null;
+  return BARRICADE_SIDES.find(side => isClearWaterSide(shelter, b.gx, b.gz, side)) ?? null;
 }
 
 // This soft net is outside the walkable deck. It is only deployed on an open water edge.
